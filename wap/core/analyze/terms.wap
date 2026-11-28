@@ -221,7 +221,7 @@ definition_of(typed: TypedFunction, by_key: map<text, TypedFunction>, s: TypingS
 		stood_in = typed.result == STATEMENT_TERM
 		proof = if stood_in then with_type_of(body, wanted) else body
 		if not stood_in and not equal(inside.c, kernel_value(proof) ?? return ø, wanted) { return ø }
-		lambdas(typed.locals, term_of(proof, inside) ?? found_within_budget(() => course_defined(typed, proof, inside)) ?? return ø)
+		lambdas(typed.locals, term_of(proof, inside) ?? found_within_budget(() => course_defined(typed, proof, inside)) ?? measured_defined(typed, proof, inside) ?? return ø)
 	}
 	_ => ø
 }
@@ -334,8 +334,10 @@ choice_term(n: Node, condition: Node, at_yes: Node?, at_no: Node?, x: Entering) 
 	type = bool_choice_type(n, condition) ?? return ø
 	then_part = at_yes ?? return ø
 	else_part = at_no ?? return ø
-	cases = if is_proposition_typed(n) then cases_term(type, condition, then_part, else_part, x) else ø
-	if cases != ø { return cases }
+	# each arm a function of its premise: a proof by cases, or a measured recursion's choice whose calls prove the fall
+	proved = is_proposition_typed(n)
+	arms = if proved or x.recursion != ø and x.recursion!.measured != ø then premised_arms(condition, then_part, else_part, x) else ø
+	if arms != ø { return if proved then cases_term(type, arms!) else premised_choice(type, arms!) }
 	guarded = if x.recursion == ø then ø else guard_read(n, condition, then_part, else_part, x)
 	if guarded != ø { return guarded }
 	if kernel_value(then_part) != type or kernel_value(else_part) != type { return ø }
@@ -474,12 +476,23 @@ literals_term(subject: Node, arms: list, type: Term, x: Entering) as Term? := {
 }
 # A choice on a bool whose type is a proposition is a proof by the bool's cases:
 # ·bool_cases(c, y => type, (e: c == no) => the no arm, (e: c == yes) => the yes arm)
-cases_term(type: Term, condition: Node, at_yes: Node, at_no: Node, x: Entering) as Term? := {
+cases_term(type: Term, arms: PremisedArms) as Term := {
+	apply_all(named_constant(BOOL_CASES), [arms.condition, lambda("_", BOOL_TERM, type), arms.at_no, arms.at_yes])
+}
+# a choice into a type whose arms know which case the condition is: bool's recursor into `(c == b) -> type` at the
+# condition, given that it equals itself; a measured recursion's calls prove their measure falls under the arm's premise
+premised_choice(type: Term, arms: PremisedArms) as Term := {
+	b = entered(arms.checker, "b", BOOL_TERM)
+	motive = lambdas([b], pis([entered(arms.checker, CASE_PREMISE, truths_equal(TYPES.environment, arms.condition, b.variable))], type))
+	apply(recursor_applied(BOOL_TERM, motive, [arms.at_no, arms.at_yes, arms.condition]), reflexive(TYPES.environment, TYPE_LEVEL, BOOL_TERM, arms.condition))
+}
+# a choice's condition read, and each arm a function of the premise that the condition is its case, on the checker
+# their binders are of
+class PremisedArms { condition: Term; at_no: Term; at_yes: Term; checker: Checker }
+premised_arms(condition: Node, at_yes: Node, at_no: Node, x: Entering) as PremisedArms? := {
 	c = term_of(condition, x) ?? return ø
 	truths = TYPES.environment.literals!
-	no_arm = premised_arm(at_no, c, truths.no_case, x) ?? return ø
-	yes_arm = premised_arm(at_yes, c, truths.yes_case, x) ?? return ø
-	apply_all(named_constant(BOOL_CASES), [c, lambda("_", BOOL_TERM, type), no_arm, yes_arm])
+	PremisedArms(c, premised_arm(at_no, c, truths.no_case, x) ?? return ø, premised_arm(at_yes, c, truths.yes_case, x) ?? return ø, x.c)
 }
 bool_choice_type(n: Node, condition: Node) as Term? := if kernel_value(condition) == BOOL_TERM then kernel_value(n) else ø
 # whether a typed node is a proof: its type a proposition, lying in Prop
