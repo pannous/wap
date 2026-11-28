@@ -59,11 +59,18 @@ instance_entered(typed: TypedFunction, by_key: map<text, TypedFunction>, s: Typi
 	value = try definition_of(typed, by_key, s) catch e { entering_refused(name, e) }
 	kind = if value == ø then DeclarationKind.Axiom else Defined(value!)
 	signature = kernel_signature(typed, by_key, s)
-	if value != ø and signature != ø {
-		try declared(TYPES.environment, Declaration(name, [], signature!, kind)) catch e { refused(written_name(typed.define), "the kernel refuses what typing made of this function: ${e.message}") }
-		TYPES.defined += 1
-	} else {
-		axiom_added(TYPES.environment, name, signature ?? type)
+	# a closed signature is checked by the kernel before anything reads it, defined or assumed, its level letters its
+	# level parameters, `u` of `pick(T: Sort(u), x: T): T`; an open one is assumed
+	if signature != ø {
+		# an assumed one the kernel refuses is kept as its verdict where the compile keeps refusals (wap verify's laws)
+		try declared(TYPES.environment, Declaration(name, term_levels(signature!), signature!, kind)) catch e { if value == ø { return entering_refused(name, e) }; refused(written_name(typed.define), "the kernel refuses what typing made of this function: ${e.message}") }
+	} else { axiom_added(TYPES.environment, name, type) }
+	if value != ø and signature != ø { TYPES.defined += 1 } else {
+		# an assumed statement, however it was written (`assume`, `@axiom`, a proof refused), is an axiom what rests on it
+		# names (wiki/proof.md "What a proof rests on"); an assumed function of data computes what is unknown, no statement,
+		# and so does an open signature, one with letters or unknowns, which the kernel never checked
+		stated = signature != ø and is_proposition(checker(TYPES.environment, term_levels(signature!)), signature!)
+		rests_on(TYPES.environment, named_id(TYPES.environment, name)!, [signature ?? type], stated)
 		TYPES.assumed += 1
 	}
 	named_constant(name)
@@ -403,7 +410,7 @@ cases_term(type: Term, condition: Node, at_yes: Node, at_no: Node, x: Entering) 
 }
 bool_choice_type(n: Node, condition: Node) as Term? := if kernel_value(condition) == BOOL_TERM then kernel_value(n) else ø
 # whether a typed node is a proof: its type a proposition, lying in Prop
-is_proposition_typed(n: Node) as bool := levels_equal(universe_level(universe_of(value_type(n) ?? return no)) ?? Successor(Zero), Zero)
+is_proposition_typed(n: Node) as bool := in_prop(value_type(n))
 # an arm of a proof by a bool's cases: a function of the premise that the bool is the arm's case, the arm read with
 # the premise among the binders, where its `by` finds it
 premised_arm(arm: Node, condition: Term, case: Term, x: Entering) as Term? := {
