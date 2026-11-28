@@ -4,6 +4,8 @@
 # LEB128, a float its bits as one; each text (a Text's value, a Symbol's name, a case's spelling) is written once and
 # referred to by its place after that. Data holds a runtime value no bytes can say: packing one is refused.
 use "../core/emit/wasm.wap"
+use "../kernel/terms.wap"
+use "../kernel/magnitude.wap"
 
 EMPTY_TAG = 0
 TRUE_TAG = 1
@@ -200,3 +202,65 @@ text_unpacked(u: Unpacker) as text := {
 	u.texts.add(t)
 	t
 }
+
+# ── kernel terms ──
+
+# A kernel term as a Node that packs (extensions/wasm/modules.wap carries a module's definitions so), each shape a list
+# of its word and its parts: `[apply, f, a]`. A constant is written by its name, a Text, so packing writes it as
+# `written` gives it, and read back as `resolved` finds that name's constant where it is read. A term with a free
+# variable is no declaration's and is refused
+# TODO (card enum-values-as-lists) packing reads any enum value by its case and fields, so this pair goes
+term_node(t: Term) as Node := match t.shape {
+	Bound(index) => shaped_node("bound", [Number(index)])
+	Free(id) => raise "packed: a term with a free variable is no declaration's"
+	Sort(level) => shaped_node("sort", [level_node(level)])
+	Constant(name, levels, id) => shaped_node("constant", [Text(name)] + levels.map(level_node))
+	Apply(function, argument) => shaped_node("apply", [term_node(function), term_node(argument)])
+	Lambda(binder, domain, body) => shaped_node("lambda", [Symbol(binder), term_node(domain), term_node(body)])
+	Pi(binder, domain, body) => shaped_node("pi", [Symbol(binder), term_node(domain), term_node(body)])
+	LetIn(binder, type, value, body) => shaped_node("let", [Symbol(binder), term_node(type), term_node(value), term_node(body)])
+	Numeral(value) => shaped_node("numeral", [Number(value)])
+	Large(value) => shaped_node("large", value.limbs.map(limb => Number(limb)))
+	Quoted(value) => shaped_node("quoted", [Symbol(value)])
+	Projection(structure, field, of) => shaped_node("projection", [term_node(structure), Number(field), term_node(of)])
+}
+level_node(level: Level) as Node := match level {
+	Zero => Symbol("zero")
+	Successor(of) => shaped_node("successor", [level_node(of)])
+	Max(left, right) => shaped_node("max", [level_node(left), level_node(right)])
+	Imax(left, right) => shaped_node("imax", [level_node(left), level_node(right)])
+	Parameter(name) => shaped_node("parameter", [Symbol(name)])
+}
+shaped_node(word: text, parts: list<Node>) as Node := List([Symbol(word)] + parts, Bracket.Square, Separator.Comma)
+# a term_node read back, each constant the one `resolved` gives for its name
+node_term(n: Node, resolved: (text) -> Term) as Term := {
+	parts = items_of(n).drop(1)
+	term = (at: int) => node_term(parts#at, resolved)
+	match node_word(n) {
+		"bound" => bound(int_in(parts#1)!)
+		"sort" => universe(node_level(parts#1))
+		"constant" => at_levels(resolved(text(parts#1)), parts.drop(1).map(node_level))
+		"apply" => apply(term(1), term(2))
+		"lambda" => lambda(text(parts#1), term(2), term(3))
+		"pi" => pi(text(parts#1), term(2), term(3))
+		"let" => let_in(text(parts#1), term(2), term(3), term(4))
+		"numeral" => numeral(int_in(parts#1)!)
+		"large" => large(Magnitude(parts.map(limb => int_in(limb)!)))
+		"quoted" => quoted(text(parts#1))
+		"projection" => projection(term(1), int_in(parts#2)!, term(3))
+		_ => raise "packed: no term is written ${n}"
+	}
+}
+node_level(n: Node) as Level := {
+	parts = items_of(n).drop(1)
+	match node_word(n) {
+		"zero" => Zero
+		"successor" => Successor(node_level(parts#1))
+		"max" => Max(node_level(parts#1), node_level(parts#2))
+		"imax" => Imax(node_level(parts#1), node_level(parts#2))
+		"parameter" => Parameter(text(parts#1))
+		_ => raise "packed: no level is written ${n}"
+	}
+}
+# the word a shaped node is written by: a list's first item, a lone word itself
+node_word(n: Node) as text := match n { List(items, bracket, separator) => text(items#1); _ => text(n) }
