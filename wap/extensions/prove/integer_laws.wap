@@ -65,6 +65,11 @@ SUM_DIFFERENCE := "·sum_difference"
 MINUS_DIFFERENCE := "·minus_difference"
 TIMES_DIFFERENCE := "·times_difference"
 NOT_ABOVE_DIFFERENCE := "·not_above_difference"
+# the count's division laws: (m ÷ k)·k + m % k == m, m ÷ 0 == 0, m % (k + 1) <= k, and the step they rest on
+COUNT_DIVISION := "·count_division"
+DIVIDED_BY_ZERO := "·divided_by_zero"
+REMAINDER_BOUND := "·remainder_bound"
+AT_MOST_STEP := "·at_most_step"
 
 # an int as the difference of two counts, and the proof that it is `difference(up, down)`
 class Counts { up: Term; down: Term; identity: Identity }
@@ -79,6 +84,7 @@ integer_laws_declared(e: Environment) := {
 	bridge.sound = named(b, EQUALS_SOUND)
 	bridge.complete = named(b, EQUALS_COMPLETE)
 	count_laws_declared(b)
+	division_laws_declared(b)
 	difference_laws_declared(b)
 	sum_laws_declared(b)
 	product_laws_declared(b)
@@ -592,6 +598,88 @@ induced(b: Building, motive: (Term) -> Term, base: Term, step: (Term, Term) -> T
 inducted(b: Building, name: text, binders: list<Local>, motive: (Term) -> Term, base: Term, step: (Term, Term) -> Term, major: Term) := theorem(b, name, binders, motive(major), induced(b, motive, base, step, major))
 # a function of a proof of `premise`, its body made from the proof
 assuming(b: Building, premise: Term, body: (Term) -> Term): Term := function_of(b, "h", premise, body)
+# a proof of `Π premises. body`, the body made from the premises' proofs
+assuming_all(b: Building, premises: list<Term>, body: (list<Term>) -> Term): Term := if premises is empty then body([]) else assuming(b, premises#1, h => assuming_all(b, premises.drop(1), rest => body([h] + rest)))
+# a local proof of each premise
+premise_locals(b: Building, premises: list<Term>): list<Local> := premises.map(premise => entered(b.c, "h", premise))
+# the proof of `yes == yes`
+yes_proved(b: Building): Term := reflexive(b.e, TYPE_LEVEL, truth_of(b), b.e.literals!.yes_case)
+# the step of a motive each successor leaves as it is: the proof before is the proof after
+unchanged(j: Term, before: Term): Term := before
+# a theorem of two counts m and n under premises, by both counts at once (counting.wap paired): each arm given the
+# premises' proofs
+paired_law(b: Building, name: text, premised: (Term, Term) -> list<Term>, concluded: (Term, Term) -> Term, at_zero: (Term, list<Term>) -> Term, at_first: (Term, list<Term>) -> Term, at_both: (Term, Term, Term, list<Term>) -> Term) := {
+	count = count_of(b)
+	zero = named(b, COUNT_ZERO)
+	motive = (i: Term, j: Term) => pis(premise_locals(b, premised(i, j)), concluded(i, j))
+	zero_arm = function_of(b, "n", count, j => assuming_all(b, premised(zero, j), proofs => at_zero(j, proofs)))
+	first_arm = (i: Term) => assuming_all(b, premised(successor(b, i), zero), proofs => at_first(i, proofs))
+	both_arm = (i: Term, j: Term, before: Term) => assuming_all(b, premised(successor(b, i), successor(b, j)), proofs => at_both(i, j, before, proofs))
+	m = entered(b.c, "m", count)
+	n = entered(b.c, "n", count)
+	premises = premise_locals(b, premised(m.variable, n.variable))
+	every = paired(b, Zero, motive, zero_arm, first_arm, both_arm, m.variable)
+	theorem(b, name, [m, n] + premises, concluded(m.variable, n.variable), apply_all(every, [n.variable] + variables(premises)))
+}
+# a proof of `stated(c)` by c's two truths, each arm given its proof of `c == no` or `c == yes`
+truth_cases(b: Building, c: Term, stated: (Term) -> Term, at_no: (Term) -> Term, at_yes: (Term) -> Term): Term := {
+	truths = b.e.literals!
+	called(b, BOOL_CASES, [c, function_of(b, "y", truths.truth, stated), assuming(b, truths_equal(b.e, c, truths.no_case), at_no), assuming(b, truths_equal(b.e, c, truths.yes_case), at_yes)])
+}
+
+# --- the count's division
+
+# the count's division laws, each by induction on its dividend: what the Divide shortcut's recursion equations
+# (kernel/counting.wap) give for every count, not only for numerals
+division_laws_declared(b: Building) := {
+	count = count_of(b)
+	m = entered(b.c, "m", count)
+	k = entered(b.c, "k", count)
+	at_most_step_declared(b)
+	quotient = (dividend: Term, divisor: Term) => called(b, DIVIDE, [dividend, divisor])
+	remainder = (dividend: Term, divisor: Term) => called(b, REMAINDER, [dividend, divisor])
+	theorem(b, COUNT_DIVISION, [m, k], counts_equal(b, add(b, multiply(b, quotient(m.variable, k.variable), k.variable), remainder(m.variable, k.variable)), m.variable), division_identity_proof(b, m.variable, k.variable))
+	theorem(b, DIVIDED_BY_ZERO, [m], counts_equal(b, quotient(m.variable, named(b, COUNT_ZERO)), named(b, COUNT_ZERO)), induced(b, j => counts_equal(b, quotient(j, named(b, COUNT_ZERO)), named(b, COUNT_ZERO)), reflexive(b.e, TYPE_LEVEL, count, named(b, COUNT_ZERO)), unchanged, m.variable))
+	theorem(b, REMAINDER_BOUND, [m, k], truth_stated(b.e, at_most(b, remainder(m.variable, successor(b, k.variable)), k.variable)), remainder_bound_proof(b, m.variable, k.variable))
+}
+# a proof of `stated(r)`, r the remainder by k at m's successor, by whether m % k returns there: at_no given the
+# proof that it does not, at_yes that it does
+remainder_step(b: Building, m: Term, k: Term, stated: (Term) -> Term, at_no: (Term) -> Term, at_yes: (Term) -> Term): Term := truth_cases(b, returns_at(b, m, k), y => stated(remainder_after(b, y, called(b, REMAINDER, [m, k]))), at_no, at_yes)
+# `(m ÷ k)·k + m % k == m`, by m: at a return the quotient's successor adds k, the remainder's successor
+division_identity_proof(b: Building, dividend: Term, divisor: Term): Term := {
+	count = count_of(b)
+	quotient = (j: Term) => called(b, DIVIDE, [j, divisor])
+	remainder = (j: Term) => called(b, REMAINDER, [j, divisor])
+	identity = (j: Term) => counts_equal(b, add(b, multiply(b, quotient(j), divisor), remainder(j)), j)
+	induced(b, identity, called(b, ZERO_MULTIPLY, [divisor]), (j, h) => {
+		product = multiply(b, quotient(j), divisor)
+		grown = successors(b, Identity(count, add(b, product, remainder(j)), j, h))
+		stated = (y: Term) => counts_equal(b, add(b, multiply(b, branched(b, count, y, successor(b, quotient(j)), quotient(j)), divisor), remainder_after(b, y, remainder(j))), successor(b, j))
+		returned = (known: Term) => {
+			reached = Identity(count, successor(b, remainder(j)), divisor, called(b, COUNT_EQUALS_SOUND, [successor(b, remainder(j)), divisor, known]))
+			one_more = applied(b, count, SUCCESSOR_MULTIPLY, [quotient(j), divisor], multiply(b, successor(b, quotient(j)), divisor), add(b, product, divisor))
+			followed(b.c, [one_more, mapped(b.c, count, z => add(b, product, z), flipped(b.c, reached)), grown]).proof
+		}
+		truth_cases(b, returns_at(b, j, divisor), stated, known => grown.proof, returned)
+	}, dividend)
+}
+# `m % (k + 1) <= k`, by m: a remainder that does not return is no k, so its successor is at most k
+remainder_bound_proof(b: Building, dividend: Term, bound: Term): Term := {
+	divisor = successor(b, bound)
+	remainder = (j: Term) => called(b, REMAINDER, [j, divisor])
+	induced(b, j => truth_stated(b.e, at_most(b, remainder(j), bound)), yes_proved(b), (j, h) => remainder_step(b, j, divisor, r => truth_stated(b.e, at_most(b, r, bound)), short => called(b, AT_MOST_STEP, [remainder(j), bound, h, short]), reached => yes_proved(b)), dividend)
+}
+# at_most(r, k) == yes -> equals(r, k) == no -> at_most(r + 1, k) == yes. At zero, zero equals zero, and one is at
+# most every successor
+at_most_step_declared(b: Building) := {
+	truths = b.e.literals!
+	zero = named(b, COUNT_ZERO)
+	unequal = (i: Term, j: Term) => truths_equal(b.e, called(b, EQUALS, [i, j]), truths.no_case)
+	stepped = (i: Term, j: Term) => truth_stated(b.e, at_most(b, successor(b, i), j))
+	same = assuming(b, unequal(zero, zero), d => absurd(b, stepped(zero, zero), flipped(b.c, Identity(truths.truth, truths.yes_case, truths.no_case, d)).proof))
+	at_zero = (k: Term, proofs: list<Term>) => apply(induced(b, j => pis(premise_locals(b, [unequal(zero, j)]), stepped(zero, j)), same, (j, r) => assuming(b, unequal(zero, successor(b, j)), d => yes_proved(b)), k), proofs#2)
+	paired_law(b, AT_MOST_STEP, (i, j) => [truth_stated(b.e, at_most(b, i, j)), unequal(i, j)], stepped, at_zero, (i, proofs) => absurd(b, stepped(successor(b, i), zero), proofs#1), (i, j, before, proofs) => apply_all(before, proofs))
+}
 # anything, from `no == yes`
 absurd(b: Building, wanted: Term, h: Term): Term := apply_all(constant_of(b.e, FALSE_ELIM, [Zero]), [wanted, apply(named(b, NO_IS_NOT_YES), h)])
 # `successor(left) == successor(right)` from `left == right`
