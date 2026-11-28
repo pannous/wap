@@ -70,6 +70,8 @@ COUNT_DIVISION := "·count_division"
 DIVIDED_BY_ZERO := "·divided_by_zero"
 REMAINDER_BOUND := "·remainder_bound"
 AT_MOST_STEP := "·at_most_step"
+# int's truncated division identity, a == (a ÷ c)·c + a % c of the host's div_s and rem_s
+DIVISION_IDENTITY := "·division_identity"
 
 # an int as the difference of two counts, and the proof that it is `difference(up, down)`
 class Counts { up: Term; down: Term; identity: Identity }
@@ -437,10 +439,12 @@ complete(b: Building, i: Identity): Term := called(b, EQUALS_COMPLETE, [i.left, 
 sound(b: Building, left: Term, right: Term, proof: Term): Identity := Identity(int_of(b), left, right, called(b, EQUALS_SOUND, [left, right, proof]))
 # `left == right` of ints from their counts' equation `up(left) + down(right) == up(right) + down(left)`, which the
 # count's add laws regroup
-regrouped(b: Building, left: Term, right: Term): Identity := {
+regrouped(b: Building, left: Term, right: Term, knowns: list<Identity> = []): Identity := {
 	l = counts_of(b, left)
 	r = counts_of(b, right)
-	crossed = distributed(b, add(b, l.up, r.down), add(b, r.up, l.down))
+	first = add(b, l.up, r.down)
+	second = add(b, r.up, l.down)
+	crossed = if knowns is empty then distributed(b, first, second) else through(b, first, knowns, second)
 	followed(b.c, [l.identity, differences_equal(b, l.up, l.down, r.up, r.down, crossed), flipped(b.c, r.identity)])
 }
 # `not_above(left, right) == at_most(up(left) + down(right), up(right) + down(left))`
@@ -500,6 +504,27 @@ product_laws_declared(b: Building) := {
 	equation_law(b, TIMES_COMMUTATIVE, ["a", "b"], v => [times(v#1, v#2), times(v#2, v#1)])
 	equation_law(b, TIMES_DISTRIBUTIVE, ["a", "b", "c"], v => [times(sum(b, v#1, v#2), v#3), sum(b, times(v#1, v#3), times(v#2, v#3))])
 	equation_law(b, TIMES_NEGATED, ["a", "b"], v => [times(minus(b, v#1), v#2), minus(b, times(v#1, v#2))])
+	# a == (a ÷ c)·c + a % c, truncated, by both ints' cases through the count's identity of their sizes: a natural
+	# a's size is its count, a negative's its count's successor
+	int = int_of(b)
+	count = count_of(b)
+	a = entered(b.c, "a", int)
+	c = entered(b.c, "b", int)
+	rebuilt = (y: Term, quotient: Term, remainder: Term) => sum(b, times(quotient, y), remainder)
+	both_cases(b, DIVISION_IDENTITY, a, c, (x, y) => told(b, x, rebuilt(y, called(b, TRUNCATED_QUOTIENT, [x, y]), called(b, TRUNCATED_REMAINDER, [x, y]))), (i, p, j, q) => {
+		sizes = [sized(b, i, p), sized(b, j, q)]
+		quotient = called(b, DIVIDE, sizes)
+		remainder = called(b, REMAINDER, sizes)
+		identity = applied(b, count, COUNT_DIVISION, sizes, add(b, multiply(b, quotient, sizes#2), remainder), sizes#1)
+		computed = rebuilt(valued(b, j, q), with_sign(b, i == j, quotient), with_sign(b, i == 1, remainder))
+		complete(b, regrouped(b, valued(b, i, p), computed, [if i == 1 then flipped(b.c, identity) else identity]))
+	})
+}
+# a theorem of two ints by both ints' cases, each case given the index and count of a's, then of c's
+both_cases(b: Building, name: text, a: Local, c: Local, stated: (Term, Term) -> Term, case: (int, Term, int, Term) -> Term) := {
+	int = int_of(b)
+	against = (i: int, p: Term) => function_of(b, "c", int, z => int_split(b, Zero, t => stated(valued(b, i, p), t), (j, q) => case(i, p, j, q), z))
+	theorem(b, name, [a, c], stated(a.variable, c.variable), apply(int_split(b, Zero, t => for_every(b, int, z => stated(t, z)), against, a.variable), c.variable))
 }
 
 order_laws_declared(b: Building) := {
