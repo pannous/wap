@@ -27,7 +27,7 @@ done
 
 # the module's header: its leading comment lines (after a shebang), the comment mark and one space dropped
 header_of() {
-	awk 'NR == 1 && /^#!/ { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$1"
+	awk 'NR == 1 && /^#!/ { next } /^#/ { sub(/^# ?/, ""); if ($0 !~ /^TODO/) print; next } { exit }' "$1"
 }
 
 intro="$(awk -v marker="$MARKER" '$0 == marker { exit } { print }' "$PAGE")"
