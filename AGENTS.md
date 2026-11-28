@@ -23,10 +23,8 @@ https://github.com/pannous/wap
   (stage.wap), the pipeline and the errors. core knows no library word by name (user 2026-11-20).
 - **wap/types/**: the language every program gets, in plain wap: lists, texts, numbers, nodes, the operator table
   (operators.wap) and the sugar rules (sugar/). known
-  <!-- DONE (card preload-rename-types) ^^ rename to types? -->
 - A feature is a types function or a rule in sugar/ before it is core code; a core diff that adds names of
   a domain is the sign a mechanism is missing: note it.
-  <!-- DONE (card move-sugar, b330a36) move types/sugar to sugar/  -->
 - wap/core and wap/kernel are semi-frozen: every change there goes to warp-interviewer first. A new feature goes
   into wap/extensions/ (first case: the native binary).
 - Standing OK: a core, kernel or sugar bug fix of at most 3 net lines, or any pure shrink, that adds
@@ -46,7 +44,6 @@ https://github.com/pannous/wap
 read = parse → shape rules (stage 1) → declare → declaration rules (stage 2) → lower → bind → type, with the kind rules
 (stage 3) firing on each node as typing writes it → elaborate → emit → encode. 
 A stage writes facts on nodes (core/stage.wap), never new holes. The Node: wap/nodes.wap.
-<!-- DONE (card move-node, c25ba63): move to wap/nodes.wap -->
 
 ## Build and test
 ```bash
@@ -67,10 +64,8 @@ removed by whoever meets it.
 
 ## Folders
 - `test/` = every kept test: test programs test/test_<area>.wap (check.wap), test/wap/ the scripts for what a program cannot check; `data/` = kept but ignored: logs, builds, dumps (`data/<topic>/`).
-<!-- DONE (card shell-test-scripts) turn test/wap/*.sh into pure test/*.wap -->
 - `notes/` = the design: backbone.md (stages, milestones), debts.md, theory.md, coc-plan.md; owners and layout in notes/agents/wap-owner.md.
   Notes say how things are, never how they came to be: no history, no "learned on <date>" stories; history is in git (user).
-<!-- todo (card wap-notes-cleanup): cleanup notes: Everything should already be in the specification, agents.md or roles !  -->
 
 # Rules for every wap session
 
