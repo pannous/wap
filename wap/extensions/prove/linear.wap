@@ -2,7 +2,7 @@
 # numbers, minuses and unknowns (variables, and any other term taken as one) that holds wherever the hypotheses do.
 # Each hypothesis `a <= b` or `a == b` is a row `b - a >= 0` with a proof that `a + d == b` and that `0 <= d`, the
 # goal's negation `t - u - 1 >= 0` another, and each unknown's minus `-x` an unknown of its own, bound by
-# `x + -x == 0`; an unknown is bounded only by the hypotheses. Eliminating the unknowns one by one (Fourier and
+# `x + -x == 0`; an unknown is bounded only by the hypotheses and by the laws `by` names, at the goal's atoms. Eliminating the unknowns one by one (Fourier and
 # Motzkin), each row keeping how many of the first rows it sums, ends in a sum of rows that is a negative number: it
 # says how many of each hypothesis prove the goal. The proof is built of int's laws (integer_laws.wap): both sides
 # brought to one order, the hypotheses' sides cancelled, and `t + gap == u` with `0 <= gap` carried to `t <= u`. A goal
@@ -23,6 +23,7 @@ use "../../core/analyze/holes.wap"
 use "../../core/analyze/unify.wap"
 use "goals.wap"
 use "rewriting.wap"
+use "introduction.wap"
 
 # how many rows the elimination holds before it gives up
 ROW_LIMIT := 400
@@ -52,7 +53,33 @@ by_linear_arithmetic(goal: Goal): Term? := {
 	if open(el, wanted) { return ø }
 	s = sums_of(el.c) ?? return ø
 	bounds = goal.parameters.flat_map(parameter => bounds_of(s, filled(el, type_of(el.c, parameter)), parameter))
-	proved(s, bounds, wanted)
+	atoms = (compared_sides(s, wanted) + bounds.flat_map(bound_sides)).flat_map(side => atoms_of(s, side)).fold(NO_TERMS, with_new)
+	proved(s, bounds + goal.named.flat_map(law => atoms.flat_map(atom => law_instance(goal, s, law, atom))), wanted)
+}
+# the int sides a statement compares: an equation of ints, or a truth made yes comparing two; none for another
+compared_sides(s: Sums, statement: Term): list<Term> := {
+	equation = equation_of(s.c, statement) ?? return []
+	if of_integers(s, equation) { return [equation.left, equation.right] }
+	if not made_yes(s, equation) { return [] }
+	t = equation.left
+	beyond_of(s, t) ?? called(s, t, s.i.not_above) ?? called(s, t, s.equal.equality) ?? []
+}
+# A law `by` names as hypotheses, at an atom of the goal its trigger matches: the trigger is the first atom of its
+# conclusion that holds every value it takes, its premises are answered as a law's are (introduction.wap). So `by
+# truncated_identity` bounds `a == truncated_quotient(a, b) * b + truncated_remainder(a, b)` at the a and b of each
+# `truncated_quotient(a, b) * b` the goal holds; none where the trigger matches nothing
+law_instance(goal: Goal, s: Sums, law: Declaration, atom: Term): list<Bound> := {
+	el = goal.el
+	found = attempt(el, () => {
+		instance = instance_of(el, law)
+		values = instance.holes.filter(hole => not is_proposition(el.c, filled(el, type_of(el.c, hole))))
+		atoms = compared_sides(s, filled(el, instance.conclusion)).flat_map(side => atoms_of(s, side))
+		trigger = atoms.find(part => not is_hole_applied(el, part) and values.all(hole => occurrences(part, hole_id(hole)) > 0)) ?? return ø
+		if not (matched(el, trigger, atom) and instance.holes.all(hole => not open(el, filled(el, hole)) or premise_answered(goal, hole))) { return ø }
+		proof = filled(el, instance.proof)
+		if open(el, proof) then ø else LawInstance(proof, [], filled(el, instance.conclusion))
+	}) ?? return []
+	bounds_of(s, found.conclusion, found.proof)
 }
 # the sums of int's functions, ø where no int is declared
 sums_of(c: Checker): Sums? := {
