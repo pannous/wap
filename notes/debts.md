@@ -27,8 +27,6 @@ Owned elsewhere, not ranked here:
 | debt | weight | cost |
 |---|---|---|
 | analyze/calls.wap:287, overloads ranked by weights, not subsumption | medium: `text(1 to 3)` refused as two readings | built on branch subsumption-ranking, waits for self-build (4 more functions untyped) |
-| analyze/scope.wap:161, a type maker's call is inlined in a value's place only where its name means makers alone (`not` of a bool vs logic's `not` of a Prop) | medium: an overload beside a maker is never inlined | scope picks the overload by argument type, then the guard goes |
-| analyze/scope.wap:73, a type function whose body names itself keeps v1-rest's body-as-type binding beside the type makers' inlining | low: two readings of a type with parameters, split by recursion | the recursive one read by the kernel as a family, the binding goes (after t6a3) |
 | analyze/types.wap:291, typed_form's universe-expected line overlaps form_typed's Key<…> type value | low: two lines make a type written as a value | keep the general one (after t6a3, types.wap is t6a3's until then) |
 | analyze/function_values.wap:104, an overloaded function is no value (`parts.map(text)`) | medium | small, typing picks the overload by the expected function type (approved 11-22: the map(text) line) |
 | analyze/calls.wap:5, typing names `#` and `!` | medium: core spells two types-module words | needs a hole asking "not this type" |
