@@ -78,10 +78,9 @@ shape_base(type: Term) as Term? := narrowed_type(base_of_optional(type) ?? type)
 # `$xs: list<int>`, `$f: (float) -> float`): its TYPE, or a function name's SIGNATURE, written as the hole writes it.
 # A node not typed yet fits nothing, so a typed rule fires only on settled types; a rest hole asks it of each item.
 # A generic's bare name takes it with any parts: `$m: map` any map<K, V>, `$xs: list` any list.
-fits_type(n: Node, wanted: Term) as bool := {
-	held = type_held(n)
-	held != ø and (held == wanted or is_word(wanted) and parts_of_type(word_of(wanted)!, held) != ø)
-}
+fits_type(n: Node, wanted: Term) as bool := held_fits(type_held(n), wanted)
+# a subtype fits where the type it narrows does: a nat where an int is wanted
+held_fits(held: Term?, wanted: Term) as bool := held != ø and (held == wanted or is_word(wanted) and parts_of_type(word_of(wanted)!, held) != ø or held_fits(narrowed_type(held), wanted))
 type_held(n: Node) as Term? := fact_type(fact_of(n, TYPE)) ?? fact_type(fact_of(fact_of(n, DEFINED_AT) ?? return ø, SIGNATURE))
 # a field's type, which every field writes
 field_type(field: Node) as Term := written_type(declared_type(field)) ?? refused(field, "a field has a type")
@@ -227,7 +226,9 @@ unboxed(n: Node) as Node := match n {
 as_wanted(n: Node, wanted: Term?, s: TypingState) as Node := {
 	if wanted == ø or jumps(n) { return n }
 	if key_type(wanted) != ø and empty_map_written(n) { return with_type_of(n, wanted) }
-	repacked(n, conversion(value_type(n), wanted, s) ?? return n, wanted, s)
+	way = conversion(value_type(n), wanted, s) ?? return n
+	# a narrowing is a call checking the value, which converted writes; the static ways are repacked
+	if way == Conversion.Narrowed then converted(n, wanted, s, n, "where it is given is") else repacked(n, way, wanted, s)
 }
 empty_map_written(n: Node) as bool := match n { List(items, Bracket.Curly, separator) => items is empty; _ => no }
 # a value of a kind where its bare kind's word is wanted: `list`, `function` (a function value or a written function
@@ -250,8 +251,12 @@ extends_class(given: Term, wanted: Term, records: Records) as bool := {
 	base = record_term(record_named(records, type_term(class_extended(record_named(records, given) ?? return no) ?? return no)) ?? return no)
 	base == wanted or extends_class(base, wanted, records)
 }
-# the part of a union wanted that a value given narrows to, a Node to the Error of an `int or Error`; ø for none
-narrowed_part(given: Term, wanted: Term, s: TypingState) as Term? := if is_union(wanted) then union_parts(wanted).find(part => conversion(given, part, s) == Conversion.Narrowed) else ø
+# the part of a type wanted that a value given narrows to, the value then held as the whole: a Node to the Error of an
+# `int or Error`, an int to the nat of a nat?; ø for none
+narrowed_part(given: Term, wanted: Term, s: TypingState) as Term? := {
+	parts = if is_union(wanted) then union_parts(wanted) else [base_of_optional(wanted) ?? return ø]
+	parts.find(part => conversion(given, part, s) == Conversion.Narrowed)
+}
 # any value where any is wanted, an int or a float where a number is, a part of a union, or a narrower union, where it is:
 # every value passing as the given type passes as the wanted one, a number's where a union holds int and float
 boxed_fit(given: Term, wanted: Term) as bool := wanted == ANY_TERM or (wanted == NUMBER_TERM or is_union(wanted)) and union_parts(given).flat_map(passing_types).all(part => part in passing_types(wanted))
