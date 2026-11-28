@@ -27,6 +27,7 @@ Owned elsewhere, not ranked here:
 | debt | weight | cost |
 |---|---|---|
 | analyze/calls.wap:287, overloads ranked by weights, not subsumption | medium: `text(1 to 3)` refused as two readings | built on branch subsumption-ranking, waits for self-build (4 more functions untyped) |
+| analyze/scope.wap:143, a type maker's call is inlined in a value's place only where its name means makers alone (`not` of a bool vs logic's `not` of a Prop) | medium: an overload beside a maker is never inlined | scope picks the overload by argument type, then the guard goes |
 | analyze/function_values.wap:104, an overloaded function is no value (`parts.map(text)`) | medium | small, typing picks the overload by the expected function type (approved 11-22: the map(text) line) |
 | analyze/calls.wap:5, typing names `#` and `!` | medium: core spells two types-module words | needs a hole asking "not this type" |
 | analyze/data.wap:53, a local named like a method hides it (`source` for `map`) | medium: a name lookup bends | small typing change, then one rename back |
