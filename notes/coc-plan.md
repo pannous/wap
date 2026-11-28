@@ -1422,7 +1422,7 @@ Estimates: core about +70 (the index sort +18, case results and found letters +3
 conversion check +20, Equal's binding +4), kernel 0, sugar 0, types 0 until the seed refresh.
 
 Tests that pin it, all red now: test_proposition_wanted "an enum of proofs proves its cases" and four_is_even;
-wap/test_proposition_wanted "Even(3) has no proof" and "two propositions defined together"; wap/test_theory "enums
+wap/test_proposition_refusals_wanted "Even(3) has no proof" and "two propositions defined together"; wap/test_theory "enums
 that name each other are one block" (proposition.md's Even and Odd). No gap: enum.md:95 shows Equal's declaration
 only, which every `refl` line already exercises once the types module states it.
 
@@ -1436,26 +1436,26 @@ page's own test file (test/test_<page>_wanted.wap, or test/wap/test_<page>_wante
 
 - **T6a3 indexed families.** proposition.md:74-80 (`Even`, `Even(4)` proved, `Even(3)` has no proof), :82-86 (Even
   with Odd), enum.md:94-95. Pinned: test_proposition_wanted "an enum of proofs proves its cases", `four_is_even`;
-  wap/test_proposition_wanted "Even(3) has no proof", "two propositions defined together" (all red). No gap.
+  wap/test_proposition_refusals_wanted "Even(3) has no proof", "two propositions defined together" (all red). No gap.
 - **T6a4 cases and induction.** proof.md:17-18, :42-45 (`double_even`, the theorem's own call), enum.md:100-114 (the
   recursor). Pinned: test_proof_wanted "a law's proof is a function giving a proof for each value", "a recursor
-  computes like the match it makes", "a function by its recursor"; wap/test_proof_wanted "a match that misses a case
+  computes like the match it makes", "a function by its recursor"; wap/test_proof_refusals_wanted "a match that misses a case
   proves nothing", "wap verify: a law with its proof is Proved" (all red). No gap.
 - **T6a5 False, Exists, effects.** proof.md:111-117 (a loop or a raise is no proof), proposition.md:24-28 (`False`,
   `exists`), :66 (an undecidable `if`), effects.md:81 (a proof refuses an impure function, naming the chain).
-  Pinned: wap/test_proof_wanted "a loop is no proof", "a raise is no proof"; wap/test_proposition_wanted "an if on a
+  Pinned: wap/test_proof_refusals_wanted "a loop is no proof", "a raise is no proof"; wap/test_proposition_refusals_wanted "an if on a
   proposition nobody can decide is refused" (red). The chain a refusal names is V2's line. No gap.
 - **T6a6 propositions as values, the logic in wap/types.** proposition.md:6-7, :16-24 (the table), :99-105 (`use
   classical`). Pinned: test_proposition_wanted "an equation is a proposition", "a false equation is a proposition
-  too", "True has its proof"; wap/test_proposition_wanted "a proof decides no data", "excluded middle comes with use
+  too", "True has its proof"; wap/test_proposition_refusals_wanted "a proof decides no data", "excluded middle comes with use
   classical" (red), its verdict in proof.md:77's words, `rests on`.
-- **T6a7 universes.** universe.md, all of it. Pinned: test_universe_wanted, 16 lines (red); wap/test_universe_wanted
+- **T6a7 universes.** universe.md, all of it. Pinned: test_universe_wanted, 16 lines (red); wap/test_universe_refusals_wanted
   "levels do not include each other", "a universe never holds itself" (red); test_universe_page "one definition
   serves a value" (green). Gap: universe.md:20-21 → `[Type(1), Type(2)] == [Sort(2), Sort(3)]` is yes.
 - **V1 one verdict per law.** proof.md:74-84 (the six verdicts, :84 the exit status), law.md:6-7 (a law never stops the
   program), law.md "Checking a law". Pinned: wap/test_law_runs, 5 lines (green: closed laws Proved or FAILED, Tested,
   the counterexample); test_theory_verify "a proof that uses an axiom is Proved and names what it rests on", with
-  `Axiom` (green); wap/test_proof_wanted "a law nobody proved is Tested", "a broken law shows its counterexample", "an
+  `Axiom` (green); wap/test_proof_refusals_wanted "a law nobody proved is Tested", "a broken law shows its counterexample", "an
   assume shows as Assumed", "an axiom is reported" (red); test_laws_page "a law with written binders leaves the
   program's value alone" (green); test_theory_layouts, a program's own `runs(…)` (red). Gaps:
   - proof.md:84: the exit status of `wap verify` on `law two: 2 + 2 == 5` → 1, and on `law both: 1 < 2` → 0.
@@ -1490,7 +1490,7 @@ page's own test file (test/test_<page>_wanted.wap, or test/wap/test_<page>_wante
   an unknown value (green), which must stay green. No wiki line beyond C2's; C4 is a shrink measured by its gate.
 - **Q1 quotients.** quotient.md, all of it. Pinned: test_quotient_wanted, 9 lines (red: the relation, `quotient.of`,
   `lift`, `lift_of` by `refl`, a set, function extensionality, i64's wrap, which is T8's);
-  wap/test_quotient_wanted "a function that tells joined values apart is refused" (red); test_quotient_page (green).
+  wap/test_quotient_refusals_wanted "a function that tells joined values apart is refused" (red); test_quotient_page (green).
   No gap.
 
 Net: core about +195 (T6a7 +45, V +50, C +50, Q1 +50), types +65, emit +20, kernel 0; the proof extension
