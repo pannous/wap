@@ -9,6 +9,8 @@ use "../../kernel/environment.wap"
 use "../../kernel/typing.wap"
 use "../../kernel/compute.wap"
 use "../../kernel/recursors.wap"
+use "../../kernel/equality.wap"
+use "../../kernel/logic.wap"
 use "../../core/analyze/holes.wap"
 use "../../core/analyze/unify.wap"
 use "goals.wap"
@@ -20,10 +22,17 @@ use "apart.wap"
 use "linear.wap"
 
 # the provers a case's premise is proved by
-CASE_PROVERS: list<(Goal) -> Term?> := [by_computing, by_cases_apart, by_fact, by_rewriting, by_introduction, by_linear_arithmetic]
+CASE_PROVERS: list<(Goal) -> Term?> := [by_computing, by_cases_apart, by_fact, by_rewriting, by_introduction, by_linear_arithmetic, by_branching]
 # how deep a case is taken apart again, along another parameter, before the search gives up on it: `x * y > 0`
 # from `x > 0 and y > 0` takes x apart and then y
 INDUCTION_DEPTH := 2
+# how many truths a goal is taken apart by, one inside the other, and how many definitions deep its truths are sought
+BRANCH_DEPTH := 4
+BRANCH_UNFOLDS := 4
+# the names of a truth a choice's motive binds and of the fact that it is a case
+CHOSEN_TRUTH := "t"
+CASE_FACT := "e"
+NEGATION_FACT := "n"
 
 by_induction(goal: Goal): Term? := {
 	for parameter in goal.parameters {
@@ -54,8 +63,82 @@ case_proved(goal: Goal, premise: Term): bool := {
 	el = goal.el
 	case = goal_of(el, filled(el, type_of(el.c, premise)), goal.named)
 	within = Goal(el, goal.parameters + case.parameters, case.statement, goal.named, goal.depth + 1)
-	proof = first_proof(within, if within.depth < INDUCTION_DEPTH then CASE_PROVERS + by_induction else CASE_PROVERS) ?? return no
+	proof = first_proof(within, case_provers(within)) ?? return no
 	unified(el, premise, closed_filled(el, proof, case.parameters, yes))
 }
+# the provers of a case's goal: induction again only above its depth
+case_provers(goal: Goal): list<(Goal) -> Term?> := if goal.depth < INDUCTION_DEPTH then CASE_PROVERS + by_induction else CASE_PROVERS
 # whether a term holds a free variable
 uses(t: Term, variable: Term): bool := abstracted(t, variable_id(variable)).loose > t.loose
+
+# Proof by a truth's cases (wiki/proof.md "Ways to prove"): a statement whose value chooses by a truth, an `if` in a
+# definition it unfolds to, is proved at each case by bool's cases, the truth's equation to the case a fact there, so
+# `0 <= abs(x)` is `0 <= x` where `x < 0` is no and `0 <= -x` where it is yes. A truth a fact already settles is not
+# taken apart again: the goal at the fact's case is carried back along the fact
+class Branch { choice: TruthChoice; around: (Term) -> Term }
+
+by_branching(goal: Goal): Term? := {
+	el = goal.el
+	statement = filled(el, goal.statement)
+	if goal.depth >= BRANCH_DEPTH or open(el, statement) { return ø }
+	branch = branch_in(el.c, statement, t => t, 0) ?? return ø
+	for fact in goal.parameters {
+		equation = equation_of(el.c, filled(el, type_of(el.c, fact)))
+		if equation is not ø and same(equation!.left, branch.choice.decided) and is_truth_case(el.c, equation!.right) { return settled(goal, branch, fact, equation!) }
+	}
+	truths = el.c.environment.literals!
+	truth = hypothesis(el.c, CHOSEN_TRUTH, truths.truth)
+	motive = closed_over(el.c, chosen(branch, truth), [truth], yes)
+	at_no = case_branch(goal, branch, truths.no_case, branch.choice.at_no) ?? return ø
+	at_yes = case_branch(goal, branch, truths.yes_case, branch.choice.at_yes) ?? return ø
+	apply_all(constant_of(el.c.environment, BOOL_CASES, []), [branch.choice.decided, motive, at_no, at_yes])
+}
+# whether a term is yes or no as written
+is_truth_case(c: Checker, t: Term): bool := is_constant(t, c.environment.literals!.yes_case) or is_constant(t, c.environment.literals!.no_case)
+# the statement with the choice made by a truth
+chosen(branch: Branch, truth: Term): Term := branch.around(apply(branch.choice.chooser, truth))
+# the first choice by a truth that a closed term makes: in the term itself, then in its arguments as written, then in
+# what its head's definition unfolds to; around gives the whole statement of a part, the definitions above unfolded
+branch_in(c: Checker, t: Term, around: (Term) -> Term, unfolds: int): Branch? := {
+	if t.loose > 0 { return ø }
+	choice = truth_choice(c, t)
+	if choice is not ø { return Branch(choice!, around) }
+	given = arguments(t)
+	for at in 1 .. #given + 1 {
+		found = branch_in(c, given#at, part => around(apply_all(head(t), given.take(at - 1) + [part] + given.drop(at))), unfolds)
+		if found is not ø { return found }
+	}
+	if unfolds >= BRANCH_UNFOLDS { return ø }
+	branch_in(c, computed_folded(c, unfolded(c, computed_folded(c, t)) ?? return ø), around, unfolds + 1)
+}
+# a case's proof, a function of the fact that the truth is the case; at no the fact that its negation is yes is given
+# too, as the comparisons read a truth (`not (x < 0)`, so `0 <= x`)
+case_branch(goal: Goal, branch: Branch, case: Term, part: Term): Term? := {
+	el = goal.el
+	e = el.c.environment
+	decided = branch.choice.decided
+	fact = scoped(el, CASE_FACT, truths_equal(e, decided, case))
+	if is_constant(case, e.literals!.yes_case) { return closed_filled(el, case_proof(goal, [fact], branch.around(part)) ?? return ø, [fact], yes) }
+	negated = (truth: Term) => truth_stated(e, apply(constant_of(e, NEGATED, []), truth))
+	negation = scoped(el, NEGATION_FACT, negated(decided))
+	proof = case_proof(goal, [fact, negation], branch.around(part)) ?? return ø
+	from_fact = turned_along(el.c, equation_of(el.c, type_of(el.c, fact))!, fact, reflexive(e, TYPE_LEVEL, e.literals!.truth, e.literals!.yes_case), negated)
+	closed_filled(el, apply(closed_filled(el, proof, [negation], yes), from_fact), [fact], yes)
+}
+# a case's statement proved with its facts, one truth deeper
+case_proof(goal: Goal, facts: list<Term>, statement: Term): Term? := {
+	within = Goal(goal.el, goal.parameters + facts, statement, goal.named, goal.depth + 1)
+	first_proof(within, case_provers(within))
+}
+# a proof of `motive(a)` from one of `motive(b)`, carried back along a proof of the equation `a == b`
+turned_along(c: Checker, equation: Equation, proof: Term, start: Term, motive: (Term) -> Term): Term := {
+	turned = flipped(c, Identity(equation.type, equation.left, equation.right, proof))
+	carried(c, Equation(equation.equality, equation.levels, equation.type, equation.right, equation.left), turned.proof, start, motive)
+}
+# the goal at the case a fact settles the truth to, proved and carried back along the fact
+settled(goal: Goal, branch: Branch, fact: Term, equation: Equation): Term? := {
+	el = goal.el
+	at_yes = is_constant(equation.right, el.c.environment.literals!.yes_case)
+	proof = case_proof(goal, [], branch.around(if at_yes then branch.choice.at_yes else branch.choice.at_no)) ?? return ø
+	turned_along(el.c, equation, fact, proof, truth => chosen(branch, truth))
+}
