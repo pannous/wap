@@ -66,7 +66,7 @@ message to wap-lead (the example, what lib/ could not do), and the worker goes o
 - debug.md (25 lines): wap-wiki, debugging notes, asked to hide
 - declaration.md (18 lines): wap-wiki
 - discouraged.md (0 lines):
-- do.md (9 lines): wap-wiki
+- do.md (9 lines): wap-wiki, test/wap/test_do_page.wap green, test/wap/test_do_wanted.wap the `do` keyword and the colon block (red)
 - each.md (2 lines): wap-wiki, asked
 - effects.md (110 lines): wap-wiki
 - elvis.md (5 lines): wap-wiki
