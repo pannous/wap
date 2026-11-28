@@ -38,14 +38,14 @@ TYPES_DEPTH = -2
 # two modules defining one name are refused, used or not
 bound_program(program: Block, types: list<Signature>, modules: list<Module>, standard: map<text, list<text>>) as Block := {
 	known = identified_program(program, types, modules, standard)
-	finished(known, computed(known.statements).map(statement => bound(statement, known.scope, PROGRAM_DEPTH)))
+	finished(known, valued(known.statements).map(statement => bound(statement, known.scope, PROGRAM_DEPTH)))
 }
 # a type's name, `nat: Type := int where it >= 0`: no value to compute, each use of it the type it names (type_bound)
 is_type_name(statement: Node) as bool := match statement { Define(name, parameters, body) => items_of(parameters) is empty and defines_type(statement); _ => no }
 # a definition giving a type, a name or one with parameters, `vector(T, n: nat): Type := list<T> where #it == n`
 defines_type(statement: Node) as bool := match statement { Define(name, parameters, body) => gives_type(name) and not is_axiom(statement); _ => no }
 # the statements with a value to compute: a type's name has none, its uses are the type
-computed(statements: list<Node>) as list<Node> := statements.filter(statement => not is_type_name(statement))
+valued(statements: list<Node>) as list<Node> := statements.filter(statement => not is_type_name(statement))
 gives_type(name: Node) as bool := match name { Key(head, Op.Colon, result) => universe_written(result) != ø; _ => no }
 # the words around a program: the modules it uses, then the types module's, outermost, and the standard library's
 # beyond them
@@ -67,9 +67,9 @@ form_bound(n: Node, scope: Scope, depth: int) as Node := match n {
 	# a type's name as a value is the type it names, at the place it is written
 	Symbol(name) => moved_to(named_type(named_in(scope, name), name, scope) ?? return resolved(n, scope, depth), n)
 	Block(statements) => refitted(Block(all_bound(statements, block_scope(n, statements, scope, depth), depth)), n)
-	# a type's definition with parameters, `vector(T, n: nat): Type := list<T> where #it == n`: a body written as a type is
-	# bound as one, any other computes the type
-	Define(name, parameters, body) => with_captures(refitted(Define(defined_bound(name, parameters, scope, depth), parameters_bound(parameters, scope, depth), if defines_type(n) and is_type_written(body) then type_bound(body, body_scope(parameters, scope, depth), depth + 1) else body_bound(parameters, body, scope, depth)), n), scope, depth)
+	# a definition giving a type, `vector(T, n: nat): Type := list<T> where #it == n`: a body standing as a type is bound as
+	# one, a body computing the type, `same(A: Sort(u), B: Sort(u)): Sort(u) := A`, as code
+	Define(name, parameters, body) => with_captures(refitted(Define(defined_bound(name, parameters, scope, depth), parameters_bound(parameters, scope, depth), if defines_type(n) and stands_as_type(body, scope) then type_bound(body, body_scope(parameters, scope, depth), depth + 1) else body_bound(parameters, body, scope, depth)), n), scope, depth)
 	Fn(parameters, body) => with_captures(refitted(Fn(parameters_bound(parameters, scope, depth), body_bound(parameters, body, scope, depth)), n), scope, depth)
 	Set(place, value) => refitted(Set(bound(place, if declares_global(n) then program_scope(scope) else scope, depth), bound(value, declaring(scope, declared_name(place)), depth)), n)
 	# a function type where a value stands, `(a, b) -> a + b`, is no value: types are written after a colon
@@ -148,6 +148,8 @@ type_named_bound(type: Node, scope: Scope) as Node := match type {
 # family, `Equal(…)`; a call of any other function in scope is code, a statement or a value a type names, `a + 0 == a`,
 # `P(f)`, bound as code is
 is_code_call(type: Node, scope: Scope) as bool := match type { Call(called, arguments) => not is_type_written(type) and text(called) != ARRAY_TIMES and names_function_in(called, scope) and not makes_type(called, scope); _ => no }
+# a type in its place, written in type notation or a call that is no code (is_code_call): `quotient(list<T>, same)`
+stands_as_type(n: Node, scope: Scope) as bool := is_type_written(n) or (n is Call and not is_code_call(n, scope))
 # whether a head makes types, a definition it means a record, a family or a function giving a universe
 makes_type(called: Node, scope: Scope) as bool := definitions_meant(text(called), scope).any(definition => definition.types)
 # the type the innermost of these definitions names, as written by its name; ø where it names none
