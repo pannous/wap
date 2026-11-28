@@ -42,11 +42,10 @@ bound_program(program: Block, types: list<Signature>, modules: list<Module>, sta
 }
 # a type's name, `nat: Type := int where it >= 0`: no value to compute, each use of it the type it names (type_bound)
 is_type_name(statement: Node) as bool := match statement { Define(name, parameters, body) => items_of(parameters) is empty and defines_type(statement); _ => no }
-# a definition giving a type, a name or one with parameters, `vector(T, n: nat): Type := list<T> where #it == n`: nothing
-# to compute, its uses are the type
+# a definition giving a type, a name or one with parameters, `vector(T, n: nat): Type := list<T> where #it == n`
 defines_type(statement: Node) as bool := match statement { Define(name, parameters, body) => gives_type(name) and not is_axiom(statement); _ => no }
-# the statements with a value to compute: a type's definition has none, its uses are the type
-computed(statements: list<Node>) as list<Node> := statements.filter(statement => not defines_type(statement))
+# the statements with a value to compute: a type's name has none, its uses are the type
+computed(statements: list<Node>) as list<Node> := statements.filter(statement => not is_type_name(statement))
 gives_type(name: Node) as bool := match name { Key(head, Op.Colon, result) => universe_written(result) != ø; _ => no }
 # the words around a program: the modules it uses, then the types module's, outermost, and the standard library's
 # beyond them
@@ -68,7 +67,9 @@ form_bound(n: Node, scope: Scope, depth: int) as Node := match n {
 	# a type's name as a value is the type it names, at the place it is written
 	Symbol(name) => moved_to(named_type(named_in(scope, name), name, scope) ?? return resolved(n, scope, depth), n)
 	Block(statements) => refitted(Block(all_bound(statements, block_scope(n, statements, scope, depth), depth)), n)
-	Define(name, parameters, body) => with_captures(refitted(Define(defined_bound(name, parameters, scope, depth), parameters_bound(parameters, scope, depth), body_bound(parameters, body, scope, depth)), n), scope, depth)
+	# a type's definition with parameters, `vector(T, n: nat): Type := list<T> where #it == n`: a body written as a type is
+	# bound as one, any other computes the type
+	Define(name, parameters, body) => with_captures(refitted(Define(defined_bound(name, parameters, scope, depth), parameters_bound(parameters, scope, depth), if defines_type(n) and is_type_written(body) then type_bound(body, body_scope(parameters, scope, depth), depth + 1) else body_bound(parameters, body, scope, depth)), n), scope, depth)
 	Fn(parameters, body) => with_captures(refitted(Fn(parameters_bound(parameters, scope, depth), body_bound(parameters, body, scope, depth)), n), scope, depth)
 	Set(place, value) => refitted(Set(bound(place, if declares_global(n) then program_scope(scope) else scope, depth), bound(value, declaring(scope, declared_name(place)), depth)), n)
 	# a function type where a value stands, `(a, b) -> a + b`, is no value: types are written after a colon
@@ -263,7 +264,8 @@ default_bound(parameter: Node, scope: Scope, depth: int) as Node := {
 	given = fact_of(parameter, DEFAULT)
 	if given == ø then parameter else with_fact(parameter, DEFAULT, bound(given, scope, depth))
 }
-body_bound(parameters: List, body: Node, scope: Scope, depth: int) as Node := bound(body, within(scope, parameter_definitions(parameters, depth + 1) + receiver_fields(parameters, scope, depth + 1)), depth + 1)
+body_bound(parameters: List, body: Node, scope: Scope, depth: int) as Node := bound(body, body_scope(parameters, scope, depth), depth + 1)
+body_scope(parameters: List, scope: Scope, depth: int) as Scope := within(scope, parameter_definitions(parameters, depth + 1) + receiver_fields(parameters, scope, depth + 1))
 # A Try's handler, run in place: its parameter, the caught Error, one more of the function around it, which its body
 # reads and returns from as its own
 handler_bound(handler: Fn, scope: Scope, depth: int) as Node := match handler { Fn(parameters, body) => {
