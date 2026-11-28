@@ -1357,9 +1357,9 @@ the same word).
 What the batch (typed-by-result bf172282) already holds:
 - core enters a statement-typed parameter as its truth under the parameters before it (calls.wap statement_held,
   terms.wap parameters_entered), so a law's own function type is already `Π a, Π b, Π h: (a <= b) == yes, …`;
-- law_statement puts each subtype binder's condition as a premise (`n_holds`, verify/laws.wap condition_held);
+- law_statement puts each subtype binder's condition as a premise (`n_holds`, proof/verify/laws.wap condition_held);
 - the run skips a trial where a hypothesis is no (law_runs.wap, test_law_runs:34, :36 green);
-- proved and assumed laws are the provers' facts (prove/goals.wap laws_of, proved_laws);
+- proved and assumed laws are the provers' facts (proof/prove/goals.wap laws_of, proved_laws);
 - green: test_theory_verify:47 (an int hypothesis), :61 kept_bound (a nat hypothesis is its own proof).
 
 The plan, one mechanism twice: a hypothesis is a parameter of statement type, and nothing else is.

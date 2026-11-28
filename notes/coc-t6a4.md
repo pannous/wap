@@ -34,7 +34,7 @@ computing to `double(natural(c)) + 2`, which is what both proofs below need.
 
 ## The hypothesis a subtype binder brings, in a written proof
 
-verify/laws.wap already states a law without a proof under its binders' conditions. `hypothesized` (laws.wap:153)
+proof/verify/laws.wap already states a law without a proof under its binders' conditions. `hypothesized` (laws.wap:153)
 puts `Π n_holds: (n >= 0) == yes` after a binder of a subtype. A law with a written proof is a function, and its kernel
 type erases nat to int (core/analyze/terms.wap:157 `kernel_type`), so today it takes no hypothesis. T6a4 adds:
 
