@@ -34,6 +34,7 @@ use "../errors.wap"
 use "../stage.wap"
 use "../bindings.wap"
 use "../type_notation.wap"
+use "../../kernel/environment.wap"
 use "../../kernel/forms.wap"
 use "../../kernel/surface.wap"
 use "../../kernel/primitives.wap"
@@ -353,23 +354,25 @@ block_typed(n: Node, written: list, s: TypingState, f: TypeFrame, expected: Term
 	if typed is empty then block else typed_like(block, typed.last)
 }
 # each definition whose parameters all have their types typed, even when nothing calls it, unless TYPED_WHEN_CALLED; a
-# proof at its letters too, so its claim to do nothing but compute is checked (other code at letters is typed where it
-# is called); one wap refuses ends alone. The catch is empty because function_typed has already kept its refusal for the
+# proof at its letters too, so its claim to do nothing but compute is checked, and an axiom as it is written, its level
+# letters its level parameters (other code at letters is typed where it is called); one wap refuses ends alone. The catch is empty because function_typed has already kept its refusal for the
 # end: only what function_typed raises may reach it, never a raise that skips that record
 typed_alone(statements: list, s: TypingState) := for statement in statements {
 	if statement is Define and fact_of(statement, TYPED_WHEN_CALLED) == ø {
 		held = held_function(statement, s)
-		types = if all_typed(held, s.records) then held.parameters else if annotation(statement, PROOF_ANNOTATION) != ø then letters_fixed(held) else ø
+		types = if all_typed(held, s.records) or is_axiom(statement) then held.parameters else if annotation(statement, PROOF_ANNOTATION) != ø then letters_fixed(held, s) else ø
 		if types != ø { try function_typed(held, types!, s, statement) catch e { } }
 	}
 }
 # A definition's parameter types for every letter at once: each level letter at Type, each type letter a type of its
 # own that nothing else is, so what holds of it holds for each (a proof's binders, wiki/proof.md); ø where a parameter
 # has no type
-letters_fixed(definition: Signature) as list<Term?>? := {
+letters_fixed(definition: Signature, s: TypingState) as list<Term?>? := {
 	if definition.parameters.any(type => type == ø) { return ø }
 	levels = level_names(definition)
-	fixed = levels_bound(levels, levels.map(name => level_above(Zero, 1))) + letters_written(definition).map(letter => Binding(letter, word_keyed(letter, "${definition.key} ${letter}")))
+	# a letter a parameter binds, `T` of `pick(T: Sort(u), x: T)`, is that parameter, no letter to fix
+	named = parameters_in(definition, s).map(parameter => text(declared_name(parameter)))
+	fixed = levels_bound(levels, levels.map(name => level_above(Zero, 1))) + letters_written(definition).filter(letter => not named.contains(letter)).map(letter => Binding(letter, word_keyed(letter, "${definition.key} ${letter}")))
 	definition.parameters.map(type => if type == ø then ø else type_substituted(type!, fixed))
 }
 # a definition as the typing stage holds it
@@ -410,7 +413,7 @@ function_added(definition: Define, s: TypingState) as Signature := {
 # every unknown settled: instances one settling made alike are one (letters.wap distinct_instances)
 instances_placed(n: Node, s: TypingState) as Node := match n {
 	Block(statements) => refitted(Block(statements.flat_map(statement => if statement is Define then functions_typed_from([statement], s).map(define => instances_placed(define, s)) else [instances_placed(statement, s)])), n)
-	_ => refitted(with_parts(n, part => instances_placed(part, s)), n)
+	_ => rebuilt(n, part => instances_placed(part, s))
 }
 # the Defines each of these definitions became, each definition's in the order typed
 functions_typed_from(definitions: list, s: TypingState) as list := definitions.flat_map(definition => instances_of(function_key(definition), s).map(typed => typed.define))
@@ -532,11 +535,11 @@ expected_case(n: Node, expected: Term?, s: TypingState) as Node? := {
 }
 # a name's value: a parameter, local or global, of the type given to it
 name_typed(n: Node, s: TypingState, f: TypeFrame, expected: Term?) as Node := {
-	# a case name of two enums is the expected enum's, `True` where a Node is wanted Node.True (decision enum-case-unambiguous)
-	if is_bound(n, DefinitionKind.Case) {
-		case = expected_case(n, expected, s) ?? n
-		return case_call_typed(case, case, [], s, f, expected)
-	}
+	# a case name of two enums is the expected enum's, `True` where a Node is wanted Node.True (decision enum-case-unambiguous);
+	# a universe's word is the universe where no enum wants its case, `bad: Type := Type`; any other case stays its
+	# enum's with no type expected, as `kind == LexemeKind.Key` in the compiler's own source needs
+	case = expected_case(n, expected, s)
+	if is_bound(n, DefinitionKind.Case) and (case != ø or universe_written(n) == ø) { return case_call_typed(case ?? n, case ?? n, [], s, f, expected) }
 	if is_bound(n, DefinitionKind.Field) { return typed_form(receiver_field(n), s, f, ø) }
 	if names_type_value(n, expected, s) { return type_value(type_term(n), n) }
 	if names_function(n) {
@@ -617,7 +620,7 @@ type_keyed(key: text, bindings: list<Binding>) as Term? := {
 }
 # the type a condition around finds a variable of, ø where none finds it
 found_type(key: text, present: list<Finding>) as Term? := type_keyed(key, present.map(finding => Binding(finding.key, finding.type)))
-defined_at(name: Node) as Node := fact_of(name, DEFINED_AT) ?? refused(name, "this name reached the typing stage unbound")
+defined_at(name: Node) as Node := fact_of(name, DEFINED_AT) ?? rule_refused(name, UNKNOWN_NAME, "this name reached the typing stage unbound")
 # whether a name is the one that defines its variable, its first value rather than a change
 is_definer(name: Node) as bool := place_key(name) == place_key(defined_at(name))
 
