@@ -53,14 +53,24 @@ by_linear_arithmetic(goal: Goal): Term? := {
 	if open(el, wanted) { return ø }
 	s = sums_of(el.c) ?? return ø
 	bounds = goal.parameters.flat_map(parameter => bounds_of(s, filled(el, type_of(el.c, parameter)), parameter))
-	laws = goal.named + known_laws(el.c.environment)
-	if laws is empty { return proved(s, bounds, wanted) }
 	atoms = (compared_sides(s, wanted) + bounds.flat_map(bound_sides)).flat_map(side => atoms_of(s, side)).fold(NO_TERMS, with_new)
+	laws = (goal.named + laws_meeting(goal, s, atoms)).unique()
+	if laws is empty { return proved(s, bounds, wanted) }
 	proved(s, bounds + laws.flat_map(law => atoms.flat_map(atom => law_instance(goal, s, law, atom))), wanted)
 }
-# the kernel's laws every goal is bounded by, at its atoms, as omega knows division: the truncated identity
-# a == truncated_quotient(a, c)·c + truncated_remainder(a, c) and the truncated remainder's bounds by c's sign
-known_laws(e: Environment): list<Declaration> := ([DIVISION_IDENTITY] + TRUNCATED_BOUNDS).filter(name => declaration(e, name) is not ø).map(name => declaration(e, name)!)
+# the laws in scope a goal's atoms may trigger, unnamed: the checked theorems and stated axioms (goals.wap proved_laws), each
+# kept where the head constant of its trigger heads one of the atoms; a law whose trigger is a bare hole is for `by` alone
+laws_meeting(goal: Goal, s: Sums, atoms: list<Term>): list<Declaration> := {
+	heads = atoms.map(atom => constant_id(head(atom)))
+	proved_laws(goal.el.c).filter(law => heads.contains(trigger_head(goal, s, law)))
+}
+# the head constant's id of a law's trigger, 0 where it has none
+trigger_head(goal: Goal, s: Sums, law: Declaration): int := attempt(goal.el, () => constant_id(head(law_trigger(goal.el, s, instance_of(goal.el, law)) ?? return ø))) ?? 0
+# the first atom of an instance's conclusion that holds every value it takes
+law_trigger(el: Elaboration, s: Sums, instance: LawInstance): Term? := {
+	values = instance.holes.filter(hole => not is_proposition(el.c, filled(el, type_of(el.c, hole))))
+	compared_sides(s, filled(el, instance.conclusion)).flat_map(side => atoms_of(s, side)).find(part => not is_hole_applied(el, part) and values.all(hole => occurrences(part, hole_id(hole)) > 0))
+}
 # the int sides a statement compares: an equation of ints, or a truth made yes comparing two; none for another
 compared_sides(s: Sums, statement: Term): list<Term> := {
 	equation = equation_of(s.c, statement) ?? return []
@@ -78,9 +88,7 @@ law_instance(goal: Goal, s: Sums, law: Declaration, atom: Term): list<Bound> := 
 	el = goal.el
 	found = attempt(el, () => {
 		instance = instance_of(el, law)
-		values = instance.holes.filter(hole => not is_proposition(el.c, filled(el, type_of(el.c, hole))))
-		atoms = compared_sides(s, filled(el, instance.conclusion)).flat_map(side => atoms_of(s, side))
-		trigger = atoms.find(part => not is_hole_applied(el, part) and values.all(hole => occurrences(part, hole_id(hole)) > 0)) ?? return ø
+		trigger = law_trigger(el, s, instance) ?? return ø
 		if not (matched(el, trigger, atom) and instance.holes.all(hole => not open(el, filled(el, hole)) or premise_answered(goal, hole))) { return ø }
 		proof = filled(el, instance.proof)
 		if open(el, proof) then ø else LawInstance(proof, [], filled(el, instance.conclusion))
