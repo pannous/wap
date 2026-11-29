@@ -13,6 +13,11 @@ use "environment.wap"
 UNNAMED := "x"
 # the equality of two values of a type, `Equal(T, l, r)`, shown in wap's spelling `l == r` (kernel/equality.wap)
 EQUAL := "Equal"
+# the subtype of the values of a type meeting a condition, `Subset(T, p)`, shown in wap's spelling `T where p's body`,
+# its variable named `it`; `where` is its other name
+WHERE := "where"
+SUBTYPE_NAMES := ["Subset", WHERE]
+SUBTYPE_VARIABLE := "it"
 
 # a closed term shown, and shown as the checker's environment declares its constants
 shown(t: Term, e: Environment? = ø): text := shown_in(t, [], no_free_names(), e)
@@ -25,7 +30,7 @@ shown_in(t: Term, names: list<text>, free: map<int, text>, e: Environment?): tex
 	Free(id) => free.get(id) ?? "_${id}"
 	Sort(level) => sort_shown(level)
 	Constant(name, levels, _) => int_shown(t) ?? if levels is empty then name else "${name}[${levels.map(level => level_shown(level)).join(", ")}]"
-	Apply(function, argument) => int_shown(t) ?? equal_shown(t, names, free, e) ?? if type_former(e, t) then "${constant_name(head(t))}<${listed(arguments(t), names, free, e)}>" else "${operand_shown(head(t), names, free, e)}(${listed(arguments(t), names, free, e)})"
+	Apply(function, argument) => int_shown(t) ?? equal_shown(t, names, free, e) ?? subtype_shown(t, names, free, e) ?? if type_former(e, t) then "${constant_name(head(t))}<${listed(arguments(t), names, free, e)}>" else "${operand_shown(head(t), names, free, e)}(${listed(arguments(t), names, free, e)})"
 	Lambda(binder, domain, body) => { name = fresh(binder, names + values(free)); "(${name}: ${shown_in(domain, names, free, e)}) => ${shown_in(body, names + [name], free, e)}" }
 	Pi(binder, domain, body) => if mentions(body, 0) then { name = fresh(binder, names + values(free)); "(${name}: ${shown_in(domain, names, free, e)}) -> ${shown_in(body, names + [name], free, e)}" } else "${operand_shown(domain, names, free, e)} -> ${shown_in(body, names + [UNNAMED], free, e)}"
 	LetIn(binder, type, value, body) => { name = fresh(binder, names + values(free)); "{ ${name}: ${shown_in(type, names, free, e)} = ${shown_in(value, names, free, e)}; ${shown_in(body, names + [name], free, e)} }" }
@@ -54,6 +59,18 @@ equal_shown(t: Term, names: list<text>, free: map<int, text>, e: Environment?): 
 	if #sides != 3 or not (match head(t).shape { Constant(name, levels, _) => name == EQUAL; _ => no }) { return ø }
 	"${equal_side(sides#2, names, free, e)} == ${equal_side(sides#3, names, free, e)}"
 }
+# `Subset(T, (n: T) => body)` as wap writes it, `T where body` with n written `it`; ø for another term
+subtype_shown(t: Term, names: list<text>, free: map<int, text>, e: Environment?): text? := {
+	parts = arguments(t)
+	if #parts != 2 or not (match head(t).shape { Constant(name, levels, _) => name in SUBTYPE_NAMES; _ => no }) { return ø }
+	match parts#2.shape {
+		Lambda(binder, domain, body) => {
+			name = fresh(SUBTYPE_VARIABLE, names + values(free))
+			"${operand_shown(parts#1, names, free, e)} ${WHERE} ${shown_in(body, names + [name], free, e)}"
+		}
+		_ => ø
+	}
+}
 # a side of an equality, bracketed where it is one itself, so `(a == b) == c` reads back as written
 equal_side(t: Term, names: list<text>, free: map<int, text>, e: Environment?): text := if equal_shown(t, names, free, e) != ø then "(${shown_in(t, names, free, e)})" else shown_in(t, names, free, e)
 # an int's case over a count literal, a Numeral or a Large, shown as the whole number it is (counting.wap):
@@ -73,7 +90,7 @@ int_shown(t: Term): text? := match t.shape {
 operand_shown(t: Term, names: list<text>, free: map<int, text>, e: Environment?): text := match t.shape {
 	Pi(binder, domain, body) => "(${shown_in(t, names, free, e)})"
 	Lambda(binder, domain, body) => "(${shown_in(t, names, free, e)})"
-	_ => shown_in(t, names, free, e)
+	_ => if subtype_shown(t, names, free, e) != ø then "(${shown_in(t, names, free, e)})" else shown_in(t, names, free, e)
 }
 # a binder's name, numbered when a binder around it has it already
 fresh(binder: text, names: list<text>): text := {
