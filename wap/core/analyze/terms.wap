@@ -33,6 +33,9 @@ use "../../kernel/levels.wap"
 ROW_MARK = "prim"
 # the binder of an arm's premise in a proof by a bool's cases, that the bool is the arm's case
 CASE_PREMISE = "·case"
+# the rules a domain's block is asked for by, which its refusal names: a course of values, a match
+COURSE_RULE = "course"
+MATCH_RULE = "match"
 
 # the typed functions entered, callees before their callers: each by its key, once
 instances_entered(functions: list<TypedFunction>, s: TypingState) as map<text, TypedFunction> := {
@@ -136,7 +139,7 @@ kernel_result(typed: TypedFunction, by_key: map<text, TypedFunction>, s: TypingS
 	if is_statement_written(typed.written) { return statement_held(typed.written, typed, parameters_reading(typed, by_key, s), s) }
 	if typed.written == ø or not is_family_call(typed.written!) { return kernel_settled(typed.result ?? return ø, s, parameters_checker(typed, s)) }
 	call = call_written(typed.written!) ?? return ø
-	kernel_headed(family_read(call!, (item, at) => if takes_value(call!#1, at) then term_of(typed_form(item, s, reading_frame(typed), ø), parameters_reading(typed, by_key, s)) ?? refused(item, "a type may depend only on values the program computes without acting") else kernel_type(type_term(item))!), typed.checker!)
+	kernel_headed(family_read(call!, (item, at) => if takes_value(call!#1, at) then term_of(typed_form(item, s, reading_frame(typed), ø), parameters_reading(typed, by_key, s)) ?? refused(item, "a type may depend only on values the program computes without acting") else kernel_type(type_term(item))!), typed.checker ?? refused(call!#1, "${call!#1}(…) is read before the parameters of ${typed.function.name} are"))
 }
 # A type as the kernel reads it, on the checker its terms are read on: every kernel family applied in it, under its
 # binders and in its arguments too, is headed at the levels its arguments give (family_head); a term holding no level
@@ -266,9 +269,8 @@ computes_unknown(function: Term) as bool := {
 	d = declaration_of(TYPES.environment, function)
 	d.kind is Axiom and not is_proposition(environment_checker(), d.type)
 }
-# GUESS (item 1, notes/coc-t6a4.md): an arm of a match on a bare parameter, directly in the function's result, is expected the result
-# with the parameter taken for the arm's case applied to its fields (entered on the function's checker); any other arm keeps `expected`.
-# case_typed still joins the arms' types by parts_type, which must compare each arm with its own expected instead
+# an arm of a match on a bare parameter, directly in the function's result, is expected the result with the parameter
+# taken for the arm's case applied to its fields (entered on the function's checker); any other arm keeps `expected`
 arm_expected(pattern: Node, subject: Node, f: TypeFrame, expected: Term?, s: TypingState) as Term? := {
 	typed = f.typed_function ?? return expected
 	# only a family result names the parameters; a subtype result keeps its parent
@@ -349,7 +351,7 @@ match_term(n: Node, subject: Node, arms: list, x: Entering) as Term? := {
 	if arms.any(arm => kernel_value(arm_result(arm)) != type) { return ø }
 	if domain == INT_TERM { return literals_term(subject, arms, type, x) }
 	if TYPES.enums.get(word_id(domain)) != ENUM_DEFINED { return ø }
-	block = block_of(TYPES.environment, domain, "match").block
+	block = block_of(TYPES.environment, domain, MATCH_RULE).block
 	if #block.types != 1 { return ø }
 	motive = lambda("_", domain, type)
 	minors = block.types#1.cases.map(case => arm_minor(named_id(TYPES.environment, case.name)!, arms, domain, motive, value => ø, x))
@@ -464,6 +466,8 @@ conditions_typed(s: TypingState) as list<Condition> := {
 conditions_entered(conditions: list<Condition>, by_key: map<text, TypedFunction>, s: TypingState) := for condition in conditions { condition_entered(condition, by_key, s) }
 condition_entered(condition: Condition, by_key: map<text, TypedFunction>, s: TypingState) := match condition.typed.define {
 	Define(name, parameters, body) => {
+		# entered once: a closure typed again after it, as the census types each file's, finds it held
+		if declaration(TYPES.environment, condition_name(TYPES.environment, condition.type)!) != ø { return }
 		keys = items_of(parameters).filter(parameter => text(declared_name(parameter)) != CLOSURE_NAME).map(parameter => place_key(declared_name(parameter)))
 		reading = fresh_reading(environment_checker(), by_key, s)
 		parent = narrowed_type(condition.type)!
