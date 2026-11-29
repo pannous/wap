@@ -13,3 +13,7 @@ port that needs a rearchitecture names it and goes to wap-interviewer. wap-super
 
 Never wait on the integrator (user 2026-11-25): a step that depends on a landing starts on the merged tree as soon as the
 integrator says it compiles; build stacked branches meanwhile. A red found later on main is fixed forward by you.
+
+Before a handoff, compile each changed .wap file with the seed's wap0 (any data/wap-tests/wap1-*/wap0.wasm of the
+current seed): `wap <wap0.wasm> <file.wap> <out.wasm>` takes seconds and finds most of what would turn test_hello red,
+without a compiler build; it types only the functions that file reaches, so test_hello still decides.
