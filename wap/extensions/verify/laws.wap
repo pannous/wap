@@ -12,6 +12,7 @@ use "../../core/parse/cascade.wap"
 use "../../core/parse/operator_table.wap"
 use "../../core/analyze/declarations.wap"
 use "../../core/errors.wap"
+use "../../core/format.wap"
 use "../../core/language.wap"
 use "../../core/type_notation.wap"
 use "../../kernel/terms.wap"
@@ -40,13 +41,19 @@ AXIOMS_OF_WORD := "axioms_of"
 # the refusal of a proof of no form verify reads
 PROOF_REFUSED := "proof"
 
+# a law as it is written, `item_in(xs: list<T>, i: int) := xs#i in xs`, the function of its binders that gives its
+# statement (law_statements.wap) under the name law_statements.wap gives it; none for a law with hypotheses or a proof, or none of binders
+written_law(language: Language, code: Node, function: text, given: list<Premise>): text := {
+	definition = top_level_statements(code).find(statement => statement is Define and text(defined_name(statement)) == function)
+	if definition == ø or given is not empty or proof_of(definition!) != ø then "" else formatted(language, definition!)
+}
 # a law analyze typed: its name, its function's key and id in the environment, the first function its body calls
 # that the kernel only assumes, all found while analyze's names are in scope, and the ids of its hypotheses' functions
-class TypedLaw { name: text; key: text; id: int?; assumed: text?; given: list<Premise> = []; proof: Node? = ø; binders: list<text> = []; refused: text? = ø; unproved: text? = ø }
+class TypedLaw { name: text; key: text; id: int?; assumed: text?; given: list<Premise> = []; proof: Node? = ø; binders: list<text> = []; refused: text? = ø; unproved: text? = ø; written: text = "" }
 # a law's hypothesis: its binder's name and the id of its function
 class Premise { binder: text; id: int }
 # a program through the compile's front, its laws split off: what both doors read (verify.wap, check.wap)
-class ProgramTyped { split: Split; typed: Node; refusals: map<text, text> }
+class ProgramTyped { split: Split; typed: Node; refusals: map<text, text>; language: Language }
 program_typed(wap_folder: text, program: text): ProgramTyped := {
 	front = base_language()
 	RULE_WORDS.said = yes
@@ -62,7 +69,7 @@ program_typed(wap_folder: text, program: text): ProgramTyped := {
 	refusals = TYPES.refused!
 	TYPES.refused = ø
 	TYPES.prove = ø
-	ProgramTyped(split, typed, refusals)
+	ProgramTyped(split, typed, refusals, front)
 }
 # the laws of a program, in the order they are stated: each law's function, each proof's @proof function, each
 # axiom; the compiler's answers to the questions the program asks at its top, and the names it asks the axioms of
@@ -97,7 +104,7 @@ laws_typed(wap_folder: text, program: text): LawsTyped := {
 		premised = premises(given, id)
 		why = parts.map(part => if keys.has(part) then refusals.get(keys[part]) else "typing left ${part} out").find(reason => reason != ø) ?? (if premised == ø then "its hypothesis ${given.find(each => id(each.function) == ø)!.binder} is no statement the kernel holds" else ø)
 		if why != ø { laws += [TypedLaw(name, key, ø, ø, refused: why!)]; continue }
-		laws += [TypedLaw(name, key, named_id(TYPES.environment, key), assumed_callee(TYPES.environment, statement), premised!, proof, split.binders.get(function) ?? [])]
+		laws += [TypedLaw(name, key, named_id(TYPES.environment, key), assumed_callee(TYPES.environment, statement), premised!, proof, split.binders.get(function) ?? [], written: written_law(front.language, split.code, function, given))]
 	}
 	# each `@axiom` definition is a verdict of its own, Axiom, or refused where the kernel holds none of it
 	laws += defines.filter(is_axiom).map(axiom => axiom_law(axiom, refusals))
