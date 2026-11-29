@@ -27,7 +27,7 @@ UNFAILED_WORD = "unfailed"
 # that function: for every value of its parameters the condition holds of the argument. Its statement, `function_type`
 # and `value` (the function of the parameters giving the condition at the argument), is entered with the functions
 # (core/analyze/terms.wap obligations_entered); ø where the argument or the type has no kernel term
-class Obligation { line: text; argument: Node; type: Term; within: text?; function_type: Term? = ø; value: Term? = ø }
+class Obligation { line: text; argument: Node; type: Term; within: text?; function_type: Term? = ø; value: Term? = ø; before: list<Node> = [] }
 obligations: list<Obligation> = []
 OBLIGATION_LEFT = "is checked when the program runs"
 
@@ -38,7 +38,7 @@ dispatching(called: Node, candidates: list<Signature>, arguments: list<Node>, ty
 	if not counted.any(definition => tested_places(definition, types, s) != [] or generic_place(definition, types, s) != ø) { return ø }
 	for at in 1 to #types { untaken_part(called, counted, types#at, at, s) }
 	# a value of a parent given where a definition wants its narrowing is tested when the program runs
-	for definition in counted { for at in tested_places(definition, types, s) { if conversion(types#at, definition.parameters#at!, s) == Conversion.Narrowed { obliged(called, arguments#at, definition.parameters#at!, s) } } }
+	for definition in counted { for at in tested_places(definition, types, s) { if conversion(types#at, definition.parameters#at!, s) == Conversion.Narrowed { obliged(called, arguments#at, definition.parameters#at!, s, earlier(definition.parameters#at!, arguments)) } } }
 	dispatching_named(dispatcher_name(called, counted, types, s), called, counted, types, s)
 }
 # a union given where no definition takes one of its parts is refused when compiling, naming the part (wiki/type.md
@@ -251,9 +251,11 @@ tested_reads(definition: Signature, reads: list, types: list, s: TypingState) as
 	places = tested_places(definition, types, s)
 	(1 to #reads).map(at => if at in places then with_type_of(reads#at, definition.parameters#at) else reads#at)
 }
-tests_of(definition: Signature, reads: list, types: list, s: TypingState, at: Node) as list<Node> := tested_places(definition, types, s).map(place => test_of(reads#place, definition.parameters#place ?? refused(at, "a tested parameter has its type"), at, s))
+tests_of(definition: Signature, reads: list, types: list, s: TypingState, at: Node) as list<Node> := tested_places(definition, types, s).map(place => test_of(reads#place, definition.parameters#place ?? refused(at, "a tested parameter has its type"), at, s, earlier(definition.parameters#place!, reads)))
+# the arguments a subtype's condition reads, the earlier parameters' (core/analyze/scope.wap depending)
+earlier(type: Term, arguments: list) as list<Node> := dependency_places(subset_condition(type) ?? return []).map(place => arguments#(place + 1))
 # whether an any's value is of the type, `x is int`, or a value of a shape (core/analyze/shapes.wap)
-test_of(read: Node, type: Term, at: Node, s: TypingState) as Node := if narrowed_type(type) != ø then narrowing_test(read, type, at, s) else with_fact(with_type_of(placed_like(Prim(symbol(BOXED_TEST), [read]), at), BOOL_TERM), TESTED, type_fact(type))
+test_of(read: Node, type: Term, at: Node, s: TypingState, before: list<Node> = []) as Node := if narrowed_type(type) != ø then narrowing_test(read, type, at, s, before) else with_fact(with_type_of(placed_like(Prim(symbol(BOXED_TEST), [read]), at), BOOL_TERM), TESTED, type_fact(type))
 # a call of one of these definitions, chosen among them as any call is
 named_call(word: text, definitions: list<Signature>, arguments: list, at: Node, s: TypingState) as Node := {
 	called = with_fact(with_binding(placed_like(symbol(word), at), DefinitionKind.Function), CANDIDATES, data_list([data_list(definitions.map(definition => defined_name(define_of(definition, s))))]))
@@ -292,8 +294,8 @@ error_part(type: Term) as Term? := union_parts(type).find(is_error)
 is_error(type: Term) as bool := narrowed_type(type) == NODE_TERM and type_text(type) == ERROR_CASE
 # a narrowing left to the run at a place, its warning in the obligations once: a subtype's condition as written, a shape
 # by its name
-obliged(at: Node, argument: Node, type: Term, s: TypingState) := {
+obliged(at: Node, argument: Node, type: Term, s: TypingState, before: list<Node> = []) := {
 	condition = subset_condition(type)
 	line = warning_of(at, "${if condition == ø then type_text(type) else condition_shown(condition!)} ${OBLIGATION_LEFT}")
-	if not obligations.any(kept => kept.line == line) { obligations.add(Obligation(line, argument, type, s.within)) }
+	if not obligations.any(kept => kept.line == line) { obligations.add(Obligation(line, argument, type, s.within, before: before)) }
 }

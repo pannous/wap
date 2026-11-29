@@ -455,7 +455,7 @@ conditions_typed(s: TypingState) as list<Condition> := {
 		match written {
 			Fn(parameters, body) => {
 				function = lambda_of(written, parameters, body, s)
-				conditions += [Condition(type, shaped_typed(function, [function_value_type(function.key, []), narrowed_type(type)!], s, written))]
+				conditions += [Condition(type, shaped_typed(function, [function_value_type(function.key, [])] + dependency_of(subset_condition(type)!).map(each => written_type(declared_type(each))!) + [narrowed_type(type)!], s, written))]
 			}
 			_ => raise "a subtype's condition is a function value"
 		}
@@ -472,9 +472,10 @@ condition_entered(condition: Condition, by_key: map<text, TypedFunction>, s: Typ
 		keys = items_of(parameters).filter(parameter => text(declared_name(parameter)) != CLOSURE_NAME).map(parameter => place_key(declared_name(parameter)))
 		reading = fresh_reading(checker(TYPES.environment, []), by_key, s)
 		parent = narrowed_type(condition.type)!
+		taken = dependency_of(subset_condition(condition.type)!).map(each => entered(reading.c, text(parameter_name(each)), written_type(declared_type(each))!))
 		checked = entered(reading.c, IT_WORD, parent)
-		value = term_of(body, reading.under([checked], keys)) ?? return
-		added(TYPES.environment, Declaration(condition_name(TYPES.environment, condition.type)!, [], pi("_", parent, BOOL_TERM), Defined(lambdas([checked], value))))
+		value = term_of(body, reading.under(taken + [checked], keys)) ?? return
+		added(TYPES.environment, Declaration(condition_name(TYPES.environment, condition.type)!, [], pis(taken, pi("_", parent, BOOL_TERM)), Defined(lambdas(taken + [checked], value))))
 	}
 	_ => ø
 }
@@ -489,7 +490,9 @@ obligation_entered(obligation: Obligation, by_key: map<text, TypedFunction>, s: 
 	held = match declared_at(TYPES.environment, condition)!.kind { Defined(value) => value; _ => return }
 	argument = term_of(obligation.argument, parameters_reading(typed, by_key, s)) ?? return
 	obligation.function_type = pis(typed.locals, BOOL_TERM)
-	obligation.value = lambdas(typed.locals, beta(held, [argument]))
+	before: list<Term> = []
+	for each in obligation.before { before += [term_of(each, parameters_reading(typed, by_key, s)) ?? return] }
+	obligation.value = lambdas(typed.locals, beta(held, before + [argument]))
 }
 # the name of a subtype's condition: its word's name and "holds"
 condition_name(e: Environment, type: Term) as text? := (declared_at(e, word_id(type)) ?? return ø).name + CONDITION_HOLDS
