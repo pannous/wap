@@ -33,6 +33,9 @@ use "../../kernel/levels.wap"
 ROW_MARK = "prim"
 # the binder of an arm's premise in a proof by a bool's cases, that the bool is the arm's case
 CASE_PREMISE = "·case"
+# the rules a domain's block is asked for by, which its refusal names: a course of values, a match
+COURSE_RULE = "course"
+MATCH_RULE = "match"
 
 # the typed functions entered, callees before their callers: each by its key, once
 instances_entered(functions: list<TypedFunction>, s: TypingState) as map<text, TypedFunction> := {
@@ -47,6 +50,8 @@ instances_keyed(functions: list<TypedFunction>) as map<text, TypedFunction> := {
 	by_key
 }
 instance_key(typed: TypedFunction) as text := function_key(typed.define)
+# a checker of the compile's environment and no level variables, reading the closed types and terms the kernel holds
+environment_checker() as Checker := checker(TYPES.environment, [])
 # a typed function's constant, entered the first time: defined where its body is pure and the kernel takes it, else
 # assumed. While it is being entered its name is taken, so a call back to it finds no constant and leaves it opaque
 instance_entered(typed: TypedFunction, by_key: map<text, TypedFunction>, s: TypingState) as Term? := {
@@ -100,7 +105,7 @@ parameters_locals(typed: TypedFunction, s: TypingState, by_key: map<text, TypedF
 	if typed.checker == ø {
 		if typed.entering_locals { refused(typed.define, "a hypothesis reads its own law's parameters: a statement in a parameter's place reads only the parameters before it") }
 		typed.entering_locals = yes
-		c = checker(TYPES.environment, [])
+		c = environment_checker()
 		# its variables numbered on typing's own list, after its holes, so a hole never reads as a parameter of its number
 		c.hypotheses = s.el.c.hypotheses
 		# GUESS: raise takes a text, so the error is raised again by its message
@@ -136,7 +141,8 @@ kernel_result(typed: TypedFunction, by_key: map<text, TypedFunction>, s: TypingS
 	match typed.written! {
 		Call(head, items) => {
 			given = items.map(item => if is_value_written(item) then term_of(typed_form(item, s, reading_frame(typed), ø), parameters_reading(typed, by_key, s)) ?? refused(item, "a type may depend only on values the program computes without acting") else kernel_type(type_term(item))!)
-			kernel_headed(apply_all(kernel_type(family_word(head))!, given), typed.checker!)
+			family = kernel_type(family_word(head)) ?? refused(head, "the kernel holds no type ${head}: declare it as an enum to apply it to values")
+			kernel_headed(apply_all(family, given), typed.checker ?? refused(head, "${head}(…) is read before the parameters of ${typed.function.name} are"))
 		}
 		_ => ø
 	}
@@ -251,7 +257,7 @@ called_term(n: Node, called: Node, arguments: list, x: Entering) as Term? := {
 	typed = x.by_key.get(place_key(definer)) ?? return ø
 	if #arguments != #typed.arguments { return ø }
 	function = instance_entered(typed, x.by_key, x.s) ?? return ø
-	if computes_unknown(function, x.c) { return ø }
+	if computes_unknown(function) { return ø }
 	# GUESS: each argument against its domain and the call against the result, both under the arguments before them (kernel/recursors.wap with_parameters peels the same way)
 	callee = type_of(x.c, function)
 	found = arguments.map(argument => term_of(argument, x))
@@ -263,13 +269,14 @@ called_term(n: Node, called: Node, arguments: list, x: Entering) as Term? := {
 }
 # whether a function is one the kernel only assumes and that computes a value: what it does is unknown (it may write,
 # raise or never end), so a call of it is no term and its caller is assumed too; an assumed proof states a proposition
-computes_unknown(function: Term, c: Checker) as bool := {
+# (its declared type is closed, so a checker of its own reads it, the caller's step budget untouched)
+# TODO (card t5b-effects) cut where EFFECTS is not Pure
+computes_unknown(function: Term) as bool := {
 	d = declaration_of(TYPES.environment, function)
-	d.kind is Axiom and not is_proposition(c, d.type)
+	d.kind is Axiom and not is_proposition(environment_checker(), d.type)
 }
-# GUESS (item 1, notes/coc-t6a4.md): an arm of a match on a bare parameter, directly in the function's result, is expected the result
-# with the parameter taken for the arm's case applied to its fields (entered on the function's checker); any other arm keeps `expected`.
-# case_typed still joins the arms' types by parts_type, which must compare each arm with its own expected instead
+# an arm of a match on a bare parameter, directly in the function's result, is expected the result with the parameter
+# taken for the arm's case applied to its fields (entered on the function's checker); any other arm keeps `expected`
 arm_expected(pattern: Node, subject: Node, f: TypeFrame, expected: Term?, s: TypingState) as Term? := {
 	typed = f.typed_function ?? return expected
 	# only a family result names the parameters; a subtype result keeps its parent
@@ -355,7 +362,7 @@ match_term(n: Node, subject: Node, arms: list, x: Entering) as Term? := {
 	if arms.any(arm => kernel_value(arm_result(arm)) != type) { return ø }
 	if domain == INT_TERM { return literals_term(subject, arms, type, x) }
 	if TYPES.enums.get(word_id(domain)) != ENUM_DEFINED { return ø }
-	block = block_of(TYPES.environment, domain, "match").block
+	block = block_of(TYPES.environment, domain, MATCH_RULE).block
 	if #block.types != 1 { return ø }
 	motive = lambda("_", domain, type)
 	minors = block.types#1.cases.map(case => arm_minor(named_id(TYPES.environment, case.name)!, arms, domain, motive, value => ø, x))
@@ -443,7 +450,7 @@ terms_applied(function: Term, arguments: list, x: Entering) as Term? := {
 # a type as the kernel reads a value's: a subtype by condition is its parent's
 kernel_type(type: Term?) as Term? := if type != ø and subset_condition(type) != ø then kernel_type(narrowed_type(type)) else type
 # (every typing type becomes a kernel term here, its families headed at their levels on the checker its terms are of)
-kernel_settled(type: Term, s: TypingState, c: Checker = checker(TYPES.environment, [])) as Term := kernel_headed(kernel_type(settled_type(type, s))!, c)
+kernel_settled(type: Term, s: TypingState, c: Checker = environment_checker()) as Term := kernel_headed(kernel_type(settled_type(type, s))!, c)
 kernel_value(n: Node) as Term? := kernel_type(value_type(n))
 
 # Each subtype's condition, a definition of the parent's values named after the subtype, `int where it >= 0 holds`:
@@ -457,7 +464,7 @@ conditions_typed(s: TypingState) as list<Condition> := {
 		match written {
 			Fn(parameters, body) => {
 				function = lambda_of(written, parameters, body, s)
-				conditions += [Condition(type, shaped_typed(function, [function_value_type(function.key, []), narrowed_type(type)!], s, written))]
+				conditions += [Condition(type, shaped_typed(function, [function_value_type(function.key, [])] + dependency_of(subset_condition(type)!).map(each => written_type(declared_type(each))!) + [narrowed_type(type)!], s, written))]
 			}
 			_ => raise "a subtype's condition is a function value"
 		}
@@ -469,12 +476,15 @@ conditions_typed(s: TypingState) as list<Condition> := {
 conditions_entered(conditions: list<Condition>, by_key: map<text, TypedFunction>, s: TypingState) := for condition in conditions { condition_entered(condition, by_key, s) }
 condition_entered(condition: Condition, by_key: map<text, TypedFunction>, s: TypingState) := match condition.typed.define {
 	Define(name, parameters, body) => {
+		# entered once: a closure typed again after it, as the census types each file's, finds it held
+		if declaration(TYPES.environment, condition_name(TYPES.environment, condition.type)!) != ø { return }
 		keys = items_of(parameters).filter(parameter => text(declared_name(parameter)) != CLOSURE_NAME).map(parameter => place_key(declared_name(parameter)))
-		reading = fresh_reading(checker(TYPES.environment, []), by_key, s)
+		reading = fresh_reading(environment_checker(), by_key, s)
 		parent = narrowed_type(condition.type)!
+		taken = dependency_of(subset_condition(condition.type)!).map(each => entered(reading.c, text(parameter_name(each)), written_type(declared_type(each))!))
 		checked = entered(reading.c, IT_WORD, parent)
-		value = term_of(body, reading.under([checked], keys)) ?? return
-		added(TYPES.environment, Declaration(condition_name(TYPES.environment, condition.type)!, [], pi("_", parent, BOOL_TERM), Defined(lambdas([checked], value))))
+		value = term_of(body, reading.under(taken + [checked], keys)) ?? return
+		added(TYPES.environment, Declaration(condition_name(TYPES.environment, condition.type)!, [], pis(taken, pi("_", parent, BOOL_TERM)), Defined(lambdas(taken + [checked], value))))
 	}
 	_ => ø
 }
@@ -489,7 +499,9 @@ obligation_entered(obligation: Obligation, by_key: map<text, TypedFunction>, s: 
 	held = match declared_at(TYPES.environment, condition)!.kind { Defined(value) => value; _ => return }
 	argument = term_of(obligation.argument, parameters_reading(typed, by_key, s)) ?? return
 	obligation.function_type = pis(typed.locals, BOOL_TERM)
-	obligation.value = lambdas(typed.locals, beta(held, [argument]))
+	before: list<Term> = []
+	for each in obligation.before { before += [term_of(each, parameters_reading(typed, by_key, s)) ?? return] }
+	obligation.value = lambdas(typed.locals, beta(held, before + [argument]))
 }
 # the name of a subtype's condition: its word's name and "holds"
 condition_name(e: Environment, type: Term) as text? := (declared_at(e, word_id(type)) ?? return ø).name + CONDITION_HOLDS
