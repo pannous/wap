@@ -128,10 +128,7 @@ ARROW_TERM = core_word(FUNCTION_ARROW)
 PARAMETERS_TERM = core_word(PARAMETERS_WORD)
 NO_PARAMETERS_TERM = core_word(NO_PARAMETERS_WORD)
 NEVER_TERM = core_word(NEVER_TYPE)
-# the types of the values a Node holds as its cases, read as a Node where one is wanted: `n: Node = 'a'` is Text("a")
-ATOM_TYPES = [INT_TYPE, FLOAT_TYPE, NUMBER_TYPE, TEXT_TYPE]
 # the type words a type test may name besides records and letters
-TYPE_WORDS = ATOM_TYPES + [CODEPOINT_TYPE, BOOL_TYPE, ANY_TYPE, LIST_TYPE, MAP_TYPE, ENUM_TYPE, FUNCTION_WORD]
 
 # The table of the types a compile met: the terms by place, the places by hash, the environment declaring their words
 # by key, the declaration a record's own word names (two records of one name are two words, the first word of each
@@ -145,7 +142,7 @@ TYPE_WORDS = ATOM_TYPES + [CODEPOINT_TYPE, BOOL_TYPE, ANY_TYPE, LIST_TYPE, MAP_T
 # (refused: where a compile keeps what it typed beside the functions it refuses, each refusal's message by the
 # function's key, as wap verify's laws do; ø where a refusal ends the compile; prove: what answers a `by`, the provers
 # wap verify gives; ø in a build, where a proof by laws gives no term and its function is assumed)
-class TypeTerms { terms: list<Term> = []; places: map<int, list<int>> = {}; environment: Environment = core_environment(); declared: map<int, Node> = {}; names: map<text, int> = {}; shared: map<int, bool> = {}; narrows: map<int, Term> = {}; functions: map<int, text> = {}; conditions: map<int, Node> = {}; subsets: list<Term> = []; assumed: int = 0; defined: int = 0; effects: map<text, int> = {}; enums: map<int, text> = {}; constructors: map<text, int> = {}; refused: map<text, text>? = ø; prove: ((ByHole) -> Term?)? = ø }
+class TypeTerms { terms: list<Term> = []; places: map<int, list<int>> = {}; environment: Environment = core_environment(); declared: map<int, Node> = {}; names: map<text, int> = {}; shared: map<int, bool> = {}; narrows: map<int, Term> = {}; functions: map<int, text> = {}; conditions: map<int, Node> = {}; subsets: list<Term> = []; assumed: int = 0; defined: int = 0; effects: map<text, int> = {}; enums: map<int, text> = {}; constructors: map<text, int> = {}; refused: map<text, text>? = ø; prove: ((ByHole) -> Term?)? = ø; reads: list<Read> = [] }
 TYPES: TypeTerms = TypeTerms()
 # A `by` read into a proof (core/analyze/terms.wap): the binders around it, free variables of the checker c, the
 # statement it proves, the laws it names, and the program's function of a name as the kernel holds it; the
@@ -383,12 +380,21 @@ failable_text(base: Term, whole: bool) as text? := {
 	if #parts == 2 and #others == 1 then type_text(others#1, whole) + FAILABLE_MARK else ø
 }
 types_text(types: list<Term>, whole: bool = no) as text := types.map(type => type_text(type, whole)).join(", ")
-# a value of a type read as another where that one is wanted: a code point as its text, a range as its list
-READS = [[CODEPOINT_TERM, TEXT_TERM], [RANGE_TERM, list_type(INT_TERM)]]
-read_of(given: Term?) as Term? := if given == ø then ø else (READS.find(pair => same(pair#1, given!)) ?? return ø)#2
-# the types whose values pass an any's test for a type: its own and those read as it, a code point for a text; a number has
+# a value of a type read as another where that one is wanted, by the words declared `@read` (stage.wap Records.reads):
+# `@read text(c: codepoint): text` a code point as its text, `@read list(r: Range): list<int>` a range as its list
+# a type's read toward the wanted one, found by the word the wanted type is named by, so a code point reads as a text
+# where a text is wanted and as a Node where a Node is, and a range as list<int> where a list<T> is; a read of a type it
+# passes as, an int's of a number, where none of its own is declared
+read_of(given: Term?, wanted: Term?, declared: list<Read>) as Term? := (read_found(given, wanted, declared) ?? return ø).read
+read_found(given: Term?, wanted: Term?, declared: list<Read>) as Read? := {
+	if given == ø or wanted == ø { return ø }
+	toward = declared.filter(read => type_word(read.read) == type_word(wanted!))
+	# its own type's read first, then one of a type whose any-test it passes, an int's by Node(n: number)
+	toward.find(read => same(read.given, given!)) ?? toward.find(read => given! in passing_types(read.given, declared))
+}
+# the types whose values pass an any's test for a type: its own and those declared below it and read as it, a range for a list<int> (stage.wap passes); a number has
 # no box of its own, its values are ints and floats
-passing_types(type: Term) as list<Term> := if is_union(type) then union_parts(type).flat_map(passing_types) else if same(type, NUMBER_TERM) then [INT_TERM, FLOAT_TERM] else [type] + READS.filter(pair => same(pair#2, type)).map(pair => pair#1)
+passing_types(type: Term, declared: list<Read>) as list<Term> := if is_union(type) then union_parts(type).flat_map(part => passing_types(part, declared)) else if same(type, NUMBER_TERM) then [INT_TERM, FLOAT_TERM] else [type] + declared.filter(read => read.passes and same(read.read, type)).map(read => read.given)
 list_type(item: Term) as Term := applied(LIST_TERM, [item])
 # the word a type is named by, `list` of list<int>, `text` of text
 type_word(type: Term) as text := word_of(type) ?? type_text(type)
