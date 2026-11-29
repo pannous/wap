@@ -7,6 +7,7 @@ use "../../kernel/forms.wap"
 use "../../kernel/terms.wap"
 use "../../kernel/environment.wap"
 use "../../core/parse/cascade.wap"
+use "../../core/bindings.wap"
 use "../../core/analyze/calls.wap"
 use "../../core/analyze/declarations.wap"
 use "../../core/analyze/effects.wap"
@@ -129,7 +130,7 @@ module_section(language: Language, file: text, module: Module, exported: list<Si
 	defines = typed.filter(statement => statement is Define)
 	items = exports.filter(item => item.kind != GLOBAL_KIND)
 	compiled = items.map(item => defines.find(define => header_line(define) == item.header) ?? raise "${item.header}: a module exports no typed function of this header")
-	functions = (1 to #items).list().map(at => Stub(foreign_definition(LINKED_MARK, items#at.header, claims.get(items#at.header) ?? ""), defined_with_id(module.code, definer_id(defined_name(compiled#at)))))
+	functions = (1 to #items).list().map(at => Stub(foreign_definition(LINKED_MARK, items#at.header, claims.get(items#at.header) ?? raise "an export's effects are not found: ${items#at.header}"), defined_with_id(module.code, definer_id(defined_name(compiled#at)))))
 	code = language.operated[file].code
 	lines = (stubs: list<Stub>) => operated_lines(language, file, stubs.map(stub => stub.line))
 	operated = with_facts_of(List(lines(values) + kept(code) + lines(functions), Bracket.None, Separator.Newline), code)
@@ -199,10 +200,11 @@ library_section(folder: text) as list<int> := custom_section(LIBRARY_SECTION, fo
 # where a top-level statement is written: its own place, a class's that of its name
 statement_place(statement: Node) as Node := if line_of(statement) == ø and declaration_of(statement) != ø then declaration_name(declaration_of(statement)!) else statement
 
-# each typed function's effects by its header line, as `effects of` names them: the claim of its foreign definition
+# each typed function's effects by its header line, as `effects of` names them: the claim of its foreign definition; a
+# value, `zero: nat := 0`, claims none
 claims_by_header(typed: list) as map<text, text> := {
 	claims: map<text, text> = {}
-	for statement in typed { if statement is Define and fact_of(statement, EFFECTS) != ø { claims[header_line(statement)] = text_of(fact_of(statement, EFFECTS))! } }
+	for statement in typed { if statement is Define and (is_value_defined(statement) or fact_of(statement, EFFECTS) != ø) { claims[header_line(statement)] = if is_value_defined(statement) then "" else text_of(fact_of(statement, EFFECTS))! } }
 	claims
 }
 # `add(a: int, b: int = 1) as int := prim foreign("m.wasm", "add(a: int, b: int = 1) → int", a, b) ! Pure`, the
@@ -213,7 +215,7 @@ foreign_definition(path: text, header: text, claim: text) as text := {
 	result = if #parts == 2 then " as " + parts#2 else ""
 	given = head.split("(").drop(1).join("(")
 	names = given.split(", ").filter(part => part.contains(": ")).map(part => part.split(": ")#1)
-	"${head}${result} := prim foreign(\"${path}\", \"${header}\", ${names.join(", ")})${if claim == "" then "" else " ! " + claim}"
+	"${head}${result} := prim foreign(${(["\"${path}\"", "\"${header}\""] + names).join(", ")})${if claim == "" then "" else " ! " + claim}"
 }
 
 # the text of a module's custom section of that name, "" when it has none
@@ -237,7 +239,7 @@ item_export(r: WasmReader) as list<ModuleExport> := {
 	name = name_read(r)
 	kind = next_byte(r)
 	unsigned_read(r)
-	if kind == FUNCTION_KIND and name.contains("(") or kind == GLOBAL_KIND then [ModuleExport(name, kind)] else []
+	if kind == FUNCTION_KIND and (name.contains("(") or name.contains(": ")) or kind == GLOBAL_KIND then [ModuleExport(name, kind)] else []
 }
 next_byte(r: WasmReader) as int := {
 	r.at += 1
