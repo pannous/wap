@@ -193,13 +193,17 @@ axioms_asked(statement: Node, split: Split) as bool := match unwrapped(statement
 }
 # A law's function as a statement defines it, `law_x(a: int) := …`, its result written or not: its parts, ø for any
 # other statement
-class LawRead { defines: Node; head: Node; name: text; applied: Op; arguments: Node; result: Node?; body: Node }
+# and whether it is a law's proof (sugar/laws.wap), whose result is the law's statement as written
+class LawRead { defines: Node; head: Node; name: text; applied: Op; arguments: Node; result: Node?; body: Node; proved: bool = no }
 law_read(statement: Node) as LawRead? := match statement {
 	Call(defines, parts) => {
 		result = match parts#1 { Key(declared, Op.Colon, type) => type; _ => ø }
 		head = match parts#1 { Key(declared, Op.Colon, type) => declared; _ => parts#1 }
 		match unwrapped(head) {
-			Key(name, applied, arguments) => if text(name).starts_with(LAW_FUNCTION) then LawRead(defines, head, text(name), applied, arguments, result, parts#2) else ø
+			Key(name, applied, arguments) => {
+				proved = annotation(statement, PROOF_ANNOTATION) != ø
+				if proved or text(name).starts_with(LAW_FUNCTION) then LawRead(defines, head, text(name), applied, arguments, result, parts#2, proved) else ø
+			}
 			_ => ø
 		}
 	}
@@ -212,13 +216,14 @@ law_written(law: LawRead, name: text, arguments: Node, body: Node, at: Node) as 
 }
 hypotheses_apart(statement: Node, split: Split) as list := {
 	law = law_read(statement) ?? return [statement]
-	split.laws += [law.name]
 	binders = items_of(law.arguments)
 	names = binders.map(binder => text(declared_name(binder)))
-	split.binders[law.name] = names
 	given = binders.filter(binder => is_hypothesis(binder, names, split.language))
-	caller = trial_caller(law.name, binders, given, split.language)
+	caller = trial_caller(law, binders, given, split.language)
 	if caller != ø { split.trials += [caller!] }
+	if law.proved { return [statement] }
+	split.laws += [law.name]
+	split.binders[law.name] = names
 	if given is empty { return [statement] }
 	values = with_items(law.arguments, binders.filter(binder => not is_hypothesis(binder, names, split.language)))
 	split.given[law.name] = given.map(binder => Given(text(declared_name(binder)), "${law.name}${LAW_GIVEN}${declared_name(binder)}"))
@@ -226,13 +231,16 @@ hypotheses_apart(statement: Node, split: Split) as list := {
 }
 # A law's trial caller, `tried_positive() := law_tried("positive", law_trials (law_positive(x)) [] [x: int])`: its
 # statement function tried on each choice of its binders' values (extensions/law_runs.wap, lib/laws.wap), a trial
-# where a hypothesis computes to no holding without the statement running; none where a binder's type is unwritten
-trial_caller(function: text, binders: list<Node>, given: list<Node>, language: Language) as text? := {
+# where a hypothesis computes to no holding without the statement running. A proved law has no statement function: its
+# statement as written is tried, where it is a truth (a proposition such as `Equal(nat, a, b)` is only proved). None
+# where a binder's type is unwritten
+trial_caller(law: LawRead, binders: list<Node>, given: list<Node>, language: Language) as text? := {
 	values = binders.filter(binder => not given.contains(binder))
 	if values.any(binder => declared_type(binder) == ø) { return ø }
-	call = "${function}(${values.map(binder => text(declared_name(binder))).join(", ")})"
+	if law.proved and not is_truth_written(law.result ?? return ø, language) { return ø }
+	call = if law.proved then formatted(language, law.result!) else "${law.name}(${values.map(binder => text(declared_name(binder))).join(", ")})"
 	held = given.reverse.fold(call, (statement, hypothesis) => "(if ${formatted(language, declared_type(hypothesis)!)} then ${statement} else yes)")
-	name = shown_law_name(function)
+	name = shown_law_name(law.name)
 	"${TRIAL_FUNCTION}${name}() := law_tried(\"${name}\", law_trials (${held}) [] [${values.map(binder => "${declared_name(binder)}: ${formatted(language, declared_type(binder)!)}").join(", ")}])"
 }
 # whether a binder's annotation is a statement about the law's binders, a truth of them written with an operator of
@@ -240,11 +248,13 @@ trial_caller(function: text, binders: list<Node>, given: list<Node>, language: L
 # one, and a statement typing then finds no truth of is refused with its law
 is_hypothesis(binder: Node, binders: list<text>, language: Language) as bool := {
 	type = declared_type(binder) ?? return no
-	nodes_in(type).any(part => unwrapped(part) is Symbol and binders.contains(text(part))) and match unwrapped(type) {
-		Call(called, items) => operator_spelled(language, text(called)) != ø
-		Symbol(name) => no
-		_ => yes
-	}
+	nodes_in(type).any(part => unwrapped(part) is Symbol and binders.contains(text(part))) and is_truth_written(type, language)
+}
+# whether a statement is a truth written with an operator of the language, `a <= b`, which a run computes
+is_truth_written(statement: Node, language: Language) as bool := match unwrapped(statement) {
+	Call(called, items) => operator_spelled(language, text(called)) != ø
+	Symbol(name) => no
+	_ => yes
 }
 
 # A typed law's verdict, the kernel's: a law without binders holds where its function computes to yes and breaks
