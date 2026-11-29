@@ -26,6 +26,7 @@ use "../kernel/inductive.wap"
 use "../kernel/typing.wap"
 use "../kernel/recursors.wap"
 use "../kernel/show.wap"
+use "../kernel/compute.wap"
 use "analyze/courses.wap"
 
 # a written `block`: code run by its call, a function of no parameters (wiki/block.md)
@@ -217,6 +218,8 @@ block_named(t: Term, ids: list<int>, depth: int) as Term := match t.shape {
 	_ => t
 }
 indexed(indices: list<Node>, sort: Term?) as Term? := if sort == ø then ø else indices.reverse.fold(sort!, (body, index) => pi("_", type_term(index), body))
+# a header as the kernel holds it: each index of the type its subtype has as a parent, `int` of `nat`
+kernel_header(type: Term) as Term := match type.shape { Pi(binder, domain, body) => pi(binder, kernel_type(domain)!, kernel_header(body)); _ => type }
 # a written word's term: a record's own by its declaration, a shape's with the type it narrows known
 word_named(n: Node) as Term := {
 	declared = fact_of(n, DECLARED_BY)
@@ -230,7 +233,7 @@ word_named(n: Node) as Term := {
 # finds the record it means (core/stage.wap record_named)
 declared_word(name: text, declared: Node) as Term := {
 	if core_place(name) != ø { return word_term(name) }
-	own = word_keyed(name, "${name} ${declaration_place(declared)}", record_header(declared, record_sort(declared) ?? DATA_TERM))
+	own = word_keyed(name, "${name} ${declaration_place(declared)}", kernel_header(record_header(declared, record_sort(declared) ?? DATA_TERM)))
 	if not TYPES.declared.has(word_id(own)) { if TYPES.names.has(name) { TYPES.shared[TYPES.names[name]] = yes; TYPES.shared[word_id(own)] = yes } else { TYPES.names[name] = word_id(own) } }
 	TYPES.declared[word_id(own)] = declared
 	own
@@ -303,6 +306,14 @@ word_of(type: Term?) as text? := if type == ø then ø else match head_of(type!)
 	Constant(name, levels, id) => name
 	_ => ø
 }
+# a kernel term as typing names it: each record's word by the record's name, as word_named makes it, `Even` of the
+# kernel's `Even f.wap 1:6`
+typing_words(t: Term) as Term := match t.shape {
+	Constant(name, levels, id) => { declared = TYPES.declared.get(id) ?? return t; constant(id, text(declared), levels) }
+	Apply(function, argument) => apply(typing_words(function), typing_words(argument))
+	Pi(binder, domain, body) => pi(binder, typing_words(domain), typing_words(body))
+	_ => t
+}
 # the word a type is applied from, found without taking its parts apart
 head_of(type: Term) as Term := match type.shape { Apply(function, argument) => head_of(function); _ => type }
 # whether a type is a word alone, `int`, `T`, `Triple`, with no parts
@@ -374,7 +385,8 @@ type_text(type: Term?, whole: bool = no) as text := {
 	if base != ø { return if is_union(base) then failable_text(base!, whole) ?? "(${type_text(base, whole)})${OPTIONAL_MARK}" else type_text(base, whole) + OPTIONAL_MARK }
 	if is_union(type) { return union_parts(type!).map(part => type_text(part, whole)).join(" ${UNION_WORD} ") }
 	if kernel_pi(type!) { return shown(type!) }
-	if is_family_term(type!) { return shown(type!) }
+	family = family_header(type!)
+	if family != ø { return family_text(type!, family!, whole) }
 	function = function_parts(type)
 	if function != ø { return "(${types_text(function.parameters, whole)}) ${FUNCTION_ARROW} ${type_text(function.result, whole)}" }
 	"${type_text(head_of(type!), whole)}<${types_text(parts_of(type!), whole)}>"
@@ -462,11 +474,19 @@ header_takes_value(header: Term, at: int) as bool := {
 	domains = arrow_parts(header)
 	at < #domains and match domains#at.shape { Sort(level) => no; _ => yes }
 }
-# whether a type is a family applied to values, `Even(4)`: shown as the kernel shows a term, its values as written
-is_family_term(type: Term) as bool := {
-	header = (declared_at(TYPES.environment, word_id(head_of(type))) ?? return no).type
-	is_type_former(header) and (1 to #parts_of(type)).list().any(at => header_takes_value(header, at))
+# the header of the family a type applies to values, `nat -> Prop` of `Even(4)`; ø for any other type
+family_header(type: Term) as Term? := {
+	header = (declared_at(TYPES.environment, word_id(head_of(type))) ?? return ø).type
+	if is_type_former(header) and (1 to #parts_of(type)).list().any(at => header_takes_value(header, at)) then header else ø
 }
+# a family applied to values as a program writes it, `Even(4)`: its name, each value as the kernel shows it, a whole
+# number computed, each type as a type; the kernel's own family as the kernel shows it, `a == b`
+family_text(type: Term, header: Term, whole: bool) as text := {
+	name = text(declared_by(type) ?? return shown(type))
+	parts = parts_of(type)
+	"${name}(${(1 to #parts).list().map(at => if header_takes_value(header, at) then value_shown(parts#at) else type_text(parts#at, whole)).join(", ")})"
+}
+value_shown(value: Term) as text := if value.holds_free then shown(value) else int_shown(computed(checker(TYPES.environment, []), value)) ?? shown(value)
 # a one-letter lowercase name nothing defines, or a case defines by finding it, `n` of `Even(n)` (wiki/proposition.md)
 is_index_letter(item: Node) as bool := item is symbol and #text(item) == 1 and INDEX_LETTERS.contains(text(item)) and fact_of(item, DECLARED_BY) == ø and (fact_of(item, DEFINED_AT) == ø or fact_of(fact_of(item, DEFINED_AT)!, FOUND_LETTER) != ø)
 INDEX_LETTERS = "abcdefghijklmnopqrstuvwxyz"

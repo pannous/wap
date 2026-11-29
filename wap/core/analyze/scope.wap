@@ -92,7 +92,7 @@ form_bound(n: Node, scope: Scope, depth: int) as Node := match n {
 	# a function's name glued to a map calls it with the map, `style{a: 1}` style({a: 1}) (wiki/significant-whitespace.md)
 	Key(head, Op.None, List(items, Bracket.Curly, separator)) => if names_function_in(head, scope) then bound(refitted(Call(head, [refitted(List(items, Bracket.Curly, separator), n)]), n), scope, depth) else refitted(Key(type_named_bound(head, scope), Op.None, List(items.map(field => field_bound(field, scope, depth)), Bracket.Curly, separator)), n)
 	List(items, Bracket.Curly, separator) => refitted(List(items.map(field => field_bound(field, scope, depth)), Bracket.Curly, separator), n)
-	Record(name, fields, variants) => refitted(Record(name, with_items(fields, items_of(fields).map(field => field_bound(field, scope))), with_items(variants, items_of(variants).map(variant => field_bound(variant, found_scope(variant, n, scope))))), n)
+	Record(name, fields, variants) => refitted(Record(header_bound(name, scope), with_items(fields, items_of(fields).map(field => field_bound(field, scope))), with_items(variants, items_of(variants).map(variant => field_bound(variant, found_scope(variant, n, scope))))), n)
 	Number(value) => n
 	Text(value) => n
 	Char(value) => n
@@ -119,9 +119,10 @@ case_owner(scope: Scope, name: text) as Definition? := {
 }
 # a case's scope: the letters it finds are parameters named by the case, `n` of `step(e: Even(n)): Even(n + 2)`
 found_scope(case: Node, record: Node, scope: Scope) as Scope := within(scope, found_written(case, record_letters(record_declared(record)).map(letter => word_term(text(letter)))).map(each => Definition(type_text(each.word), DefinitionKind.Parameter, found_definer(each, case), FOUND_DEPTH)))
-# a record's field, or a case with fields, its written types bound as a parameter's are
+# a record's field, or a case with fields, its written types bound as a parameter's are, a family's values under the
+# letters its case finds
 field_bound(field: Node, scope: Scope) as Node := match field {
-	Key(name, Op.Colon, type) => refitted(Key(field_bound(name, scope), Op.Colon, type_found_bound(type, scope)), field)
+	Key(name, Op.Colon, type) => refitted(Key(field_bound(name, scope), Op.Colon, type_bound(type, scope, FOUND_DEPTH)), field)
 	Set(place, value) => refitted(Set(field_bound(place, scope), value), field)
 	Call(called, fields) => refitted(Call(called, fields.map(each => field_bound(each, scope))), field)
 	_ => field
@@ -134,20 +135,35 @@ type_bound(type: Node, scope: Scope, depth: int) as Node := {
 	# a subset's condition is code, a function of the value, `list<T> where #it == n` reading the parameter n
 	subset = subset_written(type)
 	if subset != ø and type is Call { return refitted(Call(call_written(type)!#1, [type_bound(subset!#1, scope, depth), bound(subset!#2, scope, depth)]), type) }
-	type_named_bound(type, scope)
+	family_bound(type, scope, depth) ?? type_named_bound(type, scope)
 }
-# a field's type with the values a family is applied to bound as code under the letters its case finds
-type_found_bound(type: Node, scope: Scope) as Node := {
-	call = call_written(type)
-	if call == ø or not is_type_former(family_type(type_named_bound(call!#1, scope))) { return type_named_bound(type, scope) }
-	head = type_named_bound(call!#1, scope)
-	arguments = (1 to #call! - 1).list().map(at => if takes_value(head, at) then bound(call!#(at + 1), scope, FOUND_DEPTH) else type_found_bound(call!#(at + 1), scope))
+# a family applied to values in a type's place, `Even(n + 2)`: each value bound as code, as the type's reading as code
+# has it (rules/lowering.wap written_lowered), each type as a type; ø for any other type
+family_bound(type: Node, scope: Scope, depth: int) as Node? := {
+	call = call_written(type) ?? return ø
+	head = type_named_bound(call#1, scope)
+	if not is_type_former(family_type(head)) { return ø }
+	code = call_written(fact_of(type, AS_CODE) ?? type) ?? call
+	arguments = (1 to #call - 1).list().map(at => if takes_value(head, at) then bound(code#(at + 1), scope, depth) else type_bound(call#(at + 1), scope, depth))
 	match type {
 		Call(called, items) => refitted(Call(head, arguments), type)
-		Key(name, op, parts) => match parts { List(items, bracket, separator) => refitted(Key(head, op, refitted(List(arguments, bracket, separator), parts)), type); _ => type_named_bound(type, scope) }
-		_ => type_named_bound(type, scope)
+		Key(name, op, parts) => match parts { List(items, bracket, separator) => refitted(Key(head, op, refitted(List(arguments, bracket, separator), parts)), type); _ => ø }
+		_ => ø
 	}
 }
+# A record with its header bound where it is defined: the types its sort and its parameters name are what scope makes
+# of them anywhere, `nat` of `enum Even: nat -> Prop` the type it names, so its word is declared with them
+headed(record: Node, scope: Scope) as Node := match record { Record(name, fields, variants) => refitted(Record(header_bound(name, scope), fields, variants), record); _ => record }
+header_bound(name: Node, scope: Scope) as Node := {
+	said = fact_of(name, ANNOTATIONS) ?? return name
+	with_fact(name, ANNOTATIONS, match said { List(items, Bracket.None, Separator.Space) => refitted(List(items.map(each => annotation_bound(each, scope)), Bracket.None, Separator.Space), said); _ => annotation_bound(said, scope) })
+}
+# a header's annotation bound: each type of a sort, each parameter's type; a parameter's letter and any other annotation as written
+annotation_bound(said: Node, scope: Scope) as Node := match said {
+	Key(word, Op.None, List(items, bracket, separator)) => if text(word) == INDUCTIVE_ANNOTATION then refitted(Key(word, Op.None, refitted(List(items.map(item => type_named_bound(item, scope)), bracket, separator), said)), said) else if text(word) == PARAMETERS_ANNOTATION then refitted(Key(word, Op.None, refitted(List(items.map(item => parameter_type_bound(item, scope)), bracket, separator), said)), said) else said
+	_ => said
+}
+parameter_type_bound(parameter: Node, scope: Scope) as Node := match parameter { Key(letter, Op.Colon, type) => refitted(Key(letter, Op.Colon, type_named_bound(type, scope)), parameter); _ => parameter }
 type_named_bound(type: Node, scope: Scope) as Node := match type {
 	Symbol(name) => {
 		# the record or the named type its scope sees, the innermost: a type's name is the type it names, as written
@@ -264,7 +280,9 @@ for_bound(n: Node, place: Node, count: Node, body: Node, scope: Scope, depth: in
 # the scope inside a block: its variables, then what its statements define, innermost
 block_scope(block: Node, statements: list, scope: Scope, depth: int) as Scope := {
 	variables = within(scope, named_variables(block, scope, depth))
-	within(variables, defined_in(statements, variables, depth))
+	defined = defined_in(statements, variables, depth)
+	whole = within(variables, defined)
+	within(variables, defined.map(definition => if definition.kind == DefinitionKind.Record then Definition(definition.name, definition.kind, headed(definition.definer, whole), definition.depth, definition.owner, definition.fields, definition.types) else definition))
 }
 all_bound(forms: list, scope: Scope, depth: int) as list := forms.map(form => bound(form, scope, depth))
 # the scope an assignment's value is read in: the variable it gives its first value does not exist yet, so
