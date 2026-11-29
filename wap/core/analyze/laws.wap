@@ -22,6 +22,8 @@ proved_given(scopes: list, given: list<Node>, s: TypingState) as list<Node> := {
 	rules = s.kind_rules ?? return given
 	if rules.language.build.laws is empty { return given }
 	candidates = scopes.flat_map(scope => scope).filter(definition => takes_count(definition, #given, s))
+	# with several definitions a relabel could decide which one is meant, so only a lone one is read this way
+	if #candidates != 1 { return given }
 	(1 to #given).map(at => {
 		type = candidates.map(definition => definition.parameters#at).find(wanted => wanted != ø and law_closes(wanted!, given#at, earlier(wanted!, given), s))
 		if type == ø then given#at else with_type_of(given#at, type!)
@@ -31,6 +33,7 @@ law_closes(type: Term, argument: Node, before: list<Node>, s: TypingState) as bo
 	condition = subset_condition(type) ?? return no
 	rules = s.kind_rules ?? return no
 	names = dependency_of(condition).map(each => text(each)) + [IT_WORD]
+	if #names != #before + 1 { return no }
 	values: map<text, Node> = {}
 	for at in 1 to #names { values[names#at] = (before + [argument])#at }
 	obligation = substituted(condition_of(written_bound(condition, s)), values)
@@ -43,17 +46,17 @@ law_matches(language: Language, binders: list<Node>, body: Node, obligation: Nod
 	holes: map<text, Node> = {}
 	for binder in binders { holes[binder_name(binder)] = symbol(HOLE_SIGN + binder_name(binder)) }
 	taken: map<text, Node> = {}
-	matches(compiled_pattern(language, normalized(substituted(lowered(language, body), holes))), obligation, taken) and binders.all(binder => binder_fits(binder, taken.get(HOLE_SIGN + binder_name(binder))))
+	matches(compiled_pattern(language, normalized(substituted(lowered(language, body), holes))), obligation, taken) and binders.all(binder => taken.has(HOLE_SIGN + binder_name(binder)) and binder_fits(binder, taken[HOLE_SIGN + binder_name(binder)]))
 }
 binder_name(parameter: Node) as text := match parameter { Key(name, Op.Colon, type) => text(name); _ => text(parameter) }
 # an argument taken by a binder: a literal or a path, so it is not computed twice, of the binder's type where that is written
-binder_fits(parameter: Node, argument: Node?) as bool := {
-	if argument == ø { return yes }
-	plain = match argument! { Number(value) => yes; Text(value) => yes; Char(value) => yes; _ => path_key(argument!) != ø }
-	plain and match parameter { Key(name, Op.Colon, type) => type_headed(type, value_type(argument!)); _ => yes }
+binder_fits(parameter: Node, argument: Node) as bool := {
+	plain = match argument { Number(value) => yes; Text(value) => yes; Char(value) => yes; _ => path_key(argument) != ø }
+	plain and match parameter { Key(name, Op.Colon, type) => type_headed(type, value_type(argument)); _ => yes }
 }
-# whether a type as written, `list<T>`, names the type's own word: a lone letter, a generic one, names any
-type_headed(written: Node, type: Term?) as bool := {
-	head = match written { Symbol(name) => name; Key(left, op, right) => text(left); _ => "" }
-	#head == 1 or (type != ø and type_text(type!).starts_with(head))
+# whether a type as written, `int` or `list<T>`, is the type's own: a binder of a letter or a union takes nothing
+type_headed(written: Node, type: Term?) as bool := match written {
+	Symbol(name) => #name > 1 and type != ø and type_text(type!) == name
+	Key(left, op, right) => type != ø and type_text(type!).starts_with(text(left) + "<")
+	_ => no
 }
