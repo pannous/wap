@@ -1,8 +1,8 @@
 # A function's effects (wiki/effects.md): what it may do beyond computing its value, found from its typed body and
 # the functions it names. A host operation brings its row's effect (types/effects.wap IO_OPERATIONS, FAILING_OPERATIONS), a
 # `while` Div, a variable declared `global` read or given a value State, and each call its callee's effects; a call
-# inside a `try` brings no Fail. Functions that call each other round, a recursion, may not end: Div, until T5c tells
-# those that end. A foreign function's body cannot be read: its claim is its effects, else IO for the host's (WASI)
+# inside a `try` brings no Fail. Functions that call each other round, a recursion, may not end: Div, unless the kernel
+# took them as courses, which end (analyze/recursion.wap). A foreign function's body cannot be read: its claim is its effects, else IO for the host's (WASI)
 # and FFI for any other module's. `effects of f` names them; `! IO` after a body claims them, and a function past its
 # claim is refused. Each typed function carries its effects as the fact EFFECTS, which a compiled module writes as the
 # claim of its export (extensions/wasm/modules.wap).
@@ -75,16 +75,16 @@ effects_joined(s: TypingState) as Joining := {
 # group it calls is joined before it
 effects_of_group(group: list<text>, x: Joining) := {
 	writes_passed(group, x)
-	round = is_round(group, x)
-	effects: list<Effect> = if round then [Effect.Div] else []
+	effects: list<Effect> = if may_not_end(group, x) then [Effect.Div] else []
 	for member in group {
 		effects += own_of(member, x).effects
 		for call in own_of(member, x).calls { if not group.contains(call.key) { effects += found_of(call.key, x).filter(effect => not (call.caught and effect == Effect.Fail)) } }
 	}
 	for member in group { x.found[member] = effects.unique }
 }
-# whether a group's functions call each other round: two or more, or one calling itself
-is_round(group: list<text>, x: Joining) as bool := #group > 1 or own_of(group#1, x).calls.any(call => call.key == group#1)
+# whether a group's functions may not end: they call each other round (two or more, or one calling itself), and the
+# kernel defined not each of them, as it defines a recursion it takes as a course
+may_not_end(group: list<text>, x: Joining) as bool := (#group > 1 or own_of(group#1, x).calls.any(call => call.key == group#1)) and not group.all(key => named_id(TYPES.environment, key) != ø and assumed_id(TYPES.environment, key) == ø)
 # the effects of a typed function as `effects of` names them: State too where it writes into what it is given
 shown_of(key: text, x: Joining) as list<Effect> := found_of(key, x) + (if own_of(key, x).written is empty and own_of(key, x).captured is empty then [] else [Effect.State])
 # the effects found of a typed function, every one it calls joined before it
@@ -264,6 +264,8 @@ effects_of_typed(n: Node, of: Node, s: TypingState, f: TypeFrame) as Node := {
 	definitions = if names_definitions(of) then scoped_definitions(of, s)#1 else []
 	if definitions is empty { refused(of, "effects of ${of}: ${of} names no function") }
 	asked = definitions.flat_map(definition => instances_asked(definition, of, s))
+	# the kernel is told of every function typed so far, so a recursion it takes as a course ends
+	instances_entered(s.functions, s)
 	joining = effects_joined(s)
 	with_type(placed_like(Text(effects_text(asked.flat_map(typed => shown_of(instance_key(typed), joining)))), n), TEXT_TYPE)
 }
