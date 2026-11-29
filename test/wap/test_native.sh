@@ -147,6 +147,9 @@ print "${greeting} has ${strlen(greeting)} bytes"
 print(if name == "wap" then "same" else "other")')" "hello wap
 hello wap has 9 bytes
 same"
+# a text pattern compares the value's bytes, never its address in the memory (wiki/pattern-matching.md, `match "bob" { "alice" => … }`)
+check "a native program matches a text it built against a literal" "$(native_ran text_match 'name = "w" + "ap"
+print(match name { "wap" => "matched"; _ => "missed" })')" "matched"
 # lists in a native program, held in its memory (types/memory_lists.wap): literals, #, items, add, a loop,
 # lists of texts and of ints passed between functions
 check "a native program's lists" "$(native_ran lists 'total(xs: list<int>) as int := {
