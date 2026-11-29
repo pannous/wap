@@ -111,6 +111,10 @@ class TypingState {
 	kind_rules: KindRules? = ø
 	# the scope the library's functions bind in, each once typing reaches it (core/analyze/scope.wap library_bound)
 	library_scopes: map<text, Scope> = {}
+	# the words declared @read that the file typed now sees, its own and its used modules' (wiki/conversion.md), and
+	# that file
+	reads: list<Read> = []
+	reading: text = ""
 	# the list and map types values were boxed into an any as, and the dispatches that choose among generic definitions
 	# by them (core/analyze/dispatch.wap)
 	boxed: list<Term> = []
@@ -230,6 +234,7 @@ typed_among(program: Block, library: list, rules: KindRules, library_scopes: map
 	s.definitions = signatures.filter(signature => is_function(signature))
 	definitions_held(defines, s)
 	records_added(library, s)
+	reads_entered(file_of(program) ?? "", s)
 	globals_declared(library, s)
 	overloads_checked(defined, declared, words, s)
 	runtime_typed(defines, s)
@@ -386,8 +391,15 @@ globals_declared(statements: list, s: TypingState) := { s.declared += statements
 # a definition's are: a field of a pattern's type holds a Node
 records_added(statements: list, s: TypingState) := {
 	s.records = added_records(s.records, statements)
+	if statements.any(statement => annotation(statement, READ_ANNOTATION) != ø) { reads_seen(s) }
 	if statements.any(statement => statement is Record) { s.records.items = s.records.items.map(record => record_shaped(record, s)) }
 }
+# A read applies where its word is seen: in the module declaring it and the files that use that module
+reads_entered(file: text, s: TypingState) := if file != s.reading {
+	s.reading = file
+	reads_seen(s)
+}
+reads_seen(s: TypingState) := { s.reads = s.records.reads.filter(read => named_in(s.library_scopes.get(s.reading) ?? program_scope(s), read.word).any(definition => place_key(definition.definer) == read.key)) }
 record_shaped(record: Node, s: TypingState) as Node := match record {
 	Record(name, fields, variants) => refitted(Record(name, with_items(fields, items_of(fields).map(callable_held).map(field => if names_bare_kind(written_type(declared_type(field))) then refused(field, "a field writes its full type, list<int> rather than list: a bare kind takes the type of the value given, which a field has none of") else shaped_key(field, s))), variants), record)
 	_ => record
@@ -579,7 +591,7 @@ as_found(n: Node, read: Node, s: TypingState, f: TypeFrame) as Node := {
 # that passed `is text`; the last way where none of them is held, the value of the wanted type itself
 tested_reads(held: Node, wanted: Term, last: Node, at: Node, s: TypingState) as Node := readers_of(wanted, s).fold(last, (otherwise, given) => with_type_of(placed_like(If(boxed_tested(held, given, at), as_read(unboxed(held, given, at), wanted, s), otherwise), at), wanted))
 # the types that pass as a wanted one and read as it by a declared read, each tested where a held value may be one
-readers_of(wanted: Term, s: TypingState) as list<Term> := passing_types(wanted, s.records.reads).filter(given => given != wanted and read_found(given, wanted, s.records.reads) != ø)
+readers_of(wanted: Term, s: TypingState) as list<Term> := passing_types(wanted, s.reads).filter(given => given != wanted and read_found(given, wanted, s.reads) != ø)
 unboxed(read: Node, type: Term, at: Node) as Node := with_type_of(placed_like(Prim(symbol(OPTIONAL_VALUE), [read]), at), type)
 # A path a condition may find, its key: a variable's own, `x`, a field of a path, `m.pattern`, and an item of a path at
 # a written place, `types#1`, and the place a condition gives its value, `(x = v) is int`; ø for any other form. A path
