@@ -28,7 +28,7 @@ ENUM_REFUSED = "refused"
 # ø for a sort not understood, and its cases
 class EnumRead { word: Term; whole: Term; key: text; sort: Term?; cases: list<CaseTyped> }
 # every enum not met before entered, each with the enums it names that name it back, the ones it names first
-enums_entered(records: list<Node>, s: TypingState) := {
+enums_entered(records: list<Node>, by_key: map<text, TypedFunction>, s: TypingState) := {
 	enums: map<text, EnumRead> = {}
 	for record in records.filter(record => cases_of(record) is not empty) {
 		enum = enum_read(record)
@@ -37,7 +37,7 @@ enums_entered(records: list<Node>, s: TypingState) := {
 	keys = enums.keys
 	# an enum names the enums its fields name, and the types its index domains name, whose constructors its indices may use
 	named = (key: text) => (enums[key].cases.flat_map(case => case.fields).map(field => field ?? DATA_TERM) + domains_of(header_of(enums[key]))).flat_map(type => constants_in(type).map(word => word_key(constant_id(word)))).filter(other => keys.contains(other))
-	for group in groups_of(keys, named) { block_entered(group.map(key => enums[key]), s) }
+	for group in groups_of(keys, named) { block_entered(group.map(key => enums[key]), by_key, s) }
 }
 enum_read(record: Node) as EnumRead := {
 	whole = record_term(record)
@@ -98,7 +98,7 @@ found_distinct(all: list<LetterFound>, case: text) as list<LetterFound> := {
 # a case's types as the kernel holds them, read once the groups before its own are entered (their constructors are what an
 # index may name): its letters of a value type entered as locals of one checker, each field's type and its result read
 # under them, the letters' variables kept in `found` for case_type to abstract over (T6a3; GUESS: unbuilt)
-case_indexed(case: CaseTyped, letters: list<Term>, s: TypingState) as CaseTyped := {
+case_indexed(case: CaseTyped, letters: list<Term>, by_key: map<text, TypedFunction>, s: TypingState) as CaseTyped := {
 	node = case.node!
 	c = checker(TYPES.environment, [])
 	values = case.found.filter(each => each.domain != DATA_TERM)
@@ -109,7 +109,7 @@ case_indexed(case: CaseTyped, letters: list<Term>, s: TypingState) as CaseTyped 
 	})
 	allowed = letters + found.map(each => each.word)
 	definers = values.map(each => found_definer(each, node))
-	reading = fresh_reading(c, {}, s).under(locals, definers.map(definer => place_key(definer)))
+	reading = fresh_reading(c, by_key, s).under(locals, definers.map(definer => place_key(definer)))
 	read = (written: Node?) => closed_type(case_read(written, values, definers, reading, s), allowed)
 	written = case_result(node)
 	result = if written == ø then ø else read(written)
@@ -120,18 +120,17 @@ case_read(written: Node?, values: list<LetterFound>, definers: list<Node>, readi
 	if written == ø { return ø }
 	call = call_written(written!)
 	if call == ø or not is_type_former(family_type(call!#1)) { return written_type(written) }
-	family_read(call!, (item, at) => if takes_value(call!#1, at) then index_read(item, values, definers, reading, s) else type_term(item))
+	family_read(call!, item => index_read(item, values, definers, reading, s), type_term)
 }
 # a value in a family's argument place read as a function's result is (terms.wap family_read): typed under the letters
-# the case finds, each a parameter named by the case, then as a term over their locals. No function of the program is
-# entered yet (L3: they are entered after the enums), so an index may name a constructor of an earlier group, a numeral
-# or an operator on them
+# the case finds, each a parameter named by the case, then as a term over their locals. A function an index calls is
+# entered on the way, before the enum: it may use a constructor of an earlier group, never one of this enum
 index_read(item: Node, values: list<LetterFound>, definers: list<Node>, reading: Entering, s: TypingState) as Term := {
 	written = (1 to #values).list().fold(item, (body, at) => substituted(body, type_text(values#at.word), definers#at))
 	if not is_value_written(written) { return type_term(item) }
 	frame = TypeFrame()
 	for at in 1 to #values { frame.variables += [Binding(place_key(definers#at), values#at.domain)] }
-	term_of(typed_form(written, s, frame, ø), reading) ?? refused(item, "an index may use only a constructor of an earlier enum, a number and their operators: a function of the program is entered after the enums, and an enum's own constructors after its cases")
+	term_of(typed_form(written, s, frame, ø), reading) ?? refused(item, "an index may call only what the kernel computes without this enum: its own constructors are made after its cases")
 }
 # the parameter a letter a case finds is for the typing of its indices, named as the case's name is
 found_definer(each: LetterFound, case: Node) as Node := {
@@ -140,13 +139,13 @@ found_definer(each: LetterFound, case: Node) as Node := {
 }
 # One block of enums declared, filling their words, each case's definer then naming its constructor, or each left the
 # axiom it is, counted by why
-block_entered(enums: list<EnumRead>, s: TypingState) := {
+block_entered(enums: list<EnumRead>, by_key: map<text, TypedFunction>, s: TypingState) := {
 	ids = enums.map(enum => word_id(enum.word))
 	keys = enums.map(enum => enum.key)
 	if enums.any(enum => enum.sort == ø) { return enums_counted(ids, ENUM_OPEN) }
 	headers = enums.map(header_of)
 	try {
-		indexed = enums.map(enum => enum.cases.map(case => case_indexed(case, parts_of(enum.whole), s)))
+		indexed = enums.map(enum => enum.cases.map(case => case_indexed(case, parts_of(enum.whole), by_key, s)))
 		# an enum with a case whose result or field the kernel cannot read stays open
 		if indexed.any(cases => cases.any(case => case.result_open or case.fields.any(field => field == ø))) { return enums_counted(ids, ENUM_OPEN) }
 		types = (1 to #enums).list().map(at => BlockType(enums#at.key, headers#at, indexed#at.map(case => WrittenCase(case_constructed(enums#at.key, case.name), case_type(case, enums#at, ids, keys, headers)))))
