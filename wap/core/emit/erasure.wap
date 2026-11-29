@@ -1,0 +1,57 @@
+# Erasure (wiki/proof.md): a proof has no run-time form. Code whose value is a proof, its type a law's statement or a
+# proposition, leaves the program before emission: a statement or a definition giving one. A function's parameter of a
+# proposition type leaves its definition, and the argument at its place leaves every call, both read from the callee's
+# signature; an argument there that is no proof itself (a check, a bool) still runs, as a statement before the call.
+# The kernel checked each proof as typing entered it. A type parameter its function never reads, T of
+# `identity(T: Sort(u), a: T): T := a`, leaves the definition and its argument each call by name, as a proof does; one
+# the body reads, `print(T)`, stays a value.
+use "../stage.wap"
+use "../bindings.wap"
+use "../type_notation.wap"
+use "../../kernel/forms.wap"
+
+erased_program(program: Block) as Node := erased_code(program, unread_types(program))
+erased_code(n: Node, unread: map<text, list<int>>) as Node := match n {
+	Block(statements) => refitted(Block(statements.filter(statement => not proves(statement)).map(statement => erased_code(statement, unread))), n)
+	Define(name, parameters, body) => refitted(Define(name, with_items(parameters, kept(items_of(parameters), signature_parts(declared_name(name)), unread_at(declared_name(name), unread))), erased_code(body, unread)), n)
+	Fn(parameters, body) => refitted(Fn(with_items(parameters, kept(items_of(parameters), signature_parts(n), [])), erased_code(body, unread)), n)
+	Call(called, arguments) => {
+		parts = signature_parts(called)
+		call = refitted(Call(erased_code(called, unread), kept(arguments, parts, unread_at(fact_of(called, DEFINED_AT) ?? called, unread)).map(argument => erased_code(argument, unread))), n)
+		run = (1 to #arguments).filter(at => erases(parts, at) and not proves(arguments#at)).map(at => erased_code(arguments#at, unread))
+		if run is empty then call else refitted(Block(run + [call]), n)
+	}
+	_ => rebuilt(n, part => erased_code(part, unread))
+}
+# a function's parameter types and result: a definition's signature, a call's callee's, else the type of the value called
+signature_parts(n: Node) as FunctionType? := function_parts(fact_type(fact_of(n, SIGNATURE) ?? fact_of(fact_of(n, DEFINED_AT) ?? n, SIGNATURE) ?? fact_of(n, TYPE)))
+# whether a function's parameter at a place takes a proof
+erases(parts: FunctionType?, at: int) as bool := is_proposition_type(parameter_type(parts, at))
+# a function's parameter type at a place, ø past its parameters
+parameter_type(parts: FunctionType?, at: int) as Term? := if parts != ø and at <= #parts!.parameters then parts!.parameters#at else ø
+# the parameters or arguments a function keeps, those at the places that take no proof and no unread type
+kept(items: list<Node>, parts: FunctionType?, types: list<int>) as list<Node> := (1 to #items).filter(at => not erases(parts, at) and not types.contains(at)).map(at => items#at)
+# each definition's type parameters its body never names, by the place of the definition's name
+unread_types(program: Block) as map<text, list<int>> := {
+	unread: map<text, list<int>> = {}
+	for statement in statements_in(program) {
+		match statement {
+			Define(name, parameters, body) => {
+				parts = signature_parts(declared_name(name))
+				items = items_of(parameters)
+				read = names_used(body)
+				at = (1 to #items).filter(at => universe_level(parameter_type(parts, at)) != ø and not read.contains(text(declared_name(items#at))))
+				if at is not empty { unread[place_key(declared_name(name))] = at }
+			}
+			_ => ø
+		}
+	}
+	unread
+}
+# a name's unread type parameters; a name nothing defines, a type's `nat` or a value called, has none
+unread_at(name: Node, unread: map<text, list<int>>) as list<int> := if fact_of(name, DEFINER) == ø then [] else unread.get(place_key(name)) ?? []
+# whether code gives a proof: a definition by its result's type, anything else by its value's
+proves(n: Node) as bool := match n {
+	Define(name, parameters, body) => is_proposition_type((signature_parts(declared_name(name)) ?? return no).result)
+	_ => is_proposition_type(fact_type(fact_of(n, TYPE)))
+}
