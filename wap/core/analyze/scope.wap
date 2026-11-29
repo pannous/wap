@@ -75,7 +75,7 @@ form_bound(n: Node, scope: Scope, depth: int) as Node := match n {
 	Fn(parameters, body) => with_captures(refitted(Fn(parameters_bound(parameters, scope, depth), body_bound(parameters, body, scope, depth)), n), scope, depth)
 	Set(place, value) => refitted(Set(bound(place, if declares_global(n) then program_scope(scope) else scope, depth), bound(value, declaring(scope, declared_name(place)), depth)), n)
 	# a function type where a value stands, `(a, b) -> a + b`, is no value: types are written after a colon
-	Call(called, arguments) => if text(called) == FUNCTION_ARROW then refused(n, "-> writes a function type; a function value is written with =>: `(a, b) => a + b`") else module_call(n, called, arguments, scope, depth) ?? if core_word(called, TYPE_TEST_WORD, scope) then type_test_bound(n, called, arguments, scope, depth) else if NAMING_WORDS.any(word => core_word(called, word, scope)) then refitted(Call(called, arguments.map(of => if names_value(of, scope) then bound(of, scope, depth) else of)), n) else if claims_effects(called, arguments) then refitted(Call(called, all_bound(arguments.take(1), scope, depth) + arguments.drop(1)), n) else if rest_named(n) != ø then refitted(Call(called, all_bound(arguments, scope, depth)), n) else field_called(n, called, arguments, scope, depth) ?? refitted(Call(called_bound(with_receiver(called, scope, depth), #arguments, scope, depth), arguments_bound(arguments, scope, depth)), n)
+	Call(called, arguments) => if text(called) == FUNCTION_ARROW then refused(n, "-> writes a function type; a function value is written with =>: `(a, b) => a + b`") else value_family_bound(n, scope, depth) ?? module_call(n, called, arguments, scope, depth) ?? if core_word(called, TYPE_TEST_WORD, scope) then type_test_bound(n, called, arguments, scope, depth) else if NAMING_WORDS.any(word => core_word(called, word, scope)) then refitted(Call(called, arguments.map(of => if names_value(of, scope) then bound(of, scope, depth) else of)), n) else if claims_effects(called, arguments) then refitted(Call(called, all_bound(arguments.take(1), scope, depth) + arguments.drop(1)), n) else if rest_named(n) != ø then refitted(Call(called, all_bound(arguments, scope, depth)), n) else field_called(n, called, arguments, scope, depth) ?? refitted(Call(called_bound(with_receiver(called, scope, depth), #arguments, scope, depth), arguments_bound(arguments, scope, depth)), n)
 	Prim(operation, arguments) => refitted(Prim(operation, all_bound(arguments, scope, depth)), n)
 	If(condition, then_part, else_part) => refitted(If(bound(condition, scope, depth), bound(then_part, scope, depth), bound(else_part, scope, depth)), n)
 	While(condition, body) => refitted(While(bound(condition, scope, depth), bound(body, looped_scope(scope, depth), depth)), n)
@@ -137,6 +137,8 @@ type_bound(type: Node, scope: Scope, depth: int) as Node := {
 	if subset != ø and type is Call { return refitted(Call(call_written(type)!#1, [type_bound(subset!#1, scope, depth), bound(subset!#2, scope, depth)]), type) }
 	family_bound(type, scope, depth) ?? type_named_bound(type, scope)
 }
+# a family applied to values where a value stands, `Even(4)`, is the type it writes; ø for any other call
+value_family_bound(n: Node, scope: Scope, depth: int) as Node? := { family = family_bound(n, scope, depth) ?? return ø; if is_family_call(family) then family else ø }
 # a family applied to values in a type's place, `Even(n + 2)`: each value bound as code, as the type's reading as code
 # has it (rules/lowering.wap written_lowered), each type as a type; ø for any other type
 family_bound(type: Node, scope: Scope, depth: int) as Node? := {
@@ -156,13 +158,15 @@ family_bound(type: Node, scope: Scope, depth: int) as Node? := {
 headed(record: Node, scope: Scope) as Node := match record { Record(name, fields, variants) => refitted(Record(header_bound(name, scope), fields, variants), record); _ => record }
 header_bound(name: Node, scope: Scope) as Node := {
 	said = fact_of(name, ANNOTATIONS) ?? return name
-	with_fact(name, ANNOTATIONS, match said { List(items, Bracket.None, Separator.Space) => refitted(List(items.map(each => annotation_bound(each, scope)), Bracket.None, Separator.Space), said); _ => annotation_bound(said, scope) })
+	with_fact(name, ANNOTATIONS, match said { List(items, Bracket.None, Separator.Space) => with_items(said, items.map(each => annotation_bound(each, scope))); _ => annotation_bound(said, scope) })
 }
 # a header's annotation bound: each type of a sort, each parameter's type; a parameter's letter and any other annotation as written
 annotation_bound(said: Node, scope: Scope) as Node := match said {
-	Key(word, Op.None, List(items, bracket, separator)) => if text(word) == INDUCTIVE_ANNOTATION then refitted(Key(word, Op.None, refitted(List(items.map(item => type_named_bound(item, scope)), bracket, separator), said)), said) else if text(word) == PARAMETERS_ANNOTATION then refitted(Key(word, Op.None, refitted(List(items.map(item => parameter_type_bound(item, scope)), bracket, separator), said)), said) else said
+	Key(word, Op.None, items) => if text(word) == INDUCTIVE_ANNOTATION then items_bound(said, item => type_named_bound(item, scope)) else if text(word) == PARAMETERS_ANNOTATION then items_bound(said, item => parameter_type_bound(item, scope)) else said
 	_ => said
 }
+# an annotation with each of its items bound
+items_bound(said: Node, bind: (Node) -> Node) as Node := match said { Key(word, op, items) => refitted(Key(word, op, with_items(items, items_of(items).map(bind))), said); _ => said }
 parameter_type_bound(parameter: Node, scope: Scope) as Node := match parameter { Key(letter, Op.Colon, type) => refitted(Key(letter, Op.Colon, type_named_bound(type, scope)), parameter); _ => parameter }
 type_named_bound(type: Node, scope: Scope) as Node := match type {
 	Symbol(name) => {
