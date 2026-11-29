@@ -11,6 +11,7 @@
 use folder
 use "../errors.wap"
 use "../stage.wap"
+use "../../types/questions.wap"
 use "../bindings.wap"
 use "../type_notation.wap"
 use "../../kernel/environment.wap"
@@ -42,7 +43,18 @@ LEXICAL_KINDS = [DefinitionKind.Local, DefinitionKind.Parameter, DefinitionKind.
 
 # the compiler's answer to a question by one of its own words (stage.wap QUESTION_WORDS): `type of x` the static type
 # of x, `effects of f` what f may do (core/analyze/effects.wap)
-answered(n: Node, word: text, of: Node, s: TypingState, f: TypeFrame) as Node := with_fact(if word == TYPE_OF_WORD then type_of_typed(n, of, s, f) else effects_of_typed(n, of, s, f), ANSWERED, of)
+answered(n: Node, word: text, of: Node, s: TypingState, f: TypeFrame) as Node := with_fact(if word == TYPE_OF_WORD then type_of_typed(n, of, s, f) else if word == EFFECTS_OF_WORD then effects_of_typed(n, of, s, f) else axioms_of_typed(n, of, s), ANSWERED, of)
+# `axioms of f`: the axioms the kernel holds f to rest on, named once each, `[hard]`, as text as `effects of` answers
+# (wiki/proof.md "What a proof rests on"); the kernel is first told of every function typed so far, read as wap
+# verify's resting_on reads it
+axioms_of_typed(n: Node, of: Node, s: TypingState) as Node := {
+	definitions = definitions_named(text(of), s)
+	if definitions is empty { refused(of, "axioms of ${of}: ${of} names no definition") }
+	asked = definitions.flat_map(definition => instances_asked(definition, of, s))
+	instances_entered(s.functions, s)
+	names = asked.flat_map(typed => axioms_named(TYPES.environment, instance_key(typed))).map(key_word).unique
+	with_type(placed_like(Text("[${names.join(", ")}]"), n), TEXT_TYPE)
+}
 # whether a call claims the effects of the body it follows, `x * 2 ! Pure`
 claims_effects(called: Node, arguments: list) as bool := text(called) == REQUIRED_WORD and #arguments == 2
 # a call at a level written in brackets glued to the function's name, `identity[1](int, 3)` (wiki/universe.md): the
@@ -198,7 +210,7 @@ wants_at(definition: Signature, at: int, type: Term?) as bool := {
 results_written(argument: Node, s: TypingState) as list<Term> := match argument {
 	List(items, Bracket.Square, separator) => if items is empty then [] else results_written(items#1, s).map(list_type)
 	Set(place, value) => results_written(value, s)
-	Call(called, parts) => if fact_of(called, CANDIDATES) == ø and fact_of(called, DEFINED_AT) == ø or holds_value(called) then [] else scoped_definitions(called, s).flat_map(scope => scope).filter(definition => takes_count(definition, #parts, s)).map(definition => definition.result).compact()
+	Call(called, parts) => if not names_definitions(called) or holds_value(called) then [] else scoped_definitions(called, s).flat_map(scope => scope).filter(definition => takes_count(definition, #parts, s)).map(definition => definition.result).compact()
 	_ => []
 }
 # an argument with no hint of its own is typed as an earlier one whose parameter its own is in every definition that
@@ -370,6 +382,8 @@ candidate_scopes(called: Node) as list := if fact_of(called, DEFINED_AT) != ø t
 	List(scopes, bracket, separator) => scopes.map(scope => match scope { List(items, inner, between) => items; _ => refused(scope, "a name's candidates are a list of definitions") })
 	_ => [[defined_at(called)]]
 }
+# whether scope bound a name to the definitions it means, one or candidates
+names_definitions(name: Node) as bool := fact_of(name, DEFINED_AT) != ø or fact_of(name, CANDIDATES) != ø
 # the definitions a called name may mean, scope by scope, innermost first
 scoped_definitions(called: Node, s: TypingState) as list<list<Signature>> := candidate_scopes(called).map(scope => scope.map(definer => definition_at(definer, s)))
 # the definition a defining name means: its own, or, for the name of a function typed already (a call typed again),
@@ -465,10 +479,10 @@ converted_at(written: Term?, called: Called, given: Term?, s: TypingState) as bo
 more_specific(one: Candidate, other: Candidate, s: TypingState) as bool := {
 	mine = one.definition.parameters
 	theirs = other.definition.parameters
-	decided(one.converted.all(at => at in other.converted), other.converted.all(at => at in one.converted)) ?? decided(converts_into(mine, theirs, s), converts_into(theirs, mine, s)) ?? (derived(other.definition, s) > derived(one.definition, s))
+	one_way(one.converted.all(at => at in other.converted), other.converted.all(at => at in one.converted)) ?? one_way(converts_into(mine, theirs, s), converts_into(theirs, mine, s)) ?? (derived(other.definition, s) > derived(one.definition, s))
 }
 # what a relation holding one way says: yes where it holds forward only, no where back only, ø where both or neither
-decided(forward: bool, back: bool) as bool? := if forward == back then ø else forward
+one_way(forward: bool, back: bool) as bool? := if forward == back then ø else forward
 # whether each of these parameter types converts into the other's at its place
 converts_into(given: list<Term?>, wanted: list<Term?>, s: TypingState) as bool := #given == #wanted and (1 to #given).all(at => type_converts(given#at, wanted#at, s))
 # whether a parameter type converts into another: none takes every type and is taken only by none, a letter and a hole
