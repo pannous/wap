@@ -55,8 +55,6 @@ assumed_word(word: Term) as bool := match declared_at(TYPES.environment, word_id
 # whose type is open, the letters it finds (T6a3: a one-letter name its types write that is none of the enum's, an
 # implicit binder in front of its fields) and the family member it gives, ø where it gives the enum itself
 class CaseTyped { name: text; definer: text; binders: list<text>; fields: list<Term?>; found: list<LetterFound> = []; result: Term? = ø; result_open: bool = no; node: Node? = ø }
-# marks a binder of a letter a case finds, so a call of the constructor can tell them from its fields
-FOUND_MARK = "·"
 # a letter a case finds: its word, standing for it in the types until the binders name it, and the type it has
 class LetterFound { word: Term; domain: Term; variable: Term? = ø }
 enum_cases(enum: Node, letters: list<Term>) as list<CaseTyped> := cases_of(enum).map(case => {
@@ -69,24 +67,24 @@ enum_cases(enum: Node, letters: list<Term>) as list<CaseTyped> := cases_of(enum)
 # a field's type, ø where it is open: an unknown in it, or a letter that is none of its enum's; the variables of the
 # letters a case finds are its own, which its binders take (found_closed)
 closed_type(type: Term?, letters: list<Term>, variables: list<Term> = []) as Term? := if type == ø or has_unknowns(variables.fold(type!, (t, variable) => abstracted(t, variable_id(variable)))) or letters_in(type).any(letter => not letters.any(own => type_text(own) == letter)) then ø else type
-# the letters a case's field types and result write, in the order written
+# the letters an enum takes, as the terms its cases' types write them
+record_letter_terms(record: Node) as list<Term> := record_letters(record_declared(record)).map(letter => word_term(text(letter)))
+# the letters a case's field types and result write, in the order written: read where scope binds the case, its
+# names by what the scope defines, else by the bindings scope gave them
 # (a case's own field names are no letters it finds: `m` of `pair(m: nat, e: Even(m))` is a field)
-found_written(case: Node, own: list<Term>) as list<LetterFound> := {
+found_written(case: Node, own: list<Term>, scope: Scope? = ø) as list<LetterFound> := {
 	named = own + case_fields(case).map(field => word_term(text(declared_name(field))))
-	(case_fields(case).map(field => declared_type(field)) + [case_result(case)]).flat_map(written => if written == ø then [] else found_in(written!, named))
+	(case_fields(case).map(field => declared_type(field)) + [case_result(case)]).flat_map(written => if written == ø then [] else found_in(if scope == ø then written! else type_named_bound(written!, scope!), named, scope))
 }
-# a one-letter name the program defines nowhere and the enum does not take
-is_found_name(n: Node, own: list<Term>) as bool := is_index_letter(n) and not own.any(letter => type_text(letter) == text(n))
-# the letters found in a written type: an argument of a family takes the family's header's type at its place, any
-# other letter is a type
-found_in(n: Node, own: list<Term>) as list<LetterFound> := {
-	call = call_written(n)
-	if call == ø { return if is_found_name(n, own) then [LetterFound(word_term(text(n)), DATA_TERM)] else [] }
-	domains = domains_of(family_type(call!#1) ?? DATA_TERM)
-	items = call!.drop(1)
-	(1 to #items).list().flat_map(at => if is_found_name(items#at, own) then [LetterFound(word_term(text(items#at)), if at <= #domains then domains#at else DATA_TERM)] else found_in(items#at, own))
+# a name in a family's value place that nothing defines and the enum does not take, `n` of `Even(n)`: a letter its
+# case finds, of the type the family's header gives that place (wiki/proposition.md)
+is_found_name(n: Node, own: list<Term>, scope: Scope?) as bool := n is symbol and not own.any(letter => type_text(letter) == text(n)) and (if scope == ø then fact_of(n, DECLARED_BY) == ø and (fact_of(n, DEFINED_AT) == ø or fact_of(fact_of(n, DEFINED_AT)!, FOUND_LETTER) != ø) else named_in(scope!, text(n)) is empty)
+found_in(n: Node, own: list<Term>, scope: Scope?) as list<LetterFound> := {
+	call = call_written(n) ?? return []
+	domains = domains_of(family_type(call#1) ?? DATA_TERM)
+	items = call.drop(1)
+	(1 to #items).list().flat_map(at => if takes_value(call#1, at) and is_found_name(items#at, own, scope) then [LetterFound(word_term(text(items#at)), domains#at)] else found_in(items#at, own, scope))
 }
-# (a letter under a call that is no family has no domain of its own, DATA_TERM: only two domains it is given that differ are refused)
 found_distinct(all: list<LetterFound>, case: text) as list<LetterFound> := {
 	started: list<LetterFound> = []
 	all.fold(started, (kept, each) => {
@@ -160,7 +158,13 @@ block_entered(enums: list<EnumRead>, s: TypingState) := {
 		return enums_counted(ids, ENUM_REFUSED)
 	}
 	enums_counted(ids, ENUM_DEFINED)
-	for enum in enums { for case in enum.cases { TYPES.constructors[case.definer] = named_id(TYPES.environment, case_constructed(enum.key, case.name))! } }
+	for enum in enums {
+		for case in enum.cases {
+			id = named_id(TYPES.environment, case_constructed(enum.key, case.name))!
+			TYPES.constructors[case.definer] = id
+			TYPES.found[id] = case.found.map(each => type_text(each.word))
+		}
+	}
 }
 # an enum's header, the type its word was declared at: a function of its parameters giving its sort
 header_of(enum: EnumRead) as Term := declared_at(TYPES.environment, word_id(enum.word))!.type
@@ -179,7 +183,7 @@ case_type(case: CaseTyped, enum: EnumRead, ids: list<int>, keys: list<text>, hea
 	letters = parts_of(enum.whole)
 	domains = domains_of(header_of(enum))
 	outer = ids + letters.map(letter => word_id(letter))
-	found = (1 to #case.found).list().reverse.fold(fields, (body, at) => pi(FOUND_MARK + type_text(case.found#at.word), case.found#at.domain, found_closed(body, case.found#at)))
+	found = (1 to #case.found).list().reverse.fold(fields, (body, at) => pi(type_text(case.found#at.word), case.found#at.domain, found_closed(body, case.found#at)))
 	parameters = (1 to #letters).list().reverse.fold(block_named(found, outer, 0), (body, at) => pi(type_text(letters#at), domains#at, body))
 	(1 to #keys).list().reverse.fold(parameters, (body, at) => pi(keys#at, headers#at, body))
 }
@@ -196,18 +200,15 @@ case_term(n: Node, called: Node, arguments: list, x: Entering) as Term? := {
 	parameters = if declared == ø then parts_of(type) else parts_of(type).take(#record_letters(declared!))
 	if parameters.any(part => has_letters(part) or has_unknowns(part)) { return ø }
 	opened = parameters.fold(constructor.type, (opening, part) => match opening.shape { Pi(binder, domain, body) => instantiated(body, part); _ => opening })
-	if found_count(opened) > 0 { return found_applied(id, constructor, parameters, opened, arguments, n, x) }
+	if found_names(id) is not empty { return found_applied(id, constructor, parameters, opened, arguments, n, x) }
 	# the kernel's type of the case as typing names it, to compare with the types typing gave
 	if not same(fields_given(typing_words(opened), arguments) ?? return ø, type) { return ø }
 	terms_applied(apply_all(constant(id, constructor.name, []), parameters), arguments, x)
 }
 # a type closed over a letter a case finds: over its local where it is a value's, over its constant where it is a type's
 found_closed(body: Term, each: LetterFound) as Term := block_named(if each.variable == ø then body else abstracted(body, variable_id(each.variable!)), [word_id(each.word)], 0)
-# how many letters a case finds, the binders in front of its fields
-found_count(type: Term) as int := match type.shape {
-	Pi(binder, domain, body) => if binder.starts_with(FOUND_MARK) then 1 + found_count(body) else 0
-	_ => 0
-}
+# the letters a constructor's case finds, the binders in front of its fields
+found_names(id: int) as list<text> := TYPES.found.get(id) ?? []
 # A call of a case that finds letters (T6a3): each letter a hole, solved from the kernel's type of each argument given
 # where a field's type writes it (`Even.step(Even.zero)` takes n from `Even(0)`), then from the type wanted where only
 # the result writes it, and the call refused where neither tells which; the result is not unified with the type wanted
@@ -215,14 +216,13 @@ found_count(type: Term) as int := match type.shape {
 found_applied(id: int, constructor: Declaration, parameters: list<Term>, opened: Term, arguments: list<Node>, n: Node, x: Entering) as Term? := elaborated_over(x.c, el => found_solved(el, id, constructor, parameters, opened, arguments, n, x))
 found_solved(el: Elaboration, id: int, constructor: Declaration, parameters: list<Term>, opened: Term, arguments: list<Node>, n: Node, x: Entering) as Term? := {
 	holes: list<Term> = []
-	names: list<text> = []
+	names = found_names(id)
 	type = opened
-	for at in 1 to found_count(opened) {
+	for name in names {
 		match type.shape {
 			Pi(binder, domain, body) => {
-				made = hole(el, binder, domain)
+				made = hole(el, name, domain)
 				holes += [made]
-				names += [binder.split(FOUND_MARK).last]
 				type = instantiated(body, made)
 			}
 			_ => ø
@@ -247,11 +247,6 @@ found_solved(el: Elaboration, id: int, constructor: Declaration, parameters: lis
 	open = (1 to #solved).list().filter(at => is_hole(el, solved#at)).map(at => names#at)
 	if open is not empty { raise("${constructor.name} cannot tell which ${open.join(", ")} it means: write the type wanted, or an argument that has it") }
 	apply_all(apply_all(constant(id, constructor.name, []), parameters + solved), given.map(term => term!))
-}
-# whether a case finds letters, a marked binder anywhere in its type
-finds_letters(type: Term) as bool := match type.shape {
-	Pi(binder, domain, body) => binder.starts_with(FOUND_MARK) or finds_letters(body)
-	_ => no
 }
 # the type a constructor gives for these values, each of its field's own type; ø where they are other values
 fields_given(type: Term, arguments: list) as Term? := match type.shape {
