@@ -72,6 +72,11 @@ REMAINDER_BOUND := "·remainder_bound"
 AT_MOST_STEP := "·at_most_step"
 # int's truncated division identity, a == (a ÷ c)·c + a % c of the host's div_s and rem_s
 DIVISION_IDENTITY := "·division_identity"
+# its truncated remainder's bounds, -|c| < a rem c < |c|, by c's sign: below c and above -c where 0 < c, below -c and
+# above c where c < 0 (declared in this order)
+# x != y -> x <= y -> x < y: an order of unequal ints is strict
+UNEQUAL_STEP := "·unequal_step"
+TRUNCATED_BOUNDS := ["·truncated_below_positive", "·truncated_above_positive", "·truncated_below_negative", "·truncated_above_negative"]
 # Lean's sum and order (kernel/counting.wap int_declared) as the crossed counts the laws go by
 COUNTS_SUBTRACTED_DIFFERENCE := "·counts_subtracted_difference"
 NATURAL_DIFFERENCE := "·natural_difference"
@@ -102,6 +107,7 @@ integer_laws_declared(e: Environment) := {
 	sum_laws_declared(b)
 	product_laws_declared(b)
 	order_laws_declared(b)
+	truncated_bounds_declared(b)
 	truth_laws_declared(b)
 	step_laws_declared(b)
 }
@@ -592,10 +598,60 @@ product_laws_declared(b: Building) := {
 	})
 }
 # a theorem of two ints by both ints' cases, each case given the index and count of a's, then of c's
-both_cases(b: Building, name: text, a: Local, c: Local, stated: (Term, Term) -> Term, case: (int, Term, int, Term) -> Term) := {
+both_cases(b: Building, name: text, a: Local, c: Local, stated: (Term, Term) -> Term, case: (int, Term, int, Term) -> Term) := theorem(b, name, [a, c], stated(a.variable, c.variable), both_split(b, stated, case, a.variable, c.variable))
+# a proof of `stated(x, y)` by both ints' cases, each case given the index and count of x's, then of y's
+both_split(b: Building, stated: (Term, Term) -> Term, case: (int, Term, int, Term) -> Term, x: Term, y: Term): Term := {
 	int = int_of(b)
 	against = (i: int, p: Term) => function_of(b, "c", int, z => int_split(b, Zero, t => stated(valued(b, i, p), t), (j, q) => case(i, p, j, q), z))
-	theorem(b, name, [a, c], stated(a.variable, c.variable), apply(int_split(b, Zero, t => for_every(b, int, z => stated(t, z)), against, a.variable), c.variable))
+	apply(int_split(b, Zero, t => for_every(b, int, z => stated(t, z)), against, x), y)
+}
+
+# --- the truncated remainder's bounds
+
+truncated_bounds_declared(b: Building) := {
+	for at in 0 upto #TRUNCATED_BOUNDS { truncated_bound(b, TRUNCATED_BOUNDS[at], at < 2, at % 2 == 0) }
+}
+# A bound of the truncated remainder t of every int a by every int c of a sign, the premise: `t < d` (upper) or
+# `-d < t`, d being c's distance from zero, by both ints' cases. A divisor of the other sign, or a natural zero, makes
+# the premise no. Else c's size is k + 1 and t is the count remainder R by it, of a's sign, where R <= k: a natural
+# a's t below d and a negative's above -d rest on that, the other two are below or above at once, the counts computed
+# (a negative's with each sum's counts swapped, as the count's sum computes by its second count)
+truncated_bound(b: Building, name: text, positive: bool, upper: bool) := {
+	int = int_of(b)
+	zero = zero_of(b)
+	one = int_numeral(b.e, 1)
+	below = (l: Term, r: Term) => called(b, BELOW, [l, r])
+	signed = (y: Term) => truth_stated(b.e, if positive then below(zero, y) else below(y, zero))
+	distance = (y: Term) => if positive then y else minus(b, y)
+	opposite = (y: Term) => if positive then minus(b, y) else y
+	stated = (t: Term, y: Term) => truth_stated(b.e, if upper then below(t, distance(y)) else below(opposite(y), t))
+	law = (x: Term, y: Term) => stated(called(b, TRUNCATED_REMAINDER, [x, y]), y)
+	premised = (x: Term, y: Term) => pis(premise_locals(b, [signed(y)]), law(x, y))
+	refused = (x: Term, y: Term) => assuming(b, signed(y), h => absurd(b, law(x, y), h))
+	bounded = (i: int, p: Term, y: Term, k: Term) => assuming(b, signed(y), h => {
+		natural = i == 1
+		t = with_sign(b, natural, called(b, REMAINDER, [sized(b, i, p), successor(b, k)]))
+		known = if natural == upper then called(b, REMAINDER_BOUND, [sized(b, i, p), k]) else yes_proved(b)
+		if upper then counted_yes(b, sum(b, t, one), distance(y), known, not natural) else counted_yes(b, sum(b, opposite(y), one), t, known, not natural)
+	})
+	a = entered(b.c, "a", int)
+	c = entered(b.c, "b", int)
+	h = entered(b.c, "h", signed(c.variable))
+	proof = both_split(b, premised, (i, p, j, q) => {
+		x = valued(b, i, p)
+		y = valued(b, j, q)
+		if positive != (j == 1) then refused(x, y) else if not positive then bounded(i, p, y, q) else induced(b, n => premised(x, valued(b, j, n)), refused(x, valued(b, j, named(b, COUNT_ZERO))), (k, before) => bounded(i, p, valued(b, j, successor(b, k)), k), q)
+	}, a.variable, c.variable)
+	theorem(b, name, [a, c, h], law(a.variable, c.variable), apply(proof, h.variable))
+}
+# `not_above(left, right) == yes` from a proof of its counts' comparison, which the kernel computes to the comparison
+# proved; swapped, each side's two counts are swapped first
+counted_yes(b: Building, left: Term, right: Term, proof: Term, swapped: bool): Term := {
+	counted = compared_counts(b, left, right)
+	sides = arguments(counted.right)
+	turned = (t: Term) => if swapped then count_sums(b).order_law(arguments(t)#1, arguments(t)#2) else itself(b.c, count_of(b), t)
+	both = at_most_both(b, turned(sides#1), turned(sides#2))
+	followed(b.c, [counted, both, yes_known(b, both.right, proof)]).proof
 }
 
 order_laws_declared(b: Building) := {
@@ -605,6 +661,28 @@ order_laws_declared(b: Building) := {
 	nonnegative_add_declared(b, a, c)
 	gap_bound_declared(b)
 	beyond_not_above_declared(b, a, c)
+	unequal_step_declared(b, a, c)
+}
+# x != y -> x <= y -> x < y, by their counts: x <= y compares up(x) + down(y) with up(y) + down(x), which are no equal
+# counts, as their equality makes x == y and so x != y no; so the first's successor is at most the second
+unequal_step_declared(b: Building, a: Local, c: Local) := {
+	truths = b.e.literals!
+	truth = truth_of(b)
+	x = a.variable
+	y = c.variable
+	unequal = entered(b.c, "h", truth_stated(b.e, called(b, UNEQUAL, [x, y])))
+	ordered = entered(b.c, "h", truth_stated(b.e, not_above(b, x, y)))
+	crossed = arguments(compared_counts(b, x, y).right)
+	equal_counts = called(b, EQUALS, crossed)
+	clash = (known: Term) => {
+		same = complete(b, regrouped(b, x, y, [Identity(count_of(b), crossed#1, crossed#2, called(b, COUNT_EQUALS_SOUND, crossed + [known]))]))
+		negated = mapped(b.c, truth, t => called(b, NEGATED, [t]), yes_known(b, told(b, x, y), same))
+		absurd(b, truths_equal(b.e, truths.yes_case, truths.no_case), followed(b.c, [flipped(b.c, negated), Identity(truth, negated.left, truths.yes_case, unequal.variable)]).proof)
+	}
+	apart = truth_cases(b, equal_counts, t => truths_equal(b.e, t, truths.no_case), known => reflexive(b.e, TYPE_LEVEL, truth, truths.no_case), clash)
+	one = int_numeral(b.e, 1)
+	stepped = yes_known(b, at_most(b, add(b, crossed#1, ups(b, one)), add(b, crossed#2, downs(b, one))), called(b, AT_MOST_STEP, crossed + [counts_known(b, x, y, ordered.variable).proof, apart]))
+	theorem(b, UNEQUAL_STEP, [a, c, unequal, ordered], truth_stated(b.e, called(b, BELOW, [x, y])), comparison_from(b, sum(b, x, one), y, stepped).proof)
 }
 # `0 <= x == yes`
 nonnegative(b: Building, x: Term): Term := truth_stated(b.e, not_above(b, zero_of(b), x))
