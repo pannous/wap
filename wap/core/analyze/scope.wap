@@ -65,7 +65,10 @@ library_words(signature: Signature, depth: int) as list<Definition> := match sig
 bound(n: Node, scope: Scope, depth: int) as Node := if fact_of(n, TYPED_HOLE) != ø then n else form_bound(n, scope, depth)
 form_bound(n: Node, scope: Scope, depth: int) as Node := match n {
 	# a type's name as a value is the type it names, at the place it is written
-	Symbol(name) => moved_to(named_type(named_in(scope, name), name, scope) ?? return resolved(n, scope, depth), n)
+	Symbol(name) => {
+		named = named_in(scope, name)
+		moved_to(named_type(named, name, scope) ?? return resolved_named(n, named, ø, scope, depth), n)
+	}
 	Block(statements) => refitted(Block(all_bound(statements, block_scope(n, statements, scope, depth), depth)), n)
 	# a definition giving a type, `vector(T, n: nat): Type := list<T> where #it == n`: a body standing as a type is bound as
 	# one, a body computing the type, `same(A: Sort(u), B: Sort(u)): Sort(u) := A`, as code
@@ -332,15 +335,21 @@ parameter_name(parameter: Node) as Node := if declared_name(parameter) is symbol
 # defines is refused
 resolved(name: Node, scope: Scope, depth: int) as Node := resolved_taking(name, ø, scope, depth)
 # a called name resolved by how many values the call gives, which picks among cases of one name
-called_bound(called: Node, given: int, scope: Scope, depth: int) as Node := if called is symbol then word_named_call(called, given, scope, depth) ?? resolved_taking(called, given, scope, depth) else bound(called, scope, depth)
+called_bound(called: Node, given: int, scope: Scope, depth: int) as Node := {
+	if not called is symbol { return bound(called, scope, depth) }
+	named = named_in(scope, text(called))
+	word_named_call(called, named, given, scope, depth) ?? resolved_named(called, named, given, scope, depth)
+}
 # a call of a type's name is a call of the type it names: a word's, `int32(1)` i32(1), or a subtype made of its
 # value, `nat(5)` (wiki/conversion.md "Making"); ø for a name of no type
-word_named_call(called: Node, given: int, scope: Scope, depth: int) as Node? := {
-	named = named_type(named_in(scope, text(called)), text(called), scope) ?? return ø
+word_named_call(called: Node, named_here: list<Definition>, given: int, scope: Scope, depth: int) as Node? := {
+	named = named_type(named_here, text(called), scope) ?? return ø
 	if named is symbol then called_bound(named, given, scope, depth) else named
 }
-resolved_taking(name: Node, given: int?, scope: Scope, depth: int) as Node := {
-	meant = if has_fact(name, DERIVED) then rule_word_meant(text(name), scope) else definitions_meant(text(name), scope)
+resolved_taking(name: Node, given: int?, scope: Scope, depth: int) as Node := resolved_named(name, named_in(scope, text(name)), given, scope, depth)
+# a name resolved among the definitions of its name the scope holds, looked up once by the caller
+resolved_named(name: Node, named: list<Definition>, given: int?, scope: Scope, depth: int) as Node := {
+	meant = if has_fact(name, DERIVED) then rule_word_meant(text(name), scope) else meant_of(named)
 	# a name nothing defines is read as the word its alias gives, `length` count (types/operators.wap word_aliases),
 	# else as a standard module's word
 	if meant is empty {
