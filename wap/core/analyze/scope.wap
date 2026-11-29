@@ -18,6 +18,7 @@
 
 use "../errors.wap"
 use "../stage.wap"
+use "../../types/questions.wap"
 use folder
 use "../bindings.wap"
 use "../type_notation.wap"
@@ -65,7 +66,10 @@ library_words(signature: Signature, depth: int) as list<Definition> := match sig
 bound(n: Node, scope: Scope, depth: int) as Node := if fact_of(n, TYPED_HOLE) != ø then n else form_bound(n, scope, depth)
 form_bound(n: Node, scope: Scope, depth: int) as Node := match n {
 	# a type's name as a value is the type it names, at the place it is written
-	Symbol(name) => moved_to(named_type(named_in(scope, name), name, scope) ?? return resolved(n, scope, depth), n)
+	Symbol(name) => {
+		named = named_in(scope, name)
+		moved_to(named_type(named, name, scope) ?? return resolved_named(n, named, ø, scope, depth), n)
+	}
 	Block(statements) => refitted(Block(all_bound(statements, block_scope(n, statements, scope, depth), depth)), n)
 	# a definition giving a type, `vector(T, n: nat): Type := list<T> where #it == n`: a body standing as a type is bound as
 	# one, a body computing the type, `same(A: Sort(u), B: Sort(u)): Sort(u) := A`, as code
@@ -73,7 +77,7 @@ form_bound(n: Node, scope: Scope, depth: int) as Node := match n {
 	Fn(parameters, body) => with_captures(refitted(Fn(parameters_bound(parameters, scope, depth), body_bound(parameters, body, scope, depth)), n), scope, depth)
 	Set(place, value) => refitted(Set(bound(place, if declares_global(n) then program_scope(scope) else scope, depth), bound(value, declaring(scope, declared_name(place)), depth)), n)
 	# a function type where a value stands, `(a, b) -> a + b`, is no value: types are written after a colon
-	Call(called, arguments) => if text(called) == FUNCTION_ARROW then refused(n, "-> writes a function type; a function value is written with =>: `(a, b) => a + b`") else module_call(n, called, arguments, scope, depth) ?? if core_word(called, TYPE_TEST_WORD, scope) then type_test_bound(n, called, arguments, scope, depth) else if NAMING_WORDS.any(word => core_word(called, word, scope)) then refitted(Call(called, arguments.map(of => if names_value(of, scope) then bound(of, scope, depth) else of)), n) else if claims_effects(called, arguments) then refitted(Call(called, all_bound(arguments.take(1), scope, depth) + arguments.drop(1)), n) else if rest_named(n) != ø then refitted(Call(called, all_bound(arguments, scope, depth)), n) else field_called(n, called, arguments, scope, depth) ?? refitted(Call(called_bound(with_receiver(called, scope, depth), #arguments, scope, depth), arguments_bound(arguments, scope, depth)), n)
+	Call(called, arguments) => if text(called) == FUNCTION_ARROW then refused(n, "-> writes a function type; a function value is written with =>: `(a, b) => a + b`") else module_call(n, called, arguments, scope, depth) ?? if core_word(called, TYPE_TEST_WORD, scope) then type_test_bound(n, called, arguments, scope, depth) else if NAMING_WORDS.any(word => core_word(called, word, scope)) then refitted(Call(called, arguments.map(of => if names_value(of, scope) or of is symbol and functions_named(text(of), scope) is not empty then bound(of, scope, depth) else of)), n) else if claims_effects(called, arguments) then refitted(Call(called, all_bound(arguments.take(1), scope, depth) + arguments.drop(1)), n) else if rest_named(n) != ø then refitted(Call(called, all_bound(arguments, scope, depth)), n) else field_called(n, called, arguments, scope, depth) ?? refitted(Call(called_bound(with_receiver(called, scope, depth), #arguments, scope, depth), arguments_bound(arguments, scope, depth)), n)
 	Prim(operation, arguments) => refitted(Prim(operation, all_bound(arguments, scope, depth)), n)
 	If(condition, then_part, else_part) => refitted(If(bound(condition, scope, depth), bound(then_part, scope, depth), bound(else_part, scope, depth)), n)
 	While(condition, body) => refitted(While(bound(condition, scope, depth), bound(body, looped_scope(scope, depth), depth)), n)
@@ -332,15 +336,21 @@ parameter_name(parameter: Node) as Node := if declared_name(parameter) is symbol
 # defines is refused
 resolved(name: Node, scope: Scope, depth: int) as Node := resolved_taking(name, ø, scope, depth)
 # a called name resolved by how many values the call gives, which picks among cases of one name
-called_bound(called: Node, given: int, scope: Scope, depth: int) as Node := if called is symbol then word_named_call(called, given, scope, depth) ?? resolved_taking(called, given, scope, depth) else bound(called, scope, depth)
+called_bound(called: Node, given: int, scope: Scope, depth: int) as Node := {
+	if not called is symbol { return bound(called, scope, depth) }
+	named = named_in(scope, text(called))
+	word_named_call(called, named, given, scope, depth) ?? resolved_named(called, named, given, scope, depth)
+}
 # a call of a type's name is a call of the type it names: a word's, `int32(1)` i32(1), or a subtype made of its
 # value, `nat(5)` (wiki/conversion.md "Making"); ø for a name of no type
-word_named_call(called: Node, given: int, scope: Scope, depth: int) as Node? := {
-	named = named_type(named_in(scope, text(called)), text(called), scope) ?? return ø
+word_named_call(called: Node, named_here: list<Definition>, given: int, scope: Scope, depth: int) as Node? := {
+	named = named_type(named_here, text(called), scope) ?? return ø
 	if named is symbol then called_bound(named, given, scope, depth) else named
 }
-resolved_taking(name: Node, given: int?, scope: Scope, depth: int) as Node := {
-	meant = if has_fact(name, DERIVED) then rule_word_meant(text(name), scope) else definitions_meant(text(name), scope)
+resolved_taking(name: Node, given: int?, scope: Scope, depth: int) as Node := resolved_named(name, named_in(scope, text(name)), given, scope, depth)
+# a name resolved among the definitions of its name the scope holds, looked up once by the caller
+resolved_named(name: Node, named: list<Definition>, given: int?, scope: Scope, depth: int) as Node := {
+	meant = if has_fact(name, DERIVED) then rule_word_meant(text(name), scope) else meant_of(named)
 	# a name nothing defines is read as the word its alias gives, `length` count (types/operators.wap word_aliases),
 	# else as a standard module's word
 	if meant is empty {

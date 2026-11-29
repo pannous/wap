@@ -39,8 +39,8 @@ class Callee { key: text; caught: bool }
 # variables of functions around it that it writes into; the arguments it gives its callees, and the functions it gives
 # as values
 class Own { effects: list<Effect> = []; calls: list<Callee> = []; parameters: list<text> = []; divisors: list<int>? = []; assigned: list<int> = []; written: list<int> = []; made: list<text> = []; given: list<text> = []; captured: list<text> = []; passes: list<Pass> = []; values: list<Callee> = [] }
-# an argument given to a callee at its place there: what the callee writes into of it, the giver writes into too
-class Pass { key: text; at: int; argument: Node; caught: bool }
+# the arguments given to a callee: what the callee writes into of them, the giver writes into too
+class Pass { key: text; arguments: list<Node>; caught: bool }
 # The effects of the typed functions, joined over the groups of functions that call each other round (groups.wap):
 # each function's own part and the effects found, each group's alike
 class Joining {
@@ -159,7 +159,7 @@ effects_in(n: Node, caught: bool, own: Own, x: Joining) := match n {
 		# each divisor met, so each one the caller is given is recorded
 		safe = divisors != ø and divisors!.map(at => divisor_met(arguments#at, caught, own)).all(met => met)
 		if divisors == ø { divisor_met(Empty, caught, own) }
-		for at in 1 to #arguments { own.passes += [Pass(key, at, arguments#at, caught)] }
+		own.passes.add(Pass(key, arguments, caught))
 		own.calls += [Callee(key, caught or safe)]
 	}
 	Prim(operation, arguments) => {
@@ -189,7 +189,7 @@ writes_passed(group: list<text>, x: Joining) := {
 		for member in group {
 			own = own_of(member, x)
 			before = #own.written + #own.captured
-			for pass in own.passes { if own_of(pass.key, x).written.contains(pass.at) { written_into(pass.argument, pass.caught, own) } }
+			for pass in own.passes { for at in own_of(pass.key, x).written { if at <= #pass.arguments { written_into(pass.arguments#at, pass.caught, own) } } }
 			for value in own.values { if own_of(value.key, x).written is not empty { effect_added(Effect.State, value.caught, own) } }
 			for call in own.calls { captures_given(own_of(call.key, x), own) }
 			if round and #own.written + #own.captured != before { changed = yes }
@@ -203,11 +203,11 @@ value_given(key: text, caught: bool, own: Own, x: Joining) := {
 	own.values += [Callee(key, caught)]
 	own.calls += [Callee(key, caught)]
 }
-# the variables of the functions around it a callee writes into: a list the caller made itself keeps the write,
-# `seen = []; xs.map(x => { seen.add(x); x })`; any other is passed on outward, State where nothing around keeps it
+# the variables of the functions around it a callee writes into, which are state of the function defining them: a
+# list it made itself keeps the write, `seen = []; xs.map(x => { seen.add(x); x })`, any other of its variables is
+# its State; a variable of a function farther out is passed on to it
 captures_given(callee: Own, own: Own) := for key in callee.captured {
-	kept = own.made.contains(key) and not own.given.contains(key)
-	if not kept { added_once(own.captured, key) }
+	if own.given.contains(key) or own.parameters.contains(key) { effect_added(Effect.State, no, own) } else if not own.made.contains(key) { added_once(own.captured, key) }
 }
 # a divisor met: whether it is a whole number other than 0 and -1 written in place, which no division fails by (the
 # smallest int ÷ -1 traps); else the
@@ -224,9 +224,9 @@ divisor_met(divisor: Node, caught: bool, own: Own) as bool := {
 written_into(target: Node, caught: bool, own: Own) := {
 	root = written_root(target, 0) ?? return effect_added(Effect.State, caught, own)
 	at = parameter_at(root.name, own)
-	if at > 0 { own.written = (own.written + [at]).unique; return }
+	if at > 0 { return added_once(own.written, at) }
 	key = local_key(root.name)
-	if root.steps == 0 and is_bound(root.name, DefinitionKind.Capture) { own.captured = (own.captured + [key]).unique; return }
+	if root.steps == 0 and is_bound(root.name, DefinitionKind.Capture) { return added_once(own.captured, key) }
 	if root.steps > 0 or not own.made.contains(key) or own.given.contains(key) { effect_added(Effect.State, caught, own) }
 }
 # the name a value written into is reached from, through fields and items, and how many of them; ø for a value of any
@@ -260,7 +260,8 @@ instances_named(key: text, x: Joining) as list<text> := if x.by_key.has(key) the
 
 # `effects of f`: the effects of f's typed functions joined, as text; one nothing calls is typed for its written types
 effects_of_typed(n: Node, of: Node, s: TypingState, f: TypeFrame) as Node := {
-	definitions = definitions_named(text(of), s)
+	# the definitions the name means where it is written, as a call of it would: a program's own shadows the library's
+	definitions = if names_definitions(of) then scoped_definitions(of, s)#1 else []
 	if definitions is empty { refused(of, "effects of ${of}: ${of} names no function") }
 	asked = definitions.flat_map(definition => instances_asked(definition, of, s))
 	joining = effects_joined(s)
