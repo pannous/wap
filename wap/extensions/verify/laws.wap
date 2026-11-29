@@ -42,8 +42,9 @@ AXIOMS_OF_WORD := "axioms_of"
 PROOF_REFUSED := "proof"
 
 # a law analyze typed: its name, its function's key and id in the environment, the first function its body calls
-# that the kernel only assumes, all found while analyze's names are in scope, and the ids of its hypotheses' functions
-class TypedLaw { name: text; key: text; id: int?; given: list<Premise> = []; proof: Node? = ø; binders: list<text> = []; refused: text? = ø; unproved: text? = ø }
+# that the kernel only assumes with that function's effects, all found while analyze's names are in scope, and the ids
+# of its hypotheses' functions
+class TypedLaw { name: text; key: text; id: int?; assumed: text? = ø; given: list<Premise> = []; proof: Node? = ø; binders: list<text> = []; refused: text? = ø; unproved: text? = ø }
 # a law's hypothesis: its binder's name and the id of its function
 class Premise { binder: text; id: int }
 # a program through the compile's front, its laws split off: what both doors read (verify.wap, check.wap)
@@ -77,6 +78,8 @@ laws_typed(wap_folder: text, program: text): LawsTyped := {
 	defines = statements_in(front.typed).filter(statement => statement is Define)
 	keys: map<text, text> = {}
 	for statement in defines { keys[text(defined_name(statement))] = function_key(statement) }
+	effects: map<text, text> = {}
+	for statement in defines.filter(statement => fact_of(statement, EFFECTS) != ø) { effects[function_key(statement)] = text_of(fact_of(statement, EFFECTS))! }
 	# what typing refused is left out of the program: a law's, a hypothesis's (its law's) or a definition's of the
 	# program is a failed verdict of its own, any other's is said on standard error
 	stated = top_level_statements(split.code).map(statement => match statement { Call(defines, parts) => text(head_word(parts#1)); _ => "" })
@@ -98,7 +101,7 @@ laws_typed(wap_folder: text, program: text): LawsTyped := {
 		premised = premises(given, id)
 		why = parts.map(part => if keys.has(part) then refusals.get(keys[part]) else "typing left ${part} out").find(reason => reason != ø) ?? (if premised == ø then "its hypothesis ${given.find(each => id(each.function) == ø)!.binder} is no statement the kernel holds" else ø)
 		if why != ø { laws += [TypedLaw(name, key, ø, refused: why!)]; continue }
-		laws += [TypedLaw(name, key, named_id(TYPES.environment, key), premised!, proof, split.binders.get(function) ?? [])]
+		laws += [TypedLaw(name, key, named_id(TYPES.environment, key), assumed_callee(TYPES.environment, statement, effects), premised!, proof, split.binders.get(function) ?? [])]
 	}
 	# each `@axiom` definition is a verdict of its own, Axiom, or refused where the kernel holds none of it
 	laws += defines.filter(is_axiom).map(axiom => axiom_law(axiom, refusals))
@@ -112,6 +115,22 @@ laws_typed(wap_folder: text, program: text): LawsTyped := {
 	order = defines.map(function_key)
 	ordered = laws.sorted(by: law => if order.contains(law.key) then order.index_of(law.key) else #order + 1)
 	LawsTyped(ordered, statements_in(front.typed).map(answer_in).filter(answer => has_fact(answer, ANSWERED)).map(answer => text(answer)), split.asked)
+}
+# the first function a typed body calls whose instance the kernel only assumes, by its written name and its effects,
+# `pure_looking (State)`: why the kernel leaves a law over it to the run
+assumed_callee(e: Environment, body: Node, effects: map<text, text>): text? := {
+	for n in nodes_in(body) {
+		found = callee_assumed(e, n, effects)
+		if found != ø { return found }
+	}
+	ø
+}
+callee_assumed(e: Environment, call: Node, effects: map<text, text>): text? := match call {
+	Call(called, arguments) => {
+		key = place_key(fact_of(called, DEFINED_AT) ?? return ø)
+		if assumed_id(e, key) == ø then ø else "${called} (${effects.get(key) ?? "effects unknown"})"
+	}
+	_ => ø
 }
 # the law's function a function key belongs to, its own or its hypothesis's, `law_f given h` of f
 law_of(key: text) as text := key_word(key).split(LAW_GIVEN)#1
