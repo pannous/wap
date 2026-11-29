@@ -52,13 +52,13 @@ assumed_word(word: Term) as bool := match declared_at(TYPES.environment, word_id
 	_ => no
 }
 # an enum's case as the kernel reads it: its name, its definer's place, its fields' names and types, ø for a field
-# whose type is open, the letters it finds (T6a3: a one-letter name its types write that is none of the enum's, an
+# whose type is open, the letters it finds (a one-letter name its types write that is none of the enum's, an
 # implicit binder in front of its fields) and the family member it gives, ø where it gives the enum itself
 class CaseTyped { name: text; definer: text; binders: list<text>; fields: list<Term?>; found: list<LetterFound> = []; result: Term? = ø; result_open: bool = no; node: Node? = ø }
 # a letter a case finds: its word, standing for it in the types until the binders name it, and the type it has
 class LetterFound { word: Term; domain: Term; variable: Term? = ø }
 enum_cases(enum: Node, letters: list<Term>) as list<CaseTyped> := cases_of(enum).map(case => {
-	found = found_distinct(found_written(case, letters), text(case_name(case)))
+	found = case_letters(case, letters)
 	allowed = letters + found.map(each => each.word)
 	written = case_result(case)
 	result = if written == ø then ø else closed_type(written_type(written), allowed)
@@ -86,6 +86,8 @@ found_in(n: Node, own: list<Term>, scope: Scope?) as list<LetterFound> := {
 	items = call.drop(1)
 	(1 to #items).list().flat_map(at => if takes_value(call#1, at) and is_found_name(items#at, own, scope) then [LetterFound(word_term(text(items#at)), domains#at)] else found_in(items#at, own, scope))
 }
+# the letters a case finds, each once: refused where its types write one at two types
+case_letters(case: Node, letters: list<Term>) as list<LetterFound> := found_distinct(found_written(case, letters), text(case_name(case)))
 found_distinct(all: list<LetterFound>, case: text) as list<LetterFound> := {
 	started: list<LetterFound> = []
 	all.fold(started, (kept, each) => {
@@ -97,7 +99,7 @@ found_distinct(all: list<LetterFound>, case: text) as list<LetterFound> := {
 }
 # a case's types as the kernel holds them, read once the groups before its own are entered (their constructors are what an
 # index may name): its letters of a value type entered as locals of one checker, each field's type and its result read
-# under them, the letters' variables kept in `found` for case_type to abstract over (T6a3; GUESS: unbuilt)
+# under them, the letters' variables kept in `found` for case_type to abstract over
 case_indexed(case: CaseTyped, letters: list<Term>, s: TypingState) as CaseTyped := {
 	node = case.node!
 	c = checker(TYPES.environment, [])
@@ -193,14 +195,14 @@ case_type(case: CaseTyped, enum: EnumRead, ids: list<int>, keys: list<text>, hea
 # value's type, and to its fields, where its enum is a block,
 # each field given a value of its own type and the whole of the type the node has
 case_term(n: Node, called: Node, arguments: list, x: Entering) as Term? := {
-	id = TYPES.constructors.get(place_key(fact_of(called, DEFINED_AT) ?? return ø)) ?? return ø
+	id = constructor_called(called) ?? return ø
 	constructor = declared_constructor(id)
 	# a family's indices follow its parameters in its type, `Even(4)` takes none
 	type = value_type(n) ?? return ø
 	declared = declared_by(type)
 	parameters = if declared == ø then parts_of(type) else parts_of(type).take(#record_letters(declared!))
 	if parameters.any(part => has_letters(part) or has_unknowns(part)) { return ø }
-	opened = parameters.fold(constructor.type, (opening, part) => match opening.shape { Pi(binder, domain, body) => instantiated(body, part); _ => opening })
+	opened = binders_opened(constructor.type, #parameters, (at, binder, domain) => parameters#at)!.type
 	if found_names(id) is not empty { return found_applied(id, constructor, parameters, opened, arguments, n, x) }
 	# the kernel's type of the case as typing names it, to compare with the types typing gave
 	if not same(fields_given(typing_words(opened), arguments) ?? return ø, type) { return ø }
@@ -210,44 +212,37 @@ case_term(n: Node, called: Node, arguments: list, x: Entering) as Term? := {
 found_closed(body: Term, each: LetterFound) as Term := block_named(if each.variable == ø then body else abstracted(body, variable_id(each.variable!)), [word_id(each.word)], 0)
 # the letters a constructor's case finds, the binders in front of its fields
 found_names(id: int) as list<text> := TYPES.found.get(id) ?? []
-# A call of a case that finds letters (T6a3): each letter a hole, solved from the kernel's type of each argument given
+# the constructor a case's name was declared as, ø for a name that declares none
+constructor_called(called: Node) as int? := TYPES.constructors.get(place_key(fact_of(called, DEFINED_AT) ?? return ø))
+# A type's first binders opened, each standing for the term `made` gives of its place, its binder and its domain once
+# the binders before it stand for theirs: the terms made and the type past them; ø where `made` gives ø
+class Opening { terms: list<Term>; type: Term }
+binders_opened(type: Term, count: int, made: (int, text, Term) -> Term?, terms: list<Term> = []) as Opening? := if #terms == count then Opening(terms, type) else match type.shape {
+	Pi(binder, domain, body) => {
+		term = made(#terms + 1, binder, domain) ?? return ø
+		binders_opened(instantiated(body, term), count, made, terms + [term])
+	}
+	_ => raise "a kernel type has ${#terms} binders where ${count} are opened: ${type_text(type)}"
+}
+# A call of a case that finds letters: each letter a hole, solved from the kernel's type of each argument given
 # where a field's type writes it (`Even.step(Even.zero)` takes n from `Even(0)`), then from the type wanted where only
 # the result writes it, and the call refused where neither tells which; the result is not unified with the type wanted
-# when the arguments gave every letter, the kernel's conversion compares `Even(0 + 2 + 2)` with `Even(4)` (GUESS: unbuilt)
+# when the arguments gave every letter, the kernel's conversion compares `Even(0 + 2 + 2)` with `Even(4)`
 found_applied(id: int, constructor: Declaration, parameters: list<Term>, opened: Term, arguments: list<Node>, n: Node, x: Entering) as Term? := elaborated_over(x.c, el => found_solved(el, id, constructor, parameters, opened, arguments, n, x))
 found_solved(el: Elaboration, id: int, constructor: Declaration, parameters: list<Term>, opened: Term, arguments: list<Node>, n: Node, x: Entering) as Term? := {
-	holes: list<Term> = []
 	names = found_names(id)
-	type = opened
-	for name in names {
-		match type.shape {
-			Pi(binder, domain, body) => {
-				made = hole(el, name, domain)
-				holes += [made]
-				type = instantiated(body, made)
-			}
-			_ => ø
-		}
-	}
+	holes = binders_opened(opened, #names, (at, binder, domain) => hole(el, names#at, domain))!
 	given: list<Term?> = arguments.map(argument => term_of(argument, x))
 	if given.any(term => term == ø) { return ø }
-	for term in given {
-		value: Term = term ?? return ø
-		match type.shape {
-			Pi(binder, domain, body) => {
-				if not unified(el, domain, type_of(el.c, value)) { return ø }
-				type = instantiated(body, value)
-			}
-			_ => return ø
-		}
-	}
+	values = given.map(term => term!)
+	type = (binders_opened(holes.type, #values, (at, binder, domain) => if unified(el, domain, type_of(el.c, values#at)) then values#at else ø) ?? return ø).type
 	wanted = kernel_value(n)
-	if holes.any(made => is_hole(el, filled(el, made))) and wanted != ø { unified(el, type, wanted!) }
+	if holes.terms.any(made => is_hole(el, filled(el, made))) and wanted != ø { unified(el, type, wanted!) }
 	if not problems_retried(el) { return ø }
-	solved = holes.map(made => filled(el, made))
+	solved = holes.terms.map(made => filled(el, made))
 	open = (1 to #solved).list().filter(at => is_hole(el, solved#at)).map(at => names#at)
 	if open is not empty { raise("${constructor.name} cannot tell which ${open.join(", ")} it means: write the type wanted, or an argument that has it") }
-	apply_all(apply_all(constant(id, constructor.name, []), parameters + solved), given.map(term => term!))
+	apply_all(apply_all(constant(id, constructor.name, []), parameters + solved), values)
 }
 # the type a constructor gives for these values, each of its field's own type; ø where they are other values
 fields_given(type: Term, arguments: list) as Term? := match type.shape {
