@@ -11,6 +11,7 @@ use "typing.wap"
 use "inductive.wap"
 use "recursors.wap"
 use "numbers.wap"
+use "magnitude.wap"
 use "equality.wap"
 use "show.wap"
 use "logic.wap"
@@ -46,6 +47,10 @@ TRUNCATED_QUOTIENT := "·truncated_quotient"
 TRUNCATED_REMAINDER := "·truncated_remainder"
 # the meaning of each host operation on two ints, the function its row is defined as (core/analyze/terms.wap)
 INT_MEANINGS := {"i64.add": SUM, "i64.sub": SUBTRACTED, "i64.mul": TIMES, "i64.eq": EQUAL_INTEGERS, "i64.ne": UNEQUAL, "i64.le_s": NOT_ABOVE, "i64.lt_s": BELOW, "i64.gt_s": ABOVE, "i64.ge_s": NOT_BELOW, "i64.div_s": TRUNCATED_QUOTIENT, "i64.rem_s": TRUNCATED_REMAINDER}
+# the machine words' bits, refinements of int by their range (types/words.wap), and the host operations that wrap on
+# them: a word's row of such an operation means int's, wrapped
+WORD_BITS := [64]
+WRAPPING_OPERATIONS := ["add", "sub", "mul"]
 # the name of a shortcut's fixing theorem: its function's name and its place among them
 FIXED := " fixed "
 # the fixing theorems the count's recursor proves, the others computing does: `subtract(zero, n) == zero` and
@@ -202,7 +207,33 @@ int_declared(e: Environment) := {
 	# negative where the cases differ, and the sizes' remainder with the dividend's sign
 	ints_defined(b, TRUNCATED_QUOTIENT, (i, m, j, n) => with_sign(b, i == j, called(b, DIVIDE, [sized(b, i, m), sized(b, j, n)])))
 	ints_defined(b, TRUNCATED_REMAINDER, (i, m, j, n) => with_sign(b, i == 1, called(b, REMAINDER, [sized(b, i, m), sized(b, j, n)])))
+	words_declared(b)
 }
+# A word's sums, differences and products wrap: the exact result's floor remainder by 2^bits above the smallest word,
+# put back past it
+words_declared(b: Building) := {
+	int = named(b, INT_WORD)
+	for bits in WORD_BITS {
+		defined_over(b, wrap_name(bits), int, ["x"], int, x => put_back(b, bits, floored(b, bits, called(b, SUBTRACTED, [x#1, word_smallest(b, bits)]))))
+		for operation in WRAPPING_OPERATIONS { defined_over(b, wrapping_name("i${bits}.${operation}"), int, ["a", "b"], int, x => called(b, wrap_name(bits), [called(b, INT_MEANINGS["i64.${operation}"], x)])) }
+	}
+}
+# the kernel's wrap to a word of these bits, and the meaning of a host operation that wraps on words
+wrap_name(bits: int): text := "·wrapped${bits}"
+wrapping_name(operation: text): text := "·wrapping ${operation}"
+# 2^bits, the number of words of these bits
+words_counted(bits: int): Magnitude := (0 upto bits).fold(ONE, (m, at) => product(m, magnitude(2)))
+# the smallest word, -2^(bits - 1), as the negative case of the count before 2^(bits - 1)
+word_smallest(b: Building, bits: int): Term := valued(b, 2, count_literal(difference(words_counted(bits - 1), ONE)))
+# a count below 2^bits as the word it stands for, put back past the smallest word
+put_back(b: Building, bits: int, c: Term): Term := called(b, SUM, [valued(b, 1, c), word_smallest(b, bits)])
+# 2^bits - 1 as a count, and the modulus a word wraps by, its successor, so the count laws meet it syntactically
+word_largest(b: Building, bits: int): Term := count_literal(difference(words_counted(bits), ONE))
+word_modulus(b: Building, bits: int): Term := successor(b, word_largest(b, bits))
+# an int's floor remainder by 2^bits: the remainder of a count below it at either case, for a negative -(c + 1)
+# 2^bits - 1 - c % 2^bits, so the remainder's bound holds of both
+floored(b: Building, bits: int, x: Term): Term := int_split(b, TYPE_LEVEL, t => named(b, COUNT), (at, c) => called(b, REMAINDER, [below_word(b, bits, at, c), word_modulus(b, bits)]), x)
+below_word(b: Building, bits: int, at: int, c: Term): Term := if at == 1 then c else called(b, SUBTRACT, [word_largest(b, bits), called(b, REMAINDER, [c, word_modulus(b, bits)])])
 # a function of two ints by both ints' cases, each arm made from their indices and counts
 ints_defined(b: Building, name: text, arm: (int, Term, int, Term) -> Term) := {
 	int = named(b, INT_WORD)
@@ -236,8 +267,12 @@ int_split(b: Building, level: Level, motive: (Term) -> Term, arm: (int, Term) ->
 	arms = (1 to #INT_CASES).map(at => function_of(b, "n", named(b, COUNT), n => arm(at, n)))
 	apply_all(constant_of(b.e, recursor_name(INT_WORD), [level]), [function_of(b, "t", int, motive)] + arms + [x])
 }
-# the function a host operation on two ints means, ø for any other
-int_meaning(e: Environment, operation: text): Term? := if INT_MEANINGS.has(operation) then constant_of(e, INT_MEANINGS[operation], []) else ø
+# the function a host operation on two ints means, or on two words where it wraps; ø for any other
+int_meaning(e: Environment, operation: text, words: bool): Term? := {
+	wrapping = wrapping_name(operation)
+	if words and declaration(e, wrapping) is not ø { return constant_of(e, wrapping, []) }
+	if INT_MEANINGS.has(operation) then constant_of(e, INT_MEANINGS[operation], []) else ø
+}
 
 # `(m == n) == yes`, of two counts by the count's equals
 told_equal(b: Building, function: text, m: Term, n: Term): Term := truth_stated(b.e, called(b, function, [m, n]))
