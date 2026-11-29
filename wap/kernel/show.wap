@@ -15,27 +15,32 @@ UNNAMED := "x"
 EQUAL := "Equal"
 
 # a closed term shown, and shown as the checker's environment declares its constants
-shown(t: Term, e: Environment? = ø): text := shown_in(t, [], no_free_names(), e)
+shown(t: Term, e: Environment? = ø): text := shown_in(t, Showing([], {}, e))
 shown_by(c: Checker, t: Term): text := shown(t, c.environment)
-no_free_names(): map<int, text> := {}
+# where a term is shown: inside binders of these names, the innermost last, its free variables by these names, and
+# the environment its constants are declared in, ø where none is known
+class Showing { names: list<text>; free: map<int, text>; e: Environment? }
+# the showing inside one binder more, of this name
+within(s: Showing, name: text): Showing := Showing(s.names + [name], s.free, s.e)
+# a binder's name there, numbered past the names in use
+fresh_in(s: Showing, binder: text): text := fresh(binder, s.names + values(s.free))
 
-# t shown inside binders of these names, the innermost last, its free variables by these names
-shown_in(t: Term, names: list<text>, free: map<int, text>, e: Environment?): text := match t.shape {
-	Bound(index) => if index < #names then names#(#names - index) else "#${index}"
-	Free(id) => free.get(id) ?? "_${id}"
+shown_in(t: Term, s: Showing): text := match t.shape {
+	Bound(index) => if index < #s.names then s.names#(#s.names - index) else "#${index}"
+	Free(id) => s.free.get(id) ?? "_${id}"
 	Sort(level) => sort_shown(level)
 	Constant(name, levels, _) => int_shown(t) ?? if levels is empty then name else "${name}[${levels.map(level => level_shown(level)).join(", ")}]"
-	Apply(function, argument) => int_shown(t) ?? equal_shown(t, names, free, e) ?? if type_former(e, t) then "${constant_name(head(t))}<${listed(arguments(t), names, free, e)}>" else "${operand_shown(head(t), names, free, e)}(${listed(arguments(t), names, free, e)})"
-	Lambda(binder, domain, body) => { name = fresh(binder, names + values(free)); "(${name}: ${shown_in(domain, names, free, e)}) => ${shown_in(body, names + [name], free, e)}" }
-	Pi(binder, domain, body) => if mentions(body, 0) then { name = fresh(binder, names + values(free)); "(${name}: ${shown_in(domain, names, free, e)}) -> ${shown_in(body, names + [name], free, e)}" } else "${operand_shown(domain, names, free, e)} -> ${shown_in(body, names + [UNNAMED], free, e)}"
-	LetIn(binder, type, value, body) => { name = fresh(binder, names + values(free)); "{ ${name}: ${shown_in(type, names, free, e)} = ${shown_in(value, names, free, e)}; ${shown_in(body, names + [name], free, e)} }" }
+	Apply(function, argument) => int_shown(t) ?? equal_shown(t, s) ?? if type_former(s.e, t) then "${constant_name(head(t))}<${arguments_shown(t, s)}>" else "${operand_shown(head(t), s)}(${arguments_shown(t, s)})"
+	Lambda(binder, domain, body) => { name = fresh_in(s, binder); "(${name}: ${shown_in(domain, s)}) => ${shown_in(body, within(s, name))}" }
+	Pi(binder, domain, body) => if mentions(body, 0) then { name = fresh_in(s, binder); "(${name}: ${shown_in(domain, s)}) -> ${shown_in(body, within(s, name))}" } else "${operand_shown(domain, s)} -> ${shown_in(body, within(s, UNNAMED))}"
+	LetIn(binder, type, value, body) => { name = fresh_in(s, binder); "{ ${name}: ${shown_in(type, s)} = ${shown_in(value, s)}; ${shown_in(body, within(s, name))} }" }
 	Numeral(value) => "${value}"
 	Large(value) => digits(value)
 	Quoted(value) => show(value)
-	Projection(structure, field, of) => "projection(${constant_name(structure)}, ${field}, ${shown_in(of, names, free, e)})"
+	Projection(structure, field, of) => "projection(${constant_name(structure)}, ${field}, ${shown_in(of, s)})"
 }
-# terms shown as a call's arguments: `a, b`
-listed(terms: list<Term>, names: list<text>, free: map<int, text>, e: Environment?): text := terms.map(t => shown_in(t, names, free, e)).join(", ")
+# an application's arguments shown as a call's: `a, b`
+arguments_shown(t: Term, s: Showing): text := arguments(t).map(argument => shown_in(argument, s)).join(", ")
 # whether a term is a type former given all its arguments, its every parameter a type and its result a type, no
 # proposition: `list(nat)`; without an environment none is known, so it is shown as a call is, its levels in brackets
 type_former(e: Environment?, t: Term): bool := match head(t).shape {
@@ -49,13 +54,13 @@ former_arity(type: Term): int? := match type.shape {
 	_ => ø
 }
 # `Equal(T, l, r)` as wap writes it, `l == r`; ø for another term
-equal_shown(t: Term, names: list<text>, free: map<int, text>, e: Environment?): text? := {
+equal_shown(t: Term, s: Showing): text? := {
 	sides = arguments(t)
 	if #sides != 3 or not (match head(t).shape { Constant(name, levels, _) => name == EQUAL; _ => no }) { return ø }
-	"${equal_side(sides#2, names, free, e)} == ${equal_side(sides#3, names, free, e)}"
+	"${equal_side(sides#2, s)} == ${equal_side(sides#3, s)}"
 }
 # a side of an equality, bracketed where it is one itself, so `(a == b) == c` reads back as written
-equal_side(t: Term, names: list<text>, free: map<int, text>, e: Environment?): text := if equal_shown(t, names, free, e) != ø then "(${shown_in(t, names, free, e)})" else shown_in(t, names, free, e)
+equal_side(t: Term, s: Showing): text := if equal_shown(t, s) != ø then "(${shown_in(t, s)})" else shown_in(t, s)
 # an int's case over a count literal, a Numeral or a Large, shown as the whole number it is (counting.wap):
 # `int.positive(1)` is 2
 int_shown(t: Term): text? := match t.shape {
@@ -70,10 +75,10 @@ int_shown(t: Term): text? := match t.shape {
 	_ => ø
 }
 # a term standing where an arrow would take it apart: a function type or a function, bracketed
-operand_shown(t: Term, names: list<text>, free: map<int, text>, e: Environment?): text := match t.shape {
-	Pi(binder, domain, body) => "(${shown_in(t, names, free, e)})"
-	Lambda(binder, domain, body) => "(${shown_in(t, names, free, e)})"
-	_ => shown_in(t, names, free, e)
+operand_shown(t: Term, s: Showing): text := match t.shape {
+	Pi(binder, domain, body) => "(${shown_in(t, s)})"
+	Lambda(binder, domain, body) => "(${shown_in(t, s)})"
+	_ => shown_in(t, s)
 }
 # a binder's name, numbered when a binder around it has it already
 fresh(binder: text, names: list<text>): text := {
