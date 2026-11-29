@@ -16,4 +16,4 @@ integrator says it compiles; build stacked branches meanwhile. A red found later
 
 Before a handoff, compile each changed .wap file with the seed's wap0 (any data/wap-tests/wap1-*/wap0.wasm of the
 current seed): `wap <wap0.wasm> <file.wap> <out.wasm>` takes seconds and finds most of what would turn test_hello red,
-without a compiler build.
+without a compiler build; it types only the functions that file reaches, so test_hello still decides.
