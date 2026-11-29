@@ -1,0 +1,57 @@
+# A subtype's condition at a call that a proved law closes (wiki/subtype.md): the condition with `it` and the earlier
+# parameters read as the arguments is an instance of a law's conclusion, the law one a module the program uses proves
+# (its stamp, extensions/wasm/modules.wap laws_proved); the law's binders are the pattern's holes, each taking an
+# argument of its type that is a literal or a path. A syntactic instance: nothing is computed or renamed
+use "../stage.wap"
+use "../bindings.wap"
+use "../type_notation.wap"
+use "../language.wap"
+use "../parse/cascade.wap"
+use "../rules/lowering.wap"
+use "../rules/matcher.wap"
+use "../rules/patterns.wap"
+use "../rules/typed.wap"
+use "types.wap"
+
+# each argument given where a definition's parameter is a subtype a proved law closes, as that subtype: its run test is
+# no longer needed, so none is made (dispatch.wap, fits.wap)
+proved_given(scopes: list, given: list<Node>, s: TypingState) as list<Node> := {
+	rules = s.kind_rules ?? return given
+	if rules.language.build.laws is empty { return given }
+	candidates = scopes.flat_map(scope => scope).filter(definition => takes_count(definition, #given, s))
+	(1 to #given).map(at => {
+		type = candidates.map(definition => definition.parameters#at).find(wanted => wanted != ø and law_closes(wanted!, given#at, earlier(wanted!, given), s))
+		if type == ø then given#at else with_type_of(given#at, type!)
+	})
+}
+law_closes(type: Term, argument: Node, before: list<Node>, s: TypingState) as bool := {
+	condition = subset_condition(type) ?? return no
+	rules = s.kind_rules ?? return no
+	names = dependency_of(condition).map(text) + [IT_WORD]
+	values: map<text, Node> = {}
+	for at in 1 to #names { values[names#at] = (before + [argument])#at }
+	obligation = substituted(condition_of(written_bound(condition, s)), values)
+	rules.language.build.laws.any(law => top_level_statements(law).any(statement => law_instance(rules.language, statement, obligation)))
+}
+# whether the obligation is the law's conclusion with each binder some argument of the binder's type
+law_instance(language: Language, law: Node, obligation: Node) as bool := match law {
+	Define(name, List(parameters, bracket, separator), body) => {
+		holes: map<text, Node> = {}
+		for parameter in parameters { holes[binder_name(parameter)] = symbol(HOLE_SIGN + binder_name(parameter)) }
+		taken: map<text, Node> = {}
+		matches(compiled_pattern(language, normalized(substituted(lowered(language, body), holes))), obligation, taken) and parameters.all(parameter => binder_fits(parameter, taken.get(HOLE_SIGN + binder_name(parameter))))
+	}
+	_ => no
+}
+binder_name(parameter: Node) as text := match parameter { Key(name, Op.Colon, type) => text(name); _ => text(parameter) }
+# an argument taken by a binder: a literal or a path, so it is not computed twice, of the binder's type where that is written
+binder_fits(parameter: Node, argument: Node?) as bool := {
+	if argument == ø { return yes }
+	plain = match argument! { Number(value) => yes; Text(value) => yes; Char(value) => yes; _ => path_key(argument!) != ø }
+	plain and match parameter { Key(name, Op.Colon, type) => type_headed(type, value_type(argument!)); _ => yes }
+}
+# whether a type as written, `list<T>`, names the type's own word: a lone letter, a generic one, names any
+type_headed(written: Node, type: Term?) as bool := {
+	head = match written { Symbol(name) => name; Key(left, op, right) => text(left); _ => "" }
+	#head == 1 or (type != ø and type_text(type!).starts_with(head))
+}
