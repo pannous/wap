@@ -66,7 +66,7 @@ message to wap-lead (the example, what lib/ could not do), and the worker goes o
 - debug.md (25 lines): wap-wiki, debugging notes, asked to hide
 - declaration.md (18 lines): wap-wiki
 - discouraged.md (0 lines):
-- do.md (9 lines): wap-wiki
+- do.md (9 lines): wap-wiki, test/wap/test_do_page.wap green, test/wap/test_do_wanted.wap the `do` keyword and the colon block (red)
 - each.md (2 lines): wap-wiki, asked
 - effects.md (110 lines): wap-wiki
 - elvis.md (5 lines): wap-wiki
@@ -243,7 +243,7 @@ message to wap-lead (the example, what lib/ could not do), and the worker goes o
 - symbol.md (67 lines): wap-wiki; asked (:symbols, = declarations)
 - symbolism.md (275 lines): moved to notes/symbolism.md
 - syntax.md (56 lines): wap-wiki, tests test_syntax_wanted.wap (colon if in test_bad_wanted); asked (bare class fields)
-- task.md (31 lines): ✓ 7b3f116 (lib/tasks.wap, test/test_tasks.wap 8 ✓; go of a call and overlapping tasks not yet, red in test/wap/test_tasks.sh)
+- task.md (31 lines): ✓ 7b3f116 (lib/tasks.wap, test/test_tasks.wap 8 ✓; go of a call and overlapping tasks not yet, red in test/wap/test_tasks.wap)
 - text.md (1 lines): wap-wiki, no forms
 - thread.md (49 lines): wap-wiki, tests test_thread_wanted.wap
 - time.md (51 lines): wap-wiki, tests test_time_wanted.wap; asked (date minus date)
@@ -279,3 +279,14 @@ message to wap-lead (the example, what lib/ could not do), and the worker goes o
 - xml.md (7 lines): wap-wiki, essay, no forms
 - zig.md (18 lines): wap-wiki, essay, no forms
 - dsl.md (new): wap-wiki, tests test_dsl_page.wap green, test_dsl_wanted.wap
+
+## Test files whose header names no wiki page or decision (2026-11-28)
+Helpers, not tests: test/check.wap, test/points_elsewhere.wap, test/wap/scripted.wap, test/wap/quotients_made.wap.
+Backed by a page the header does not name:
+- test/test_nodes.wap: wiki/node.md
+- test/test_functions_calls.wap, test/test_functions_returns.wap, test/wap/test_functions.wap: wiki/function.md
+- test/test_types_own.wap: wiki/type.md "Foreign type names and generic letters" (a program's own class Int shadows)
+- test/test_color_wanted.wap: wiki/standard-library.md "draw" (with_alpha, alpha_of, channel_mix); the rest of lib/color unbacked
+- test/test_storage_wanted.wap: wiki/standard-library.md "storage"
+- test/wap/test_png.wap: wiki/graphics.md (saving a canvas as a PNG); reading a PNG's pixels unbacked
+Unbacked (lib or ported warp tests, no wiki page): test/test_cron.wap, test/test_crypto.wap, test/test_idna.wap, test/test_machine_math.wap, test/test_ordering.wap, test/test_show.wap (the shown notation of values: no page defines it), test/test_forest.wap, test/test_meshlets.wap, test/wap/test_jpeg_wanted.wap, test/wap/test_terminal.wap.
