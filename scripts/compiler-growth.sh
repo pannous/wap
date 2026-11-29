@@ -32,7 +32,7 @@ if [ "${1:-}" = "--measures" ]; then
 		IFS=: read -r name file start <<<"$ceiling"
 		echo "$name: $(grep -m1 "^$start" "$file" | sed "s/^$start//") now; raises since $since (commit, old -> new):"
 		# each commit that changed the ceiling, oldest first, kept where the new value is higher than the old
-		git log --since="$since" --reverse --format=%h -G"^$start" -- "$file" | while read -r commit; do
+		git log --since="$since" --reverse --first-parent --diff-merges=first-parent --no-patch --format=%h -G"^$start" -- "$file" | while read -r commit; do
 			now=$(git show "$commit:$file" | sed -n "s/^$start//p" | head -1)
 			before=$(git show "$commit^:$file" 2>/dev/null | sed -n "s/^$start//p" | head -1)
 			[ -n "$before" ] && [ "$now" -gt "$before" ] && echo "  $commit $before -> $now"
