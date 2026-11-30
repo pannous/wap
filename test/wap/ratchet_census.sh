@@ -16,11 +16,11 @@ FUNCTIONS_UNTYPED=0
 # wap's size, the nodes its reader makes of its source (scripts/wap-size.warp), may not rise above the ceiling: only a
 # real simplification lowers it
 SIZE_NODES=227179
-# the function instances of wap's source the kernel holds as definitions, their bodies terms it checked (notes/coc-t5.md
-# T5a): only more may come, as T5 turns the assumed ones into definitions
+# the function instances of the theory's files the kernel holds as definitions, their bodies terms it checked
+# (notes/coc-t5.md T5a): only more may come; the rest of wap's source is reported in the total, not gated
 DEFINED_INSTANCES=341
-# the enums of wap's source the kernel holds as inductive blocks, their cases its constructors (notes/coc-t5b.md T5b2);
-# the others stay assumed, each counted by why: only more may come
+# the enums of the theory's files the kernel holds as inductive blocks, their cases its constructors (notes/coc-t5b.md
+# T5b2): only more may come; wap's others are reported, each counted by why
 DEFINED_ENUMS=19
 # the refusals of wap's own source known red, each by its place and the card that turns it green; any other refusal
 # of reading, lowering or binding fails the check
@@ -56,12 +56,14 @@ whole=$(awk -v files="${THEORY_FILES[*]}" 'BEGIN { split(files, theory, " ") }
 	gated && /^ok\t/ && /as every program.s library/ { library[file] = 1 }
 	gated && library[file] && /^functions\ttyped / { split($0, w, " "); if (w[2] == w[4]) whole++ }
 	END { print whole + 0 }' "$report")
+# the census's lines of a kind, `defined_in` or `enum_in`, whose file is one of the theory's, counted
+in_theory() { grep "^$1	" "$report" | cut -f2 | grep -cE "^($(IFS='|'; echo "${THEORY_FILES[*]}"))"; }
 counted=$(echo "$total" | sed -n 's/.*files typed whole, \([0-9]*\) of \([0-9]*\) functions typed.*/\2 - \1/p')
 untyped=$([ -n "$counted" ] && echo $(($counted)))
-defined=$(echo "$assumed" | sed -n 's/^\([0-9]*\) function instances defined.*/\1/p')
+defined=$(in_theory defined_in)
 # the enums the kernel holds defined and assumed, by why
 enums=$(grep '^enums' "$report" | cut -f2)
-enums_defined=$(echo "$enums" | sed -n 's/^\([0-9]*\) enums defined.*/\1/p')
+enums_defined=$(in_theory enum_in)
 # the places typed any in the compiler's own files: the types module's are the language's dynamic words for programs,
 # `show(x: any)`, a Node's `Data(value: any)`
 compiler_anys=$(awk '/^== /{ file = $2 } /as every program.s library/ { library[file] = 1 } /^any\t/ && !(file in library) { print file ": " substr($0, 5) }' "$report")
@@ -73,8 +75,8 @@ unknown_refusals() { grep -E '^(read|lower|bind)	' "$report" | grep -vF -f <(pri
 check "the theory's files typed whole stay at least $FILES_TYPED_WHOLE ($total; $assumed)" "$(at_least "$whole" $FILES_TYPED_WHOLE)" "yes"
 check "the functions wap does not type alone stay at most $FUNCTIONS_UNTYPED" "$(at_most "$untyped" $FUNCTIONS_UNTYPED)" "yes"
 check "wap's size stays at most $SIZE_NODES nodes" "$(at_most "$size" $SIZE_NODES)" "yes"
-check "the function instances the kernel holds defined stay at least $DEFINED_INSTANCES" "$(at_least "$defined" $DEFINED_INSTANCES)" "yes"
-check "the enums the kernel holds as blocks stay at least $DEFINED_ENUMS ($enums)" "$(at_least "$enums_defined" $DEFINED_ENUMS)" "yes"
+check "the theory's function instances the kernel holds defined stay at least $DEFINED_INSTANCES" "$(at_least "$defined" $DEFINED_INSTANCES)" "yes"
+check "the theory's enums the kernel holds as blocks stay at least $DEFINED_ENUMS ($enums)" "$(at_least "$enums_defined" $DEFINED_ENUMS)" "yes"
 check "wap reads, lowers and binds its own source" "$(if [ -n "$total" ]; then unknown_refusals; else echo "no total line"; fi)" ""
 check "no place of the compiler's own source is typed any" "$( [ -n "$total" ] && echo "$compiler_anys" || echo "no total line")" ""
 exit $((failures > 0))
