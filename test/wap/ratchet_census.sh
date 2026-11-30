@@ -18,7 +18,7 @@ FUNCTIONS_UNTYPED=0
 SIZE_NODES=230578
 # the function instances of the theory's files the kernel holds as definitions, their bodies terms it checked
 # (notes/coc-t5.md T5a): only more may come; the rest of wap's source is reported in the total, not gated
-DEFINED_INSTANCES=341
+DEFINED_INSTANCES=361
 # the enums of the theory's files the kernel holds as inductive blocks, their cases its constructors (notes/coc-t5b.md
 # T5b2): only more may come; wap's others are reported, each counted by why
 DEFINED_ENUMS=10
