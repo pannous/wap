@@ -205,13 +205,29 @@ if_code(form: Node, condition: Code, then_part: Code, else_part: Code, p: Emissi
 try_code(form: Node, body: Node, handler: Node, p: Emission, f: Frame) as Code := match handler {
 	Fn(parameters, handling) => {
 		tried = choice_fitted(form, labelled(f, [Other, Other, Caught], () => code(body, p, f)), body, p)
-		error = slotted(f, place_key(declared_name(items_of(parameters)#1)), raised_values(p).last)
+		name = declared_name(items_of(parameters)#1)
+		wanted = known_layout(type_of(name), p, form)
+		error = slotted(f, place_key(name), wanted)
 		instead = arm_code(form, handling, p, f)
 		type = typed_layout(form, p)
 		caught = BLOCK + raised_block(p) + try_table(block_type(type), raised_tag(p), 0, kept(tried, type)) + instruction(BRANCH, [1]) + END
-		Code(type, BLOCK + block_type(type) + caught + local_set(error.index) + extra_dropped(p) + kept(instead, type) + END)
+		Code(type, BLOCK + block_type(type) + caught + raised_taken(name, wanted, error.index, p, f) + kept(instead, type) + END)
 	}
 	_ => refused(handler, "a Try's handler is a function written in place, `error => …`")
+}
+# the value raised put in the catch's variable, the text beside it dropped; a catch of a type, `catch (e: text)`, takes
+# only a value of that type and raises any other on to the next catch, as a build keeping values in the memory raises
+# every value but a text on (wiki/Error.md)
+RAISED_VALUE_SLOT = " raised"
+RAISED_TEXT_SLOT = " raised text"
+raised_taken(name: Node, wanted: list<int>, error: int, p: Emission, f: Frame) as list<int> := {
+	if wanted == raised_values(p).last { return local_set(error) + extra_dropped(p) }
+	if p.m.memory != ø { return instruction(THROW, [raised_tag(p)]) }
+	value = slotted(f, place_key(name) + RAISED_VALUE_SLOT, ANYREF).index
+	said = slotted(f, place_key(name) + RAISED_TEXT_SLOT, text_layout(p.m)).index
+	held = any_held(wanted, name, p)
+	raised_on = local_get(said) + local_get(value) + instruction(THROW, [raised_tag(p)])
+	local_set(value) + local_set(said) + local_get(value) + held.test + I32_EQZ + if_block(raised_on) + local_get(value) + held.taken + local_set(error)
 }
 # the program's code, a raise no Try caught written and the program ended
 uncaught_ended(body: list<int>, p: Emission) as list<int> := BLOCK + raised_block(p) + try_table(VOID_BLOCK, raised_tag(p), 0, body) + RETURN + END + extra_dropped(p) + uncaught(p)
@@ -288,13 +304,18 @@ fitted(given: Code, wanted: list<int>, form: Node, p: Emission) as Code := {
 # wanting it, whose type names a plain value's box; `name` the type's name. Its locals: 0 the value, 1 the place.
 ANY_OF_ANOTHER_TYPE = "this any holds a value of another type than the"
 checked_cast(p: Emission, wanted: list<int>, name: text, form: Node) as int := {
-	word = boxed_word(valued_type(form))
-	plain = word != ø
-	box = if plain then box_index(p.m, word!) else 0
-	test = if plain then heap_instruction(REF_TEST, box) else REF_TEST_NULL + heap_of(wanted)
-	taken = if plain then heap_instruction(REF_CAST, box) + instruction(STRUCT_GET, [box, 0]) else REF_CAST_NULL + heap_of(wanted)
-	fits = local_get(0) + test + if_block(local_get(0) + taken + RETURN)
+	held = any_held(wanted, form, p)
+	fits = local_get(0) + held.test + if_block(local_get(0) + held.taken + RETURN)
 	added_function(p.m, [ANYREF, text_layout(p.m)], [wanted], [], fits + raised_with("${ANY_OF_ANOTHER_TYPE} ${name} wanted at ", local_get(1), p))
+}
+# whether an any holds a value of a type, and the code taking it out: a plain value out of its box, a reference type
+# taking ø too; `form` is code whose type names a plain value's box
+class AnyHeld { test: list<int>; taken: list<int> }
+any_held(wanted: list<int>, form: Node, p: Emission) as AnyHeld := {
+	word = boxed_word(valued_type(form))
+	if word == ø { return AnyHeld(REF_TEST_NULL + heap_of(wanted), REF_CAST_NULL + heap_of(wanted)) }
+	box = box_index(p.m, word!)
+	AnyHeld(heap_instruction(REF_TEST, box), heap_instruction(REF_CAST, box) + instruction(STRUCT_GET, [box, 0]))
 }
 # a casting helper's call given the place, one helper for each type, the type's name for the raise
 cast_called(wanted: list<int>, name: text, form: Node, p: Emission) as list<int> := text_literal(place_of_code(form), p.m).instructions + helper_call(p, "cast to ${wanted} ${name}", q => checked_cast(q, wanted, name, form))
