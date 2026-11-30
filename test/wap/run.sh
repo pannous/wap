@@ -108,6 +108,7 @@ wanted_ran() {
 	cp "$1" "$(dirname "$1")/check.wap" "$stage/"
 	while true; do
 		if ! said=$($wap "$compiler" "$program" "$stage/test.wasm" 2>&1); then
+			said=$(echo "$said" | grep -v '^hint: ')
 			start=$(statement_at "$program" "$(echo "$said" | sed -n "s|^$program line \([0-9]*\):.*|\1|p" | head -1)")
 			said=$(echo "$said" | head -1 | sed "s|^$program ||")
 			wanted="it compiles"
