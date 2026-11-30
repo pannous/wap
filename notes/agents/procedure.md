@@ -27,6 +27,9 @@ others look things up here when a task needs them.
 - Tests that passed before and fail after your change: fix them or roll the change back. A core change may land with
   some tests red when a card names the red lines and how they get adjusted (`reds: <card>` in the merge message).
   test_hello and the seed stay green.
+- Wait only for the smoke build (test_hello, about half a minute). Census, test_self and area runs go in the
+  background while you keep implementing the next thing; a branch is taken up again only when one of them reports a
+  red (user 2026-11-30).
 - Start from the clean baseline: don't rebuild or retest main before your change. Whoever pushes keeps main green (a
   red main: fix it at once or revert your push).
 - One heavy job of yours at a time (a compiler build, a census, a whole run), through scripts/job-slot.sh. A compiler
