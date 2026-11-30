@@ -25,6 +25,10 @@ others look things up here when a task needs them.
 - A search whose answer you don't know where to find goes to the `repo-search` agent (Haiku), and every rename or
   signature change starts with `call-sites`: their excerpts come back, the dumps stay out of your context. Grep
   inline only for a target you already know.
+- Renames of wap words go through `wap rename [--at <place>] <word> <new> [<file|folder>]`, and `wap usage <word>`
+  lists the places as the compiler binds them; never sed or fastmod over wap source. Where the tool falls short (a
+  missed place, a wrong one, too slow, a missing option), tell wap-supervisor with the exact command: the tool gets
+  fixed, not worked around.
 
 ## Testing
 - Tiers, cheapest first: test_hello.sh for every branch; the test_<area> files (test/test_<area>.wap,
