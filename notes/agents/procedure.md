@@ -11,6 +11,8 @@ others look things up here when a task needs them.
   integrator (Handoff), never push it onto main. Never touch
   /Volumes/Worktrees/wap (cowtree's donor) or the Integrator's trees. At most 2 open worktrees per worker, the one
   handed off and the one being built: hand off before opening another; waiting work is a plan on its card.
+- A branch starts from origin/main only, never from an unlanded branch: a card that needs an unlanded step waits in
+  Backlog until that step lands. A worker with 2 cards in In review takes no new card; it helps land them (user).
 - Every wap file has one owner, its expert (notes/agents/wap-owner.md "Owners"), who reviews every change to it;
   outside wap/core and wap/kernel a change of about 10 lines lands at once and is reviewed afterwards.
 - Commit and push your branch's progress all the time, notes, handovers and WIP included: a box or session can
@@ -36,16 +38,17 @@ others look things up here when a task needs them.
 - Start from the clean baseline: don't rebuild or retest main before your change. Whoever pushes keeps main green (a
   red main: fix it at once or revert your push).
 - One heavy job of yours at a time (a compiler build, a census, a whole run), through scripts/job-slot.sh. A compiler
-  built once for a state of wap/ is shared (data/wap-tests/wap1-<hash>/): never rebuild it "to be sure".
+  built once for a state of wap/ is shared by every tree (/Volumes/Worktrees/Build/wap-store/wap1-<hash>/): never rebuild it "to be sure".
 - Kill only your own processes, by PID, never pkill/killall by pattern. Every run that might paint gets `--no-window`.
 - GitHub API quota is shared: never poll `todo list` or `gh` in a loop.
 
 ## Cards
 - The board: https://github.com/users/pannous/projects/10 (todo finds it from this checkout). Mechanics: `todo --help`.
-- `todo pick` shows the next cards in board order; `todo take <card> <session>` (a further card of the same session:
-  `--keep-name`, so the session keeps its area name). Before taking, check nobody has a branch or worktree for it; a
-  Backlog/Later card is checked for relevance first (fixed, duplicate → archive). The column is the priority, for topic
-  cards too; the user's own cards (drafts, issues not "Added by <session> with `todo add`") stay where the user put them.
+- `todo pick` shows the next cards in board order; `todo take <card> <session>` (the session keeps its name; a fresh worker's
+  first card takes `--rename`, which renames the session after the card). Before taking, check nobody has a branch or worktree for it; a
+  Backlog/Later card is checked for relevance first (fixed, duplicate → archive). The column is the priority; roadmap
+  (topic) cards belong in Roadmaps, and a roadmap's priority is its sub-cards' columns (`todo move <roadmap> <column>
+  --all` moves them, so none stays unpicked in Later); the user's own cards (drafts, issues not "Added by <session> with `todo add`") stay where the user put them.
 - When idle, take the next card of your roadmap yourself (`todo pick --topic <roadmap>`, then `todo take`); the
   Supervisor names your roadmap and may hand you an urgent card first.
 - Every branch has a card: comment branch, tip and state on it; a parked branch gets its handover as a card note
@@ -72,9 +75,11 @@ others look things up here when a task needs them.
 
 ## Handoff
 No Ready column, no merge queue: the worker never lands, pushes to main or publishes its work. Finished work goes to
-warp-integrator as the local commit or branch plus a patch, noted `land: <branch> <tip>` (`todo landing`); the
-integrator applies and checks it on the user's Mac and pushes to main. A finished branch whose session retires
-unlanded stays in In progress with that note; the integrator lands those.
+warp-integrator as the local commit or branch plus a patch, handed off by `todo handoff <card> [<tip>]` (`todo landing`); the
+integrator applies and checks it on the user's Mac and pushes to main. The handoff sets the fields Branch and Tip and moves the card to In review, the
+integrator's queue; a refused landing goes back to In progress with the reason as a note and you as Agent (`todo refuse`).
+A handoff builds on main only: a branch carrying another card's unlanded work is refused (`todo handoff`); wait
+for it to land, or build a different card.
 
 ## Done
 - A major feature ships with its wiki page updated and its test lines in the same task.

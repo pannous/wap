@@ -16,7 +16,7 @@ use "console.wap"
 use "programs.wap"
 use "host_words.wap"
 use "commands.wap"
-use "../proof/verify/verdicts.wap"
+use "../prove/verdicts.wap"
 
 # a C function a module the command runs imports, called through wasmtime (host_words.wap); exported here, as only
 # the program's own functions are exports
@@ -35,7 +35,7 @@ BUILD_PART := "extensions/native/build.sh"
 # spelled the same in build.sh, which reads it
 WAP_OPTION := "--wap"
 # `wap verify <program.wap>`: the verify tool in the seed folder, run by this wap on the program, told the seed folder,
-# whose wap folder it reads (wap/extensions/proof/verify/options.wap)
+# whose wap folder it reads (wap/extensions/prove/options.wap)
 VERIFY_PART := "verify.wasm"
 # `wap check [--strict] <program.wap>`: the check tool beside it, run the same way, its lines and exit status the run's
 CHECK_PART := "check.wasm"
@@ -54,15 +54,25 @@ RULES_SUFFIX := ".wap"
 # module's stamp carries after the verdicts (both spelled the same in verify/options.wap and verify.wap)
 STATEMENTS_OPTION := "--statements"
 STATEMENT_START := "law "
+# `wap verify --lean <file.lean> <program.wap>`: the verify program's option naming where it writes what the kernel
+# accepted as a Lean file (spelled the same in verify/options.wap)
+LEAN_OPTION := "--lean"
 PROVED_VERDICT := "Proved"
 VERDICT_SEPARATOR := ": "
-# how a verdict names the axioms it rests on (extensions/proof/verify/verify.wap), and the kernel's folder in the seed
+# how a verdict names the axioms it rests on (extensions/prove/verify.wap), and the kernel's folder in the seed
 # folder
 RESTS_ON := ", rests on "
 KERNEL_FOLDER := "kernel"
 # the types module's folder in the seed folder, and how a library function claims the kernel's definition of it agrees
 # with its body (`@kernel(list.count)`)
 TYPES_FOLDER := "types"
+# `wap usage <word> [<file|folder>]`, `wap rename <word> <new> [<file|folder>]`: the usage tool beside it, run the same way
+# on the files of the place (the current folder by default), `--at <place>` told to it; its words, then the word
+# arguments each takes before the place, and the option naming the new word
+USAGE_PART := "usage.wasm"
+AT_OPTION := "--at"
+RENAME_OPTION := "--rename"
+DEFAULT_PLACE := "."
 KERNEL_CLAIM := "@kernel("
 TESTED_VERDICT := "Tested"
 UNTESTED_VERDICT := "Untested"
@@ -113,12 +123,14 @@ tested(words: list<text>) := {
 }
 # the folder, or the nearest one above it, that holds the tests' script; "" where none does
 tree_above(folder: text): text := if folder == "" then "" else if access(folder + "/" + TESTS_SCRIPT, EXISTS) == 0 then folder else tree_above(folder_of(folder))
-# the program's obligations left to the run, listed by the check tool (wap/extensions/proof/verify/check.wap)
+# the program's obligations left to the run, listed by the check tool (wap/extensions/prove/check.wap)
 check_ran(words: list<text>) := exit(if system("'${executable_path}' '${seed_part(CHECK_PART)}' ${SEED_OPTION} '${seed_part("")}' ${words.drop(1).map(word => "'${word}'").join(" ")}") == 0 then 0 else 1)
 # the program's laws verified (laws_checked), each verdict a line, what was said beside them on standard error; the run
 # exits 1 when a law fails
 verified(words: list<text>) := {
-	checked = laws_checked(words#2)
+	at = words.index_of(LEAN_OPTION)
+	given = if at > 0 then words.take(at - 1) + words.drop(at + 1) else words
+	checked = laws_checked(given#2, if at > 0 then "${LEAN_OPTION} '${words#(at + 1)}'" else "")
 	for line in checked.said { eprint(line) }
 	for line in checked.verdicts { print line }
 	exit(if checked.refused or checked.verdicts.map(verdict_read).compact().any(verdict => verdict.said.starts_with(FAILED_VERDICT)) then 1 else 0)
@@ -135,12 +147,34 @@ trust_listed(words: list<text>) := {
 	for axiom in laws_checked(words#2).verdicts.flat_map(rested_on).unique() { print axiom }
 }
 # the lines a shell command prints run in the seed folder (the native code has no folder listing of its own)
-seed_listed(command: text): list<text> := {
+seed_listed(command: text): list<text> := command_listed("cd '${seed_part("")}' && ${command}")
+command_listed(command: text): list<text> := {
 	listing = temporary_made(VERDICTS_TEMPLATE, VERDICTS_SUFFIX)
-	system("cd '${seed_part("")}' && ${command} >'${listing}' 2>/dev/null")
+	system("${command} >'${listing}' 2>/dev/null")
 	lines = lines_of(file_text(listing))
 	unlink(listing)
 	lines
+}
+# the program files of a place, the file itself or the .wap files in a folder, the folders' own order kept
+place_files(place: text): list<text> := if system("test -d '${place}'") == 0 then command_listed("find '${place}' -name '*${WAP_SUFFIX}' | sed 's#^[.]/##' | sort") else [place]
+# `wap usage` and `wap rename`: the words they take (a word, and the new word for a rename) then the place, `--at
+# <place>` before them, refused with the command's usage when they are not given
+usage_ran(action: Action, words: list<text>) := {
+	given = words.drop(1)
+	told: list<text> = []
+	if #given >= 2 and given#1 == AT_OPTION { told = [AT_OPTION, given#2]
+		given = given.drop(2) }
+	taken = if action == Action.Rename then 2 else 1
+	stray = given.find(word => word.starts_with(OPTION_START))
+	if stray != ø or #given < taken or #given > taken + 1 {
+		eprint("wap: ${if stray != ø then "${stray!} is no option of this command; it is " else "it is "}${row_doing(action).written}")
+		exit(2)
+	}
+	files = place_files(if #given > taken then given#(taken + 1) else DEFAULT_PLACE)
+	if files is empty { eprint("wap: no ${WAP_SUFFIX} file in ${given#(taken + 1)}"); exit(2) }
+	renamed = if action == Action.Rename then [RENAME_OPTION, given#2] else []
+	command = [executable_path, seed_part(USAGE_PART), SEED_OPTION, seed_part("")] + told + renamed + [given#1] + files
+	exit(if system(command.map(word => "'${word}'").join(" ")) == 0 then 0 else 1)
 }
 # the axioms a verdict rests on: an axiom itself, or those its law names (`uses_given: Proved, rests on given`)
 rested_on(verdict: text): list<text> := {
@@ -154,7 +188,7 @@ rested_on(verdict: text): list<text> := {
 # each law's statement the kernel proved, where the run broke none of them
 # and whether the verify program itself exited failing (verify.wap FAILED_EXIT)
 class LawsChecked { verdicts: list<text>; said: list<text>; refused: bool; statements: list<text> = [] }
-laws_checked(program: text): LawsChecked := {
+laws_checked(program: text, lean: text = ""): LawsChecked := {
 	proved = temporary_made(VERDICTS_TEMPLATE, VERDICTS_SUFFIX)
 	ran = temporary_made(VERDICTS_TEMPLATE, VERDICTS_SUFFIX)
 	module = temporary_made(MODULE_TEMPLATE, MODULE_SUFFIX)
@@ -162,7 +196,7 @@ laws_checked(program: text): LawsChecked := {
 	# the rules the run reads the laws with hypotheses by, written by the verify program from its typing
 	hypotheses = temporary_made(RULES_TEMPLATE, RULES_SUFFIX)
 	statements = temporary_made(VERDICTS_TEMPLATE, VERDICTS_SUFFIX)
-	refused = system("'${executable_path}' '${seed_part(VERIFY_PART)}' ${SEED_OPTION} '${seed_part("")}' ${RUN_RULES_OPTION} '${hypotheses}' ${STATEMENTS_OPTION} '${statements}' '${program}' >'${proved}'") != 0
+	refused = system("'${executable_path}' '${seed_part(VERIFY_PART)}' ${SEED_OPTION} '${seed_part("")}' ${RUN_RULES_OPTION} '${hypotheses}' ${STATEMENTS_OPTION} '${statements}' ${lean} '${program}' >'${proved}'") != 0
 	compiled = system("'${executable_path}' '${compiler_path}' ${LAWS_COMMAND} '${program}' '${module}' '${hypotheses}' 2>'${compiling}'") == 0
 	laws = if compiled then module_compiled(module) else 0
 	if laws != 0 { laws_ran(laws, program, ran) }
@@ -312,6 +346,8 @@ ran(action: Action, words: list<text>) := match action {
 	Action.Format => formatted(words)
 	Action.Check => check_ran(words)
 	Action.Trust => trust_listed(words)
+	Action.Uses => usage_ran(action, words)
+	Action.Rename => usage_ran(action, words)
 	Action.Module => module_file_ran(words)
 	Action.Program => program_ran(words)
 }

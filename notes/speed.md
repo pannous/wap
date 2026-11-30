@@ -28,8 +28,10 @@ Running self time, the self-compile of a2107d22 (256 G instructions natively):
 | 3% | `%` of ints, most of it in `hashed` |
 | 1% | closure adapters, 0.5% the lambdas themselves |
 
-Names dominate: comparing and hashing texts is a quarter of the time, so a fact or name read by a number instead of a
-text is the biggest lever after the garbage collector.
+Names dominate: comparing and hashing texts is a quarter of the time. Facts are not the lever: `fact_of` scans 2.3
+facts per call on average (two thirds hits), so an int-keyed fact enum saves under 6% at best, and interning fact names
+to compare them by address costs 6.4% more (texts already compare by address first; interning adds a hash per miss).
+The lever is name tables read by a number instead of a hashed text.
 
 ## Overloads
 

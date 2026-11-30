@@ -46,7 +46,7 @@ literal(n: Node, m: WasmModule) as Code? := match n {
 too_big(n: Node, digits: text) := refused(n, "${digits} is too big for an i64: a program computes with whole numbers past 2^63 exactly once its ints are exact when it runs; until then a law states it, or a float holds it nearly: ${digits}.0")
 # a literal's code where it is a constant expression, which a global may start with: all but a text's
 constant(n: Node, m: WasmModule) as Code? := match n {
-	Number(value) => if fact_of(n, WHOLE_DIGITS) != ø then too_big(n, text_of(fact_of(n, WHOLE_DIGITS))!) else if not value is int then Code(F64, f64_const(value)) else if fact_of(n, TYPE) != ø and WORD_LAYOUTS.get(type_text(type_of(n))) == I32 then Code(I32, i32_const(value)) else Code(I64, i64_const(value))
+	Number(value) => if fact_of(n, WHOLE_DIGITS) != ø then too_big(n, text_of(fact_of(n, WHOLE_DIGITS))!) else if not value is int then Code(F64, f64_const(value)) else if valued_type(n) != ø and WORD_LAYOUTS.get(type_text(type_of(n))) == I32 then Code(I32, i32_const(value)) else Code(I64, i64_const(value))
 	True => Code(I32, i32_const(1))
 	False => Code(I32, i32_const(0))
 	Empty => missing_value(m)
@@ -107,8 +107,8 @@ SLOT_TYPE = "int"
 optional_layout(type: Term, m: WasmModule, records: Records) as list<int>? := {
 	base = base_of_optional(type)
 	if base == ø { return ø }
-	held = known_layout(base, m, records)
-	if held in PLAIN_VALUES then nullable(box_index(m, type_text(plain_type(base)))) else held
+	word = boxed_word(base)
+	if word != ø then nullable(box_index(m, word!)) else known_layout(base, m, records)
 }
 # an optional's ø: GC's null, or the memory's address 0
 missing_value(m: WasmModule) as Code := if m.memory != ø then Code(I32, i32_const(0)) else Code(ANYREF, null_of(ANY_HEAP))
@@ -123,13 +123,18 @@ box_index(m: WasmModule, word: text) as int := plain_typed(m, word, layout => st
 # one recursion group, which keeps a yes/no's apart from a character's though both hold an i32, and keeps them apart
 # from any other type of their shape
 plain_typed(m: WasmModule, word: text, made: function) as int := added_group(m, BOXED_WORDS.map(each => made(WORD_LAYOUTS[each]))) + index_where(BOXED_WORDS, each => each == word) - 1
-# the type the typing stage gave a node, which every node reaching the emitter has
-type_of(n: Node) as Term := fact_type(fact_of(n, TYPE)) ?? refused(n, "this reached the emitter untyped")
-# the type word of a plain value, from the type the typing stage gave its form
-plain_word(form: Node) as text := {
-	type = plain_type(type_of(form))
-	if is_word(type) and type_text(type) in BOXED_WORDS then type_text(type) else refused(form, "this plain value reached the emitter without its type")
+# the type the typing stage gave a form's value, ø where it left the form without one, a statement
+valued_type(n: Node) as Term? := fact_type(fact_of(n, TYPE))
+# the type of a form that has a value, which every such node reaching the emitter has
+type_of(n: Node) as Term := valued_type(n) ?? refused(n, "this reached the emitter untyped")
+# the type word of a plain value's box, from its type: a subtype's value is boxed as its parent's, a nat as an int; ø
+# for a type whose values are no plain values, whatever layout a build gives them, or for no type
+boxed_word(type: Term?) as text? := {
+	plain = plain_type(type ?? return ø)
+	if is_word(plain) and type_text(plain) in BOXED_WORDS then type_text(plain) else ø
 }
+# the type word of a plain value, from the type the typing stage gave its form
+plain_word(form: Node) as text := boxed_word(type_of(form)) ?? refused(form, "this plain value reached the emitter without its type")
 
 # The GC type of a function value: a struct of what it captures, in the order its type writes them; ø for a type that
 # is none. Its function is the one its type names, called directly.

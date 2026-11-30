@@ -1,0 +1,50 @@
+# The steps `by` runs (wiki/proof.md "By steps"): a step answers a goal's proof, whole or in part, and gives the goals
+# it leaves, none where it proves the goal, ø where it does not fit. A prover is a step proving a goal whole, a law a
+# step that applies or rewrites, and auto the step trying every prover
+use "goals.wap"
+use "../../kernel/terms.wap"
+use "prove.wap"
+use "computing.wap"
+use "induction.wap"
+use "linear.wap"
+use "rewriting.wap"
+use "introduction.wap"
+use "../../core/analyze/unify.wap"
+use "../../core/analyze/holes.wap"
+
+# the name of the hole of a goal's equation by its type's bridge
+EQUAL_GOAL := "equal"
+# wap's own steps by the names `by` gives them; grind is another name of auto
+STEPS: map<text, (Goal) -> list<Goal>?> := { computing: proving(by_computing), induction: proving(by_induction), arithmetic: proving(by_linear_arithmetic), auto: auto, grind: auto }
+
+# a prover as a step: the goal proved whole, or not at all
+proving(prover: (Goal) -> Term?): (Goal) -> list<Goal>? := goal => proved(goal, first_proof(goal, [prover]))
+# none left where a proof answers the goal's hole, ø for no proof
+proved(goal: Goal, proof: Term?): list<Goal>? := if proof != ø and unified(goal.el, goal.proof!, proof!) then [] else ø
+# every prover, cheapest first
+auto(goal: Goal): list<Goal>? := proved(goal, first_proof(goal, PROVERS))
+# a law as a step: it proves the goal where it states it, its premises answered; else it rewrites the goal's sides,
+# leaving what they become, proved at once where they compute to the same; a law that does neither takes back what it
+# answered
+law_step(law: Declaration): (Goal) -> list<Goal>? := goal => attempt(goal.el, () => {
+	named = Goal(goal.el, goal.parameters, goal.statement, [law], goal.depth, goal.proof)
+	applied = law_applied(named, () => instance_of(goal.el, law))
+	if applied != ø { return applied }
+	equal = equal_goal(named)
+	applied_equal = law_applied(equal, () => equal_instance(goal.el, law))
+	if applied_equal != ø { return applied_equal }
+	rest = rewritten_goal(equal) ?? return ø
+	proved(rest, by_computing(rest)) ?? [rest]
+})
+# none left where the law's instance concludes the goal, its premises answered; ø where it does not
+law_applied(goal: Goal, made: () -> LawInstance): list<Goal>? := proved(goal, applied_instance(goal, made, instance => yes, premise => premise_answered(goal, premise)))
+# a goal `(a == b) == yes` as the goal `Equal(T, a, b)` its proof is carried from by the type's bridge; any other as it is
+equal_goal(goal: Goal): Goal := {
+	el = goal.el
+	equation = bridged_equation(el, goal.statement) ?? return goal
+	wanted = equal_stated(el, equation)
+	inner = Goal(el, goal.parameters, wanted, goal.named, goal.depth, hole(el, EQUAL_GOAL, wanted))
+	if unified(el, goal.proof!, apply_all(equation.bridge.complete!, [equation.left, equation.right, inner.proof!])) then inner else goal
+}
+# the goals left once a step ran on each goal it fits
+remaining(goals: list<Goal>, step: (Goal) -> list<Goal>?): list<Goal> := goals.flat_map(goal => step(goal) ?? [goal])
