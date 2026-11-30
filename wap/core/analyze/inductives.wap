@@ -150,13 +150,21 @@ block_entered(enums: list<EnumRead>, s: TypingState) := {
 	headers = enums.map(header_of)
 	try {
 		indexed = enums.map(enum => enum.cases.map(case => case_indexed(case, parts_of(enum.whole), s)))
-		# an enum with a case whose result or field the kernel cannot read stays open
-		if indexed.any(cases => cases.any(case => case.result_open or case.fields.any(field => field == ø))) { return enums_counted(ids, ENUM_OPEN) }
+		# an enum with a case whose result or field the kernel cannot read stays open, unless its sort is not data's:
+		# that asks for a kernel type, so it is refused at the case
+		for at in 1 to #enums {
+			open = find(indexed#at, is_open)
+			if open != ø and enums#at.sort != DATA_TERM { refused(open!.node!, "${enums#at.key} is written a ${type_text(enums#at.sort!)}, and the kernel cannot read its case ${open!.name}") }
+		}
+		if indexed.any(cases => cases.any(is_open)) { return enums_counted(ids, ENUM_OPEN) }
 		types = (1 to #enums).list().map(at => BlockType(enums#at.key, headers#at, indexed#at.map(case => WrittenCase(case_constructed(enums#at.key, case.name), case_type(case, enums#at, ids, keys, headers)))))
 		inductive_declared(TYPES.environment, InductiveBlock([], #parts_of(enums#1.whole), types))
 	} catch refusal {
 		refusal_only(refusal)
-		# a refused enum is counted by the census, and a law over it says Tested, never Proved
+		# a refused enum stays the program's data, counted by the census; where the compile keeps refusals (wap verify)
+		# it says why, and a law over it says Tested, never Proved
+		kept: map<text, text> = TYPES.refused ?? {}
+		for enum in enums { kept[enum.key] = warning_of(enum.cases#1.node!, refusal.message) }
 		# TODO (card nested-inductive) the kernel takes an enum holding a list of itself, wap/nodes.wap's Node
 		return enums_counted(ids, ENUM_REFUSED)
 	}
@@ -175,6 +183,7 @@ domains_of(type: Term) as list<Term> := match type.shape {
 	Pi(binder, domain, body) => [domain] + domains_of(body)
 	_ => []
 }
+is_open(case: CaseTyped) as bool := case.result_open or case.fields.any(field => field == ø)
 enums_counted(ids: list<int>, why: text) := for id in ids { TYPES.enums[id] = why }
 # a case's type as a block writes it: a function of its fields giving its enum, under a binder for each of the enum's
 # parameters, of the type its header gives it, under one for each type of the block; each binder stands where a field
