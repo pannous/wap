@@ -140,8 +140,8 @@ field_bound(field: Node, scope: Scope) as Node := match field {
 # a written type in its place: a call of code there, a statement or a value a type names, bound as code (is_code_call);
 # any other its record names bound
 type_bound(type: Node, scope: Scope, depth: int) as Node := {
-	applied = applied_type(type, scope)
-	if applied != ø { return with_fact(type_bound(applied!, scope, depth), WRITTEN, Text("${type}")) }
+	applied = applied_written(type, scope)
+	if applied != ø { return type_bound(applied!, scope, depth) }
 	code = fact_of(type, AS_CODE)
 	if code != ø and is_code_call(code!, scope) { return bound(code!, scope, depth) }
 	# a subset's condition is code, a function of the value, `list<T> where #it == n` reading the parameter n
@@ -230,6 +230,7 @@ applied_type(type: Node, scope: Scope) as Node? := {
 		_ => ø
 	}
 }
+applied_written(type: Node, scope: Scope) as Node? := with_fact(applied_type(type, scope) ?? return ø, WRITTEN, Text("${type}"))
 # an argument as a type's parameter takes it: a type parameter (bare, or `T: Type`) only a written type, a value
 # parameter any value, which its condition reads as written in
 argument_given(parameter: Node, argument: Node, name: text) as Node := if declared_type(parameter) != ø and universe_written(declared_type(parameter)!) == ø or is_type_written(argument) or argument is symbol then argument else refused(argument, "${name}'s ${text(parameter_name(parameter))} is a type, and this is a value")
@@ -341,11 +342,61 @@ declaring(scope: Scope, place: Node) as Scope := Scope(scope.layers, scope.loope
 # A function's parameters and body, one depth further in than the function's definition, the body seeing the
 # parameters before the names around it, and so does its written result, `k(n: int): n + 0 == n`
 defined_bound(name: Node, parameters: List, scope: Scope, depth: int) as Node := match name {
-	Key(head, Op.Colon, type) => refitted(Key(bound(head, scope, depth), Op.Colon, type_bound(type, within(scope, parameter_definitions(parameters, depth + 1)), depth + 1)), name)
+	Key(head, Op.Colon, type) => {
+		inner = within(scope, parameter_definitions(parameters, depth + 1))
+		unfolded = parameters_unfolded(items_of(parameters), inner)
+		result = letters_named(unfolded, inner).fold(applied_written(type, inner) ?? type, (each, letter) => parameter_written(each, letter, letter_value(unfolded, letter, 0)))
+		read = declared_type(depending(refitted(Key(head, Op.Colon, result), name), unfolded))!
+		refitted(Key(bound(head, scope, depth), Op.Colon, type_bound(read, inner, depth + 1)), name)
+	}
 	_ => bound(name, scope, depth)
 }
 parameters_bound(parameters: List, scope: Scope, depth: int) as Node := match parameters {
-	List(items, bracket, separator) => with_items(parameters, (1 to #items).map(at => default_bound(bound(depending(items#at, items.take(at - 1)), within(scope, parameter_definitions(parameters, depth + 1)), depth + 1), scope, depth)))
+	List(items, bracket, separator) => {
+		inner = within(scope, parameter_definitions(parameters, depth + 1))
+		typed = letters_filled(parameters_unfolded(items, inner), inner)
+		with_items(parameters, (1 to #typed).map(at => default_bound(bound(depending(typed#at, typed.take(at - 1)), inner, depth + 1), scope, depth)))
+	}
+}
+parameters_unfolded(parameters: list<Node>, scope: Scope) as list<Node> := parameters.map(parameter => parameter_retyped(parameter, type => applied_written(type, scope) ?? type))
+parameter_retyped(parameter: Node, retyped: (Node) -> Node) as Node := match parameter {
+	Key(name, Op.Colon, type) => refitted(Key(name, Op.Colon, retyped(type)), parameter)
+	_ => parameter
+}
+# A letter, a one-letter name nothing defines, `n` of `dot(a: vector(number, n), b: vector(number, n))`, is what the
+# first parameter whose condition is `side == n` makes of its value: every other parameter and the result read that
+# side of it, `#a` (wiki/type.md "Dependent Types")
+letters_filled(parameters: list<Node>, scope: Scope) as list<Node> := {
+	letters = letters_named(parameters, scope)
+	(1 to #parameters).map(place => parameter_retyped(parameters#place, type => letters.fold(type, (each, letter) => parameter_written(each, letter, letter_value(parameters, letter, place)))))
+}
+letters_named(parameters: list<Node>, scope: Scope) as list<text> := parameters.flat_map(parameter => condition_letters(parameter, scope)).unique
+# a letter's value in the type at a place, 0 for the result: the side of the parameter that equates it, as its own
+# condition reads it, `#it`, or as any other type reads that parameter, `#a`
+letter_value(parameters: list<Node>, letter: text, place: int) as Node := {
+	at = (1 to #parameters).list().find(each => equated_side(parameters#each, letter) != ø) ?? refused(parameters#1, "no parameter says what ${letter} is: give one the condition `#it == ${letter}`")
+	side = equated_side(parameters#at, letter)!
+	if place == at then side else parameter_written(side, IT_WORD, parameter_name(parameters#at))
+}
+condition_letters(parameter: Node, scope: Scope) as list<text> := match parameter {
+	Key(name, Op.Colon, type) => nodes_in((subset_written(type) ?? return [])#2).filter(n => n is symbol and #text(n) == 1 and named_in(scope, text(n)) is empty).map(n => text(n))
+	_ => []
+}
+# the side a parameter's condition `side == letter` equates the letter to; ø where it has no such condition
+equated_side(parameter: Node, letter: text) as Node? := match parameter {
+	Key(name, Op.Colon, type) => {
+		sides = equated(condition_of((subset_written(type) ?? return ø)#2)) ?? return ø
+		if text(sides#2) == letter then sides#1 else ø
+	}
+	_ => ø
+}
+# an equation's two sides, `a == b` as written or lowered; ø for other code
+equated(n: Node) as list<Node>? := match n {
+	Key(left, op, right) => if op as text == EQUALITY_WORD then [left, right] else ø
+	_ => {
+		call = call_written(n) ?? return ø
+		if text(call#1) == EQUALITY_WORD and #call == 3 then call.drop(1) else ø
+	}
 }
 # a parameter's default value, `y: int = k`, bound where the function is defined
 default_bound(parameter: Node, scope: Scope, depth: int) as Node := {
