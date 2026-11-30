@@ -34,15 +34,17 @@ OPAQUE_WORD := "noncomputable opaque"
 TEXT_LEFT_OUT := "holds a text literal"
 CASE_NAME_LEFT_OUT := "a case not named under its type"
 
-# The names of the declarations left out so far, each with why
-class LeanExport { lines: list<text> = []; left_out: map<text, text> = {} }
+# The environment written, the names of the declarations left out so far, each with why, and the types of the block
+# being written, which its cases name without levels
+class LeanExport { e: Environment; lines: list<text> = []; left_out: map<text, text> = {}; block_types: list<text> = [] }
 
 # the Lean file of what an environment accepted
 lean_written(e: Environment): text := {
-	x = LeanExport()
+	x = LeanExport(e)
 	for id in 1 to #e.log {
 		d = declared_at(e, id) ?? continue
 		if lean_own(d.name) != ø { continue }
+		x.block_types = []
 		written = try declaration_lean(e, x, d) catch refusal {
 			x.left_out[d.name] = refusal.message
 			continue
@@ -69,6 +71,7 @@ valued_lean(x: LeanExport, word: text, d: Declaration, value: Term): text := "${
 # binder is; a structure, one case of fields and no indices, as a `structure`, so a projection reads its fields by place
 block_lean(x: LeanExport, facts: InductiveFacts): text := {
 	block = facts.block
+	x.block_types = type_names(block)
 	if facts.structure and field_count(block.types#1.cases#1.type) > block.parameters { return structure_lean(x, block) }
 	types = block.types.map(type => type_lean(x, block, type))
 	if #types == 1 then types#1 else "mutual\n${types.join("")}end\n"
@@ -115,7 +118,7 @@ lean_term(x: LeanExport, t: Term, depth: int): text := match t.shape {
 	Bound(index) => bound_name(depth - 1 - index)
 	Free(id) => raise "a free variable is no part of an accepted statement"
 	Sort(level) => "Sort ${level_lean(level)}"
-	Constant(name, levels, id) => constant_lean(x, name, levels)
+	Constant(name, levels, id) => constant_lean(x, (declared_at(x.e, id) ?? raise "names a declaration taken back").name, levels)
 	Apply(function, argument) => "(${applied_lean(x, t, depth).join(" ")})"
 	Lambda(binder, domain, body) => "(fun (${bound_name(depth)} : ${lean_term(x, domain, depth)}) => ${lean_term(x, body, depth + 1)})"
 	Pi(binder, domain, body) => "((${bound_name(depth)} : ${lean_term(x, domain, depth)}) → ${lean_term(x, body, depth + 1)})"
@@ -133,7 +136,7 @@ applied_lean(x: LeanExport, t: Term, depth: int): list<text> := match t.shape {
 constant_lean(x: LeanExport, name: text, levels: list<Level>): text := {
 	if x.left_out.has(name) { raise "uses ${name}, which is left out" }
 	written = lean_own(name) ?? (if name.ends_with(RECURSOR) then lean_name(name.split(RECURSOR)#1) + LEAN_RECURSOR else lean_name(name))
-	if levels is empty then "@${written}" else "@${written}.{${levels.map(level_lean).join(", ")}}"
+	if levels is empty or x.block_types.contains(name) then "@${written}" else "@${written}.{${levels.map(level_lean).join(", ")}}"
 }
 bound_name(depth: int): text := "«$${depth}»"
 
