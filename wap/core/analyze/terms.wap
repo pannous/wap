@@ -41,6 +41,7 @@ MATCH_RULE = "match"
 # the typed functions entered, callees before their callers: each by its key, once
 instances_entered(functions: list<TypedFunction>, s: TypingState) as map<text, TypedFunction> := {
 	by_key = instances_keyed(functions)
+	s.typed_all = yes
 	for typed in by_key.values() { instance_entered(typed, by_key, s) }
 	by_key
 }
@@ -65,6 +66,13 @@ instance_entered(typed: TypedFunction, by_key: map<text, TypedFunction>, s: Typi
 	value = try definition_of(typed, by_key, s) catch e { entering_refused(name, e.message) }
 	kind = if value == ø then DeclarationKind.Axiom else Defined(value!)
 	signature = kernel_signature(typed, by_key, s)
+	stated = is_proposition(checker(TYPES.environment, term_levels(signature ?? type)), signature ?? type)
+	# asked while typing goes on (a proof, `effects of`), a function computing a value whose callees are not all typed
+	# is no term yet, and stays unentered, so its entry once typing is done can be its definition
+	if (value == ø or signature == ø) and not s.typed_all and not stated {
+		s.entering.remove(name)
+		return ø
+	}
 	# a closed signature is checked by the kernel before anything reads it, defined or assumed, its level letters its
 	# level parameters, `u` of `pick(T: Sort(u), x: T): T`; an open one is assumed
 	if signature != ø {
@@ -75,8 +83,7 @@ instance_entered(typed: TypedFunction, by_key: map<text, TypedFunction>, s: Typi
 		# an assumed statement, however it was written (`assume`, `@axiom`, a proof refused), is an axiom what rests on it
 		# names (wiki/proof.md "What a proof rests on"); an assumed function of data computes what is unknown, no statement,
 		# and so does an open signature, one with letters or unknowns, which the kernel never checked
-		stated = signature != ø and is_proposition(checker(TYPES.environment, term_levels(signature!)), signature!)
-		rests_on(TYPES.environment, named_id(TYPES.environment, name)!, [signature ?? type], stated)
+		rests_on(TYPES.environment, named_id(TYPES.environment, name)!, [signature ?? type], signature != ø and stated)
 		TYPES.assumed += 1
 	}
 	named_constant(name)
