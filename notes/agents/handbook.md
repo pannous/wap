@@ -6,7 +6,7 @@ differ and holds every rule; this file holds only the procedures behind them.
 ## Where to work
 - A finished or parked branch never ends the workday: after a handoff, a report or a hold (waiting for the user's OK,
   a landing, another card), take the next card (`todo pick`) in the same turn. Only a quota wind-down ends work.
-- Quota wind-down: every worker finishes the card it is on, hands it off (AGENTS.md "Handoff"), writes its handover
+- Quota wind-down: every worker finishes the card it is on, hands it off (notes/agents/procedure.md "Handoff"), writes its handover
   into the card (`todo release`) and retires. No new cards.
 - Beautiful types (decision beautiful-types): every lib/ declaration a branch touches leaves it fully and precisely
   typed; every function of the compiler and runtime declares its parameter and result types; generic helpers are
@@ -55,7 +55,7 @@ differ and holds every rule; this file holds only the procedures behind them.
 - Long commands: note the job's PID in your handover; a job you abandon gets killed by PID. After every test, probe
   or build, kill your own leftover processes by PID; check with `ps -o pid,etime,command -U $USER | grep <your
   worktree>` before reporting. The safety net, not a substitute: cron's ~/dev/bin/reap-orphans (every 15 min, log
-  ~/Library/Logs/warp/cron/reap-orphans.log) kills orphaned warp binaries and xargs sweeps after 30 min and a test
+  /Users/me/dev/angles/wap/data/logs/cron/reap-orphans.log) kills orphaned warp binaries and xargs sweeps after 30 min and a test
   binary's children after WARP_TEST_TIME_LIMIT (600 s).
 - Test upgrades and test edits a user decision implies need the Interviewer's approval only, not a new question.
 - Tests assert what a program computes (`is! '6*7' 42`) or prints; exit codes only when the feature is about them
@@ -70,7 +70,7 @@ differ and holds every rule; this file holds only the procedures behind them.
   `scripts/browser-dry-run.sh` in your worktree (`--tours [example…]`, `--chrome`, `--firefox`, `--suite [filter…]`,
   `--samples [sample…]`, `--again`) until green; then dispatch the Playground workflow on your branch once
   (`gh workflow run pages.yml --ref <branch>`), the final check plus Safari.
-- A single headless page check on the Mac (AGENTS.md "Testing") names its own agent-browser session,
+- A single headless page check on the Mac (notes/agents/procedure.md "Testing") names its own agent-browser session,
   `agent-browser --session warp-<role> …` on every call: the `default` session is every session's, and another's
   `open` or `close` takes your page to about:blank seconds later (card headless-agent; test_in_browser.py does so).
 - `--no-window` (WARP_WINDOW=0) opens no window, `--mute` (WARP_SOUND=0) plays nothing and prints MIDI as hex; never in try lines for the user.

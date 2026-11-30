@@ -1,8 +1,8 @@
 # The value layout (warp's notes/self_hosting.md "Value layout"): which wasm type holds which kind of warp value.
 #
-# Input: a literal of the kernel (Number, Char, Text, True, False, Empty) or a type's name; output: the instructions that leave its
+# Input: a literal of the kernel (Number, Text, True, False, Empty) or a type's name; output: the instructions that leave its
 # value on the stack, and that value's wasm type. Values stay plain where their kind is known: an int an i64, a float
-# an f64, yes/no and a character an i32, a text a GC array of its UTF-8 bytes, ø a null reference. Boxing into a
+# an f64, yes/no and a code point an i32, a text a GC array of its UTF-8 bytes, ø a null reference. Boxing into a
 # $Node, where a kind is known only at run time, joins with the first form that needs it.
 
 # DEBT: its constants are read at the top of the files beside it, so it names its uses: `use folder` would run those
@@ -10,6 +10,7 @@
 use "wasm.wap"
 use "../../kernel/opcodes.wap"
 use "../../kernel/primitives.wap"
+use "../../kernel/terms.wap"
 use "../stage.wap"
 use "../type_notation.wap"
 use "../errors.wap"
@@ -44,7 +45,6 @@ literal(n: Node, m: WasmModule) as Code? := match n {
 # a literal's code where it is a constant expression, which a global may start with: all but a text's
 constant(n: Node, m: WasmModule) as Code? := match n {
 	Number(value) => if not value is int then Code(F64, f64_const(value)) else if fact_of(n, TYPE) != ø and WORD_LAYOUTS.get(type_text(type_of(n))) == I32 then Code(I32, i32_const(value)) else Code(I64, i64_const(value))
-	Char(value) => Code(I32, i32_const(ord(value)))
 	True => Code(I32, i32_const(1))
 	False => Code(I32, i32_const(0))
 	Empty => missing_value(m)
@@ -106,12 +106,14 @@ optional_layout(type: Term, m: WasmModule, records: Records) as list<int>? := {
 	base = base_of_optional(type)
 	if base == ø { return ø }
 	held = known_layout(base, m, records)
-	if held in PLAIN_VALUES then nullable(box_index(m, type_text(base))) else held
+	if held in PLAIN_VALUES then nullable(box_index(m, type_text(plain_type(base)))) else held
 }
 # an optional's ø: GC's null, or the memory's address 0
 missing_value(m: WasmModule) as Code := if m.memory != ø then Code(I32, i32_const(0)) else Code(ANYREF, null_of(ANY_HEAP))
 # the test of an optional on the stack for its ø
 missing_tested(m: WasmModule) as list<int> := if m.memory != ø then I32_EQZ else REF_IS_NULL
+# the type a plain value is held as: a subtype by condition its parent, `int` of nat, as the kernel reads it
+plain_type(type: Term) as Term := if subset_condition(type) != ø then plain_type(narrowed_type(type)!) else type
 # The box of a plain value of a type, `int`: a struct of the value, one type for each type word, so a value in an `any`
 # is told apart by its box at run time
 box_index(m: WasmModule, word: text) as int := plain_typed(m, word, layout => struct_type([field_type(layout, IMMUTABLE)]))
@@ -123,7 +125,7 @@ plain_typed(m: WasmModule, word: text, made: function) as int := added_group(m, 
 type_of(n: Node) as Term := fact_type(fact_of(n, TYPE)) ?? refused(n, "this reached the emitter untyped")
 # the type word of a plain value, from the type the typing stage gave its form
 plain_word(form: Node) as text := {
-	type = type_of(form)
+	type = plain_type(type_of(form))
 	if is_word(type) and type_text(type) in BOXED_WORDS then type_text(type) else refused(form, "this plain value reached the emitter without its type")
 }
 
@@ -195,7 +197,9 @@ item_array(written: Term, m: WasmModule, records: Records) as int? := {
 # types that refer to its records, so a text or a list<int> is the same type in every module.
 struct_of(record: Record, m: WasmModule, records: Records) as int := {
 	extended = class_extended(record)
-	base = if extended == ø then enum_base(m) else struct_of(record_named(records, type_term(extended!)) ?? refused(extended!, "a class extends a class the program declares"), m, records)
+	below = declared_base(record_term(record), records)
+	if below != ø and not records.reads.any(read => same(read.given, record_term(record)) and same(read.read, below!)) { refused(record_declared(record), "${record_name(record)} has fields, so it is seen as ${type_text(below!)} only through its read: declare @read ${type_word(below!)}(x: ${record_name(record)}): ${type_text(below!)}") }
+	base = if extended == ø or below != ø then enum_base(m) else struct_of(record_named(records, type_term(extended!)) ?? refused(extended!, "a class extends a class the program declares"), m, records)
 	key = place_key(record_declared(record))
 	built = named_index(m, key)
 	if built != ø { return built }

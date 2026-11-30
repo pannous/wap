@@ -15,6 +15,7 @@ use "../../core/analyze/types.wap"
 use "../../core/emit/functions.wap"
 use "../../kernel/opcodes.wap"
 use "../../core/emit/wasm.wap"
+use "../../core/sections.wap"
 use "../../core/emit/host.wap"
 use "../../core/stage.wap"
 use "../../core/paths.wap"
@@ -42,6 +43,10 @@ LIBRARY_SECTION = "wap.library"
 # the entry of a module's wap section beside its files' that holds its kernel's declarations of the functions it
 # compiles once: [key: [[level, …], type, value], …] (kernel_entry)
 KERNEL_ENTRY = "<kernel>"
+# a law of a module's stamp (LAWS_SECTION, core/sections.wap): a statement line `law <name>: <function>`, and its verdict line `<name>: Proved`
+LAW_LINE = "law "
+LAW_SEPARATOR = ": "
+LAW_VERDICT = LAW_SEPARATOR + "Proved"
 
 # the modules the compiler holds in its own bytes (the library, library.wap) by the path each stands for; each is
 # written once beside that path, named by its hash, where a host links it
@@ -75,6 +80,7 @@ module_brought(language: Language, path: text) as bool := {
 		} }
 		_ => raise "${path}: its wap section holds no files: compile it again"
 	}
+	language.build.laws += laws_proved(module_read(path), path)
 	yes
 }
 # The kernel's declarations a module carries, each made where the program's kernel first asks for its key
@@ -90,6 +96,15 @@ constant_named(entered: (text) -> Term?) as (text) -> Term := name => {
 	if id != ø { return constant(id!, name, []) }
 	entered(name) ?? raise "a compiled module's definition names ${name}, which no program using it defines: compile it again"
 }
+# the laws a module's stamp holds proved, each as the function of its binders it is written as (core/analyze/laws.wap
+# law_closes reads them): a statement line whose law has its verdict line Proved
+laws_proved(bytes: text, path: text) as list<Node> := {
+	lines = custom_text(bytes, LAWS_SECTION).split("\n")
+	stated = lines.filter(line => line.starts_with(LAW_LINE)).map(line => line[#LAW_LINE ..])
+	named = stated.filter(law => lines.any(line => line.starts_with(law_name(law) + LAW_VERDICT)))
+	named.map(law => notation(law[#law_name(law) + #LAW_SEPARATOR ..], path))
+}
+law_name(statement: text) as text := statement.split(LAW_SEPARATOR)#1
 # a path the section writes, as the module at the path stands for it
 in_module(written: text, path: text) as text := if written == LINKED_MARK then linked_name(path) else if written.starts_with(MODULE_MARK) then path + written[#MODULE_MARK ..] else written
 # `x: int = prim foreign("m.wasm", "x: int")`: m's global, the one x every module using m shares
@@ -130,7 +145,8 @@ module_section(language: Language, file: text, module: Module, exported: list<Si
 	defines = typed.filter(statement => statement is Define)
 	items = exports.filter(item => item.kind != GLOBAL_KIND)
 	compiled = items.map(item => defines.find(define => header_line(define) == item.header) ?? raise "${item.header}: a module exports no typed function of this header")
-	functions = (1 to #items).list().map(at => Stub(foreign_definition(LINKED_MARK, items#at.header, claims.get(items#at.header) ?? raise "an export's effects are not found: ${items#at.header}"), defined_with_id(module.code, definer_id(defined_name(compiled#at)))))
+	reads = reads_by_header(typed)
+	functions = (1 to #items).list().map(at => Stub((reads.get(items#at.header) ?? "") + foreign_definition(LINKED_MARK, items#at.header, claims.get(items#at.header) ?? raise "an export's effects are not found: ${items#at.header}"), defined_with_id(module.code, definer_id(defined_name(compiled#at)))))
 	code = language.operated[file].code
 	lines = (stubs: list<Stub>) => operated_lines(language, file, stubs.map(stub => stub.line))
 	operated = with_facts_of(List(lines(values) + kept(code) + lines(functions), Bracket.None, Separator.Newline), code)
@@ -200,13 +216,21 @@ library_section(folder: text) as list<int> := custom_section(LIBRARY_SECTION, fo
 # where a top-level statement is written: its own place, a class's that of its name
 statement_place(statement: Node) as Node := if line_of(statement) == ø and declaration_of(statement) != ø then declaration_name(declaration_of(statement)!) else statement
 
+# a value of each typed definition, by its header line, a definition of none left out
+by_header(typed: list, value: (Node) -> text?) as map<text, text> := {
+	found: map<text, text> = {}
+	for statement in typed {
+		given = if statement is Define then value(statement) else ø
+		if given != ø { found[header_line(statement)] = given! }
+	}
+	found
+}
+# the @read a compiled definition declares: its line in the section declares it too, so a program using the module
+# reads its type as the module does (core/stage.wap read_declared)
+reads_by_header(typed: list) as map<text, text> := by_header(typed, statement => if annotation(statement, READ_ANNOTATION) != ø then "@${READ_ANNOTATION} " else ø)
 # each typed function's effects by its header line, as `effects of` names them: the claim of its foreign definition; a
 # value, `zero: nat := 0`, claims none
-claims_by_header(typed: list) as map<text, text> := {
-	claims: map<text, text> = {}
-	for statement in typed { if statement is Define and (is_value_defined(statement) or fact_of(statement, EFFECTS) != ø) { claims[header_line(statement)] = if is_value_defined(statement) then "" else text_of(fact_of(statement, EFFECTS))! } }
-	claims
-}
+claims_by_header(typed: list) as map<text, text> := by_header(typed, statement => if is_value_defined(statement) then "" else if fact_of(statement, EFFECTS) == ø then ø else text_of(fact_of(statement, EFFECTS))!)
 # `add(a: int, b: int = 1) as int := prim foreign("m.wasm", "add(a: int, b: int = 1) → int", a, b) ! Pure`, the
 # claim its effects
 foreign_definition(path: text, header: text, claim: text) as text := {
