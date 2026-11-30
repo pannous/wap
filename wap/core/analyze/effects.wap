@@ -24,9 +24,8 @@ CLAIM_WORDS = [PURE_WORD] + EFFECT_NAMES
 # each host operation's effect, by its name
 OPERATION_EFFECT = operation_effects()
 # what a subtype's condition may do: compute its value, so a type depends on no value read from the world
-# (wiki/type.md): building a value is pure, a failure is a value, a recursion is Div until its ending is known, and
-# State is a cache's, the text count's (types/texts.wap)
-COMPUTING_EFFECTS = [Effect.State, Effect.Allocation, Effect.Div, Effect.Fail]
+# (wiki/type.md): building a value is pure, a failure is a value, and a recursion is Div until its ending is known
+COMPUTING_EFFECTS = [Effect.Allocation, Effect.Div, Effect.Fail]
 
 operation_effects() as map<text, Effect> := {
 	effects: map<text, Effect> = {}
@@ -42,7 +41,7 @@ class Callee { key: text; caught: bool }
 # it made itself, a literal or its own allocation, whose writes stay inside it, and those given anything else; the
 # variables of functions around it that it writes into; the arguments it gives its callees, and the functions it gives
 # as values
-class Own { effects: list<Effect> = []; calls: list<Callee> = []; parameters: list<text> = []; divisors: list<int>? = []; assigned: list<int> = []; written: list<int> = []; made: list<text> = []; given: list<text> = []; captured: list<text> = []; passes: list<Pass> = []; values: list<Callee> = [] }
+class Own { effects: list<Effect> = []; calls: list<Callee> = []; parameters: list<text> = []; divisors: list<int>? = []; assigned: list<int> = []; written: list<int> = []; made: list<text> = []; given: list<text> = []; captured: list<text> = []; passes: list<Pass> = []; values: list<Callee> = []; globals: list<text> = []; named_set: list<text> = [] }
 # the arguments given to a callee: what the callee writes into of them, the giver writes into too
 class Pass { key: text; arguments: list<Node>; caught: bool }
 # The effects of the typed functions, joined over the groups of functions that call each other round (groups.wap):
@@ -52,6 +51,8 @@ class Joining {
 	s: TypingState
 	own: map<text, Own> = {}
 	found: map<text, list<Effect>> = {}
+	# the functions that read or write each global
+	users: map<text, list<text>> = {}
 }
 
 # every typed function's effects, written on its Define and counted (TYPES.effects), and its claim checked
@@ -71,7 +72,9 @@ effects_joined(s: TypingState) as Joining := {
 	for typed in s.functions { if typed.define != ø { by_key[instance_key(typed)] = typed } }
 	if s.joined != ø and #s.joined!.by_key == #by_key { return s.joined! }
 	joining = Joining(by_key, s)
-	for group in groups_of(by_key.keys, key => own_of(key, joining).calls.map(call => call.key)) { effects_of_group(group, joining) }
+	groups = groups_of(by_key.keys, key => own_of(key, joining).calls.map(call => call.key))
+	globals_used(joining)
+	for group in groups { effects_of_group(group, joining) }
 	s.joined = joining
 	joining
 }
@@ -82,10 +85,14 @@ effects_of_group(group: list<text>, x: Joining) := {
 	effects: list<Effect> = if may_not_end(group, x) then [Effect.Div] else []
 	for member in group {
 		effects += own_of(member, x).effects
+		if own_of(member, x).globals.any(global => not is_memo(global, own_of(member, x), x)) { effects += [Effect.State] }
 		for call in own_of(member, x).calls { if not group.contains(call.key) { effects += found_of(call.key, x).filter(effect => not (call.caught and effect == Effect.Fail)) } }
 	}
 	for member in group { x.found[member] = effects.unique }
 }
+# a global only one function reads and writes is that function's private memo: no one else sees it, so it is no State
+is_memo(global: text, own: Own, x: Joining) as bool := own.named_set.contains(global) and #x.users[global] == 1
+globals_used(x: Joining) := for key in x.by_key.keys { for global in own_of(key, x).globals { x.users[global] = ((x.users.get(global) ?? []) + [x.by_key[key].function.key]).unique } }
 # whether a group's functions call each other round: two or more, or one calling itself
 is_round(group: list<text>, x: Joining) as bool := #group > 1 or own_of(group#1, x).calls.any(call => call.key == group#1)
 # whether a group's functions may not end: they call each other round and the kernel defined not each of them, as it
@@ -152,7 +159,7 @@ effects_in(n: Node, caught: bool, own: Own, x: Joining) := match n {
 	}
 	Symbol(name) => {
 		named = fact_of(n, DEFINED_AT) ?? return
-		if is_kind_word(fact_of(named, ASSIGNS), DefinitionKind.Global) { effect_added(Effect.State, caught, own) }
+		if is_kind_word(fact_of(named, ASSIGNS), DefinitionKind.Global) { added_once(own.globals, text(n)) }
 		for key in instances_named(place_key(named), x) { value_given(key, caught, own, x) }
 	}
 	Call(called, arguments) => {
@@ -176,10 +183,13 @@ effects_in(n: Node, caught: bool, own: Own, x: Joining) := match n {
 	}
 	_ => {
 		if n is While { effect_added(Effect.Div, caught, own) }
-		if n is Block and globals_named(n) is not empty { effect_added(Effect.State, caught, own) }
+		if n is Block { for global in globals_named(n) { added_once(own.globals, global) } }
 		match unwrapped(n) { Set(place, value) => {
 			own.assigned += [parameter_at(place, own)]
-			match place { Get(subject, key) => written_into(subject, caught, own); _ => if is_bound(place, DefinitionKind.Capture) then effect_added(Effect.State, caught, own) else local_set(place, value, own) }
+			match place { Get(subject, key) => written_into(subject, caught, own); _ => if is_bound(place, DefinitionKind.Capture) then effect_added(Effect.State, caught, own) else {
+				added_once(own.named_set, text(place))
+				local_set(place, value, own)
+			} }
 		}; _ => ø }
 		effects_in_each(direct_parts(unwrapped(n)), caught, own, x)
 	}
@@ -316,17 +326,17 @@ claims_checked(s: TypingState, joining: Joining) := {
 	}
 }
 # each subtype's condition, a type argument written into it too, refused where it acts beyond computing
-conditions_computing(conditions: list<TypedFunction>, s: TypingState) := {
+conditions_computing(conditions: list<Condition>, s: TypingState) := {
 	joining = effects_joined(s)
-	for typed in conditions {
-		acting = found_of(instance_key(typed), joining).filter(effect => not COMPUTING_EFFECTS.contains(effect))
-		at = type_argument_at(body_of(typed))
+	for condition in conditions {
+		acting = found_of(instance_key(condition.typed), joining).filter(effect => not COMPUTING_EFFECTS.contains(effect))
+		at = type_argument_at(body_of(condition.typed), condition_of(subset_condition(condition.type)!))
 		if acting is not empty { refused(at, "${REFUSED}${EFFECT}: a type depends only on values computed without acting, but ${written_span(at) ?? text(at)} has ${acting#1}") }
 	}
 }
 # where a condition's value was written: a type argument written in where the type is used, `read_number()` of
-# `vector(int, read_number())`, stands elsewhere than the condition's own code; else the condition itself
-type_argument_at(body: Node) as Node := nodes_in(body).find(part => file_of(part) != file_of(body) or line_of(part) != line_of(body)) ?? body
+# `vector(int, read_number())`, stands elsewhere than the condition's own code; else the condition as written
+type_argument_at(body: Node, written: Node) as Node := nodes_in(body).find(part => file_of(part) != ø and (file_of(part) != file_of(written) or line_of(part) != line_of(written))) ?? written
 # the calls from a function down to one whose own body does an effect, or that calls round back
 chain_to(key: text, effect: Effect, seen: list<text>, x: Joining) as text := {
 	name = x.by_key[key].function.name
