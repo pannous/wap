@@ -25,6 +25,7 @@ use "core/parse/cascade.wap"
 use "core/parse/atoms.wap"
 use "core/analyze/declarations.wap"
 use "core/analyze/variables.wap"
+use "core/analyze/dispatch.wap"
 use "core/parse/operators.wap"
 use "core/rules/stages.wap"
 use "core/format.wap"
@@ -49,18 +50,18 @@ WARM_STATE := embedded("warm.packed")
 # the library compiled once this compiler was built with (extensions/wasm/library.wap), held so no file can drift from it
 LIBRARY := embedded("types.wasm")
 SOURCES_OPTION = "--sources"
+# `--proved <file>`: the obligations the check door proved, a line each, whose run checks the module leaves out
+PROVED_OPTION = "--proved"
 WARM_COMMAND = "warm"
 FORMAT_COMMAND = "format"
 OPTIMIZE_COMMAND = "optimize"
 NATIVE_COMMAND = "native"
-# `laws <program> <module.wasm> [<rules>]`: the program with each law a function wap verify runs
-# (extensions/verify_rules.wap), the rules wap verify wrote for its laws with hypotheses loaded too
-LAWS_COMMAND = "laws"
-LAW_RULES = "extensions/verify_rules.wap"
 WAP_EXTENSION = ".wap"
 from_sources = #args > 0 and args#1 == SOURCES_OPTION
-given = if from_sources then args[1 ..] else args
-warm = not from_sources and WARM_STATE != ""
+sourced = if from_sources then args[1 ..] else args
+proved_at = sourced.index_of(PROVED_OPTION)
+if proved_at > 0 { for line in read(sourced#(proved_at + 1)).split("\n").filter(line => line != "") { proved_lines.add(line) } }
+given = if proved_at > 0 then sourced.take(proved_at - 1) + sourced.drop(proved_at + 1) else sourced
 
 language = base_language()
 # the extensions this compiler is built with: a compiled module brought in as its code; C functions as lib writes them
@@ -70,29 +71,16 @@ if given#1 == NATIVE_COMMAND {
 	language.build.memory = NATIVE_MEMORY
 	placed_files.update(NATIVE_MEMORY.files)
 }
-if warm { warm_brought(language, program.folder, WARM_STATE) } else { language.build.standard = standard_words(language, program.folder) }
-language.build.use_free_modules = USE_FREE_MODULES
-rules_files_loaded(language, program.folder)
-rules_files_loaded(language, program.folder, if given#1 == LAWS_COMMAND then LAW_RULES else BUILD_RULES)
-if given#1 == LAWS_COMMAND and #given > 3 { based(language, given#4) }
-if warm { rules_checked(language) }
-if #given < 2 { raise "usage: wap <compiler.wasm> [--sources] <program> <module.wasm>, format <program>, optimize <program>, warm <state file>, laws <program> <module.wasm>, or native <program> <module.wasm>" }
+if #given < 2 { raise "usage: wap <compiler.wasm> [--sources] <program> <module.wasm>, format <program>, optimize <program>, warm <state file>, or native <program> <module.wasm>" }
 # the library a compile reads: the module held where the compiler holds one; the warm state, written for the compiler
 # built next, holds the module beside it, the one that compiler holds; from sources, as the compilers bootstrap, and in
 # a native build (whose texts are not the GC ones the module holds), the types module's files, operated in the warm state
-library_held(program.folder, if given#1 == WARM_COMMAND then read(in_folder(program.folder, LIBRARY_MODULE)) else if from_sources or given#1 == NATIVE_COMMAND then "" else LIBRARY)
-library = library_file(program.folder, given#1)
-types = types_declared(language, program.folder, library)
-# a module: its functions compiled once each and exported, the rest of its code, as read, in its wap section
-compiled(file: text, module: text) as list := {
+warm = warmed(language, program.folder, if from_sources then "" else WARM_STATE, BUILD_RULES, if given#1 == WARM_COMMAND then read(in_folder(program.folder, LIBRARY_MODULE)) else if from_sources or given#1 == NATIVE_COMMAND then "" else LIBRARY, given#1)
+types = warm.types
+# a module of the program in the file (extensions/wasm/library.wap module_written)
+compiled(file: text) as list := {
 	modules = declared_modules(language, file)
-	typed = typed_modules(language, modules, types, file)
-	own = modules.last
-	exported = compiled_once(own, added_records(Records(), statements_in(typed)))
-	m = emitted(typed, file, (exported + library_exports(modules)).map(signature => export_key(signature.definer)), language.build.memory, raise_module(program.folder, library), is_library(program.folder, file))
-	carried = library_carried(program.folder, file)
-	m.header = module_section(language, file, own, exported, module_exports(m), carried, statements_in(typed))
-	c_described(m, module_bytes(m)) + (if shares_library(m) then library_section(program.folder) else [])
+	module_written(language, program.folder, warm, modules, typed_modules(language, modules, types, file), file)
 }
 
 # (the native `wap` compiles as the native warp does: the program's folder, its lib/ and runtime follow, unread here)
@@ -142,8 +130,12 @@ else if given#1 == WARM_COMMAND {
 	for end in NATIVE_MEMORY.files.keys { placed_files.remove(end) }
 	write_bytes(given#2, bytes(warm_state(language, program.folder, types, language.operated.keys.filter(file => not (file in common)))))
 }
-else if given#1 in [NATIVE_COMMAND, LAWS_COMMAND] { write_bytes(given#3, compiled(given#2, given#3)) }
+else if given#1 == NATIVE_COMMAND { write_bytes(given#3, compiled(given#2)) }
 else {
-	write_bytes(given#2, compiled(given#1, given#2))
+	module = compiled(given#1)
+	# an obligation the check proved that this compile does not meet is a check it cannot leave out: refused
+	missed = proved_lines.filter(line => not (line in proved_met))
+	if missed is not empty { raise "the check proved an obligation this compile does not meet: ${missed#1}" }
+	write_bytes(given#2, module)
 	held_written()
 }
