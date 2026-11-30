@@ -23,8 +23,8 @@ warm_state="$tree/$WAP_WARM"
 library_module="$tree/$WAP_LIBRARY_MODULE"
 # the compiler's own source files, listed from the tree's root, which test_self and the census walk: the theory
 # (wap/extensions/proof/verify) and its provers (wap/extensions/proof/prove) stay outside the build until the switch (S3);
-# test_theory and test_theory_verify cover them
-compiler_sources() { git ls-files 'wap/*.wap' ':!wap/extensions/proof/verify' ':!wap/extensions/proof/prove'; }
+# test_theory and test_theory_verify cover them; wap usage (wap/extensions/usage) reads the theory's front, so it stays out too
+compiler_sources() { git ls-files 'wap/*.wap' ':!wap/extensions/proof/verify' ':!wap/extensions/proof/prove' ':!wap/extensions/usage'; }
 compiler_built() {
 	local folder=$1 last=$2 said
 	# (what the build says is printed only when it fails: a notice of a build that went on is no part of the path)
