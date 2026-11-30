@@ -27,7 +27,7 @@ all of them keep. The plan says what the rules are; this note says where they li
 | `equality.wap` | `Equal` and `Equal.refl`, the equality laws state, and the laws the provers glue proofs with | T5 |
 | `logic.wap` | the proposition with no proof and the one with one, and the first laws of the truths | T5 |
 | `counting.wap` | the count int's cases carry, its functions and shortcuts; int, its meanings and the bridge between its two equalities | T5 |
-| `extensions/proof/prove/integer_laws.wap` | int's laws the linear prover builds its proofs of, declared before the first goal | T5 |
+| `extensions/proof/prove/integer_laws.wap` | the entry declaring int's laws before the first goal, the laws one file per representation in `integers/`: proofs, monoid, counts, lean_int, bridges, difference, machine_int | T5 |
 | `core/analyze/courses.wap` | core's products, Pair and Unit, and each enum's below and course | 8, T5c |
 | `core/analyze/holes.wap`, `unify.wap` | holes and unification, which are not trusted: notes/elaborate.md | 8 |
 | `extensions/proof/verify/` | the door: a program's laws judged by the kernel (below) | P1 |
