@@ -140,7 +140,20 @@ kernel_result(typed: TypedFunction, by_key: map<text, TypedFunction>, s: TypingS
 	if is_statement_written(typed.written) { return statement_held(typed.written, typed, parameters_reading(typed, by_key, s), s) }
 	if typed.written == ø or not is_family_call(typed.written!) { return kernel_settled(typed.result ?? return ø, s, parameters_checker(typed, s)) }
 	call = call_written(typed.written!) ?? return ø
-	kernel_headed(family_term(call, reading_frame(typed), () => parameters_reading(typed, by_key, s), s), typed.checker ?? refused(call#1, "${call#1}(…) is read before the parameters of ${typed.function.name} are"))
+	c = typed.checker ?? refused(call#1, "${call#1}(…) is read before the parameters of ${typed.function.name} are")
+	read = family_term(call, reading_frame(typed), () => parameters_reading(typed, by_key, s), s)
+	kernel_headed(apply_all(head(read), relations_stated(family_type(call#1)!, arguments(read), c)), c)
+}
+# each value given a family, read as the parameter it fills wants it: a bool function where a proposition-valued one is
+# wanted is the truths it states, `same_value` of `quotient(fraction, same_value)` (notes/coc-q1.md step 1)
+relations_stated(family: Term, given: list<Term>, c: Checker) as list<Term> := (1 to #given).list().map(at => match instantiated_all(peeled(family, at - 1), given.take(at - 1)).shape {
+	Pi(binder, domain, body) => if #arrow_parts(domain) > 1 and same(arrow_parts(domain).last, PROP) and not arrow_parts(type_of(c, given#at)).last.shape is Sort then truths_of(given#at, domain) else given#at
+	_ => given#at
+})
+# a function of a proposition-valued function's binders stating that a bool function's value at them is yes
+truths_of(given: Term, wanted: Term, depth: int = 0) as Term := match wanted.shape {
+	Pi(binder, domain, body) => lambda(binder, domain, truths_of(given, body, depth + 1))
+	_ => truth_stated(TYPES.environment, apply_all(given, (1 to depth).list().map(at => bound(depth - at))))
 }
 # a family applied to values as the kernel reads it: each value typed in the frame and read as a term, each type as written
 # (the program's enums entered first, so a value of one is a term: `Even(nat.zero)`)
@@ -241,7 +254,7 @@ term_of(n: Node, x: Entering) as Term? := match n {
 	True => TYPES.environment.literals!.yes_case
 	False => TYPES.environment.literals!.no_case
 	Symbol(name) => binder_term(n, x) ?? refl_term(n) ?? case_term(n, n, [], x)
-	Call(called, arguments) => chain_term(called, arguments, x) ?? by_term(n, called, arguments, x) ?? recursive_called(called, arguments, x) ?? called_term(n, called, arguments, x) ?? case_term(n, called, arguments, x)
+	Call(called, arguments) => chain_term(called, arguments, x) ?? by_term(n, called, arguments, x) ?? recursive_called(called, arguments, x) ?? family_made(n, called, arguments, x) ?? called_term(n, called, arguments, x) ?? case_term(n, called, arguments, x)
 	Prim(operation, arguments) => row_term(n, text(operation), arguments, x)
 	If(condition, then_part, else_part) => choice_term(n, condition, then_part, else_part, x)
 	Case(subject, arms) => choice_term(n, subject, truth_arm(arms, yes), truth_arm(arms, no), x) ?? match_term(n, subject, arms, x)
@@ -253,6 +266,47 @@ binder_term(n: Node, x: Entering) as Term? := {
 	definer = fact_of(n, REBOUND) ?? fact_of(n, DEFINED_AT) ?? return ø
 	at = x.binders.index_of(place_key(definer))
 	if at <= 0 then ø else x.variables#at
+}
+# the rule a call is refused by whose obligation the provers prove none of, lift's respect proof (wiki/quotient.md)
+UNPROVED_CONDITION_RULE = "unproved condition"
+# A call of a library word the kernel holds under the family its result or its first argument is, `quotient.of(a)`
+# and `q.lift(f)`, as a case lives under its enum (type_notation.wap case_constructed): the kernel's member, each of
+# its binders the call's argument of that name, else a hole the arguments' types and the result answer, and a
+# proposition still open the provers' proof, lift's `respects`, the call refused naming it where they find none
+# (wiki/quotient.md "Functions out of a quotient", notes/coc-q1.md steps 4 and 5); ø for a call of any other word,
+# and of the program's own, which wins over the kernel's as a program's True does
+family_made(n: Node, called: Node, arguments: list, x: Entering) as Term? := {
+	if not is_bound(called, DefinitionKind.Library) or arguments is empty { return ø }
+	function = x.by_key.get(place_key(fact_of(called, DEFINED_AT) ?? return ø)) ?? return ø
+	result = relations_read(kernel_value(n) ?? return ø, x)
+	member = member_named(result, called) ?? member_named(relations_read(kernel_value(arguments#1) ?? return ø, x), called) ?? return ø
+	given = arguments.map(argument => term_of(argument, x))
+	if given.any(term => term == ø) { return ø }
+	names = parameter_nodes(function).map(name => text(name))
+	elaborated_over(x.c, el => {
+		instance = instance_at(el, member, (binder, domain) => {
+			at = names.index_of(binder)
+			if at <= 0 { return ø }
+			if not unified(el, domain, type_of(el.c, given#at!)) { rule_refused(arguments#at, ARGUMENT_TYPE, "${called} takes ${binder} as ${shown(filled(el, domain))} here, and this is ${shown(type_of(el.c, given#at!))}") }
+			given#at!
+		})
+		if not unified(el, instance.conclusion, result) { return ø }
+		for value in instance.holes.filter(value => unanswered(el, value) != ø and is_proposition(el.c, type_of(el.c, value))) {
+			statement = filled(el, type_of(el.c, value))
+			if TYPES.prove == ø { return ø }
+			proof = proof_by(statement, [], x) ?? rule_refused(n, UNPROVED_CONDITION_RULE, "${called} needs a proof that ${shown(statement)}, which the provers find none of: state it as a law before this call, `law ${called}_holds: ${shown(statement)}`")
+			if not unified(el, value, proof) { return ø }
+		}
+		filled(el, instance.proof)
+	})
+}
+# the member a family holds under a word, `quotient.of` of quotient and of, as a case under its enum; ø for none
+member_named(family: Term, called: Node) as Declaration? := declaration(TYPES.environment, case_constructed(constant_name(head(family)), text(called)))
+# a type as the kernel reads a family applied to values: each value word the function it names, read as the family's
+# parameter wants it (relations_stated), `quotient(fraction, same_value)`; any other type as it is
+relations_read(type: Term, x: Entering) as Term := {
+	family = declaration(TYPES.environment, constant_name(head(type))) ?? return type
+	apply_all(head(type), relations_stated(family.type, arguments(type).map(part => function_named(type_text(part), x) ?? part), x.c))
 }
 # a call of a typed function the kernel took in, each argument of its parameter's own type, giving its own result
 called_term(n: Node, called: Node, arguments: list, x: Entering) as Term? := {
