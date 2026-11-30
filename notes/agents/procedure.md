@@ -25,6 +25,10 @@ others look things up here when a task needs them.
 - A search whose answer you don't know where to find goes to the `repo-search` agent (Haiku), and every rename or
   signature change starts with `call-sites`: their excerpts come back, the dumps stay out of your context. Grep
   inline only for a target you already know.
+- Renames of wap words go through `wap rename [--at <place>] <word> <new> [<file|folder>]`, and `wap usage <word>`
+  lists the places as the compiler binds them; never sed or fastmod over wap source. Where the tool falls short (a
+  missed place, a wrong one, too slow, a missing option), tell wap-supervisor with the exact command: the tool gets
+  fixed, not worked around.
 
 ## Testing
 - Tiers, cheapest first: test_hello.sh for every branch; the test_<area> files (test/test_<area>.wap,
@@ -93,7 +97,8 @@ for it to land, or build a different card.
     scripts/compiler-growth.sh (the three-uses rule, Layers).
   - **normal**: express plus the test_<area> files the change touches.
   - **careful**, for a change that may break the compiler for everyone (reader, emitter, value layout, self build,
-    seed): normal plus test_self.sh and the census ratchet.
+    seed): normal plus test_self.sh. The census ratchet never holds a landing: it runs after the push as a report,
+    and a red becomes a test/reds.txt line or a fix-forward card.
 - Results the user can try get a try line (`/Users/me/dev/bin/wap <full path>`) to warp-interviewer.
 - After the push remove your worktree and branches (local and remote). Deleting merged or stale things needs no
   confirmation, except files the user touched.
