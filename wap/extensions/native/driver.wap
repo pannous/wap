@@ -66,6 +66,13 @@ KERNEL_FOLDER := "kernel"
 # the types module's folder in the seed folder, and how a library function claims the kernel's definition of it agrees
 # with its body (`@kernel(list.count)`)
 TYPES_FOLDER := "types"
+# `wap usage <word> [<file|folder>]`, `wap rename <word> <new> [<file|folder>]`: the usage tool beside it, run the same way
+# on the files of the place (the current folder by default), `--at <place>` told to it; its words, then the word
+# arguments each takes before the place, and the option naming the new word
+USAGE_PART := "usage.wasm"
+AT_OPTION := "--at"
+RENAME_OPTION := "--rename"
+DEFAULT_PLACE := "."
 KERNEL_CLAIM := "@kernel("
 TESTED_VERDICT := "Tested"
 UNTESTED_VERDICT := "Untested"
@@ -140,12 +147,34 @@ trust_listed(words: list<text>) := {
 	for axiom in laws_checked(words#2).verdicts.flat_map(rested_on).unique() { print axiom }
 }
 # the lines a shell command prints run in the seed folder (the native code has no folder listing of its own)
-seed_listed(command: text): list<text> := {
+seed_listed(command: text): list<text> := command_listed("cd '${seed_part("")}' && ${command}")
+command_listed(command: text): list<text> := {
 	listing = temporary_made(VERDICTS_TEMPLATE, VERDICTS_SUFFIX)
-	system("cd '${seed_part("")}' && ${command} >'${listing}' 2>/dev/null")
+	system("${command} >'${listing}' 2>/dev/null")
 	lines = lines_of(file_text(listing))
 	unlink(listing)
 	lines
+}
+# the program files of a place, the file itself or the .wap files in a folder, the folders' own order kept
+place_files(place: text): list<text> := if system("test -d '${place}'") == 0 then command_listed("find '${place}' -name '*${WAP_SUFFIX}' | sed 's#^[.]/##' | sort") else [place]
+# `wap usage` and `wap rename`: the words they take (a word, and the new word for a rename) then the place, `--at
+# <place>` before them, refused with the command's usage when they are not given
+usage_ran(action: Action, words: list<text>) := {
+	given = words.drop(1)
+	told: list<text> = []
+	if #given >= 2 and given#1 == AT_OPTION { told = [AT_OPTION, given#2]
+		given = given.drop(2) }
+	taken = if action == Action.Rename then 2 else 1
+	stray = given.find(word => word.starts_with(OPTION_START))
+	if stray != ø or #given < taken or #given > taken + 1 {
+		eprint("wap: ${if stray != ø then "${stray!} is no option of this command; it is " else "it is "}${row_doing(action).written}")
+		exit(2)
+	}
+	files = place_files(if #given > taken then given#(taken + 1) else DEFAULT_PLACE)
+	if files is empty { eprint("wap: no ${WAP_SUFFIX} file in ${given#(taken + 1)}"); exit(2) }
+	renamed = if action == Action.Rename then [RENAME_OPTION, given#2] else []
+	command = [executable_path, seed_part(USAGE_PART), SEED_OPTION, seed_part("")] + told + renamed + [given#1] + files
+	exit(if system(command.map(word => "'${word}'").join(" ")) == 0 then 0 else 1)
 }
 # the axioms a verdict rests on: an axiom itself, or those its law names (`uses_given: Proved, rests on given`)
 rested_on(verdict: text): list<text> := {
@@ -317,6 +346,8 @@ ran(action: Action, words: list<text>) := match action {
 	Action.Format => formatted(words)
 	Action.Check => check_ran(words)
 	Action.Trust => trust_listed(words)
+	Action.Uses => usage_ran(action, words)
+	Action.Rename => usage_ran(action, words)
 	Action.Module => module_file_ran(words)
 	Action.Program => program_ran(words)
 }
