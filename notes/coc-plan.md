@@ -1609,8 +1609,8 @@ name already takes its value's type (T3), so T8c adds only the mixing rule, abou
 ## 12 What can be cut
 
 In the order to cut, first what costs most for least:
-1. proofs about the world (what a program with IO does), tactics written by programs, coinduction: never part of
-   the plan;
+1. proofs about the world (what a program with IO does), coinduction: never part of the plan; steps written by
+   programs (`by` runs wap's own steps, wap/extensions/proof/prove/steps.wap) wait for a compile-time evaluator;
 2. the arithmetic provers (P3) and induction (P4), in the proof extension: laws stay Tested and bounds stay checks,
    nothing is refused;
 3. accessibility (9.3 step 3): a measure covers what programs write;
