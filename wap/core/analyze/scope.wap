@@ -43,10 +43,17 @@ bound_program(program: Block, types: list<Signature>, modules: list<Module>, sta
 	known = identified_program(program, types, modules, standard)
 	finished(known, statements_computed(known.statements).map(statement => bound(statement, known.scope, PROGRAM_DEPTH)))
 }
-# a type's name, `nat: Type := int where it >= 0`: no value to compute, each use of it the type it names (type_bound)
-is_type_name(statement: Node) as bool := match statement { Define(name, parameters, body) => items_of(parameters) is empty and defines_type(statement); _ => no }
+# a type's name, `nat: Type := int where it >= 0`, or one with parameters written in type notation, `vector(T, n:
+# nat) = list<T> where #it == n`: no value to compute, each use of it the type it names (type_bound, applied_type)
+is_type_name(statement: Node) as bool := match statement { Define(name, parameters, body) => defines_type(statement) and (items_of(parameters) is empty or is_type_written(body)); _ => no }
 # a definition giving a type, a name or one with parameters, `vector(T, n: nat): Type := list<T> where #it == n`
 defines_type(statement: Node) as bool := match statement { Define(name, parameters, body) => gives_type(name) and not is_axiom(statement); _ => no }
+# the name a definition defines, a type's name holding what each use of it is: the type, or for a name with
+# parameters the function of them each use writes its arguments into (applied_type)
+type_definer(statement: Node, name: Node) as Node := match statement {
+	Define(defined, parameters, body) => if not is_type_name(statement) then name else type_named_by(name, type_held(parameters, body))
+	_ => name
+}
 # the statements with a value to compute: a type's name has none, its uses are the type
 statements_computed(statements: list<Node>) as list<Node> := statements.filter(statement => not is_type_name(statement))
 gives_type(name: Node) as bool := match name { Key(head, Op.Colon, result) => universe_written(result) != ø; _ => no }
@@ -133,6 +140,8 @@ field_bound(field: Node, scope: Scope) as Node := match field {
 # a written type in its place: a call of code there, a statement or a value a type names, bound as code (is_code_call);
 # any other its record names bound
 type_bound(type: Node, scope: Scope, depth: int) as Node := {
+	applied = applied_type(type, scope)
+	if applied != ø { return with_fact(type_bound(applied!, scope, depth), WRITTEN, Text("${type}")) }
 	code = fact_of(type, AS_CODE)
 	if code != ø and is_code_call(code!, scope) { return bound(code!, scope, depth) }
 	# a subset's condition is code, a function of the value, `list<T> where #it == n` reading the parameter n
@@ -179,7 +188,8 @@ parameter_type_bound(parameter: Node, scope: Scope) as Node := match parameter {
 type_named_bound(type: Node, scope: Scope) as Node := match type {
 	Symbol(name) => {
 		# the record or the named type its scope sees, the innermost: a type's name is the type it names, as written
-		meant = named_in(scope, name).filter(definition => definition.kind == DefinitionKind.Record or fact_of(definition.definer, TYPE_NAMED) != ø)
+		# a name with parameters is a type only applied (applied_type)
+		meant = named_in(scope, name).filter(definition => definition.kind == DefinitionKind.Record or fact_of(definition.definer, TYPE_NAMED) != ø and not fact_of(definition.definer, TYPE_NAMED) is Fn)
 		named = named_type(meant, name, scope)
 		if named != ø { return named! }
 		# a case word narrows the enum its scope sees, whatever other enums hold a case so named
@@ -202,6 +212,33 @@ stands_as_type(n: Node, scope: Scope) as bool := is_type_written(n) or (n is Cal
 makes_type(called: Node, scope: Scope) as bool := definitions_meant(text(called), scope).any(definition => definition.types)
 # the type the innermost of these definitions names, as written by its name; ø where it names none
 named_type(definitions: list<Definition>, name: text, scope: Scope) as Node? := if definitions is empty then ø else with_fact(type_named_bound(fact_of(definitions#1.definer, TYPE_NAMED) ?? return ø, scope), WRITTEN, Text(name))
+# A type name with parameters applied, `vector(int, 3)`: its body with the arguments written in for the parameters,
+# `list<int> where #it == 3`, a subtype by condition (type_bound shows it by the use as written); ø where the call
+# names no such type
+applied_type(type: Node, scope: Scope) as Node? := {
+	call = call_written(type) ?? return ø
+	if not call#1 is symbol { return ø }
+	meant = named_in(scope, text(call#1)).filter(definition => fact_of(definition.definer, TYPE_NAMED) is Fn)
+	if meant is empty { return ø }
+	match fact_of(meant#1.definer, TYPE_NAMED)! {
+		Fn(parameters, body) => {
+			taken = items_of(parameters)
+			arguments = call.drop(1)
+			if #taken != #arguments { arguments_refused(type, text(call#1), taken) }
+			(1 to #taken).list().fold(body, (part, at) => parameter_written(part, text(parameter_name(taken#at)), argument_given(taken#at, arguments#at, text(call#1))))
+		}
+		_ => ø
+	}
+}
+# an argument as a type's parameter takes it: a type parameter (bare, or `T: Type`) only a written type, a value
+# parameter any value, which its condition reads as written in
+argument_given(parameter: Node, argument: Node, name: text) as Node := if declared_type(parameter) != ø and universe_written(declared_type(parameter)!) == ø or is_type_written(argument) or argument is symbol then argument else refused(argument, "${name}'s ${text(parameter_name(parameter))} is a type, and this is a value")
+arguments_refused(at: Node, name: text, parameters: list) := refused(at, "${name} takes ${#parameters} arguments, ${parameters.map(parameter => text(parameter_name(parameter))).join(", ")}")
+# a parameter written in where the body names it: never a field's name after a dot, `it.n`, which is no parameter
+parameter_written(n: Node, name: text, value: Node) as Node := match n {
+	Get(subject, key) => refitted(Get(parameter_written(subject, name, value), key), n)
+	_ => if n is symbol and text(n) == name then value else with_parts(n, part => parameter_written(part, name, value))
+}
 # An arm: the name its pattern holds a new variable of the arm, which its result sees; `_` and literals name none
 arm_bound(arm: Arm, scope: Scope, depth: int) as Node := match arm {
 	Arm(pattern, result) => {
