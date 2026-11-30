@@ -2,10 +2,10 @@
 
 also see wiki/theory.md
 
-The kernel of notes/coc-plan.md (sections 6 and 7) lies in `wap/kernel/` (terms.wap to integer_laws.wap below);
+The kernel of notes/coc-plan.md (sections 6 and 7) lies in `wap/kernel/` (terms.wap to counting.wap below; the provers' integer_laws.wap is in `wap/extensions/prove/`);
 core typing writes a program's terms into it (`wap/core/analyze/terms.wap`), the verify door
-(`wap/extensions/verify/`) judges a program's laws with it, and the export and the second checker lie in
-`wap/extensions/theory/`. This note is the contract between its files: what each holds, the functions the others call, and the rules
+(`wap/extensions/verify/`) judges a program's laws with it, and the export and the second checker are parked
+in `parked/theory-second/`. This note is the contract between its files: what each holds, the functions the others call, and the rules
 all of them keep. The plan says what the rules are; this note says where they live.
 
 ## Files
@@ -27,7 +27,7 @@ all of them keep. The plan says what the rules are; this note says where they li
 | `equality.wap` | `Equal` and `Equal.refl`, the equality laws state, and the laws the provers glue proofs with | T5 |
 | `logic.wap` | the proposition with no proof and the one with one, and the first laws of the truths | T5 |
 | `counting.wap` | the count int's cases carry, its functions and shortcuts; int, its meanings and the bridge between its two equalities | T5 |
-| `integer_laws.wap` | int's laws the linear prover builds its proofs of, declared before the first goal | T5 |
+| `extensions/prove/integer_laws.wap` | int's laws the linear prover builds its proofs of, declared before the first goal | T5 |
 | `core/analyze/courses.wap` | core's products, Pair and Unit, and each enum's below and course | 8, T5c |
 | `core/analyze/holes.wap`, `unify.wap` | holes and unification, which are not trusted: notes/elaborate.md | 8 |
 | `extensions/verify/` | the door: a program's laws judged by the kernel (below) | P1 |
