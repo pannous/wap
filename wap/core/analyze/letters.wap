@@ -20,8 +20,8 @@ has_letters(type: Term?) as bool := is_letter(type) or type != ø and type!.hold
 # elaboration (holes.wap), bound like a letter by the calls that use the list and answered so, `xs + [1]` settles it
 # to int; filled in everywhere once the program is typed, any where nothing answered it
 UNSETTLED = "this value's type is not settled yet where a function without a written result type takes it: write its type, `xs: list<int> = []`"
-unknown_type(s: TypingState, letter: text = UNKNOWN_MARK) as Term := {
-	unknown_hole = hole(s.el, letter, DATA_TERM)
+unknown_type(s: TypingState, letter: text = UNKNOWN_MARK, domain: Term = DATA_TERM) as Term := {
+	unknown_hole = hole(s.el, letter, domain)
 	s.unknowns[variable_id(unknown_hole)] = unknown_hole
 	unknown_hole
 }
@@ -156,7 +156,7 @@ letters_bound(definition: Signature, types: list, s: TypingState, denoted: list<
 # `R` of `of(a: T): quotient(T, R)`, an unknown of the call's own, which the type wanted settles (wiki/quotient.md
 # `quotient.of(a)`)
 called_as(letters: list<Binding>, bound: list<Answer>, s: TypingState) as Called := {
-	held = letters.map(letter => Binding(letter.key, levels_filled(answered(letter.type, bound), s))).map(letter => if is_unknown(letter.type) and not s.unknowns.has(variable_id(letter.type)) then Binding(letter.key, unknown_type(s, letter.key)) else letter)
+	held = letters.map(letter => Binding(letter.key, levels_filled(answered(letter.type, bound), s))).map(letter => if is_unknown(letter.type) and not s.unknowns.has(variable_id(letter.type)) then Binding(letter.key, unknown_type(s, letter.key, variable_type_in(s.el, letter.type))) else letter)
 	Called(held, bound.filter(answer => s.unknowns.has(answer.hole)).map(answer => Answer(answer.hole, answered(answer.type, bound))))
 }
 # a type with the levels found so far in it, `Sort(1)` of a `Sort(u)` whose u a call found 1
@@ -187,12 +187,17 @@ letter_holes(definition: Signature, s: TypingState) as list<Binding> := {
 	made = s.letter_holes.get(definition.key)
 	if made != ø { return made! }
 	holes: list<Binding> = []
-	# a record's parameters are its case's letters, `a` of `enum And(a: Prop, b: Prop)` too
-	named = if definition.record == ø then [] else record_letters(record_declared(definition.record!)).map(letter => text(letter))
+	# a record's parameters are its case's letters, `a` of `enum And(a: Prop, b: Prop)` too, each of its declared type
+	named = if definition.record == ø then [] else record_parameters(record_declared(definition.record!)).map(parameter_letter)
 	for each in found_letters(definition) { holes += [Binding(type_text(each.word), hole(s.el, type_text(each.word), each.domain))] }
-	for letter in named + definition.parameters.flat_map(type => letters_in(type)) { if type_keyed(letter, holes) == ø { holes += [Binding(letter, hole(s.el, letter, DATA_TERM))] } }
+	for letter in named + definition.parameters.flat_map(type => letters_in(type)).map(letter => Binding(letter, DATA_TERM)) { if type_keyed(letter.key, holes) == ø { holes += [Binding(letter.key, hole(s.el, letter.key, letter.type))] } }
 	s.letter_holes[definition.key] = holes
 	holes
+}
+# a record's parameter as a letter and what it holds: a value of its type, `a: nat`, or a type, `T: Type`, `T`
+parameter_letter(parameter: Node) as Binding := match parameter {
+	Key(letter, Op.Colon, type) => Binding(text(letter), if universe_written(type) == ø then written_type(type) ?? DATA_TERM else DATA_TERM)
+	_ => Binding(text(parameter), DATA_TERM)
 }
 # a definition's parameter types with its letters as their holes, as a call binds them
 parameters_holed(definition: Signature, s: TypingState) as list<Term?> := definition.parameters.map(type => substituted(type, letter_holes(definition, s)))
