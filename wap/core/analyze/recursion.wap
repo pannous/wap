@@ -26,6 +26,8 @@ class Recursion { key: text; place: int; held: Term? = ø; of: Term? = ø; field
 BELOW_BINDER = "·below"
 # how many times a choice may take values apart before its condition decides
 GUARD_DEPTH = 4
+# how many more steps a choice's condition may take to compute: one on a large number gives up, and leaves no course
+GUARD_STEPS = 100000
 
 # a function whose body matches one of its parameters, or chooses by a condition that waits on one, as the course of
 # that parameter's enum; ø for any other (x: the reading under the function's parameters)
@@ -41,7 +43,7 @@ course_defined(typed: TypedFunction, body: Node, x: Entering) as Term? := match 
 		}
 	}
 	If(condition, then_part, else_part) => {
-		waiting = waiting_on(x.c, computed(x.c, term_of(condition, x) ?? return ø)) ?? return ø
+		waiting = waiting_on(x.c, guard_computed(condition, x) ?? return ø) ?? return ø
 		place = x.variables.index_where(variable => same(variable, waiting))
 		if place <= 0 { return ø }
 		guard_read(body, condition, then_part, else_part, reread(x, x.binders, x.variables, Recursion(instance_key(typed), place)))
@@ -54,12 +56,17 @@ course_defined(typed: TypedFunction, body: Node, x: Entering) as Term? := match 
 # natural(successor(c)), n - 1 computing to natural(c), the hypothesis for c
 guard_read(n: Node, condition: Node, then_part: Node, else_part: Node, x: Entering, depth: int = 0) as Term? := {
 	truths = TYPES.environment.literals!
-	decided = computed(x.c, term_of(condition, x) ?? return ø)
+	decided = guard_computed(condition, x) ?? return ø
 	if same(decided, truths.yes_case) { return term_of(then_part, x) }
 	if same(decided, truths.no_case) { return term_of(else_part, x) }
 	if depth >= GUARD_DEPTH { return ø }
 	variable = waiting_on(x.c, decided) ?? return ø
 	split_read(variable, kernel_value(n) ?? return ø, x, inside => guard_read(n, condition, then_part, else_part, inside, depth + 1))
+}
+# a choice's condition computed within GUARD_STEPS steps more
+guard_computed(condition: Node, x: Entering) as Term? := {
+	read = term_of(condition, x) ?? return ø
+	within_steps(x.c, GUARD_STEPS, () => computed(x.c, read))
 }
 # a free variable's type taken apart, read in each case: by its recursor, or by its course where the type holds itself
 # and the variable lies in the parameter recursed on (and no course is open already)
