@@ -1,0 +1,88 @@
+# Procedure: branches, tests, cards, handoff
+
+Startup reading for every role that takes cards or touches branches (AGENTS.md "Rules for every wap session"); the
+others look things up here when a task needs them.
+
+## Where to work
+- Notes, wiki, scripts, tests: in /Users/me/dev/angles/wap on a branch named as the card (a small change needs no
+  worktree); commit your own paths by name (`git commit -- <paths>`), then `git fetch --no-write-fetch-head origin main
+  && git rebase --rebase-merges origin/main` (never `git pull`, never a stash). Hand the commit or patch to the
+  integrator (Handoff), never push it onto main; never leave unpushed commits on main.
+- Anything in wap/: a worktree, from /Users/me/dev/angles/wap
+  `cowtree add -b <card> /Volumes/Worktrees/<card> origin/main`, branch named as the card. Never touch
+  /Volumes/Worktrees/wap (cowtree's donor) or the Integrator's trees. At most 2 open worktrees per worker, the one
+  handed off and the one being built: hand off before opening another; waiting work is a plan on its card.
+- Every wap file has one owner, its expert (notes/agents/wap-owner.md "Owners"), who reviews every change to it;
+  outside wap/core and wap/kernel a change of about 10 lines lands at once and is reviewed afterwards.
+- Commit and push your branch's progress all the time, notes, handovers and WIP included: a box or session can
+  disappear. Before and after a task `git status` shows a clean tree, up to date with origin/main.
+- Output (logs, dumps, builds, scratch) goes in your own worktree's data/, never the main checkout's. Logs that must
+  outlive your session: ~/Library/Logs/warp/<role or card>/.
+- Whoever meets the user's uncommitted edits integrates them at once: complete, run, commit as "(user)", push.
+- Absolute paths and `git -C <worktree>`; in zsh `${var}:path`. Files named `*_local*` are globally git-ignored.
+
+## Testing
+- Tiers, cheapest first: test_hello.sh for every branch; the test_<area> files (test/test_<area>.wap,
+  test/wap/test_<area>.sh) of what a change touches, in the background, as the worker's feedback; the whole run.sh
+  (and --stage, the census ratchet) only by the integrator, or alone and niced after telling it.
+- Tests that passed before and fail after your change: fix them or roll the change back. A core change may land with
+  some tests red when a card names the red lines and how they get adjusted (`reds: <card>` in the merge message).
+  test_hello and the seed stay green.
+- Start from the clean baseline: don't rebuild or retest main before your change. Whoever pushes keeps main green (a
+  red main: fix it at once or revert your push).
+- One heavy job of yours at a time (a compiler build, a census, a whole run), through scripts/job-slot.sh. A compiler
+  built once for a state of wap/ is shared (data/wap-tests/wap1-<hash>/): never rebuild it "to be sure".
+- Kill only your own processes, by PID, never pkill/killall by pattern. Every run that might paint gets `--no-window`.
+- GitHub API quota is shared: never poll `todo list` or `gh` in a loop.
+
+## Cards
+- The board: https://github.com/users/pannous/projects/10 (todo finds it from this checkout). Mechanics: `todo --help`.
+- `todo pick` shows the next cards in board order; `todo take <card> <session>` (a further card of the same session:
+  `--keep-name`, so the session keeps its area name). Before taking, check nobody has a branch or worktree for it; a
+  Soon/Later card is checked for relevance first (fixed, duplicate → archive). The column is the priority, for topic
+  cards too; the user's own cards (drafts, issues not "Added by <session> with `todo add`") stay where the user put them.
+- When idle, take the next card of your roadmap yourself (`todo pick --topic <roadmap>`, then `todo take`); the
+  Supervisor names your roadmap and may hand you an urgent card first.
+- Every branch has a card: comment branch, tip and state on it; a parked branch gets its handover as a card note
+  (`todo note`).
+- The Supervisor's plan for a card is pre-approved: implement it without asking, except a change to wap/core or
+  wap/kernel, which needs the user's OK (Layers). An undoable idea of your own beyond it may be built too, in its own
+  commits on the branch.
+- Explore before the first edit of a card, a bug or a "why" question: spec, history, live work and evidence.
+- Quick cards first: those that touch no wap/ source (scripts, tests, notes, wiki). A change in wap/ needs a compiler
+  build: never quick.
+- A TODO in the code names an existing card: `# TODO (card <name>) <text>`; without one it stays a plain TODO.
+- No card for what the wiki or a test already says: the page or the red test is the to-do (user 2026-11-23). An edge
+  case gets no card: wap's board has no Edge column.
+- A new card's title is one plain sentence the user understands without context (what goes wrong or is wanted); keys,
+  names and paths go in the body.
+- Unrelated problems: a `todo note` on the nearest card, or a test line that shows them. Tiny no-choice fixes (typo,
+  stale comment, wrong path) on the spot, own commit.
+<!-- - No focus on edge cases unless a program, sample or wiki example needs them (user, 2026-11-18). They never halt
+  progress: a lib fix that needs no rebuild, else a card in Later with the root cause, and you take the next card. -->
+- A card is closed only with a commit: `todo done <card> <commit>`. Never retire holding a card: done, or
+  `todo release <card> "done: …; left: …; branch: …"`.
+- A red main: first `todo list Now`. A card there with an Agent is owned: wait, don't report it again. Report only a
+  red with no card.
+
+## Handoff
+No Ready column, no merge queue: the worker never lands, pushes to main or publishes its work. Finished work goes to
+warp-integrator as the local commit or branch plus a patch, noted `land: <branch> <tip>` (`todo landing`); the
+integrator applies and checks it on the user's Mac and pushes to main. A finished branch whose session retires
+unlanded stays in Now with that note; the integrator lands those.
+
+## Done
+- A major feature ships with its wiki page updated and its test lines in the same task.
+- Landing checks, then the handoff: `wap format <file>` on the .wap files you wrote; merge origin/main into the branch
+  (a real merge, its message summing up the change); run the checks of its path on that merge; hand it off; then
+  `todo done <card> <commit>`.
+- Paths, checked on that merge, phase by phase; what later tests find is fixed forward, never by rewriting a landed
+  phase:
+  - **express** (the default): a green test_hello.sh (the compiler builds from the seed and says Hello) and
+    scripts/compiler-growth.sh (the three-uses rule, Layers).
+  - **normal**: express plus the test_<area> files the change touches.
+  - **careful**, for a change that may break the compiler for everyone (reader, emitter, value layout, self build,
+    seed): normal plus test_self.sh and the census ratchet.
+- Results the user can try get a try line (`/Users/me/dev/bin/wap <full path>`) to warp-interviewer.
+- After the push remove your worktree and branches (local and remote). Deleting merged or stale things needs no
+  confirmation, except files the user touched.
