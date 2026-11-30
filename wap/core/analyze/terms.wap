@@ -37,10 +37,12 @@ CASE_PREMISE = "·case"
 # the rules a domain's block is asked for by, which its refusal names: a course of values, a match
 COURSE_RULE = "course"
 MATCH_RULE = "match"
+EQUAL_ROW = "i64.eq"
 
 # the typed functions entered, callees before their callers: each by its key, once
 instances_entered(functions: list<TypedFunction>, s: TypingState) as map<text, TypedFunction> := {
 	by_key = instances_keyed(functions)
+	s.typed_all = yes
 	for typed in by_key.values() { instance_entered(typed, by_key, s) }
 	by_key
 }
@@ -62,20 +64,26 @@ instance_entered(typed: TypedFunction, by_key: map<text, TypedFunction>, s: Typi
 	if s.entering.has(name) { return ø }
 	s.entering[name] = yes
 	type = kernel_settled(instance_type(typed), s)
-	value = try definition_of(typed, by_key, s) catch e { entering_refused(name, e) }
+	value = try definition_of(typed, by_key, s) catch e { entering_refused(name, e.message) }
 	kind = if value == ø then DeclarationKind.Axiom else Defined(value!)
 	signature = kernel_signature(typed, by_key, s)
+	stated = signature != ø and is_proposition(checker(TYPES.environment, term_levels(signature!)), signature!)
+	# asked while typing goes on (a proof, `effects of`), a function computing a value whose callees are not all typed
+	# is no term yet, and stays unentered, so its entry once typing is done can be its definition
+	if (value == ø or signature == ø) and not s.typed_all and not stated {
+		s.entering.remove(name)
+		return ø
+	}
 	# a closed signature is checked by the kernel before anything reads it, defined or assumed, its level letters its
 	# level parameters, `u` of `pick(T: Sort(u), x: T): T`; an open one is assumed
 	if signature != ø {
 		# an assumed one the kernel refuses is kept as its verdict where the compile keeps refusals (wap verify's laws)
-		try declared(TYPES.environment, Declaration(name, term_levels(signature!), signature!, kind)) catch e { if value == ø { return entering_refused(name, e) }; refused(written_name(typed.define), "the kernel refuses what typing made of this function: ${e.message}") }
+		try declared(TYPES.environment, Declaration(name, term_levels(signature!), signature!, kind)) catch e { if value == ø { return entering_refused(name, e.message) }; refused(written_name(typed.define), "the kernel refuses what typing made of this function: ${e.message}") }
 	} else { axiom_added(TYPES.environment, name, type) }
 	if value != ø and signature != ø { TYPES.defined += 1 } else {
 		# an assumed statement, however it was written (`assume`, `@axiom`, a proof refused), is an axiom what rests on it
 		# names (wiki/proof.md "What a proof rests on"); an assumed function of data computes what is unknown, no statement,
 		# and so does an open signature, one with letters or unknowns, which the kernel never checked
-		stated = signature != ø and is_proposition(checker(TYPES.environment, term_levels(signature!)), signature!)
 		rests_on(TYPES.environment, named_id(TYPES.environment, name)!, [signature ?? type], stated)
 		TYPES.assumed += 1
 	}
@@ -83,10 +91,9 @@ instance_entered(typed: TypedFunction, by_key: map<text, TypedFunction>, s: Typi
 }
 # a refusal met reading a function's value, a proof's `by` the provers find none for: kept by its key where the compile
 # keeps refusals (wap verify's laws), the function then assumed; else it ends the compile
-entering_refused(key: text, e: Error) as Term? := {
-	# GUESS: raise takes a text (types/prelude.wap), so the error is raised again by its message, which names its place
-	kept = TYPES.refused ?? raise e.message
-	kept[key] = e.message
+entering_refused(key: text, said: text) as Term? := {
+	kept = TYPES.refused ?? raise said
+	kept[key] = said
 	TYPES.refused = kept
 	ø
 }
@@ -214,7 +221,7 @@ definition_of(typed: TypedFunction, by_key: map<text, TypedFunction>, s: TypingS
 		stood_in = typed.result == STATEMENT_TERM
 		proof = if stood_in then with_type_of(body, wanted) else body
 		if not stood_in and not equal(inside.c, kernel_value(proof) ?? return ø, wanted) { return ø }
-		lambdas(typed.locals, term_of(proof, inside) ?? course_defined(typed, proof, inside) ?? return ø)
+		lambdas(typed.locals, term_of(proof, inside) ?? found_within_budget(() => course_defined(typed, proof, inside)) ?? return ø)
 	}
 	_ => ø
 }
@@ -360,9 +367,10 @@ chain_term(called: Node, steps: list<Node>, x: Entering) as Term? := {
 }
 # the function of a name among those typed, as the kernel holds it: entered first where it is not yet
 function_named(name: text, x: Entering) as Term? := instance_entered(x.by_key.values().find(typed => text(defined_name(typed.define)) == name) ?? return ø, x.by_key, x.s)
-# `refl`: the proof that the wanted equation's left side equals itself
+# `refl`: the proof that the wanted equation's left side equals itself, Equal.refl at the equation's type and side, the
+# word alone or the library's case (types/equality.wap)
 refl_term(n: Node) as Term? := {
-	if not question_word(n, REFL_WORD) { return ø }
+	if not (question_word(n, REFL_WORD) or text(n) == REFL_WORD and constructor_called(n) != ø) { return ø }
 	sides = arguments(kernel_value(n) ?? return ø)
 	if #sides != 3 then ø else reflexive(TYPES.environment, TYPE_LEVEL, sides#1, sides#2)
 }
@@ -429,7 +437,7 @@ minor_of(id: int, given_names: list<Node>?, r: Recursed, riding: (Term) -> Term?
 	case = case_of(id, r.types#of, r.blocks#of)
 	fields = case.fields
 	names = given_names ?? fields.map(field => symbol(NO_BINDER))
-	if #names != #fields or names.any(name => not name is symbol) { return ø }
+	if #names != #fields or names.any(name => not name is symbol or pattern_constructor(name) != ø) { return ø }
 	# a field of a type of the block, the kernel's sameness deciding, whichever names typing and the kernel give it
 	recursive = (1 to #fields).list().filter(at => place_held(fields#at, r.types, x) > 0)
 	field_locals = (1 to #fields).list().map(at => entered(x.c, text(names#at), fields#at))
@@ -461,7 +469,7 @@ literals_term(subject: Node, arms: list, type: Term, x: Entering) as Term? := {
 	literal = term_of(pattern, x) ?? return ø
 	rest = literals_term(subject, arms.drop(1), type, x) ?? return ø
 	given = term_of(subject, x) ?? return ø
-	recursor_applied(BOOL_TERM, lambda("_", BOOL_TERM, type), [rest, result, apply_all(row_constant("i64.eq", INTS_COMPARED, INTS_COMPARED), [given, literal])])
+	recursor_applied(BOOL_TERM, lambda("_", BOOL_TERM, type), [rest, result, apply_all(row_constant(EQUAL_ROW, INTS_COMPARED, INTS_COMPARED), [given, literal])])
 }
 # A choice on a bool whose type is a proposition is a proof by the bool's cases:
 # ·bool_cases(c, y => type, (e: c == no) => the no arm, (e: c == yes) => the yes arm)
@@ -525,7 +533,7 @@ conditions_typed(s: TypingState) as list<Condition> := {
 	conditions
 }
 # a condition the kernel cannot hold, one calling what it only assumes, is left out: a law over its subtype is refused
-# for it (extensions/proof/verify/laws.wap)
+# for it (extensions/prove/laws.wap)
 conditions_entered(conditions: list<Condition>, by_key: map<text, TypedFunction>, s: TypingState) := for condition in conditions { condition_entered(condition, by_key, s) }
 condition_entered(condition: Condition, by_key: map<text, TypedFunction>, s: TypingState) := match condition.typed.define {
 	Define(name, parameters, body) => {
@@ -545,7 +553,7 @@ condition_entered(condition: Condition, by_key: map<text, TypedFunction>, s: Typ
 OBLIGATION_BUDGET = 100000
 # an obligation's statement, a law of its function: its condition (a subtype's, entered above) at the argument's term, read
 # under the function's parameters, `it` replaced by beta; none for a shape's narrowing or an argument of no term, which stay
-# listed for the run (extensions/proof/verify/check.wap proves the rest). A statement of no parameters, written at the top
+# listed for the run (extensions/prove/check.wap proves the rest). A statement of no parameters, written at the top
 # level or in a function of none, holds no variable: the kernel computes it, and it is no obligation where it is yes,
 # a refusal naming the argument where it is no
 obligations_entered(by_key: map<text, TypedFunction>, s: TypingState) := {

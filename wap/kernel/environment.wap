@@ -50,19 +50,24 @@ refused(rule: text, found: text) := raise refusal_text(rule, found)
 # a refusal as said, its rule first: `refused by value type: …`
 refusal_text(rule: text, found: text): text := REFUSED + rule + ": " + found
 # a door's run stopped by its first refusal, printed as its one line, with a failure
-stopped_by(refusal: Error) := {
-	print refusal.message
+stopped_by(said: text) := {
+	print said
 	exit(REFUSED_EXIT)
 }
 # the refusals of an ill-typed term: a value or an argument of another type than the one wanted, or a value whose
 # condition computes to no where a subtype is wanted
 ILL_TYPED := [VALUE_TYPE, ARGUMENT_TYPE, CONDITION]
-# An error a try reads as a refusal by one of these rules, any rule by default; any other error, a bug, is raised
-# again as it was (a raise carries its text alone)
-refusal_only(e: Error, rules: list<text> = [""]) := if not rules.any(rule => e.message.starts_with(REFUSED + rule)) { raise e.message }
+# An error a try reads as a refusal by one of these rules, by its text, any rule by default; any other error, a bug, is
+# raised again as it was
+refusal_only(said: text, rules: list<text> = [""]) := if not rules.any(rule => said.starts_with(REFUSED + rule)) { raise said }
+# what a search found, ø where it gave up past a budget; any other refusal is a bug and is raised
+found_within_budget(search: () -> Term?): Term? := try { search() } catch e {
+	refusal_only(e.message, [GAVE_UP])
+	ø
+}
 # a refusal a try reads as no: an ill-typed term's by default
-mismatch(e: Error, rules: list<text> = ILL_TYPED): bool := {
-	refusal_only(e, rules)
+mismatch(said: text, rules: list<text> = ILL_TYPED): bool := {
+	refusal_only(said, rules)
 	no
 }
 
@@ -375,11 +380,20 @@ class Checker {
 	# the judgements the check made, numbered by their place (typing.wap), and each term's, by the term's hash
 	judgements: list<Checked> = []
 	judged: map<int, list<int>> = {}
+	# whether a shortcut's function also computes by the statements that fix it (numbers.wap equation_fired)
+	by_equations: bool = no
 }
 # A judgement (6.3): a term has a type. Only typing.wap's rule functions make one
 class Checked { term: Term; type: Term }
 # a checker's levels its own: a hole's level it adds (core/analyze/holes.wap) leaves the declaration's levels as they are
 checker(e: Environment, levels: list<text>): Checker := Checker(e, copy(levels))
+# A checker of c's scope that computes a shortcut's function by its statements too, where its arguments' cases fit one
+# but its definition waits: Lean's subNatNat(m + 1, 1) is natural(m) by subtract's equations, though its definition
+# waits on m. The statements are theorems, so a reading that decides by them decides truly. Kernel typing never uses
+# them, so a term the reading makes checks only where it needs no equation by definition: a recursion into data, whose
+# motive is one type at every case, reads; a proof by recursion whose step stands at `n - 1` needs `n - 1` to be
+# natural(c) by definition, which subtract's definition does not give, and is refused. Its memories are its own
+equating(c: Checker): Checker := Checker(c.environment, c.levels, c.hypotheses, c.filled_in, by_equations: yes)
 
 # The free variable of a binder the kernel goes into (terms.wap: locally nameless): `(x: A) => b` is checked as
 # `instantiated(b, hypothesis(c, "x", A))`
