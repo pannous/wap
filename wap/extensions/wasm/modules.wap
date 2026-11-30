@@ -10,7 +10,6 @@ use "../../core/type_notation.wap"
 use "../../core/parse/cascade.wap"
 use "../../core/bindings.wap"
 use "../../core/analyze/calls.wap"
-use "../../core/analyze/scope.wap"
 use "../../core/analyze/declarations.wap"
 use "../../core/analyze/effects.wap"
 use "../../core/analyze/types.wap"
@@ -134,41 +133,34 @@ library_exports(modules: list<Module>) as list<Signature> := {
 }
 compiled_body(statement: Node) as bool := match statement { Call(called, arguments) => not arguments#2 is Prim; _ => no }
 defined_by(statement: Node, ids: list<text>) as bool := declaration_of(statement) != ø and ids.contains(definer_id(declaration_name(declaration_of(statement)!)))
-# the wap section: the module's file as read, without the definitions compiled once, a definition of each export under
-# its header line in their place, its values' first, as the code reads them, and beside it the same as declared, each
-# export's definition its declared one given the foreign body, so it keeps its id; then each file it carries, and the
-# kernel's declarations of the functions compiled once. Each path in them, a place's or a use's, and each id is written
+# the wap section: the module's file as read, each definition compiled once replaced in its place by its export's
+# header line, so the statements keep their order and their ids; then each file it carries, and the kernel's
+# declarations of the functions compiled once. Each path in them, a place's or a use's, and each id is written
 # inside the module, so a use reads no file beside it and keys each definition as the module did
 module_section(language: Language, file: text, module: Module, exported: list<Signature>, exports: list<ModuleExport>, carried: list<text>, typed: list) as text := {
 	claims = claims_by_header(typed)
-	cut = exported.map(signature => line_place(defining_statement(module.code, signature)!))
-	kept = (program: Node) => top_level_statements(program).filter(statement => not cut.contains(line_place(statement_place(statement)))).map(statement => carried_used(language, file, statement, carried))
-	values = exports.filter(item => item.kind == GLOBAL_KIND).map(item => Stub(foreign_value(LINKED_MARK, item.header), value_defined(module.code, item.header)))
+	placed = (statement: Node) => line_place(statement_place(statement))
+	values = exports.filter(item => item.kind == GLOBAL_KIND)
 	defines = typed.filter(statement => statement is Define)
 	items = exports.filter(item => item.kind != GLOBAL_KIND)
 	compiled = items.map(item => defines.find(define => header_line(define) == item.header) ?? raise "${item.header}: a module exports no typed function of this header")
 	reads = reads_by_header(typed)
-	functions = (1 to #items).list().map(at => Stub((reads.get(items#at.header) ?? "") + foreign_definition(LINKED_MARK, items#at.header, claims.get(items#at.header) ?? raise "an export's effects are not found: ${items#at.header}"), defined_at(module.code, line_place(defined_name(compiled#at)))))
+	function_lines = items.map(item => (reads.get(item.header) ?? "") + foreign_definition(LINKED_MARK, item.header, claims.get(item.header) ?? raise "an export's effects are not found: ${item.header}"))
+	owned = (at: int) => exported.find(signature => definer_id(signature.definer) == definer_id(defined_name(compiled#at)))
+	# a function a module it uses exports is defined there, and its header line follows the module's own statements
+	own_functions = (1 to #items).list().filter(at => owned(at) != ø)
+	used_functions = (1 to #items).list().filter(at => owned(at) == ø)
+	places = values.map(item => placed(value_defined(module.code, item.header))) + own_functions.map(at => placed(defining_statement(module.code, owned(at)!)!))
+	stubs = operated_lines(language, file, values.map(item => foreign_value(LINKED_MARK, item.header)) + own_functions.map(at => function_lines#at))
+	stub_at = (statement: Node) => (1 to #places).list().find(at => places#at == placed(statement))
 	code = language.operated[file].code
-	lines = (stubs: list<Stub>) => operated_lines(language, file, stubs.map(stub => stub.line))
-	operated = with_facts_of(List(lines(values) + kept(code) + lines(functions), Bracket.None, Separator.Newline), code)
-	declared_stubs = (stubs: list<Stub>) => stubs.map(stub => stubbed(language, file, stub))
-	declared = with_facts_of(List(declared_stubs(values) + kept(module.code) + declared_stubs(functions), Bracket.None, Separator.Newline), module.code)
-	own = Operated(operated, language.operated[file].words, ø, declared)
+	own_statements = top_level_statements(code).map(statement => { at = stub_at(statement); if at != ø then stubs#(at!) else carried_used(language, file, statement, carried) })
+	statements = own_statements + operated_lines(language, file, used_functions.map(at => function_lines#at))
+	own = Operated(with_facts_of(List(statements, Bracket.None, Separator.Newline), code), language.operated[file].words)
 	files = written_files(file) + carried
 	pack(List([file_entry(file, own)] + carried.map(path => file_entry(path, language.operated[path])) + [kernel_entry(compiled)], Bracket.Square, Separator.Comma), written => module_written(written, files))
 }
-# an export's foreign line, and its definition as the module declared it
-class Stub { line: text; declared: Node }
-# a declared definition given the body its foreign line declares, its head and so its id kept; one declared without
-# its type, `LAST_INT := …` or `line_of(n: Node) := …`, takes the type its header line writes, `LAST_INT: int`;
-# a type, `type int32 = i32`, keeps its declaration whole: its value is the type, which no foreign body holds
-stubbed(language: Language, file: text, stub: Stub) as Node := with_foreign(stub.declared, top_level_statements(read_in(language, file, () => declared_operated(language, operated_program(language, notation(stub.line, file)))))#1)
-parts_of(statement: Node) as list<Node> := match statement { Call(called, parts) => parts; _ => raise "a module's export is declared as no definition: ${statement}" }
-with_foreign(statement: Node, foreign: Node) as Node := if gives_type(parts_of(foreign)#1) then statement else match statement { Call(called, parts) => refitted(Call(called, [head_typed(parts#1, parts_of(foreign)#1)] + parts.drop(1).take(#parts - 2) + [parts_of(foreign).last]), statement); _ => statement }
-head_typed(head: Node, foreign: Node) as Node := match head { Key(name, Op.Colon, type) => head; _ => match foreign { Key(name, Op.Colon, type) => refitted(Key(head, Op.Colon, type), head); _ => head } }
-# the declared statement at a place, one however often its file is read (an id is numbered per reading), and the one defining a value of a header line, `x: int`
-defined_at(program: Node, place: text) as Node := top_level_statements(program).find(statement => line_place(statement_place(statement)) == place) ?? raise "no statement of the module defines its export at ${place}"
+# the statement defining a value of a header line, `x: int`
 value_defined(program: Node, header: text) as Node := top_level_statements(program).find(statement => declaration_of(statement) != ø and text(declaration_name(declaration_of(statement)!)) == header.split(": ")#1)!
 # the kernel's declarations of the functions compiled once, the bodies their wasm erases, so a program using the module
 # computes with them (notes/coc-t5.md row 18); a function the kernel only assumes carries none
