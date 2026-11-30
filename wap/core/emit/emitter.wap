@@ -199,22 +199,26 @@ if_code(form: Node, condition: Code, then_part: Code, else_part: Code, p: Emissi
 	Code(type, condition.instructions + IF + block_type(type) + kept(then_part, type) + ELSE + kept(else_part, type) + END)
 }
 # The body's value, or the handler's when a raise in the body is thrown (kernel-try): the handler's body runs in
-# place, no closure made, its parameter a local of the frame holding the raise as a Node, Error(Text(text))
-#   block (done)  block (caught: text)  try_table (raise → caught)  body  end  br done  end  call error_node
-#   local.set error  handler  end
+# place, no closure made, its parameter a local of the frame holding the value raised, its text beside it dropped
+#   block (done)  block (caught: text, value)  try_table (raise → caught)  body  end  br done  end
+#   local.set error  drop  handler  end
 try_code(form: Node, body: Node, handler: Node, p: Emission, f: Frame) as Code := match handler {
 	Fn(parameters, handling) => {
 		tried = choice_fitted(form, labelled(f, [Other, Other, Caught], () => code(body, p, f)), body, p)
-		error = slotted(f, place_key(declared_name(items_of(parameters)#1)), known_layout(NODE_TERM, p))
+		error = slotted(f, place_key(declared_name(items_of(parameters)#1)), raised_values(p).last)
 		instead = arm_code(form, handling, p, f)
 		type = typed_layout(form, p)
-		caught = BLOCK + text_layout(p.m) + try_table(block_type(type), raised_tag(p), 0, kept(tried, type)) + instruction(BRANCH, [1]) + END
-		Code(type, BLOCK + block_type(type) + caught + helper_call(p, "error_node", error_node_function) + local_set(error.index) + kept(instead, type) + END)
+		caught = BLOCK + raised_block(p) + try_table(block_type(type), raised_tag(p), 0, kept(tried, type)) + instruction(BRANCH, [1]) + END
+		Code(type, BLOCK + block_type(type) + caught + local_set(error.index) + extra_dropped(p) + kept(instead, type) + END)
 	}
 	_ => refused(handler, "a Try's handler is a function written in place, `error => …`")
 }
 # the program's code, a raise no Try caught written and the program ended
-uncaught_ended(body: list<int>, p: Emission) as list<int> := BLOCK + text_layout(p.m) + try_table(VOID_BLOCK, raised_tag(p), 0, body) + RETURN + END + uncaught(p)
+uncaught_ended(body: list<int>, p: Emission) as list<int> := BLOCK + raised_block(p) + try_table(VOID_BLOCK, raised_tag(p), 0, body) + RETURN + END + extra_dropped(p) + uncaught(p)
+# the type of the block a raise is caught into, the values its tag carries; the value on top, dropped where only the
+# text beneath is wanted
+raised_block(p: Emission) as list<int> := if #raised_values(p) == 1 then raised_values(p)#1 else signed(added_type(p.m, function_type([], raised_values(p))))
+extra_dropped(p: Emission) as list<int> := if #raised_values(p) == 1 then [] else DROP
 # a structured instruction's type: the value it leaves, or none
 block_type(type: list<int>) as list<int> := if valued(type) then type else VOID_BLOCK
 # a part's code where its choice has the type: its value kept, or dropped when the choice has none
@@ -284,8 +288,9 @@ fitted(given: Code, wanted: list<int>, form: Node, p: Emission) as Code := {
 # wanting it, whose type names a plain value's box; `name` the type's name. Its locals: 0 the value, 1 the place.
 ANY_OF_ANOTHER_TYPE = "this any holds a value of another type than the"
 checked_cast(p: Emission, wanted: list<int>, name: text, form: Node) as int := {
-	plain = wanted in PLAIN_VALUES
-	box = if plain then box_index(p.m, plain_word(form)) else 0
+	word = boxed_word(valued_type(form))
+	plain = word != ø
+	box = if plain then box_index(p.m, word!) else 0
 	test = if plain then heap_instruction(REF_TEST, box) else REF_TEST_NULL + heap_of(wanted)
 	taken = if plain then heap_instruction(REF_CAST, box) + instruction(STRUCT_GET, [box, 0]) else REF_CAST_NULL + heap_of(wanted)
 	fits = local_get(0) + test + if_block(local_get(0) + taken + RETURN)

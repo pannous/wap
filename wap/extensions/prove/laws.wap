@@ -3,33 +3,35 @@
 # enters each pure function into its environment as a kernel definition (core/analyze/terms.wap). A law whose
 # function the kernel holds defined gets the kernel's verdict; one whose function the kernel only assumes is refused
 # naming the first function it calls that the kernel only assumes; one analyze refuses says why and gets none.
-use "../../../core/pipeline.wap"
-use "../../wasm/modules.wap"
-use "../../../core/bindings.wap"
-use "../../../core/stage.wap"
-use "../../../types/questions.wap"
-use "../../../core/rules/stages.wap"
-use "../../../core/parse/cascade.wap"
-use "../../../core/parse/operator_table.wap"
-use "../../../core/analyze/declarations.wap"
-use "../../../core/errors.wap"
-use "../../../core/format.wap"
-use "../../../core/language.wap"
-use "../../../core/type_notation.wap"
-use "../../../kernel/terms.wap"
-use "../../../kernel/environment.wap"
-use "../../../kernel/typing.wap"
-use "../../../kernel/compute.wap"
-use "../../../kernel/show.wap"
-use "../../../kernel/numbers.wap"
-use "../../../kernel/equality.wap"
-use "../../../kernel/forms.wap"
-use "../prove/prove.wap"
-use "../prove/goals.wap"
-use "../../../core/analyze/holes.wap"
-use "../../../core/analyze/terms.wap"
-use "../../../core/analyze/modules.wap"
-use "../../../kernel/recursors.wap"
+use "../../core/pipeline.wap"
+use "../wasm/modules.wap"
+use "../../core/bindings.wap"
+use "../../core/stage.wap"
+use "../../types/questions.wap"
+use "../../core/rules/stages.wap"
+use "../../core/parse/cascade.wap"
+use "../../core/parse/operator_table.wap"
+use "../../core/analyze/declarations.wap"
+use "../../core/analyze/inductives.wap"
+use "../../core/errors.wap"
+use "../../core/format.wap"
+use "../../core/language.wap"
+use "../../core/type_notation.wap"
+use "../../kernel/terms.wap"
+use "../../kernel/environment.wap"
+use "../../kernel/typing.wap"
+use "../../kernel/compute.wap"
+use "../../kernel/show.wap"
+use "../../kernel/numbers.wap"
+use "../../kernel/equality.wap"
+use "../../kernel/forms.wap"
+use "prove.wap"
+use "goals.wap"
+use "steps.wap"
+use "../../core/analyze/holes.wap"
+use "../../core/analyze/terms.wap"
+use "../../core/analyze/modules.wap"
+use "../../kernel/recursors.wap"
 
 # the rules the front reads laws by, and the name each law's function takes
 LAW_STATEMENT_RULES := "extensions/law_statements.wap"
@@ -56,7 +58,7 @@ class TypedLaw { name: text; key: text; id: int?; given: list<Premise> = []; pro
 class Premise { binder: text; id: int }
 # a program through the compile's front, its laws split off: what both doors read (verify.wap, check.wap)
 class ProgramTyped { split: Split; typed: Node; refusals: map<text, text>; language: Language }
-program_typed(wap_folder: text, program: text): ProgramTyped := {
+program_typed(wap_folder: text, program: text, with_uses: bool = no): ProgramTyped := {
 	front = base_language()
 	RULE_WORDS.said = yes
 	modules_bringable(front)
@@ -68,7 +70,7 @@ program_typed(wap_folder: text, program: text): ProgramTyped := {
 	TYPES.rests = {}
 	answer: (ByHole) -> Term? = (by: ByHole) => by_answer(by, split)
 	TYPES.prove = answer
-	typed = typed_modules(front, [module_declared(declared_program(split.code))], types, program)
+	typed = typed_modules(front, (if with_uses then used_modules(front, split.code) else []) + [module_declared(declared_program(split.code))], types, program)
 	refusals = TYPES.refused!
 	TYPES.refused = ø
 	TYPES.prove = ø
@@ -92,7 +94,9 @@ laws_typed(wap_folder: text, program: text): LawsTyped := {
 	stated = top_level_statements(split.code).map(statement => match statement { Call(defines, parts) => text(head_word(parts#1)); _ => "" })
 	dropped = refusals.keys.filter(key => not keys.has(key_word(key)))
 	left = dropped.filter(key => stated.contains(key_word(key)))
-	for key in dropped.filter(key => not left.contains(key)) { eprint refusals[key] }
+	# an enum the kernel refused stays data; one the program declares is said, the library's are its own
+	enums = TYPES.enums.keys.map(word_key)
+	for key in dropped.filter(key => not left.contains(key) and (not enums.contains(key) or refusals[key].starts_with(program))) { eprint refusals[key] }
 	left_names = left.map(key_word)
 	laws: list<TypedLaw> = []
 	# each function refused for a reason of its own is said once, naming the module that must fix it
@@ -262,13 +266,19 @@ proof_word(proof: Node?) as text := match unwrapped(proof ?? return "") { Symbol
 # checks it as it enters the function), so it holds; an assumed one is an assume's or an axiom's statement taken as
 # true, which every law resting on it names (wiki/proof.md "What a proof rests on"), or a proof of no form verify reads
 proof_verdict(law: TypedLaw, d: Declaration): TypedVerdict := if not d.kind is Axiom then Holds else taken_as(law.proof!) ?? refused(PROOF_REFUSED, "law ${law.name} := ${law.proof!}: a law's proof is ${REFL_WORD}, its statement computed, or ${BY_WORD} the laws it follows from")
-# A `by`'s proof (core/analyze/terms.wap by_term): the provers given the laws it names and the binders around it
+# A `by`'s proof (core/analyze/terms.wap by_term): the steps it names run one after the other (wiki/proof.md "By
+# steps"), a law's name a law's step, over the binders around it
 by_answer(by: ByHole, split: Split): Term? := {
 	e = TYPES.environment
-	names = by.laws.map(law => text(law))
-	laws = by.laws.map(law => lemma(e, text(law), by.function, split) ?? unproved_refused(law, by.function))
+	steps = by.laws.map(name => STEPS.get(text(name)) ?? law_step(lemma(e, text(name), by.function, split) ?? unproved_refused(name, by.function)))
 	# the binders around it are in scope, so a law over them is applied at holes that may take them
-	elaborated_over(by.c, el => filled(el, first_proof(Goal(scoped_in(el, by.context), by.context, by.type, laws), PROVERS) ?? refused(PROOF_REFUSED, "by ${names.join(", ")}: the provers find no proof of ${shown_by(by.c, by.type)} from ${names.join(", ")}")))
+	elaborated_over(by.c, el => {
+		scoped_in(el, by.context)
+		goal = Goal(el, by.context, by.type, [], proof: hole(el, BY_WORD, by.type))
+		left = steps.fold([goal], remaining)
+		if left is not empty { refused(PROOF_REFUSED, "by ${by.laws.map(law => text(law)).join(", ")}: ${shown_by(by.c, filled(el, left#1.statement))} is left to prove") }
+		filled(el, goal.proof!)
+	})
 }
 # an elaboration with these binders in scope
 scoped_in(el: Elaboration, variables: list<Term>): Elaboration := {

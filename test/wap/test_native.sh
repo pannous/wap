@@ -149,6 +149,9 @@ print "${greeting} has ${strlen(greeting)} bytes"
 print(if name == "wap" then "same" else "other")')" "hello wap
 hello wap has 9 bytes
 same"
+# a text pattern compares the value's bytes, never its address in the memory (wiki/pattern-matching.md, `match "bob" { "alice" => … }`)
+check "a native program matches a text it built against a literal" "$(native_ran text_match 'name = "w" + "ap"
+print(match name { "wap" => "matched"; _ => "missed" })')" "matched"
 # lists in a native program, held in its memory (types/memory_lists.wap): literals, #, items, add, a loop,
 # lists of texts and of ints passed between functions
 check "a native program's lists" "$(native_ran lists 'total(xs: list<int>) as int := {
@@ -453,4 +456,6 @@ check "a seed folder holding no wap source compiles hello and a program using a 
 check "a seed folder holding no wap source builds a native executable" "$(cd "$tree" && "$stage/sourceless/wap" build "$stage/sourceless_hello.wap" >/dev/null 2>&1 && "$stage/sourceless_hello" 2>&1)" "Hello"
 # from any folder, a relative program too: wap's own build script is the seed folder's, the tree is no part of it
 check "wap build works from a folder outside the tree" "$(rm -f "$stage/sourceless_hello" && cd "$stage" && "$stage/sourceless/wap" build sourceless_hello.wap >/dev/null 2>&1 && "$stage/sourceless_hello" 2>&1)" "Hello"
+# a native build keeps its values in the memory, where no any is: it raises texts only (wiki/Error.md)
+check "a native build refuses raising a number, naming the fix" "$(native_ran raised_number 'raise 42' | grep -c 'raise(text(x))')" "1"
 exit $((failures > 0))

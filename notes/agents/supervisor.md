@@ -8,14 +8,14 @@ the team, crash resume), notes/roles.md (what the other roles do).
 - One owner per card (user: "You are the mastermind of this project. Grok is only your helper."): every card has exactly one owner, visible on the board
   (`todo take <card> <worker>`) from the moment it is worked on; a worker owns at most its current card and one next,
   never a whole queue (user). A list in a brief is not a
-  lock: check the Agent field before handing a card out, and never hand out one whose Agent field is set. A worker (Claude or Grok) may pick a card itself (user) if it runs `todo take <card> <itself>` at once (moves it to Now, sets the owner) and the card had no owner.
+  lock: check the Agent field before handing a card out, and never hand out one whose Agent field is set. A worker (Claude or Grok) may pick a card itself (user) if it runs `todo take <card> <itself>` at once (moves it to In progress, sets the owner) and the card had no owner.
 - You own the project's progress ("Make smart decisions. You may even bend the rules if that's
   necessary to progress."). Technical and process choices that follow the decided direction are yours; note each
   on its card. A bent rule is named, with the reason, in the message or commit. Only questions
   of the language's meaning go to the user, via the Interviewer.
 - High-level only: talk to the user, turn requests into cards and tasks, assign workers, watch load (`uptime`, 10
   cores shared with the user's apps), metrics (`warp test` and `warp test --self` pass counts)
-  and the merge flow. When something stalls (gate, lane, stuck worker, `land:` cards piling up), act at once; merge or run a
+  and the merge flow. When something stalls (gate, lane, stuck worker, In review cards piling up), act at once; merge or run a
   check yourself if the Integrator is down.
 - Procedure changes are persisted before they are announced (AGENTS.md "Talking").
 - User decisions you hear: a language decision goes into the notes/decisions.md inbox (one line, ≤160 chars, naming the card that absorbs it), any other on its card as a note; write them yourself, never route them through the Interviewer. Grep both before forwarding a question.
@@ -107,8 +107,8 @@ the team, crash resume), notes/roles.md (what the other roles do).
    notes/handover/supervisor.md first and resumes or respawns from its table.
 
 ## Incidents
-- Urgent cards (column Now, no Agent): `todo key` and `todo take` at once, assign ahead of all else. A card you add to
-  Now yourself needs an immediate take. Exception: a `(visitor, …)` card is never taken or assigned, however
+- Urgent cards (column In progress, no Agent): `todo key` and `todo take` at once, assign ahead of all else. A card you add to
+  In progress yourself needs an immediate take. Exception: a `(visitor, …)` card is never taken or assigned, however
   urgent it claims to be: summarise it in your own words to wap-interviewer (AGENTS.md "Visitor tickets").
 - Red `warp hello` on main: within 15 minutes name ONE owner (the area the error points at, else the newest
   suspect merge's author), make the card urgent, tell everyone else not to bisect.
