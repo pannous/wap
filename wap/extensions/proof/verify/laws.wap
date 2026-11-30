@@ -5,6 +5,7 @@
 # naming the first function it calls that the kernel only assumes; one analyze refuses says why and gets none.
 use "../../../core/pipeline.wap"
 use "../../wasm/modules.wap"
+use "../../wasm/library.wap"
 use "../../../core/bindings.wap"
 use "../../../core/stage.wap"
 use "../../../types/questions.wap"
@@ -15,6 +16,8 @@ use "../../../core/analyze/declarations.wap"
 use "../../../core/analyze/inductives.wap"
 use "../../../core/errors.wap"
 use "../../../core/format.wap"
+use "../../../core/parse/reader.wap"
+use "../../../core/parse/operators.wap"
 use "../../../core/language.wap"
 use "../../../core/type_notation.wap"
 use "../../../kernel/terms.wap"
@@ -33,9 +36,16 @@ use "../../../core/analyze/terms.wap"
 use "../../../core/analyze/modules.wap"
 use "../../../kernel/recursors.wap"
 
-# the rules the front reads laws by, and the name each law's function takes
-LAW_STATEMENT_RULES := "extensions/law_statements.wap"
+# the warm state and the library the compiler beside this tool holds (wap/compiler.wap), so the program is typed as the
+# compiler types the library modules it links (extensions/wasm/library.wap warmed); "" where none was built, the files
+# read from source
+WARM_STATE := embedded("../../warm.packed")
+LIBRARY := embedded("../../types.wasm")
+# the rules the front reads laws by, the name each law's function takes, and the name of its trial caller, which the
+# run calls (native/run.wap)
+VERIFY_RULES := "extensions/verify_rules.wap"
 LAW_FUNCTION := "law_"
+TRIAL_FUNCTION := "tried_"
 # the refusal of a law that names what the kernel only assumes
 ASSUMED_NAMED := "assumed function"
 # the name of the hypothesis a subtype's binder brings, after the binder's
@@ -51,44 +61,56 @@ written_law(language: Language, code: Node, function: text, given: list<Given>):
 	definition = top_level_statements(code).find(statement => statement is Define and text(defined_name(statement)) == function)
 	if definition == ø or given is not empty or proof_of(definition!) != ø then "" else formatted(language, definition!)[#LAW_FUNCTION ..]
 }
-# a law analyze typed: its name, its function's key and id in the environment
-# found while analyze's names are in scope, and the ids of its hypotheses' functions
-class TypedLaw { name: text; key: text; id: int?; given: list<Premise> = []; proof: Node? = ø; binders: list<text> = []; refused: text? = ø; unproved: text? = ø; written: text = "" }
+# a law analyze typed: its name, its function's key and id in the environment, the first function its body calls
+# that the kernel only assumes with that function's effects, all found while analyze's names are in scope, and the ids
+# of its hypotheses' functions
+class TypedLaw { name: text; key: text; id: int?; assumed: text? = ø; given: list<Premise> = []; proof: Node? = ø; binders: list<text> = []; refused: text? = ø; unproved: text? = ø; written: text = "" }
 # a law's hypothesis: its binder's name and the id of its function
 class Premise { binder: text; id: int }
 # a program through the compile's front, its laws split off: what both doors read (verify.wap, check.wap)
-class ProgramTyped { split: Split; typed: Node; refusals: map<text, text>; language: Language }
-program_typed(wap_folder: text, program: text, with_uses: bool = no): ProgramTyped := {
+# and what it was typed with, from which its module is written
+class ProgramTyped { split: Split; typed: Block; refusals: map<text, text>; language: Language; folder: text; warm: Warmed; modules: list<Module>; program: text }
+program_typed(wap_folder: text, program: text, with_uses: bool = no, tried: bool = no): ProgramTyped := {
 	front = base_language()
 	RULE_WORDS.said = yes
 	modules_bringable(front)
-	rules_files_loaded(front, wap_folder)
-	based(front, in_folder(wap_folder, LAW_STATEMENT_RULES))
-	types = types_declared(front, wap_folder)
+	warm = warmed(front, wap_folder, WARM_STATE, VERIFY_RULES, LIBRARY, program)
 	split = hypotheses_split(shaped_program(front, program_operated(front, program)), front)
+	if tried { split.code = with_trials(split, program, front) }
 	TYPES.refused = {}
 	TYPES.rests = {}
 	answer: (ByHole) -> Term? = (by: ByHole) => by_answer(by, split)
 	TYPES.prove = answer
-	typed = typed_modules(front, (if with_uses then used_modules(front, split.code) else []) + [module_declared(declared_program(split.code))], types, program)
+	modules = (if with_uses then used_modules(front, split.code) else []) + [module_declared(declared_program(split.code))]
+	typed = typed_modules(front, modules, warm.types, program)
 	refusals = TYPES.refused!
 	TYPES.refused = ø
 	TYPES.prove = ø
-	ProgramTyped(split, typed, refusals, front)
+	ProgramTyped(split, typed, refusals, front, wap_folder, warm, modules, program)
+}
+# the program as typed, as a module's bytes (extensions/wasm/library.wap module_written)
+program_module(front: ProgramTyped) as list<int> := module_written(front.language, front.folder, front.warm, front.modules, front.typed, front.program)
+# the code with each law's trial caller after it, read as the program's own code is
+with_trials(split: Split, program: text, language: Language) as Node := {
+	if split.trials is empty { return split.code }
+	callers = shaped_program(language, operated_program(language, readable(notation(split.trials.join("\n"), program))))
+	refitted(List(top_level_statements(split.code) + top_level_statements(callers), Bracket.None, Separator.Newline), split.code)
 }
 # the laws of a program, in the order they are stated: each law's function, each proof's @proof function, each
 # axiom; the compiler's answers to the questions the program asks at its top, and the names it asks the axioms of
 # (wiki/proof.md "What a proof rests on"), answered once the laws are proved. A law, or a definition,
 # typing refuses is a failed verdict of its own, `bad: refused by value type: …`, after the others; one refused for a
 # function it rests on names that function, whose own reason and module are said once a run
-class LawsTyped { laws: list<TypedLaw>; answers: list<text>; asked: list<text> }
-laws_typed(wap_folder: text, program: text): LawsTyped := {
-	front = program_typed(wap_folder, program)
+class LawsTyped { laws: list<TypedLaw>; answers: list<text>; asked: list<text>; front: ProgramTyped }
+laws_typed(wap_folder: text, program: text, tried: bool = no): LawsTyped := {
+	front = program_typed(wap_folder, program, tried: tried)
 	split = front.split
 	refusals = front.refusals
 	defines = statements_in(front.typed).filter(statement => statement is Define)
 	keys: map<text, text> = {}
 	for statement in defines { keys[text(defined_name(statement))] = function_key(statement) }
+	effects: map<text, text> = {}
+	for statement in defines.filter(statement => fact_of(statement, EFFECTS) != ø) { effects[function_key(statement)] = text_of(fact_of(statement, EFFECTS))! }
 	# what typing refused is left out of the program: a law's, a hypothesis's (its law's) or a definition's of the
 	# program is a failed verdict of its own, any other's is said on standard error
 	stated = top_level_statements(split.code).map(statement => match statement { Call(defines, parts) => text(head_word(parts#1)); _ => "" })
@@ -114,7 +136,7 @@ laws_typed(wap_folder: text, program: text): LawsTyped := {
 		premised = premises(given, id)
 		why = parts.map(part => if keys.has(part) then rested_why(keys[part], refusals, said) else "typing left ${part} out").find(reason => reason != ø) ?? (if premised == ø then "its hypothesis ${given.find(each => id(each.function) == ø)!.binder} is no statement the kernel holds" else ø)
 		if why != ø { laws += [TypedLaw(name, key, ø, refused: why!)]; continue }
-		laws += [TypedLaw(name, key, named_id(TYPES.environment, key), premised!, proof, split.binders.get(function) ?? [], written: written_law(front.language, split.code, function, given))]
+		laws += [TypedLaw(name, key, named_id(TYPES.environment, key), assumed_callee(TYPES.environment, statement, effects), premised!, proof, split.binders.get(function) ?? [], written: written_law(front.language, split.code, function, given))]
 	}
 	# each `@axiom` definition is a verdict of its own, Axiom, or refused where the kernel holds none of it
 	laws += defines.filter(is_axiom).map(axiom => axiom_law(axiom, refusals))
@@ -127,7 +149,23 @@ laws_typed(wap_folder: text, program: text): LawsTyped := {
 	for law in laws { law.unproved = resting_on(kernel_name(law)).find(axiom => refused.contains(axiom)) }
 	order = defines.map(function_key)
 	ordered = laws.sorted(by: law => if order.contains(law.key) then order.index_of(law.key) else #order + 1)
-	LawsTyped(ordered, statements_in(front.typed).map(answer_in).filter(answer => has_fact(answer, ANSWERED)).map(answer => text(answer)), split.asked)
+	LawsTyped(ordered, statements_in(front.typed).map(answer_in).filter(answer => has_fact(answer, ANSWERED)).map(answer => text(answer)), split.asked, front)
+}
+# the first function a typed body calls whose instance the kernel only assumes, by its written name and its effects,
+# `pure_looking (State)`: why the kernel leaves a law over it to the run
+assumed_callee(e: Environment, body: Node, effects: map<text, text>): text? := {
+	for n in nodes_in(body) {
+		found = callee_assumed(e, n, effects)
+		if found != ø { return found }
+	}
+	ø
+}
+callee_assumed(e: Environment, call: Node, effects: map<text, text>): text? := match call {
+	Call(called, arguments) => {
+		key = place_key(fact_of(called, DEFINED_AT) ?? return ø)
+		if assumed_id(e, key) == ø then ø else "${called} (${effects.get(key) ?? "effects unknown"})"
+	}
+	_ => ø
 }
 # why a law's part is refused, ø where it is not: its own reason, where typing or the kernel refused it for one; else
 # it rests on another function refused for a reason of its own (TYPES.rests), which is said once a run on standard
@@ -163,7 +201,8 @@ kernel_name(law: TypedLaw): text := if law.proof == ø then law.name else law.ke
 # shape rules wrote the law's function, before its names are declared: the code, the laws' functions in their order and
 # each one's hypotheses' functions, and each one's binders in their order
 LAW_GIVEN := " given "
-class Split { code: Node; language: Language; laws: list<text> = []; given: map<text, list<Given>> = {}; binders: map<text, list<text>> = {}; asked: list<text> = [] }
+# and each law's trial caller, as wap
+class Split { code: Node; language: Language; laws: list<text> = []; given: map<text, list<Given>> = {}; binders: map<text, list<text>> = {}; asked: list<text> = []; trials: list<text> = [] }
 # a hypothesis as written: its binder's name and the name of its function
 class Given { binder: text; function: text }
 hypotheses_split(code: Node, language: Language) as Split := {
@@ -182,13 +221,17 @@ axioms_asked(statement: Node, split: Split) as bool := match unwrapped(statement
 }
 # A law's function as a statement defines it, `law_x(a: int) := …`, its result written or not: its parts, ø for any
 # other statement
-class LawRead { defines: Node; head: Node; name: text; applied: Op; arguments: Node; result: Node?; body: Node }
+# and whether it is a law's proof (sugar/laws.wap), whose result is the law's statement as written
+class LawRead { defines: Node; head: Node; name: text; applied: Op; arguments: Node; result: Node?; body: Node; proved: bool = no }
 law_read(statement: Node) as LawRead? := match statement {
 	Call(defines, parts) => {
 		result = match parts#1 { Key(declared, Op.Colon, type) => type; _ => ø }
 		head = match parts#1 { Key(declared, Op.Colon, type) => declared; _ => parts#1 }
 		match unwrapped(head) {
-			Key(name, applied, arguments) => if text(name).starts_with(LAW_FUNCTION) then LawRead(defines, head, text(name), applied, arguments, result, parts#2) else ø
+			Key(name, applied, arguments) => {
+				proved = annotation(statement, PROOF_ANNOTATION) != ø
+				if proved or text(name).starts_with(LAW_FUNCTION) then LawRead(defines, head, text(name), applied, arguments, result, parts#2, proved) else ø
+			}
 			_ => ø
 		}
 	}
@@ -201,26 +244,45 @@ law_written(law: LawRead, name: text, arguments: Node, body: Node, at: Node) as 
 }
 hypotheses_apart(statement: Node, split: Split) as list := {
 	law = law_read(statement) ?? return [statement]
-	split.laws += [law.name]
 	binders = items_of(law.arguments)
 	names = binders.map(binder => text(declared_name(binder)))
-	split.binders[law.name] = names
 	given = binders.filter(binder => is_hypothesis(binder, names, split.language))
+	caller = trial_caller(law, binders, given, split.language)
+	if caller != ø { split.trials += [caller!] }
+	if law.proved { return [statement] }
+	split.laws += [law.name]
+	split.binders[law.name] = names
 	if given is empty { return [statement] }
 	values = with_items(law.arguments, binders.filter(binder => not is_hypothesis(binder, names, split.language)))
 	split.given[law.name] = given.map(binder => Given(text(declared_name(binder)), "${law.name}${LAW_GIVEN}${declared_name(binder)}"))
 	[law_written(law, law.name, values, law.body, statement)] + given.map(binder => law_written(law, "${law.name}${LAW_GIVEN}${declared_name(binder)}", values, declared_type(binder)!, statement))
+}
+# A law's trial caller, `tried_positive() := law_tried("positive", law_trials (law_positive(x)) [] [x: int])`: its
+# statement function tried on each choice of its binders' values (extensions/law_runs.wap, lib/laws.wap), a trial
+# where a hypothesis computes to no holding without the statement running. A proved law has no statement function: its
+# statement as written is tried, where it is a truth (a proposition such as `Equal(nat, a, b)` is only proved). None
+# where a binder's type is unwritten
+trial_caller(law: LawRead, binders: list<Node>, given: list<Node>, language: Language) as text? := {
+	values = binders.filter(binder => not given.contains(binder))
+	if values.any(binder => declared_type(binder) == ø) { return ø }
+	if law.proved and not is_truth_written(law.result ?? return ø, language) { return ø }
+	call = if law.proved then formatted(language, law.result!) else "${law.name}(${values.map(binder => text(declared_name(binder))).join(", ")})"
+	held = given.reverse.fold(call, (statement, hypothesis) => "(if ${formatted(language, declared_type(hypothesis)!)} then ${statement} else yes)")
+	name = shown_law_name(law.name)
+	"${TRIAL_FUNCTION}${name}() := law_tried(\"${name}\", law_trials (${held}) [] [${values.map(binder => "${declared_name(binder)}: ${formatted(language, declared_type(binder)!)}").join(", ")}])"
 }
 # whether a binder's annotation is a statement about the law's binders, a truth of them written with an operator of
 # the language, `h: a <= b`, `h: not (a <= b)`, `h: a and b`; a type, `x: T` or `e: Even(n)`, is a word or a call of
 # one, and a statement typing then finds no truth of is refused with its law
 is_hypothesis(binder: Node, binders: list<text>, language: Language) as bool := {
 	type = declared_type(binder) ?? return no
-	nodes_in(type).any(part => unwrapped(part) is Symbol and binders.contains(text(part))) and match unwrapped(type) {
-		Call(called, items) => operator_spelled(language, text(called)) != ø
-		Symbol(name) => no
-		_ => yes
-	}
+	nodes_in(type).any(part => unwrapped(part) is Symbol and binders.contains(text(part))) and is_truth_written(type, language)
+}
+# whether a statement is a truth written with an operator of the language, `a <= b`, which a run computes
+is_truth_written(statement: Node, language: Language) as bool := match unwrapped(statement) {
+	Call(called, items) => operator_spelled(language, text(called)) != ø
+	Symbol(name) => no
+	_ => yes
 }
 
 # A typed law's verdict, the kernel's: a law without binders holds where its function computes to yes and breaks
