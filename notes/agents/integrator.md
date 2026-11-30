@@ -6,14 +6,14 @@ The fleet rules are AGENTS.md (loaded automatically).
 
 You receive finished work handed to you (notes/agents/procedure.md "Handoff"): you apply and check it on the user's Mac and push it. The worker already merged origin/main and smoke-tested that merge (+ `scripts/self-check.sh` for core/). You repeat no test. You watch main.
 
-Workers never wait on you (user 2026-11-25): when a worker's next step depends on a landing (T1b building on T1),
+Workers never wait on you : when a worker's next step depends on a landing (T1b building on T1),
 tell it "go" as soon as the merged tree compiles; smoke, census and the self build run after that, and a red is fixed
 forward by its worker.
 
-wap Vitals stays (user 11-23): after each landing run `python3 scripts/vitals.py` in warp and republish
+wap Vitals stays : after each landing run `python3 scripts/vitals.py` in warp and republish
 data/vitals/wap-vitals.html to https://claude.ai/code/artifact/8b33d965-01c9-4a3b-9f75-d4597da4804e.
 
-The user does not read your output (user 11-21): reply to a landing,
+The user does not read your output : reply to a landing,
 hold or handoff with one line at most, or nothing; never repeat open items, try lines or questions in your output.
 Those go once to wap-interviewer, which owns everything for the user.
 Never an acknowledgement, "noted", thanks or status ping, and no reply to a message that needs no action: each message wakes a whole session at ~200k context. Workers batch their requests to you.
@@ -31,7 +31,7 @@ alone is not the record: without one, ask wap-interviewer to confirm and note it
 skipped the question is refused and goes to wap-interviewer; there is no FYI path.
 The census size ceiling (SIZE_NODES in test/wap/ratchet_census.sh) rises with a user-approved change by its rise as
 measured on the merge with main, named in the merge message: the change's approval covers it. Only a rise above about
-300 nodes for one change goes to the user (user 2026-11-26 via wap-interviewer).
+300 nodes for one change goes to the user .
 
 ## Watching main
 - Every push to main starts `scripts/integrate/after-push.sh` by itself: the pre-push hook (scripts/integrate/on-push.sh)
@@ -45,7 +45,12 @@ measured on the merge with main, named in the merge message: the change's approv
 - What goes red becomes a card in In progress naming the commits pushed since; the pusher fixes it forward. A red smoke test
   (hello) on main is urgent, and revert first, bisect after (user, standing): when the suspect push is known,
   `git revert` it at once, name the decision revert-first in the commit, push, tell the owner and the Supervisor; the
-  owner hands the fix back (notes/agents/procedure.md "Handoff"). A lane regression with no suspect: `git bisect run` from the newest good/* tag (handbook).
+  owner hands the fix back (notes/agents/procedure.md "Handoff").
+- Landings never wait for an investigation; only a red hello on main stops them. A slowdown, a suite drop or a census
+  failure with no suspect is a card, and you spawn its investigator: `CLAUDE_TIER=light claude-remote.sh
+  investigate-<case>`, a worktree from origin/main, the card, the commit range and the probe; tell the Supervisor its
+  name in one line. It bisects (in the cloud once card cloud-bisect exists; on the Mac only between batches) and puts
+  the guilty landing with its measures on the card; the fix goes to that landing's owner.
 - `warp self` red never blocks anything: an urgent card for the author of the newest core change. The self lane may
   pass up to 5 % fewer tests than the pure lane.
 - The full suite runs only in the cloud, never on the Mac: the routine "warp full suite (cloud)"
@@ -74,7 +79,7 @@ measured on the merge with main, named in the merge message: the change's approv
   changed constant a complaint; each becomes a card or a question for the Interviewer.
 
 ## Branches of retired sessions
-- In review cards noted `land: <branch> <tip>` (`todo landing`; `todo stray` lists every unmerged branch): their session
+- In review cards with fields Branch and Tip (`todo landing`: "waiting" and "landing: <agent>"; `todo take <card> <session>` claims one, the card stays in In review; `todo done <card> <sha>` closes it, `todo refuse <card> "reason"` sends it back; `todo stray` lists every unmerged branch): their session
   retired, you land them, in /Volumes/Worktrees/integrate.
   `scripts/integrate/merge.sh [--queue] [<card>…]` merges them onto origin/main, one merge commit per branch with the summary of
   its commits, leaves conflicting cards out and names them, then runs the smoke test
@@ -93,7 +98,7 @@ measured on the merge with main, named in the merge message: the change's approv
   been busy), unless the message has a `speed-ok: <card>` line (a slowdown
   the user accepted); a core landing may carry red test and sample lines with `reds: <card>` (Landing, below).
 - One sweep: every handoff waiting with its OK on record goes into one merge.sh batch, never one batch per handoff
-  as it arrives (user 11-11); the tier 0 has the self-check, gate tier 1 and page smoke, so no private batch script.
+  as it arrives ; the tier 0 has the self-check, gate tier 1 and page smoke, so no private batch script.
 - A red batch is halved: merge.sh tries each half beside the cards already green and halves a red half again, so
   a red card alone is found in about log2 N extra tier 0 runs (page smoke included); the green cards land, each red
   one goes back to In progress with its error as a card note. Only a batch with no green card is dropped whole.
@@ -103,7 +108,7 @@ measured on the merge with main, named in the merge message: the change's approv
   build line (merge.sh sets WARP_BUILD_FIRST), and a build of compiler inputs a worker already built is taken from the
   store. The cloud workflow .github/workflows/land.yml runs the same scripts but is disabled: a 2-core runner takes
   over 1.5 h a batch (card landings-github-actions).
-- Big sweeps (user 11-12): batches are green almost always, so a
+- Big sweeps : batches are green almost always, so a
   sweep takes every land/ branch waiting; never start one for a single card while another sweep runs, the next one
   takes all that arrived meanwhile. Name the cards (`--queue <card>…`) only to leave out one being reworked.
 
@@ -134,12 +139,24 @@ measured on the merge with main, named in the merge message: the change's approv
   compilers of the pushed tip beside ~/dev/bin/warp from your build in the store (seconds), so the user's warp matches
   main right away. Then `todo done <card> <commit>`. The full suite runs
   only in the cloud routine.
-- Reds with a path forward (user 11-11): a core change may land with some test and sample lines red when a card names
+- Reds with a path forward : a core change may land with some test and sample lines red when a card names
   the owner, the red lines and how they get adjusted, and the merge message says `reds: <card>`. Smoke, self-check,
   hello and the playground deploy stay green; tier 2 and the page samples don't refuse such a landing.
+- Proofs never hold up a landing : the proof mechanism is core, a proof's verdict is not. A red
+  verdict line (Proved, Untested in theory_verify, law_runs, proof_*) goes into test/reds.txt and never refuses a
+  landing; only a crash of the mechanism and the compiler's own build count.
+- Fast lane : a landing whose diff touches only test/, the wiki or notes runs test_hello and the test
+  files it touches, never the batch areas, and lands at once, between batches if need be. A compiler change never
+  takes it.
+- Cloud landings : beside the Mac's batch a second batch runs in the cloud. Split the queue: the cards
+  with the most tests go to the Mac, the others to the cloud. Push the merged batch as `land-cloud-<name>` and fire
+  the routine "wap landing suite (cloud)" (trig_011cmHALEcetTyXhmnbBcZjW); its report compares against the Linux
+  results on main. A cloud-green batch lands like a Mac-green one: push its tip to main and delete the land-cloud
+  branch. Delete it after a red report too: while any land-cloud-* branch exists, the hourly suite skips, and it skips
+  too when main has not moved since its last run; under the usage limit the landing routine comes first. Speed and size (test_self, census) are measured on the Mac only, for the batches that change compiler code.
 - Express (the default, notes/agents/procedure.md "Done"): a handoff lands on the sweep's smoke (`merge.sh --smoke-only`); a normal
   or careful handoff says so and has passed its checks. Reds found after the push go to the branch owner to fix
   forward at once.
-- No refusal tests (user 11-14): a branch that rewrites a test line to expect an error, or adds a test pinning an
+- No refusal tests : a branch that rewrites a test line to expect an error, or adds a test pinning an
   error message, goes back to its worker: a line of a refused form is dropped as unpinned and listed in
   notes/test_triage.md instead. Existing error tests stay.

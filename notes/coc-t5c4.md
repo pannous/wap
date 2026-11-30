@@ -35,6 +35,14 @@ int-takes b75d1257.
   `difference_parts` (:230-236) and the laws over difference are restated over the second count. It is Lean's
   `subNatNat` order.
 
+- **A guard reads by the count's equations.** Lean's `n - 1` at natural(successor(c)) is subNatNat(c + 1, 1),
+  whose definition waits on c. The guard reader computes with a checker that also rewrites a shortcut's function by
+  its fixing statements (kernel equating, numbers.wap equation_fired), so it computes to natural(c). The terms it
+  makes are checked by the ordinary kernel, which never rewrites so.
+- **Dependent motives are not read.** In a recursion proving P(n), c's hypothesis is a P(c), and the call it
+  stands for is a P(subNatNat(c + 1, 1)). The ordinary kernel does not convert the two, so such a declaration is
+  refused. A function into data, `fact(n): int`, has one motive at every case and reads.
+
 ## The forms, wiki passages and red lines
 
 | form | wiki | red line today | after |
@@ -53,7 +61,7 @@ int-takes b75d1257.
 | (1) nat's cases in a match: the arm names read as count's under int's natural arm, k bound as `natural(c)`, the negative arm | analyze/terms.wap (beside T5c3's `course_term`) | core +25 |
 | (2) a call through `natural(field)` | the same | core +10 |
 | (3) choice_by_cases, waiting_on, within_parameter | analyze/terms.wap or analyze/recursion.wap | core +45 |
-| `·difference` by its second count | kernel/counting.wap:162 (0), extensions/proof/prove/integer_laws.wap difference_parts and its uses | kernel about +5 |
+| `·difference` by its second count | kernel/counting.wap:162 (0), extensions/prove/integer_laws.wap difference_parts and its uses | kernel about +5 |
 | nat's recursor | types/integers.wap; T5b5's lookup for a subtype's word | types +3, core +3 |
 
 Net: core about +83, kernel about +5, types +3. coc-t5c.md's row counted +45 for (3) alone. (1) and (2) are new: the
