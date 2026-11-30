@@ -1,5 +1,7 @@
 # The theory's kernel: its files and what each gives the others
 
+also see wiki/theory.md
+
 The kernel of notes/coc-plan.md (sections 6 and 7) lies in `wap/kernel/` (terms.wap to integer_laws.wap below);
 core typing writes a program's terms into it (`wap/core/analyze/terms.wap`), the verify door
 (`wap/extensions/verify/`) judges a program's laws with it, and the export and the second checker lie in
@@ -301,7 +303,7 @@ rules of a warm state are believed as built.
 
 The second checker, which checked an export of the kernel's environment again with nothing of the kernel, sits in
 parked/theory-second/ with its exporter: not built, and wired in again later by moving it back with the kernel's log
-of accepted statements.
+of accepted statements. Todo laters: use Lean export/import!
 
 ## Costs
 
