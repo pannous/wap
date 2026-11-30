@@ -142,6 +142,9 @@ measured on the merge with main, named in the merge message: the change's approv
 - Reds with a path forward (user 11-11): a core change may land with some test and sample lines red when a card names
   the owner, the red lines and how they get adjusted, and the merge message says `reds: <card>`. Smoke, self-check,
   hello and the playground deploy stay green; tier 2 and the page samples don't refuse such a landing.
+- Proofs never hold up a landing (user 2026-11-30): the proof mechanism is core, a proof's verdict is not. A red
+  verdict line (Proved, Untested in theory_verify, law_runs, proof_*) goes into test/reds.txt and never refuses a
+  landing; only a crash of the mechanism and the compiler's own build count.
 - Fast lane (user 2026-11-30): a landing whose diff touches only test/, the wiki or notes runs test_hello and the test
   files it touches, never the batch areas, and lands at once, between batches if need be. A compiler change never
   takes it.
