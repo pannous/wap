@@ -15,8 +15,8 @@ others look things up here when a task needs them.
   outside wap/core and wap/kernel a change of about 10 lines lands at once and is reviewed afterwards.
 - Commit and push your branch's progress all the time, notes, handovers and WIP included: a box or session can
   disappear. Before and after a task `git status` shows a clean tree, up to date with origin/main.
-- Output (logs, dumps, builds, scratch) goes in your own worktree's data/, never the main checkout's. Logs that must
-  outlive your session: ~/Library/Logs/warp/<role or card>/.
+- Output (logs, dumps, builds, scratch) goes in your own worktree's data/. Logs that must outlive your session:
+  /Users/me/dev/angles/wap/data/logs/<role or card>/. Nothing goes under ~/Library: all data stays local in the repo.
 - Whoever meets the user's uncommitted edits integrates them at once: complete, run, commit as "(user)", push.
 - Absolute paths and `git -C <worktree>`; in zsh `${var}:path`. Files named `*_local*` are globally git-ignored.
 
