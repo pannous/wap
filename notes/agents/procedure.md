@@ -44,7 +44,7 @@ others look things up here when a task needs them.
 - The board: https://github.com/users/pannous/projects/10 (todo finds it from this checkout). Mechanics: `todo --help`.
 - `todo pick` shows the next cards in board order; `todo take <card> <session>` (a further card of the same session:
   `--keep-name`, so the session keeps its area name). Before taking, check nobody has a branch or worktree for it; a
-  Soon/Later card is checked for relevance first (fixed, duplicate → archive). The column is the priority, for topic
+  Backlog/Later card is checked for relevance first (fixed, duplicate → archive). The column is the priority, for topic
   cards too; the user's own cards (drafts, issues not "Added by <session> with `todo add`") stay where the user put them.
 - When idle, take the next card of your roadmap yourself (`todo pick --topic <roadmap>`, then `todo take`); the
   Supervisor names your roadmap and may hand you an urgent card first.
@@ -67,14 +67,14 @@ others look things up here when a task needs them.
   progress: a lib fix that needs no rebuild, else a card in Later with the root cause, and you take the next card. -->
 - A card is closed only with a commit: `todo done <card> <commit>`. Never retire holding a card: done, or
   `todo release <card> "done: …; left: …; branch: …"`.
-- A red main: first `todo list Now`. A card there with an Agent is owned: wait, don't report it again. Report only a
+- A red main: first `todo list "In progress"`. A card there with an Agent is owned: wait, don't report it again. Report only a
   red with no card.
 
 ## Handoff
 No Ready column, no merge queue: the worker never lands, pushes to main or publishes its work. Finished work goes to
 warp-integrator as the local commit or branch plus a patch, noted `land: <branch> <tip>` (`todo landing`); the
 integrator applies and checks it on the user's Mac and pushes to main. A finished branch whose session retires
-unlanded stays in Now with that note; the integrator lands those.
+unlanded stays in In progress with that note; the integrator lands those.
 
 ## Done
 - A major feature ships with its wiki page updated and its test lines in the same task.
