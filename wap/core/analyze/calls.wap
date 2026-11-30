@@ -93,7 +93,7 @@ call_typed(n: Node, called: Node, arguments: list, s: TypingState, f: TypeFrame,
 	if levelled != ø { return call_typed(n, levelled!, arguments, s, f, expected) }
 	if holds_value(called) { return value_call_typed(n, called, arguments, s, f, expected) }
 	scopes = scoped_definitions(called, s)
-	candidates = scopes.flat_map(scope => scope)
+	candidates = owned(scopes.flat_map(scope => scope), called, s)
 	placed = spread_alone(if arguments.any(is_named) then arranged_arguments(n, called, arguments, candidates, s) else arguments, candidates, s)
 	by_count = candidates.filter(definition => takes_count(definition, #placed, s))
 	# a function's name among arguments no definition takes takes the rest, `sin cos 0` is sin(cos(0)) (wiki/call.md)
@@ -386,10 +386,7 @@ definition_keyed(key: text, s: TypingState) as Signature? := {
 # The one definition that takes these typed arguments, by their types, then by the type expected; none or several
 # refused. A literal that reads both ways fits either: `"!"` a char or a text parameter.
 chosen_definition(n: Node, called: Node, scopes: list, given: list, expected: Term?, s: TypingState) as Signature := {
-	candidates = scopes.flat_map(scope => scope).map(definition => reached(definition, s))
-	# a word called through a type takes only the definitions with a parameter of exactly that type
-	owner = text_of(fact_of(called, OWNER))
-	if owner != ø { candidates = candidates.filter(definition => definition.parameters.any(parameter => type_text(parameter) == owner!)) }
+	candidates = owned(scopes.flat_map(scope => scope).map(definition => reached(definition, s)), called, s)
 	types = given.map(argument => value_of(argument, "to pass"))
 	dispatcher = dispatching(called, candidates, given, types, s)
 	if dispatcher != ø { return dispatcher }
@@ -405,6 +402,11 @@ chosen_definition(n: Node, called: Node, scopes: list, given: list, expected: Te
 	}
 	if #fitting > 1 { refused(n, "this reads as a call of each of ${candidates_text(fitting, s)}; write the arguments' types or the type wanted") }
 	fitting#1
+}
+# a word called through a type takes only the definitions (shaped, so their parameter types read alike) with a parameter of exactly that type
+owned(definitions: list<Signature>, called: Node, s: TypingState) as list<Signature> := {
+	owner = text_of(fact_of(called, OWNER)) ?? return definitions
+	definitions.map(definition => reached(definition, s)).filter(definition => definition.parameters.any(parameter => type_text(parameter) == owner))
 }
 # the types the arguments are where they are types, `int` of `identity(int, 3)`; ø for other values
 denoted_types(given: list) as list<Term?> := given.map(argument => fact_type(fact_of(argument, DENOTES)))
@@ -753,7 +755,7 @@ type_of_typed(n: Node, of: Node, s: TypingState, f: TypeFrame) as Node := {
 # parameter in front at that level (wiki/universe.md); ø where no definition has as many level letters
 levelled_type(called: Node, s: TypingState) as Term? := {
 	written = [level_written(fact_of(called, LEVEL_WRITTEN)!, 0) ?? return ø]
-	fitting = scoped_definitions(called, s).flat_map(scope => scope).filter(one => #level_names(one) == #written or level_names(one) is empty and not letters_written(one) is empty)
+	fitting = owned(scoped_definitions(called, s).flat_map(scope => scope), called, s).filter(one => #level_names(one) == #written or level_names(one) is empty and not letters_written(one) is empty)
 	if fitting is empty { return ø }
 	if #fitting > 1 { refused(called, "${called} at a level reads as each of ${candidates_text(fitting, s)}; write the call's arguments") }
 	definition = fitting#1
