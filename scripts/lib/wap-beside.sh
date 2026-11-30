@@ -13,6 +13,9 @@ WAP_SOURCE=(core compiler.wap)
 WAP_COMPILED=("${WAP_SOURCE[@]}" "${WAP_WARM##*/}")
 WAP_BESIDE=($(cd "$(dirname "${BASH_SOURCE[0]}")/../../wap" && ls | grep -vxF "${WAP_COMPILED[@]/#/-e}" | grep -v '\.wasm$'))
 WAP_LIBRARY=lib
+# the library's proof vocabulary, read by `wap verify` only: a build does not compile `axiom`, `Prop` or `not p` as a
+# type, so wap_library_compiled names these skipped rather than compiling them
+WAP_LIBRARY_VERIFIED=(classical.wap logic.wap)
 # the tools the native wap runs beside its compiler, each a program of wap/ compiled once wherever a seed folder is made:
 # its module's name there, then its source (`wap verify`, wap/extensions/native/driver.wap)
 WAP_TOOLS=(verify.wasm:wap/extensions/prove/verify.wap check.wasm:wap/extensions/prove/check.wap usage.wasm:wap/extensions/usage/usage.wap)
@@ -53,9 +56,11 @@ wap_seed_linked() {
 # beside its source (`use name` finds name.wasm, core/analyze/declarations.wap MODULE_ENDINGS). An example (examples/)
 # is no module; lib's unported warp files compile in no wap. A module that does not compile is named and refused
 wap_library_compiled() {
-	local folder module failed=""
+	local folder module failed="" verified=() name
 	folder=$(cd "$(dirname "$1")" && pwd -P)
-	for module in $(cd "$folder" && find "$WAP_LIBRARY" -name '*.wap' -not -path '*/examples/*'); do
+	for name in "${WAP_LIBRARY_VERIFIED[@]}"; do verified+=(-not -name "$name"); done
+	echo "wap-beside: skipped, read by wap verify only: ${WAP_LIBRARY_VERIFIED[*]}" >&2
+	for module in $(cd "$folder" && find "$WAP_LIBRARY" -name '*.wap' -not -path '*/examples/*' "${verified[@]}"); do
 		(cd "$folder" && wap "${1##*/}" "$folder/$module" "$folder/${module%.wap}.wasm" >/dev/null 2>&1) || failed="$failed $module"
 	done
 	[ -z "$failed" ] || { echo "wap-beside: these library modules do not compile alone:$failed" >&2; return 1; }
