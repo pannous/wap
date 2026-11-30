@@ -73,8 +73,8 @@ others look things up here when a task needs them.
 ## Handoff
 No Ready column, no merge queue: the worker never lands, pushes to main or publishes its work. Finished work goes to
 warp-integrator as the local commit or branch plus a patch, noted `land: <branch> <tip>` (`todo landing`); the
-integrator applies and checks it on the user's Mac and pushes to main. A finished branch whose session retires
-unlanded stays in In progress with that note; the integrator lands those.
+integrator applies and checks it on the user's Mac and pushes to main. The note moves the card to In review, the
+integrator's queue; a refused landing goes back to In progress with the reason as a note (`todo move`, `todo note`).
 
 ## Done
 - A major feature ships with its wiki page updated and its test lines in the same task.
