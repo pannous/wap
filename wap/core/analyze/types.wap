@@ -214,6 +214,8 @@ class TypeFrame {
 	function: Node? = ø
 	# the typed function itself, whose parameters' Locals an arm's expected type is read under (matching.wap arm_expected)
 	typed_function: TypedFunction? = ø
+	# its parameters as its body reads them, which a result type's condition reads before the result (calls.wap result_converted)
+	parameter_reads: list<Node> = []
 	# the globals it reads before the statements that give them their values (TypedFunction late)
 	late: list<Node> = []
 	# whether what is typed is a typed rule's output, on which the typed rules do not fire (core/rules/typed.wap)
@@ -270,6 +272,7 @@ typed_among(program: Block, library: list, rules: KindRules, library_scopes: map
 	conditions_entered(conditions, entered, s)
 	obligations_entered(entered, s)
 	effects_written(s)
+	conditions_computing(conditions, s)
 	written = defines + s.lambdas.values() + s.dispatchers
 	# the records stand first, shaped: the program's own leave the statements
 	placed = statements_in(instances_placed(refitted(Block(statements), typed), s)).filter(statement => not statement is Record)
@@ -379,13 +382,15 @@ block_typed(n: Node, written: list, s: TypingState, f: TypeFrame, expected: Term
 }
 # each definition whose parameters all have their types typed, even when nothing calls it, unless TYPED_WHEN_CALLED; a
 # proof at its letters too, so its claim to do nothing but compute is checked, and an axiom as it is written, its level
-# letters its level parameters (other code at letters is typed where it is called); one wap refuses ends alone. The catch is empty because function_typed has already kept its refusal for the
+# letters its level parameters (other code at letters is typed where it is called), and one claiming its effects at the
+# types its untyped parameters' words take (implied_types), so the claim is checked for each; one wap refuses ends alone. The catch is empty because function_typed has already kept its refusal for the
 # end: only what function_typed raises may reach it, never a raise that skips that record
 typed_alone(statements: list, s: TypingState) := for statement in statements {
 	if statement is Define and fact_of(statement, TYPED_WHEN_CALLED) == ø {
 		held = held_function(statement, s)
-		types = if all_typed(held, s.records) or is_axiom(statement) then held.parameters else if annotation(statement, PROOF_ANNOTATION) != ø then letters_fixed(held, s) else ø
-		if types != ø { try function_typed(held, types!, s, statement) catch e { } }
+		fixed = if all_typed(held, s.records) or is_axiom(statement) then held.parameters else if annotation(statement, PROOF_ANNOTATION) != ø then letters_fixed(held, s) else ø
+		given = if fixed != ø then [fixed!] else if claims_in(statement) then implied_types(held, s) else []
+		for types in given { try function_typed(held, types, s, statement) catch e { } }
 	}
 }
 # A definition's parameter types for every letter at once: each level letter at Type, each type letter a type of its
@@ -490,7 +495,7 @@ try_typed(n: Node, written: Node, handler: Fn, s: TypingState, f: TypeFrame, exp
 return_typed(n: Node, value: Node, s: TypingState, f: TypeFrame) as Node := {
 	typed = typed_form(value, s, f, f.result)
 	# a value returned is of the written result, as the body's is: `return ø` a P? of a function giving P?
-	given = if f.result == ø then typed else converted(typed, f.result, s, value, FUNCTION_GIVES)
+	given = if f.result == ø then typed else result_converted(typed, f.result!, s, value, f)
 	# a value that never finishes, `return refused(n, …)`, gives nothing back
 	if not jumps(given) { f.returns += [value_type(given)] }
 	jumping(refitted(Return(given), n))
