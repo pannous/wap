@@ -46,8 +46,9 @@ others look things up here when a task needs them.
 - The board: https://github.com/users/pannous/projects/10 (todo finds it from this checkout). Mechanics: `todo --help`.
 - `todo pick` shows the next cards in board order; `todo take <card> <session>` (a further card of the same session:
   `--keep-name`, so the session keeps its area name). Before taking, check nobody has a branch or worktree for it; a
-  Backlog/Later card is checked for relevance first (fixed, duplicate → archive). The column is the priority, for topic
-  cards too; the user's own cards (drafts, issues not "Added by <session> with `todo add`") stay where the user put them.
+  Backlog/Later card is checked for relevance first (fixed, duplicate → archive). The column is the priority; roadmap
+  (topic) cards belong in Roadmaps, and a roadmap's priority is its sub-cards' columns (`todo move <roadmap> <column>
+  --all` moves them, so none stays unpicked in Later); the user's own cards (drafts, issues not "Added by <session> with `todo add`") stay where the user put them.
 - When idle, take the next card of your roadmap yourself (`todo pick --topic <roadmap>`, then `todo take`); the
   Supervisor names your roadmap and may hand you an urgent card first.
 - Every branch has a card: comment branch, tip and state on it; a parked branch gets its handover as a card note
