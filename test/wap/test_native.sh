@@ -451,4 +451,6 @@ check "a seed folder holding no wap source compiles hello and a program using a 
 check "a seed folder holding no wap source builds a native executable" "$(cd "$tree" && "$stage/sourceless/wap" build "$stage/sourceless_hello.wap" >/dev/null 2>&1 && "$stage/sourceless_hello" 2>&1)" "Hello"
 # from any folder, a relative program too: wap's own build script is the seed folder's, the tree is no part of it
 check "wap build works from a folder outside the tree" "$(rm -f "$stage/sourceless_hello" && cd "$stage" && "$stage/sourceless/wap" build sourceless_hello.wap >/dev/null 2>&1 && "$stage/sourceless_hello" 2>&1)" "Hello"
+# a native build keeps its values in the memory, where no any is: it raises texts only (wiki/Error.md)
+check "a native build refuses raising a number, naming the fix" "$(native_ran raised_number 'raise 42' | grep -c 'raise(text(x))')" "1"
 exit $((failures > 0))
