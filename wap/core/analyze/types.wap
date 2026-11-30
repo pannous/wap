@@ -67,8 +67,8 @@ class TypingState {
 	records: Records = Records()
 	# whether a type does a protocol's words, by the type and the protocol, as conforms found it (calls.wap)
 	conforming: map<text, bool> = {}
-	# the protocol words lacking for the last call refused for them, with that refusal's reason, so a function's
-	# refusal keeps them only when it is that one
+	# the protocol words lacking for the last call refused for them, with the message that refusal raised, so a
+	# function's refusal keeps them only when it is that one
 	lacked: Lacked = Lacked()
 	# the refusal of a function refused before, which a call reached again, and what that call raised, so its caller's
 	# refusal rests where it did: only a caller catching that same raise reads it, a trial that swallowed it leaves none
@@ -115,6 +115,10 @@ class TypingState {
 	kind_rules: KindRules? = ø
 	# the scope the library's functions bind in, each once typing reaches it (core/analyze/scope.wap library_bound)
 	library_scopes: map<text, Scope> = {}
+	# the words declared @read that the file typed now sees, its own and its used modules' (wiki/conversion.md), and
+	# that file
+	reads: list<Read> = []
+	reading: text = ""
 	# the list and map types values were boxed into an any as, and the dispatches that choose among generic definitions
 	# by them (core/analyze/dispatch.wap)
 	boxed: list<Term> = []
@@ -156,7 +160,7 @@ class Refusal {
 # a word a type lacks for a protocol a call needs: the type, the protocol and the word as a fix-it defines it,
 # `compare(a: dot, b: dot)`
 class Lack { type: text; protocol: text; word: text }
-class Lacked { why: text = ""; lacking: list<Lack> = [] }
+class Lacked { message: text = ""; lacking: list<Lack> = [] }
 # A function typed for one tuple of argument types: the function, its argument types, its result's type (ø until its
 # body gives it) and the Define it became
 class TypedFunction {
@@ -237,6 +241,9 @@ typed_among(program: Block, library: list, rules: KindRules, library_scopes: map
 	s.definitions = signatures.filter(signature => is_function(signature))
 	definitions_held(defines, s)
 	records_added(library, s)
+	# the reads the program's own file sees, found once the records are in, whatever its file is named
+	s.reading = file_of(program) ?? ""
+	reads_seen(s)
 	globals_declared(library, s)
 	overloads_checked(defined, declared, words, s)
 	runtime_typed(defines, s)
@@ -254,6 +261,7 @@ typed_among(program: Block, library: list, rules: KindRules, library_scopes: map
 	s.instances = {}
 	for instance in s.functions { instance_indexed(instance, s) }
 	enums_entered(s.records.items)
+	TYPES.reads = s.records.reads
 	entered = instances_entered(s.functions, s)
 	conditions_entered(conditions, entered, s)
 	obligations_entered(entered, s)
@@ -322,9 +330,8 @@ form_typed(n: Node, s: TypingState, f: TypeFrame, expected: Term?) as Node := ma
 	Item(subject, key) => item_typed(n, subject, key, s, f)
 	Fn(parameters, body) => function_value_typed(n, parameters, body, s, f)
 	Symbol(name) => if PROOF_WORDS.contains(name) and question_word(n, name) then proof_typed(n, name, expected) else name_typed(n, s, f, expected)
-	Char(value) => if expected == TEXT_TERM then char_text(n) else with_type(n, CHAR_TYPE)
 	Number(value) => with_type(n, if value is int then whole_type(n, value, expected) else FLOAT_TYPE)
-	Text(value) => with_type(n, TEXT_TYPE)
+	Text(value) => if #value == 1 and expected != ø and type_text(expected!) == CODEPOINT_TYPE then with_type(refitted(Number(ord(value.codepoints#1)), n), CODEPOINT_TYPE) else with_type(n, TEXT_TYPE)
 	True => with_type(n, BOOL_TYPE)
 	False => with_type(n, BOOL_TYPE)
 	Empty => n
@@ -357,7 +364,7 @@ block_typed(n: Node, written: list, s: TypingState, f: TypeFrame, expected: Term
 	# may come after a definition naming its type
 	statements = written.map(statement => if statement is Define then define_of(held_function(statement, s), s) else statement)
 	# a statement wap refuses still lets the definitions beside it be typed, so their refusals are said with its own
-	typed = try (1 to #statements).map(at => typed_form(statements#at, s, f, if at == #statements then expected else EMPTY_TERM)) catch e {
+	typed = try (1 to #statements).map(at => statement_read(statements#at, s, f, if at == #statements then expected else EMPTY_TERM)) catch e {
 		typed_alone(statements, s)
 		raise e.message
 	}
@@ -398,7 +405,24 @@ globals_declared(statements: list, s: TypingState) := { s.declared += statements
 # a definition's are: a field of a pattern's type holds a Node
 records_added(statements: list, s: TypingState) := {
 	s.records = added_records(s.records, statements)
-	if statements.any(statement => statement is Record) { s.records = Records(s.records.items.map(record => record_shaped(record, s)), s.records.names, s.records.extending) }
+	if statements.any(statement => annotation(statement, READ_ANNOTATION) != ø) { reads_seen(s) }
+	if statements.any(statement => statement is Record) { s.records.items = s.records.items.map(record => record_shaped(record, s)) }
+}
+# a statement typed under the reads its own file sees, a program's top running the statements of all its modules
+statement_read(statement: Node, s: TypingState, f: TypeFrame, expected: Term?) as Node := {
+	reads_entered(file_of(statement) ?? s.reading, s)
+	typed_form(statement, s, f, expected)
+}
+# A read applies where its word is seen: in the module declaring it and the files that use that module
+reads_entered(file: text, s: TypingState) := if file != s.reading {
+	s.reading = file
+	reads_seen(s)
+}
+reads_seen(s: TypingState) := { s.reads = s.records.reads.filter(read => read_seen(read, s)) }
+# a read is seen in its file and the files using it; the library's, which no program module declares, everywhere
+read_seen(read: Read, s: TypingState) as bool := {
+	uses = if s.kind_rules == ø then {} else s.kind_rules!.uses
+	read.module == s.reading or not uses.has(read.module) or read.module in (uses.get(s.reading) ?? [])
 }
 record_shaped(record: Node, s: TypingState) as Node := match record {
 	Record(name, fields, variants) => refitted(Record(name, with_items(fields, items_of(fields).map(callable_held).map(field => if names_bare_kind(written_type(declared_type(field))) then refused(field, "a field writes its full type, list<int> rather than list: a bare kind takes the type of the value given, which a field has none of") else shaped_key(field, s))), variants), record)
@@ -467,10 +491,17 @@ set_typed(n: Node, place: Node, value: Node, s: TypingState, f: TypeFrame, expec
 	Get(subject, key) => {
 		forgotten(path_key(place) ?? "", f)
 		held = typed_form(subject, s, f, ø)
-		setter_called(n, held, key, value, s, f) ?? item_set_typed(n, part_got(place, held, key, s, f, ø), value, s, f)
+		setter_called(n, held, key, value, s, f) ?? field_boxed(item_set_typed(n, part_got(place, held, key, s, f, ø), value, s, f), held, key, s)
 	}
 	Item(subject, key) => item_set_typed(n, typed_form(place, s, f, ø), value, s, f)
 	_ => if is_bound(place, DefinitionKind.Field) then item_set_typed(n, typed_form(receiver_field(place), s, f, ø), value, s, f) else name_set_typed(n, place, value, s, f, expected)
+}
+# a field of a parameter's type, `item: T`, given its value boxed, as a construction gives it (fits.wap field_checked)
+field_boxed(set: Node, held: Node, key: Node, s: TypingState) as Node := {
+	record = record_named(s.records, value_type(held)) ?? return set
+	field = field_named(record, key) ?? return set
+	if not is_parameter_of(written_type(declared_type(field)), record) { return set }
+	match set { Set(place, given) => refitted(Set(place, converted(given, ANY_TERM, s, set, "the field holds")), set); _ => set }
 }
 # a receiver's field named bare in a method, `c`, as the Get `self.c` (core/analyze/scope.wap receiver_fields)
 receiver_field(name: Node) as Node := {
@@ -559,6 +590,8 @@ name_typed(n: Node, s: TypingState, f: TypeFrame, expected: Term?) as Node := {
 		if case != ø { return case_call_typed(case, case, [], s, f, expected) }
 		return if names_constant(n, expected, s) then call_typed(n, n, [], s, f, expected) else function_named_typed(n, expected, s)
 	}
+	# a `by` proves only by the laws it names: alone it would prove anything
+	if question_word(n, BY_WORD) { refused(n, "by names the laws it uses, as in by add_zero, add_commutes") }
 	type = variable_type(n, s, f) ?? read_before_given(n, s, f)
 	if is_bound(n, DefinitionKind.Global) and f.function != ø {
 		s.function_globals += [n]
@@ -585,9 +618,13 @@ as_found(n: Node, read: Node, s: TypingState, f: TypeFrame) as Node := {
 	held = base_of_optional(value_type(read))
 	present = if held == ø then read else with_type_of(word_called(n, REQUIRED_WORD, [read], ø, s), held!)
 	if value_type(present) == known { return present }
-	readers = passing_types(known).filter(given => given != known and read_of(given) != ø)
-	readers.fold(unboxed(present, known, n), (otherwise, given) => with_type_of(placed_like(If(boxed_tested(present, given, n), as_read(unboxed(present, given, n), known, s), otherwise), n), known))
+	tested_reads(present, known, unboxed(present, known, n), n, s)
 }
+# a boxed path's value where a type is wanted: tested for each type that passes as it and read so, `text(c)` of a char
+# that passed `is text`; the last way where none of them is held, the value of the wanted type itself
+tested_reads(held: Node, wanted: Term, last: Node, at: Node, s: TypingState) as Node := readers_of(wanted, s).fold(last, (otherwise, given) => with_type_of(placed_like(If(boxed_tested(held, given, at), as_read(unboxed(held, given, at), wanted, s), otherwise), at), wanted))
+# the types that pass as a wanted one and read as it by a declared read, each tested where a held value may be one
+readers_of(wanted: Term, s: TypingState) as list<Term> := passing_types(wanted, s.reads).filter(given => given != wanted and read_found(given, wanted, s.reads) != ø)
 unboxed(read: Node, type: Term, at: Node) as Node := with_type_of(placed_like(Prim(symbol(OPTIONAL_VALUE), [read]), at), type)
 # A path a condition may find, its key: a variable's own, `x`, a field of a path, `m.pattern`, and an item of a path at
 # a written place, `types#1`, and the place a condition gives its value, `(x = v) is int`; ø for any other form. A path
