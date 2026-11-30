@@ -300,20 +300,25 @@ taken(callee: Term) as Term := match callee.shape { Pi(binder, domain, body) => 
 # a host operation on whole numbers, its row's constant of the operands' types
 row_term(n: Node, operation: text, arguments: list, x: Entering) as Term? := {
 	if not FOLDED_ROWS.contains(operation) { return ø }
-	types = (arguments + [n]).map(part => kernel_value(part))
+	parts = arguments + [n]
+	types = parts.map(part => kernel_value(part))
 	if types.any(type => type == ø) { return ø }
-	terms_applied(row_constant(operation, types), arguments, x)
+	terms_applied(row_constant(operation, types, parts.map(part => value_type(part) ?? kernel_value(part))), arguments, x)
 }
-# a host operation's constant of the types it takes and gives, declared once
-row_constant(operation: text, types: list<Term?>) as Term := {
+# the type of a comparison of two ints
+INTS_COMPARED: list<Term?> = [INT_TERM, INT_TERM, BOOL_TERM]
+# a host operation's constant of the types it takes and gives, declared once for the types its operands are written
+# with: on ints int's meaning; on a refinement of int, a machine word, the row itself, whose meaning an axiom beside
+# it states (types/words.wap)
+row_constant(operation: text, types: list<Term?>, written: list<Term?>) as Term := {
 	type = types.take(#types - 1).reverse.fold(types.last!, (body, parameter) => pi("_", parameter!, body))
-	name = row_name(operation, type)
-	meaning = if types.take(2).all(part => part == INT_TERM) then int_meaning(TYPES.environment, operation) else ø
+	name = row_name(operation, written)
+	meaning = if written.take(2).all(part => part == INT_TERM) then int_meaning(TYPES.environment, operation) else ø
 	if named_id(TYPES.environment, name) == ø { added(TYPES.environment, Declaration(name, [], type, if meaning == ø then Row(operation) else Defined(meaning!))) }
 	named_constant(name)
 }
-# the name a row's constant takes: its operation and the types it takes and gives, `prim i64.add int -> int -> int`
-row_name(operation: text, type: Term) as text := "${ROW_MARK} ${operation} ${arrow_parts(type).map(part => shown(part)).join(" -> ")}"
+# the name a row's constant takes: its operation and the types it takes and gives as written, `prim i64.add i64 -> i64 -> i64`
+row_name(operation: text, written: list<Term?>) as text := "${ROW_MARK} ${operation} ${written.map(part => shown(part!)).join(" -> ")}"
 # a choice on a bool, an `if` or a match of yes and no: a proof by its cases where its type is a proposition, else
 # bool's recursor into the type both arms give, the arm at no before the arm at yes
 choice_term(n: Node, condition: Node, at_yes: Node?, at_no: Node?, x: Entering) as Term? := {
@@ -405,7 +410,7 @@ literals_term(subject: Node, arms: list, type: Term, x: Entering) as Term? := {
 	literal = term_of(pattern, x) ?? return ø
 	rest = literals_term(subject, arms.drop(1), type, x) ?? return ø
 	given = term_of(subject, x) ?? return ø
-	recursor_applied(BOOL_TERM, lambda("_", BOOL_TERM, type), [rest, result, apply_all(row_constant("i64.eq", [INT_TERM, INT_TERM, BOOL_TERM]), [given, literal])])
+	recursor_applied(BOOL_TERM, lambda("_", BOOL_TERM, type), [rest, result, apply_all(row_constant("i64.eq", INTS_COMPARED, INTS_COMPARED), [given, literal])])
 }
 # A choice on a bool whose type is a proposition is a proof by the bool's cases:
 # ·bool_cases(c, y => type, (e: c == no) => the no arm, (e: c == yes) => the yes arm)
@@ -460,7 +465,7 @@ conditions_typed(s: TypingState) as list<Condition> := {
 		match written {
 			Fn(parameters, body) => {
 				function = lambda_of(written, parameters, body, s)
-				conditions += [Condition(type, shaped_typed(function, [function_value_type(function.key, []), narrowed_type(type)!], s, written))]
+				conditions += [Condition(type, shaped_typed(function, [function_value_type(function.key, [])] + dependency_of(subset_condition(type)!).map(each => written_type(declared_type(each))!) + [narrowed_type(type)!], s, written))]
 			}
 			_ => raise "a subtype's condition is a function value"
 		}
@@ -477,24 +482,59 @@ condition_entered(condition: Condition, by_key: map<text, TypedFunction>, s: Typ
 		keys = items_of(parameters).filter(parameter => text(declared_name(parameter)) != CLOSURE_NAME).map(parameter => place_key(declared_name(parameter)))
 		reading = fresh_reading(environment_checker(), by_key, s)
 		parent = narrowed_type(condition.type)!
+		taken = dependency_of(subset_condition(condition.type)!).map(each => entered(reading.c, text(parameter_name(each)), written_type(declared_type(each))!))
 		checked = entered(reading.c, IT_WORD, parent)
-		value = term_of(body, reading.under([checked], keys)) ?? return
-		added(TYPES.environment, Declaration(condition_name(TYPES.environment, condition.type)!, [], pi("_", parent, BOOL_TERM), Defined(lambdas([checked], value))))
+		value = term_of(body, reading.under(taken + [checked], keys)) ?? return
+		added(TYPES.environment, Declaration(condition_name(TYPES.environment, condition.type)!, [], pis(taken, pi("_", parent, BOOL_TERM)), Defined(lambdas(taken + [checked], value))))
 	}
 	_ => ø
 }
+# the steps the kernel may take to compute one closed obligation
+OBLIGATION_BUDGET = 100000
 # an obligation's statement, a law of its function: its condition (a subtype's, entered above) at the argument's term, read
 # under the function's parameters, `it` replaced by beta; none for a shape's narrowing or an argument of no term, which stay
-# listed for the run (extensions/verify/check.wap proves the rest)
-obligations_entered(by_key: map<text, TypedFunction>, s: TypingState) := for obligation in obligations { obligation_entered(obligation, by_key, s) }
-obligation_entered(obligation: Obligation, by_key: map<text, TypedFunction>, s: TypingState) := {
-	if subset_condition(obligation.type) == ø { return }
-	typed = by_key.get(obligation.within ?? return) ?? return
-	condition = named_id(TYPES.environment, condition_name(TYPES.environment, obligation.type)!) ?? return
-	held = match declared_at(TYPES.environment, condition)!.kind { Defined(value) => value; _ => return }
-	argument = term_of(obligation.argument, parameters_reading(typed, by_key, s)) ?? return
-	obligation.function_type = pis(typed.locals, BOOL_TERM)
-	obligation.value = lambdas(typed.locals, beta(held, [argument]))
+# listed for the run (extensions/verify/check.wap proves the rest). A statement of no parameters, written at the top
+# level or in a function of none, holds no variable: the kernel computes it, and it is no obligation where it is yes,
+# a refusal naming the argument where it is no
+obligations_entered(by_key: map<text, TypedFunction>, s: TypingState) := {
+	kept = obligations.filter(obligation => not obligation_entered(obligation, by_key, s))
+	while #obligations > 0 { obligations.pop() }
+	for obligation in kept { obligations.add(obligation) }
+}
+# whether the obligation is settled: a closed one the kernel computes to yes
+obligation_entered(obligation: Obligation, by_key: map<text, TypedFunction>, s: TypingState) as bool := {
+	if subset_condition(obligation.type) == ø { return no }
+	typed = by_key.get(obligation.within ?? "")
+	reading = if typed == ø then fresh_reading(environment_checker(), by_key, s) else parameters_reading(typed!, by_key, s)
+	locals = if typed == ø then [] else typed!.locals
+	condition = named_id(TYPES.environment, condition_name(TYPES.environment, obligation.type)!) ?? return no
+	held = match declared_at(TYPES.environment, condition)!.kind { Defined(value) => value; _ => return no }
+	argument = term_of(obligation.argument, reading) ?? return no
+	if past_word(argument) { return no }
+	obligation.function_type = pis(locals, BOOL_TERM)
+	before: list<Term> = []
+	for each in obligation.before { before += [term_of(each, reading) ?? return no] }
+	obligation.value = lambdas(locals, beta(held, before + [argument]))
+	locals is empty and closed_obligation_holds(obligation)
+}
+# a closed obligation computed on a checker of its own with a small budget: yes settles it, no is refused where the
+# argument is written, and a check that gives up (or computes to neither) leaves the condition to the run
+closed_obligation_holds(obligation: Obligation) as bool := {
+	answer = try decided(TYPES.environment, obligation.value!, OBLIGATION_BUDGET) catch gave_up { ø }
+	if answer == no { refused(obligation.argument, "${REFUSED_BY_CONDITION} ${condition_shown(subset_condition(obligation.type)!)}") }
+	answer == yes
+}
+# whether an argument computes to a whole number the machine's word cannot hold: its run wraps where the kernel's
+# exact sum would not, so the check stays for the run
+past_word(argument: Term) as bool := {
+	c = checker(TYPES.environment, [])
+	c.budget = OBLIGATION_BUDGET
+	count = try {
+		value = computed(c, argument)
+		given = arguments(value)
+		number_computed(c, TYPES.environment.numbers!, if given is empty then value else given#1)
+	} catch gave_up { return yes }
+	(count ?? return no).shape is Large
 }
 # the name of a subtype's condition: its word's name and "holds"
 condition_name(e: Environment, type: Term) as text? := (declared_at(e, word_id(type)) ?? return ø).name + CONDITION_HOLDS

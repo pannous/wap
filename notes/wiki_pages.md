@@ -89,7 +89,7 @@ message to wap-lead (the example, what lib/ could not do), and the worker goes o
 - for.md (70 lines): wap-wiki
 - full-evaluation.md (17 lines): wap-wiki, interpret asked
 - function-pointer.md (22 lines): wap-wiki
-- function.md (179 lines): (released by wap-wiki) tests 264f14d, wiki 70f163e (settled edits and not-yet marks done); waits: the types patch (~/Library/Logs/warp/wiki-b/function-types.patch: redo the pipe as `|>` plus `|`, BLANK_BYTES#1 for SPACE_BYTE, drop the round shadowing lines), the forms being built (`it`, `square(n)=n*n`, `g 2 {1}`)
+- function.md (179 lines): (released by wap-wiki) tests 264f14d, wiki 70f163e (settled edits and not-yet marks done); waits: the types patch (/Users/me/dev/angles/wap/data/logs/wiki-b/function-types.patch: redo the pipe as `|>` plus `|`, BLANK_BYTES#1 for SPACE_BYTE, drop the round shadowing lines), the forms being built (`it`, `square(n)=n*n`, `g 2 {1}`)
 - functional.md (5 lines): ✓ wap-wiki, prose
 - functor.md (18 lines): wap-wiki, asked
 - gap-filling.md (14 lines): wap-wiki, asked (free variables by name dropped)
