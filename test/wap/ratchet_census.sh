@@ -7,10 +7,10 @@
 # types, the language programs get.
 # Run it with bash test/wap/ratchet_census.sh [--compiler <module>] (or test/wap/run.sh --wait test/wap/ratchet_census.sh, never in run.sh's
 # default set: about 6 min more); its modules run on the native wap on PATH
-# the theory's files typed whole, the floor: the kernel and the vocabulary proofs mention (notes/coc-plan.md "In
+# the theory's files typed whole, the floor: the kernel and the types module, the vocabulary proofs mention (notes/coc-plan.md "In
 # short", user 2026-11-30); a types file is no program but every program's library, whole when each of its functions is
 # typed. The other files typed whole are reported, not gated: the rest of the compiler is plainly typed.
-THEORY_FILES=(wap/kernel/ wap/types/numbers.wap wap/types/lists.wap wap/types/list_items.wap wap/types/quotients.wap)
+THEORY_FILES=(wap/kernel/ wap/types/)
 FILES_TYPED_WHOLE=24
 FUNCTIONS_UNTYPED=0
 # wap's size, the nodes its reader makes of its source (scripts/wap-size.warp), may not rise above the ceiling: only a
