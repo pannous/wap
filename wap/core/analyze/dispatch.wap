@@ -22,8 +22,12 @@ FIELD_MARK = "."
 # the function that narrows a value to a shape is named after it, `narrowed(Record)`
 NARROWING_WORD = "narrowed"
 UNFAILED_WORD = "unfailed"
-# the fact on a narrowed call naming its obligation's line, which a yes decided while compiling lets the placing drop
-NARROWED = "narrowed-line"
+# the facts on a call's function naming its obligations' lines and the node it is once they are decided yes while
+# compiling, which the placing puts in its place (types.wap settled_value); on the function, so code built from the
+# call keeps neither
+NARROWED = "narrowed-lines"
+SETTLED_AS = "settled-as"
+LINES_JOINED = "\n"
 # the obligations left to the run, as `wap check` lists them (wiki/type.md "Proved or checked"): the warning line, the
 # argument and the type it must fit, and the key of the function it sits in, ø at the top level. An obligation is a law of
 # that function: for every value of its parameters the condition holds of the argument. Its statement, `function_type`
@@ -36,13 +40,15 @@ OBLIGATION_LEFT = "is checked when the program runs"
 # The dispatching function a call of these definitions with arguments of these types means; ø when no argument is an
 # any or a number that some definition wants of a type it may hold
 dispatching(called: Node, candidates: list<Signature>, arguments: list<Node>, types: list, s: TypingState) as Signature? := {
-	counted = candidates.filter(definition => takes_count(definition, #types, s))
+	counted = counted_for(candidates, types, s)
 	if not counted.any(definition => tested_places(definition, types, s) != [] or generic_place(definition, types, s) != ø) { return ø }
 	for at in 1 to #types { untaken_part(called, counted, types#at, at, s) }
 	# a value of a parent given where a definition wants its narrowing is tested when the program runs
 	for definition in counted { for at in tested_places(definition, types, s) { if conversion(types#at, definition.parameters#at!, s) == Conversion.Narrowed { obliged(called, arguments#at, definition.parameters#at!, s, earlier(definition.parameters#at!, arguments)) } } }
 	dispatching_named(dispatcher_name(called, counted, types, s), called, counted, types, s)
 }
+# the definitions taking as many arguments as there are types
+counted_for(candidates: list<Signature>, types: list, s: TypingState) as list<Signature> := candidates.filter(definition => takes_count(definition, #types, s))
 # a union given where no definition takes one of its parts is refused when compiling, naming the part (wiki/type.md
 # "Optional values and unions")
 untaken_part(called: Node, counted: list<Signature>, type: Term, at: int, s: TypingState) := {
@@ -279,7 +285,24 @@ narrowed_call(n: Node, wanted: Term, at: Node, s: TypingState) as Node := {
 		dispatcher_made(name, reads, body, [wanted], s)
 	}
 	line = obliged(at, n, wanted, s)
-	with_fact(word_called(n, text(name), [n, with_type(placed_like(Text(other_shape(wanted, at, s)), at), TEXT_TYPE)], wanted, s), NARROWED, Text(line))
+	settling(word_called(n, text(name), [n, with_type(placed_like(Text(other_shape(wanted, at, s)), at), TEXT_TYPE)], wanted, s), [line], n)
+}
+# a call that is another node once the obligations of these lines are decided yes
+settling(call: Node, lines: list<text>, settled: Node) as Node := match call {
+	Call(function, arguments) => refitted(Call(with_fact(with_fact(function, NARROWED, Text(lines.join(LINES_JOINED))), SETTLED_AS, settled), arguments), call)
+	_ => call
+}
+# the lines a call's settling waits on, ø for a call that settles as nothing else, and the node it settles as
+settling_lines(n: Node) as list<text>? := match n { Call(function, arguments) => (text_of(fact_of(function, NARROWED)) ?? return ø).split(LINES_JOINED); _ => ø }
+settled_node(n: Node) as Node? := match n { Call(function, arguments) => fact_of(function, SETTLED_AS); _ => ø }
+# the one definition a dispatcher chooses among where each place it tests wants a subtype of the argument's type,
+# `g(n: nat)` given an int: its call is that definition's once the obligations are decided yes (calls.wap settled_directly)
+lone_narrowing(candidates: list<Signature>, types: list, s: TypingState) as Signature? := {
+	counted = counted_for(candidates, types, s)
+	if #counted != 1 or generic_place(counted#1, types, s) != ø { return ø }
+	lone = counted#1
+	places = tested_places(lone, types, s)
+	if places is not empty and places.all(at => subset_condition(lone.parameters#at!) != ø and conversion(types#at, lone.parameters#at!, s) == Conversion.Narrowed) then lone else ø
 }
 # A value of a union holding an Error where a type is wanted that holds none: the Error raised, any other value checked
 # as an any's is (wiki/Error.md: no other variable holds an Error), one function for each pair of types

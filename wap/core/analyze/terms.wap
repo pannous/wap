@@ -39,10 +39,12 @@ COURSE_RULE = "course"
 MATCH_RULE = "match"
 EQUAL_ROW = "i64.eq"
 
-# the typed functions entered, callees before their callers: each by its key, once
-instances_entered(functions: list<TypedFunction>, s: TypingState) as map<text, TypedFunction> := {
+# the typed functions entered, callees before their callers: each by its key, once; the subtypes' conditions first, so
+# a statement's call whose obligations they decide yes reads as the call it settles as (settled_term)
+instances_entered(functions: list<TypedFunction>, s: TypingState, conditions: list<Condition> = []) as map<text, TypedFunction> := {
 	by_key = instances_keyed(functions)
 	s.typed_all = yes
+	conditions_entered(conditions, by_key, s)
 	for typed in by_key.values() { instance_entered(typed, by_key, s) }
 	by_key
 }
@@ -248,12 +250,22 @@ term_of(n: Node, x: Entering) as Term? := match n {
 	True => TYPES.environment.literals!.yes_case
 	False => TYPES.environment.literals!.no_case
 	Symbol(name) => binder_term(n, x) ?? refl_term(n) ?? case_term(n, n, [], x)
-	Call(called, arguments) => chain_term(called, arguments, x) ?? by_term(n, called, arguments, x) ?? recursive_called(called, arguments, x) ?? called_term(n, called, arguments, x) ?? case_term(n, called, arguments, x)
+	Call(called, arguments) => settled_term(n, x) ?? chain_term(called, arguments, x) ?? by_term(n, called, arguments, x) ?? recursive_called(called, arguments, x) ?? called_term(n, called, arguments, x) ?? case_term(n, called, arguments, x)
 	Prim(operation, arguments) => row_term(n, text(operation), arguments, x)
 	If(condition, then_part, else_part) => choice_term(n, condition, then_part, else_part, x)
 	Case(subject, arms) => choice_term(n, subject, truth_arm(arms, yes), truth_arm(arms, no), x) ?? match_term(n, subject, arms, x)
 	Block(statements) => lets_term(statements, x)
 	_ => ø
+}
+# a call whose obligations the kernel computes yes, as the call it settles as (types.wap settled_value); a statement
+# typed anew makes its obligations anew, so they are decided here
+settled_term(n: Node, x: Entering) as Term? := {
+	lines = settling_lines(n) ?? return ø
+	decided = lines.all(line => {
+		left = obligations.filter(kept => kept.line == line)
+		(left is not empty or x.s.settled.contains(line)) and left.all(kept => obligation_entered(kept, x.by_key, x.s))
+	})
+	if decided then term_of(settled_node(n)!, x) else ø
 }
 # a name a binder around it holds, its free variable
 binder_term(n: Node, x: Entering) as Term? := {
@@ -574,13 +586,15 @@ obligation_entered(obligation: Obligation, by_key: map<text, TypedFunction>, s: 
 	obligation.function_type = pis(locals, BOOL_TERM)
 	before: list<Term> = []
 	for each in obligation.before { before += [term_of(each, reading) ?? return no] }
-	obligation.value = lambdas(locals, beta(held, before + [argument]))
-	locals is empty and closed_obligation_holds(obligation)
+	statement = beta(held, before + [argument])
+	obligation.value = lambdas(locals, statement)
+	# a statement reading none of the parameters is closed, `3` as a nat result of any parameters
+	free_variables(statement) is empty and closed_obligation_holds(obligation, statement)
 }
 # a closed obligation computed on a checker of its own with a small budget: yes settles it, no is refused where the
 # argument is written, and a check that gives up (or computes to neither) leaves the condition to the run
-closed_obligation_holds(obligation: Obligation) as bool := {
-	answer = try decided(TYPES.environment, obligation.value!, OBLIGATION_BUDGET) catch gave_up { ø }
+closed_obligation_holds(obligation: Obligation, statement: Term) as bool := {
+	answer = try decided(TYPES.environment, statement, OBLIGATION_BUDGET) catch gave_up { ø }
 	if answer == no { refused(obligation.argument, "${REFUSED_BY_CONDITION} ${condition_shown(subset_condition(obligation.type)!)}") }
 	answer == yes
 }
