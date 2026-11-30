@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# `wap usage <word> [file|folder]` and `wap rename <word> <new> [file|folder]` (wiki/cli.md "Uses and renames"): every
+# definition and use of a word as the compiler binds it, overloads and same-named locals apart; a rename rewrites exactly
+# those places. Run it with bash test/wap/test_usage.sh
+source "$(dirname "$0")/compile.sh"
+[ -n "${wap:-}" ] && command -v wasm2c >/dev/null || { echo "⊘ no wasm2c: skipped"; exit 0; }
+native_wap=$(native_wap_built "$stage/bin")
+project="$stage/project"
+mkdir -p "$project"
+cat >"$project/a.wap" <<'WAP'
+# area is a word: area(x) in a comment stays
+area(r: int): int := r * r
+area(w: text): int := #w
+total(): int := {
+	area = 3
+	area + 1
+}
+héllo := area(4) + area("ab") # area
+print(total() + héllo)
+WAP
+cat >"$project/b.wap" <<'WAP'
+use "a.wap"
+print(area(5))
+WAP
+run_in_project() { (cd "$project" && "$native_wap" "$@" 2>&1; echo "exit $?"); }
+check "usage tells the overloads and the local apart, a group each" "$(run_in_project usage area a.wap)" "a.wap:2:1: definition
+a.wap:8:10: use
+
+a.wap:3:1: definition
+a.wap:8:20: use
+
+a.wap:5:2: definition
+a.wap:6:2: use
+exit 0"
+check "usage of a name used in another file lists it there, the folder by default" "$(run_in_project usage area)" "a.wap:2:1: definition
+a.wap:8:10: use
+b.wap:2:7: use
+
+a.wap:3:1: definition
+a.wap:8:20: use
+
+a.wap:5:2: definition
+a.wap:6:2: use
+exit 0"
+check "usage --at keeps the group written at that place" "$(run_in_project usage --at a.wap:8:21 area a.wap)" "a.wap:3:1: definition
+a.wap:8:20: use
+exit 0"
+check "a word written nowhere is said and fails" "$(run_in_project usage nowhere a.wap)" "nowhere is not written in a.wap
+exit 1"
+cp "$project/a.wap" "$project/original.wap"
+check "rename --at rewrites one overload and its uses, the comments and layout kept" "$(run_in_project rename --at a.wap:3:1 area size a.wap; sed -n '1p;3p;8p' "$project/a.wap")" "exit 0
+# area is a word: area(x) in a comment stays
+size(w: text): int := #w
+héllo := area(4) + size(\"ab\") # area"
+check "rename of a local leaves the functions of its name" "$(cp "$project/original.wap" "$project/a.wap"; run_in_project rename --at a.wap:6:2 area whole a.wap; sed -n '2,3p;5,6p' "$project/a.wap")" "exit 0
+area(r: int): int := r * r
+area(w: text): int := #w
+	whole = 3
+	whole + 1"
+check "rename needs the word and the new word" "$(run_in_project rename area)" "wap: it is wap rename [--at <place>] <word> <new> [<file|folder>]
+exit 2"
+check "usage refuses an option it has not" "$(run_in_project usage --nope area a.wap)" "wap: --nope is no option of this command; it is wap usage [--at <place>] <word> [<file|folder>]
+exit 2"
+check "usage without arguments says how it is called" "$(run_in_project usage)" "wap: it is wap usage [--at <place>] <word> [<file|folder>]
+exit 2"
+check "usage and rename are in the help" "$("$native_wap" help | grep -c -e '^  wap usage ' -e '^  wap rename ')" "2"

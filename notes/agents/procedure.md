@@ -44,8 +44,8 @@ others look things up here when a task needs them.
 
 ## Cards
 - The board: https://github.com/users/pannous/projects/10 (todo finds it from this checkout). Mechanics: `todo --help`.
-- `todo pick` shows the next cards in board order; `todo take <card> <session>` (a further card of the same session:
-  `--keep-name`, so the session keeps its area name). Before taking, check nobody has a branch or worktree for it; a
+- `todo pick` shows the next cards in board order; `todo take <card> <session>` (the session keeps its name; a fresh worker's
+  first card takes `--rename`, which renames the session after the card). Before taking, check nobody has a branch or worktree for it; a
   Backlog/Later card is checked for relevance first (fixed, duplicate → archive). The column is the priority; roadmap
   (topic) cards belong in Roadmaps, and a roadmap's priority is its sub-cards' columns (`todo move <roadmap> <column>
   --all` moves them, so none stays unpicked in Later); the user's own cards (drafts, issues not "Added by <session> with `todo add`") stay where the user put them.
@@ -75,10 +75,10 @@ others look things up here when a task needs them.
 
 ## Handoff
 No Ready column, no merge queue: the worker never lands, pushes to main or publishes its work. Finished work goes to
-warp-integrator as the local commit or branch plus a patch, noted `land: <branch> <tip>` (`todo landing`); the
-integrator applies and checks it on the user's Mac and pushes to main. The note moves the card to In review, the
-integrator's queue; a refused landing goes back to In progress with the reason as a note (`todo move`, `todo note`).
-A handoff builds on main only: a branch carrying another card's unlanded work is refused (`todo note`); wait
+warp-integrator as the local commit or branch plus a patch, handed off by `todo handoff <card> [<tip>]` (`todo landing`); the
+integrator applies and checks it on the user's Mac and pushes to main. The handoff sets the fields Branch and Tip and moves the card to In review, the
+integrator's queue; a refused landing goes back to In progress with the reason as a note and you as Agent (`todo refuse`).
+A handoff builds on main only: a branch carrying another card's unlanded work is refused (`todo handoff`); wait
 for it to land, or build a different card.
 
 ## Done
