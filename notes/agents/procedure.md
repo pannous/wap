@@ -19,6 +19,9 @@ others look things up here when a task needs them.
   /Users/me/dev/angles/wap/data/logs/<role or card>/. Nothing goes under ~/Library: all data stays local in the repo.
 - Whoever meets the user's uncommitted edits integrates them at once: complete, run, commit as "(user)", push.
 - Absolute paths and `git -C <worktree>`; in zsh `${var}:path`. Files named `*_local*` are globally git-ignored.
+- A search whose answer you don't know where to find goes to the `repo-search` agent (Haiku), and every rename or
+  signature change starts with `call-sites`: their excerpts come back, the dumps stay out of your context. Grep
+  inline only for a target you already know.
 
 ## Testing
 - Tiers, cheapest first: test_hello.sh for every branch; the test_<area> files (test/test_<area>.wap,
