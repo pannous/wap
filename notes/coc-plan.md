@@ -13,6 +13,13 @@ cut and what is open.
   *elaborator*, which turns everything a program writes into complete terms, and builds them only through a small
   *kernel*, the only maker of checked facts. Only the kernel is trusted. The types module holds the vocabulary
   (`nat`, `list`, `Equal`) in plain wap; the provers are an extension that only `wap check` and proofs load.
+- **The theory covers what a proof can talk about** (user 2026-11-30): wap/kernel and the vocabulary proofs mention
+  (`nat`, `list`, `Equal`, int's laws and the like in wap/types) are typed as kernel terms and their laws proven.
+  wap/core (reader, rules, analyze, emit) stays plainly typed, no `any` and self-build green, but is not elaborated into
+  kernel terms: one typer, not required to make kernel terms of every compiler function. T is finished when (1) the
+  kernel and that vocabulary are typed and their laws proven, (2) `wap check` judges a program's laws through the
+  kernel, (3) the kernel's environment exported to Lean is accepted (notes/theory.md), (4) self-build from the seed is
+  green. A step that serves only the compiler's own source passing the theory is parked.
 - A script stays a script. Precision is added a step at a time and never forced: plain types, subtypes by condition
   (`type char = text where #it == 1`), types that depend on values, laws, proofs. What the compiler cannot prove it
   checks when the program runs.
@@ -984,7 +991,10 @@ step, measured against the step before; more goes to the user.
 | T7 the theory extension retires | what is left of wap/extensions/theory goes: its run door and its prelude, whose words now live once in wap/types; the provers (P3, P4), the second opinion (K7), the export, the arithmetic proofs and the door `wap check` live in wap/extensions/proof, which only `wap check` and proofs load | every test as before; `wap check` and the second opinion from wap/extensions/proof; the trust base listed by a command |
 | T8 exact int (steps T8a to T8c: "T8" below) | a whole literal past i64 reads as an int; i64 and i32 are wrapping refinements of int; an `int` is stored as i32 or i64 where computing or a fact in scope shows it fits, else as a big number from a library only the programs that need it load | `2 ^ 62 * 4` prints 18446744073709551616; a loop counter stays an i64 and the benchmarks keep their guardrails |
 
-Order: what each open step waits on is on the board (below "Where each step stands"); each step's plan file has its own order.
+Order: the steps toward T's four ends ("In short") first: the kernel and the vocabulary typed and their laws proven,
+`wap check` judging laws through the kernel, the Lean export accepted, self-build from the seed; a step that only
+turns the compiler's own functions into kernel terms is parked. What each open step waits on is on the board (below
+"Where each step stands"); each step's plan file has its own order.
 Each of T3 to T6 deletes the files of wap/extensions/theory/elaborate whose job analyze took over, so the two typers
 never both do one job.
 

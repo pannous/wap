@@ -7,9 +7,11 @@
 # types, the language programs get.
 # Run it with bash test/wap/ratchet_census.sh [--compiler <module>] (or test/wap/run.sh --wait test/wap/ratchet_census.sh, never in run.sh's
 # default set: about 6 min more); its modules run on the native wap on PATH
-# files outside the types module: a types file is no program but every program's library, typed function by function
-# (warp-lead, 2026-11-18)
-FILES_TYPED_WHOLE=62
+# the theory's files typed whole, the floor: the kernel and the vocabulary proofs mention (notes/coc-plan.md "In
+# short", user 2026-11-30); a types file is no program but every program's library, whole when each of its functions is
+# typed. The other files typed whole are reported, not gated: the rest of the compiler is plainly typed.
+THEORY_FILES=(wap/kernel/ wap/types/numbers.wap wap/types/lists.wap wap/types/list_items.wap wap/types/quotients.wap)
+FILES_TYPED_WHOLE=24
 FUNCTIONS_UNTYPED=0
 # wap's size, the nodes its reader makes of its source (scripts/wap-size.warp), may not rise above the ceiling: only a
 # real simplification lowers it
@@ -47,7 +49,13 @@ total=$(grep '^total' "$report" | cut -f2)
 assumed=$(grep '^assumed' "$report" | cut -f2)
 measure="$stage/wap-size.wasm"
 size=$(cd "$root" && $wap "$compiler" scripts/wap-size.warp "$measure" 2>&1 && $wap "$measure" $(compiler_sources) | sed -n 's/^total\t//p')
-whole=$(echo "$total" | sed -n 's/^\([0-9]*\) of .* files typed whole.*/\1/p')
+# a theory file is whole when typed whole, or, a library file, when each of its functions is typed
+whole=$(awk -v files="${THEORY_FILES[*]}" 'BEGIN { split(files, theory, " ") }
+	/^== / { file = $2; gated = 0; for (i in theory) if (index(file, theory[i]) == 1) gated = 1 }
+	gated && /^ok\t/ && /typed: yes/ { whole++ }
+	gated && /^ok\t/ && /as every program.s library/ { library[file] = 1 }
+	gated && library[file] && /^functions\ttyped / { split($0, w, " "); if (w[2] == w[4]) whole++ }
+	END { print whole + 0 }' "$report")
 counted=$(echo "$total" | sed -n 's/.*files typed whole, \([0-9]*\) of \([0-9]*\) functions typed.*/\2 - \1/p')
 untyped=$([ -n "$counted" ] && echo $(($counted)))
 defined=$(echo "$assumed" | sed -n 's/^\([0-9]*\) function instances defined.*/\1/p')
@@ -62,7 +70,7 @@ at_least() { [ -n "$1" ] && [ "$1" -ge "$2" ] && echo yes || echo "${1:-no total
 # the census's refusals of reading, lowering or binding wap's own source at no place KNOWN_REFUSALS names
 unknown_refusals() { grep -E '^(read|lower|bind)	' "$report" | grep -vF -f <(printf '%s:\n' "${KNOWN_REFUSALS[@]}"); }
 
-check "the files wap types whole stay at least $FILES_TYPED_WHOLE ($total; $assumed)" "$(at_least "$whole" $FILES_TYPED_WHOLE)" "yes"
+check "the theory's files typed whole stay at least $FILES_TYPED_WHOLE ($total; $assumed)" "$(at_least "$whole" $FILES_TYPED_WHOLE)" "yes"
 check "the functions wap does not type alone stay at most $FUNCTIONS_UNTYPED" "$(at_most "$untyped" $FUNCTIONS_UNTYPED)" "yes"
 check "wap's size stays at most $SIZE_NODES nodes" "$(at_most "$size" $SIZE_NODES)" "yes"
 check "the function instances the kernel holds defined stay at least $DEFINED_INSTANCES" "$(at_least "$defined" $DEFINED_INSTANCES)" "yes"
