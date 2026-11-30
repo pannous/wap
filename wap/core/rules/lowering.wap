@@ -67,7 +67,6 @@ all_lowered(language: Language, items: list) as list<Node> := items.map(item => 
 lowered_form(language: Language, n: Node) as Node := match n {
 	Text(value) => n
 	Number(value) => n
-	Char(value) => n
 	True => n
 	False => n
 	Empty => n
@@ -123,16 +122,19 @@ parted_map(items: list) as bool := #items == 2 and items#1 is symbol and match i
 # Variable place, `let x = 1` or `global x = 1`, also says which variable x is (core/analyze/scope.wap)
 assigned(language: Language, n: Node, place: Node, value: Node) as Node := match place {
 	Variable(name, kind) => with_fact(Set(name, value), ASSIGNS, kind)
-	_ => if is_place(language, place) then Set(lowered(language, place), value) else refused(n, "no place to assign: a name, a variable, a part or an item")
+	_ => if is_place(language, place) then Set(lowered(language, place), value) else if is_reserved(language, place) then reserved_named(n, place) else refused(n, "no place to assign: a name, a variable, a part or an item")
 }
-# a name, typed or not, a part or an item; a word a rule takes standing alone, `ø` (also written nothing), `yes`, is none
-is_place(language: Language, place: Node) as bool := (place is symbol or place is Key or place is Get or place is Item) and rules_on(language.grammar.shape_rules, [WORD_HEAD + canonical_word("${declared_name(place)}")]) is empty
+# a name, typed or not, a part or an item; a reserved word is none
+is_place(language: Language, place: Node) as bool := (place is symbol or place is Key or place is Get or place is Item) and not is_reserved(language, place)
+# a word a rule takes standing alone, reserved: `ø` (also written nothing), `yes`, `break`
+is_reserved(language: Language, place: Node) as bool := (place is symbol or place is Key) and rules_on(language.grammar.shape_rules, [WORD_HEAD + canonical_word("${declared_name(place)}")]) is not empty
+reserved_named(n: Node, place: Node) as Node := refused(n, "${declared_name(place)} is a reserved word of the language and names nothing: choose another name")
 
 # `f(x) := body` defines a function, `n := 1` a constant, its parameter list unwritten (Bracket.None); `f(x): int := body` names its result type with the name
 defined(language: Language, n: Node, head: Node, body: Node) as Node := match head {
 	Key(signature, Op.Colon, result) => with_result(defined(language, n, signature, body), written_lowered(language, result))
-	Key(name, Op.None, group) => if name is symbol then Define(name, parameter_list(language, group), body) else not_lowered(n)
-	Symbol(name) => Define(head, if names_it(body) then parameter_list(language, symbol(IT_WORD)) else List([], Bracket.None, Separator.Comma), body)
+	Key(name, Op.None, group) => if is_reserved(language, name) then reserved_named(n, name) else if name is symbol then Define(name, parameter_list(language, group), body) else not_lowered(n)
+	Symbol(name) => if is_reserved(language, head) then reserved_named(n, head) else Define(head, if names_it(body) then parameter_list(language, symbol(IT_WORD)) else List([], Bracket.None, Separator.Comma), body)
 	_ => not_lowered(n)
 }
 with_result(definition: Define, result: Node) as Node := match definition { Define(name, parameters, body) => Define(Key(name, Op.Colon, result), parameters, body) }
