@@ -37,8 +37,10 @@ WAP_OPTION := "--wap"
 # `wap verify <program.wap>`: the verify tool in the seed folder, run by this wap on the program, told the seed folder,
 # whose wap folder it reads (wap/extensions/prove/options.wap)
 VERIFY_PART := "verify.wasm"
-# `wap check [--strict] <program.wap>`: the check tool beside it, run the same way, its lines and exit status the run's
+# the check tool beside it, run the same way, listing the conditions left to the run
 CHECK_PART := "check.wasm"
+# the line that starts what the verdicts rest on, one a line after it
+REST_HEADING := "rests on:"
 SEED_OPTION := "--seed"
 # the check tool's option refusing a condition left to the run (wap/extensions/prove/options.wap STRICT_OPTION)
 STRICT_OPTION := "--strict"
@@ -130,16 +132,6 @@ tested(words: list<text>) := {
 }
 # the folder, or the nearest one above it, that holds the tests' script; "" where none does
 tree_above(folder: text): text := if folder == "" then "" else if access(folder + "/" + TESTS_SCRIPT, EXISTS) == 0 then folder else tree_above(folder_of(folder))
-# the program's obligations left to the run, listed by the check tool (wap/extensions/prove/check.wap)
-# A module path after the program, `wap check app.wap out.wasm`, gets the program compiled with the checks of the
-# obligations the check proved left out, their lines handed from the check to the compiler in a temporary file
-check_ran(words: list<text>) := {
-	module = words.last
-	if not module.ends_with(MODULE_SUFFIX) or #words < 3 { exit(if check_status(words.drop(1)) == 0 then 0 else 1) }
-	proved = temporary_made(PROVED_TEMPLATE, PROVED_SUFFIX)
-	if check_status([PROVED_LINES_OPTION, proved] + words.drop(1).take(#words - 2)) != 0 { exit(1) }
-	module_file_ran([words#1, compiler_path, PROVED_OPTION, proved, words#(#words - 1), module])
-}
 # the check tool run on these arguments, its lines and refusal the run's: its exit status
 check_status(arguments: list<text>): int := system("'${executable_path}' '${seed_part(CHECK_PART)}' ${SEED_OPTION} '${seed_part("")}' ${arguments.map(word => "'${word}'").join(" ")}")
 # `wap proved <program> [arguments…]` (wiki/cli.md "Build modes"): the program run only once every condition its types
@@ -148,26 +140,34 @@ proved_ran(words: list<text>) := {
 	if check_status([STRICT_OPTION, words#2]) != 0 { exit(1) }
 	program_ran(words)
 }
-# the program's laws verified (laws_checked), each verdict a line, what was said beside them on standard error; the run
-# exits 1 when a law fails
+# `wap verify [--strict] [--lean <file.lean>] [<file.wap>]` (wiki/cli.md "Proofs"): each law's verdict (laws_checked),
+# what was said beside them on standard error; then the conditions the program's types leave to the run, a line each
+# (the check tool, wap/extensions/prove/check.wap); then what the verdicts rest on, the axioms they name, the library's
+# kernel claims (each a function whose body the kernel's definition must agree with) and the kernel's files, which
+# check every proof. The run exits 1 where a law fails, and with --strict where anything is left unproved
 verified(words: list<text>) := {
+	strict = words.contains(STRICT_OPTION)
 	at = words.index_of(LEAN_OPTION)
-	given = if at > 0 then words.take(at - 1) + words.drop(at + 1) else words
-	checked = laws_checked(given#2, if at > 0 then "${LEAN_OPTION} '${words#(at + 1)}'" else "")
+	given = (if at > 0 then words.take(at - 1) + words.drop(at + 1) else words).filter(word => word != STRICT_OPTION)
+	checked = if #given < 2 then LawsChecked([], [], no) else laws_checked(given#2, if at > 0 then "${LEAN_OPTION} '${words#(at + 1)}'" else "")
 	for line in checked.said { eprint(line) }
 	for line in checked.verdicts { print line }
-	exit(if checked.refused or checked.verdicts.map(verdict_read).compact().any(verdict => verdict.said.starts_with(FAILED_VERDICT)) then 1 else 0)
-}
-# `wap trust [<file.wap>]` (wiki/cli.md "Proofs"): what a verdict rests on, the kernel's files, which check every
-# proof, the library's kernel claims (each a function whose body the kernel's definition must agree with), then the
-# axioms the program's verdicts rest on, each once, read off them: an axiom's own, and those a law names
-trust_listed(words: list<text>) := {
-	kernel = seed_listed("ls ${KERNEL_FOLDER}/*${WAP_SUFFIX}")
-	if kernel is empty { eprint("wap trust: ${seed_part("")} holds no kernel sources to list") }
-	for file in kernel { print file }
+	verdicts = checked.verdicts.map(verdict_read).compact()
+	# a module path after the program, `wap verify app.wap out.wasm`: the program compiled there with the checks of the
+	# conditions the check proved left out, their lines handed from the check to the compiler in a temporary file
+	module = if #given > 2 and given.last.ends_with(MODULE_SUFFIX) then given.last else ""
+	proved = if module == "" then "" else temporary_made(PROVED_TEMPLATE, PROVED_SUFFIX)
+	left = #given >= 2 and check_status((if strict then [STRICT_OPTION] else []) + (if module == "" then [] else [PROVED_LINES_OPTION, proved]) + [given#2]) != 0
+	print REST_HEADING
+	for axiom in checked.verdicts.flat_map(rested_on).unique() { print axiom }
 	for claim in seed_listed("grep -o '${KERNEL_CLAIM}[^)]*)' ${TYPES_FOLDER}/*${WAP_SUFFIX}") { print "${claim.split(KERNEL_CLAIM).last.split(")")#1} (${claim.split(":")#1})" }
-	if #words < 2 { return }
-	for axiom in laws_checked(words#2).verdicts.flat_map(rested_on).unique() { print axiom }
+	kernel = seed_listed("ls ${KERNEL_FOLDER}/*${WAP_SUFFIX}")
+	if kernel is empty { eprint("wap verify: ${seed_part("")} holds no kernel sources to list") }
+	for file in kernel { print file }
+	failed = checked.refused or verdicts.any(verdict => verdict.said.starts_with(FAILED_VERDICT))
+	unproved = left or verdicts.any(verdict => not (verdict.said.starts_with(PROVED_VERDICT) or verdict.said == AXIOM_VERDICT))
+	if failed or strict and unproved { exit(1) }
+	if module != "" { module_file_ran([words#1, compiler_path, PROVED_OPTION, proved, given#2, module]) }
 }
 # the lines a shell command prints run in the seed folder (the native code has no folder listing of its own)
 seed_listed(command: text): list<text> := command_listed("cd '${seed_part("")}' && ${command}")
@@ -363,8 +363,6 @@ ran(action: Action, words: list<text>) := match action {
 	Action.Test => tested(words)
 	Action.Verify => verified(words)
 	Action.Format => formatted(words)
-	Action.Check => check_ran(words)
-	Action.Trust => trust_listed(words)
 	Action.Uses => usage_ran(action, words)
 	Action.Rename => usage_ran(action, words)
 	Action.Proved => proved_ran(words)
