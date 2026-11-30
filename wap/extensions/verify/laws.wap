@@ -65,6 +65,7 @@ program_typed(wap_folder: text, program: text): ProgramTyped := {
 	types = types_declared(front, wap_folder)
 	split = hypotheses_split(shaped_program(front, program_operated(front, program)), front)
 	TYPES.refused = {}
+	TYPES.rests = {}
 	answer: (ByHole) -> Term? = (by: ByHole) => by_answer(by, split)
 	TYPES.prove = answer
 	typed = typed_modules(front, [module_declared(declared_program(split.code))], types, program)
@@ -76,7 +77,8 @@ program_typed(wap_folder: text, program: text): ProgramTyped := {
 # the laws of a program, in the order they are stated: each law's function, each proof's @proof function, each
 # axiom; the compiler's answers to the questions the program asks at its top, and the names it asks the axioms of
 # (wiki/proof.md "What a proof rests on"), answered once the laws are proved. A law, or a definition,
-# typing refuses is a failed verdict of its own, `bad: refused by value type: …`, after the others
+# typing refuses is a failed verdict of its own, `bad: refused by value type: …`, after the others; one refused for a
+# function it rests on names that function, whose own reason and module are said once a run
 class LawsTyped { laws: list<TypedLaw>; answers: list<text>; asked: list<text> }
 laws_typed(wap_folder: text, program: text): LawsTyped := {
 	front = program_typed(wap_folder, program)
@@ -93,6 +95,8 @@ laws_typed(wap_folder: text, program: text): LawsTyped := {
 	for key in dropped.filter(key => not left.contains(key)) { eprint refusals[key] }
 	left_names = left.map(key_word)
 	laws: list<TypedLaw> = []
+	# each function refused for a reason of its own is said once, naming the module that must fix it
+	said: map<text, bool> = {}
 	for statement in defines {
 		function = text(defined_name(statement))
 		proof = proof_of(statement)
@@ -104,7 +108,7 @@ laws_typed(wap_folder: text, program: text): LawsTyped := {
 		key = keys[function]
 		id = (each: text) => if keys.has(each) then named_id(TYPES.environment, keys[each]) else ø
 		premised = premises(given, id)
-		why = parts.map(part => if keys.has(part) then refusals.get(keys[part]) else "typing left ${part} out").find(reason => reason != ø) ?? (if premised == ø then "its hypothesis ${given.find(each => id(each.function) == ø)!.binder} is no statement the kernel holds" else ø)
+		why = parts.map(part => if keys.has(part) then rested_why(keys[part], refusals, said) else "typing left ${part} out").find(reason => reason != ø) ?? (if premised == ø then "its hypothesis ${given.find(each => id(each.function) == ø)!.binder} is no statement the kernel holds" else ø)
 		if why != ø { laws += [TypedLaw(name, key, ø, refused: why!)]; continue }
 		laws += [TypedLaw(name, key, named_id(TYPES.environment, key), premised!, proof, split.binders.get(function) ?? [], written: written_law(front.language, split.code, function, given))]
 	}
@@ -120,6 +124,19 @@ laws_typed(wap_folder: text, program: text): LawsTyped := {
 	order = defines.map(function_key)
 	ordered = laws.sorted(by: law => if order.contains(law.key) then order.index_of(law.key) else #order + 1)
 	LawsTyped(ordered, statements_in(front.typed).map(answer_in).filter(answer => has_fact(answer, ANSWERED)).map(answer => text(answer)), split.asked)
+}
+# why a law's part is refused, ø where it is not: its own reason, where typing or the kernel refused it for one; else
+# it rests on another function refused for a reason of its own (TYPES.rests), which is said once a run on standard
+# error with that reason and the module that declares it
+rested_why(key: text, refusals: map<text, text>, said: map<text, bool>): text? := {
+	if not refusals.has(key) { return ø }
+	at = TYPES.rests.get(key) ?? return refusals[key]
+	if at.key == key { return refusals[key] }
+	if not said.has(at.key) {
+		eprint "refused ${at.name} (${at.module}): ${refusals[at.key]}"
+		said[at.key] = yes
+	}
+	"refused, it rests on ${at.name}"
 }
 # the law's function a function key belongs to, its own or its hypothesis's, `law_f given h` of f
 law_of(key: text) as text := key_word(key).split(LAW_GIVEN)#1

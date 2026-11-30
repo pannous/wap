@@ -70,6 +70,9 @@ class TypingState {
 	# the protocol words lacking for the last call refused for them, with the message that refusal raised, so a
 	# function's refusal keeps them only when it is that one
 	lacked: Lacked = Lacked()
+	# the refusal of a function refused before, which a call reached again, and what that call raised, so its caller's
+	# refusal rests where it did: only a caller catching that same raise reads it, a trial that swallowed it leaves none
+	reached: RaisedRefusal? = ø
 	functions: list<TypedFunction> = []
 	# the key of the function whose body is being typed, ø at the top level: where an obligation sits (dispatch.wap)
 	within: text? = ø
@@ -143,13 +146,16 @@ instance_indexed(typed: TypedFunction, s: TypingState) := s.instances[typed.func
 name_for(word: text, definer: Node, at: Node? = ø) as Node := with_fact(placed_like(symbol(word), at ?? definer), DEFINER, fact_of(definer, DEFINER) ?? refused(definer, "a definer without an id"))
 # a name typing writes once for the whole program, wherever it is wanted, with an id of its own
 name_once(word: text, at: Node, s: TypingState) as Node := identified(placed_like(symbol(word), at), s.ids)
-# a function wap refuses: its key, why, the first reason of its chain, a function it calls refused first, and the
-# protocol words a type lacks where that is the reason, which each caller names as its own need
+# a function wap refuses: its key, why, the first reason of its chain, a function it calls refused first, the
+# protocol words a type lacks where that is the reason, which each caller names as its own need, and the function
+# refused for a reason of its own the chain ends at, which every refusal names, so `at` has no default
+class RaisedRefusal { refusal: Refusal; raised: text }
 class Refusal {
 	key: text
 	message: text
 	first: text
-	lacking: list<Lack> = []
+	lacking: list<Lack>
+	at: RefusedAt
 }
 # a word a type lacks for a protocol a call needs: the type, the protocol and the word as a fix-it defines it,
 # `compare(a: dot, b: dot)`
@@ -254,7 +260,7 @@ typed_among(program: Block, library: list, rules: KindRules, library_scopes: map
 	s.functions = distinct_instances(s.functions, s)
 	s.instances = {}
 	for instance in s.functions { instance_indexed(instance, s) }
-	enums_entered(s.records.items)
+	enums_entered(s.records.items, s)
 	TYPES.reads = s.records.reads
 	entered = instances_entered(s.functions, s)
 	conditions_entered(conditions, entered, s)
@@ -274,7 +280,10 @@ library_values(library: list) as list := library.filter(statement => match state
 # the names that came to hold any, then every function wap refuses and what else stopped the program, said together
 refusals_kept(s: TypingState) := {
 	kept = TYPES.refused ?? refused_all(s, [])
-	for each in s.refusals { kept[each.key] = each.message }
+	for each in s.refusals {
+		kept[each.key] = each.message
+		TYPES.rests[each.key] = each.at
+	}
 	TYPES.refused = kept
 }
 refused_all(s: TypingState, more: list) := raise (s.retypings + s.refusals.map(each => each.message) + more).join("\n")
@@ -502,7 +511,8 @@ receiver_field(name: Node) as Node := {
 name_set_typed(n: Node, place: Node, value: Node, s: TypingState, f: TypeFrame, expected: Term?) as Node := {
 	name = declared_name(place)
 	# a name written `any` holds the type of what it is given (a later other type retypes it)
-	written = opened(substituted(written_type(declared_type(place)), f.letters), s)
+	said = declared_type(place)
+	written = if said != ø and is_family_call(said!) then type_read(said!, f, s) else opened(substituted(written_type(said), f.letters), s)
 	declared = if written != ø and shaped(written, s) == ANY_TERM then ø else written
 	key = place_key(defined_at(name))
 	if declared != ø or is_kind_word(fact_of(n, ASSIGNS), DefinitionKind.Local) { s.fixed.add(key) }
@@ -671,10 +681,15 @@ case_call_typed(n: Node, called: Node, arguments: list<Node>, s: TypingState, f:
 	case = case_declaring(s.records, called)
 	fields = case_fields(case)
 	values = arranged_in(fields, arguments) ?? refused(n, "${called} takes a value for each of its fields: ${field_names(fields)}")
-	known = expected_holder(enum, expected)
-	typed = (1 to #values).map(at => typed_form(values#at, s, f, if known == ø then field_wanted(fields#at, enum) else field_type_in(fields#at, known!, enum)))
-	holder = known ?? holder_made(enum, fields, typed, "case ${place_key(case_name(case))}", called, s)
-	case_typed_as(n, called, (1 to #values).map(at => field_checked(typed#at, fields#at, holder, enum, values#at, s)), s, holder)
+	written = case_result(case) != ø
+	known = if written then ø else expected_holder(enum, expected)
+	found = if written then case_found(enum, case) else []
+	typed = (1 to #values).map(at => typed_form(values#at, s, f, if known == ø then field_wanted(fields#at, enum, found) else field_type_in(fields#at, known!, enum)))
+	# a family's case gives the member it writes, its fields typed by the letters its values bound
+	made = case_made(enum, case, fields, "case ${place_key(case_name(case))}", called, s)
+	bound = if known == ø then case_bound(made, typed, called, s) else []
+	holder = known ?? holder_bound(enum, case, made, bound, called, s, expected)
+	case_typed_as(n, called, (1 to #values).map(at => field_checked(typed#at, fields#at, holder, enum, values#at, s, if written then substituted(made.parameters#at, bound) else ø)), s, holder)
 }
 # the type of its enum a place expects of a case, `Stack<text>` of `words: Stack<text> = Stack.item("a", Stack.empty)`,
 # its letters filled before the values are typed; ø where it expects another type or the enum's any-instance
