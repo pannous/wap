@@ -142,6 +142,14 @@ measured on the merge with main, named in the merge message: the change's approv
 - Reds with a path forward (user 11-11): a core change may land with some test and sample lines red when a card names
   the owner, the red lines and how they get adjusted, and the merge message says `reds: <card>`. Smoke, self-check,
   hello and the playground deploy stay green; tier 2 and the page samples don't refuse such a landing.
+- Fast lane (user 2026-11-30): a landing whose diff touches only test/, the wiki or notes runs test_hello and the test
+  files it touches, never the batch areas, and lands at once, between batches if need be. A compiler change never
+  takes it.
+- Cloud landings (user 2026-11-30): beside the Mac's batch a second batch runs in the cloud. Split the queue: the cards
+  with the most tests go to the Mac, the others to the cloud. Push the merged batch as `land-cloud-<name>` and fire
+  the routine "wap landing suite (cloud)" (trig_011cmHALEcetTyXhmnbBcZjW); its report compares against the Linux
+  results on main. A cloud-green batch lands like a Mac-green one: push its tip to main and delete the land-cloud
+  branch. Speed and size (test_self, census) are measured on the Mac only, for the batches that change compiler code.
 - Express (the default, notes/agents/procedure.md "Done"): a handoff lands on the sweep's smoke (`merge.sh --smoke-only`); a normal
   or careful handoff says so and has passed its checks. Reds found after the push go to the branch owner to fix
   forward at once.
