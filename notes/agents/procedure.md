@@ -38,7 +38,7 @@ others look things up here when a task needs them.
 - Start from the clean baseline: don't rebuild or retest main before your change. Whoever pushes keeps main green (a
   red main: fix it at once or revert your push).
 - One heavy job of yours at a time (a compiler build, a census, a whole run), through scripts/job-slot.sh. A compiler
-  built once for a state of wap/ is shared (data/wap-tests/wap1-<hash>/): never rebuild it "to be sure".
+  built once for a state of wap/ is shared by every tree (/Volumes/Worktrees/Build/wap-store/wap1-<hash>/): never rebuild it "to be sure".
 - Kill only your own processes, by PID, never pkill/killall by pattern. Every run that might paint gets `--no-window`.
 - GitHub API quota is shared: never poll `todo list` or `gh` in a loop.
 
