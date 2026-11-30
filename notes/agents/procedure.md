@@ -4,12 +4,11 @@ Startup reading for every role that takes cards or touches branches (AGENTS.md "
 others look things up here when a task needs them.
 
 ## Where to work
-- Notes, wiki, scripts, tests: in /Users/me/dev/angles/wap on a branch named as the card (a small change needs no
-  worktree); commit your own paths by name (`git commit -- <paths>`), then `git fetch --no-write-fetch-head origin main
-  && git rebase --rebase-merges origin/main` (never `git pull`, never a stash). Hand the commit or patch to the
-  integrator (Handoff), never push it onto main; never leave unpushed commits on main.
-- Anything in wap/: a worktree, from /Users/me/dev/angles/wap
-  `cowtree add -b <card> /Volumes/Worktrees/<card> origin/main`, branch named as the card. Never touch
+- Every change, notes, wiki, scripts and tests included, in your own worktree, never in the shared main checkout
+  /Users/me/dev/angles/wap: from it `cowtree add -b <card> /Volumes/Worktrees/<card> origin/main`, branch named as the
+  card. Commit your own paths by name (`git commit -- <paths>`), then `git fetch --no-write-fetch-head origin main &&
+  git rebase --rebase-merges origin/main` (never `git pull`, never a stash). Hand the commit or patch to the
+  integrator (Handoff), never push it onto main. Never touch
   /Volumes/Worktrees/wap (cowtree's donor) or the Integrator's trees. At most 2 open worktrees per worker, the one
   handed off and the one being built: hand off before opening another; waiting work is a plan on its card.
 - Every wap file has one owner, its expert (notes/agents/wap-owner.md "Owners"), who reviews every change to it;
