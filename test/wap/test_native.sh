@@ -288,8 +288,16 @@ check "the console names the line of an error" "$(printf '%s\n' 'x = "abc' | "$n
 printf '%s\n' 'twice(x: int) as int := x * 2' >"$stage/helper.wap"
 check "code given uses a file of the current folder" "$(cd "$stage" && "$native_wap" 'use "helper.wap"; twice(21)' 2>&1)" "42"
 check "wap - runs the program standard input gives" "$(printf '%s\n' 'print 1 + 1' | "$native_wap" - 2>&1)" "2"
-# a compiler run from source with no library beside it and no warm state yet, as from wap's own tree, still compiles
-check "a compiler with no library beside it compiles hello" "$(rm -rf "$stage/bare" && mkdir -p "$stage/bare" && cp -R "$tree/wap" "$stage/bare/" && : >"$stage/bare/wap/warm.packed" && : >"$stage/bare/wap/types.wasm" && cd "$stage" && printf '%s\n' 'print "Hello"' >bare_hello.wap && "$native_wap" "$stage/bare/wap/compiler.wap" bare_hello.wap bare_hello.wasm 2>&1 && "$native_wap" bare_hello.wasm 2>&1)" "Hello"
+# hello compiled by a compiler run from source with no warm state yet, in a folder named <name> holding copies of the
+# folders given (wap's own, and lib where it sits beside it as in wap's tree), and run
+cold_hello() {
+	local folder="$stage/$1"
+	shift
+	rm -rf "$folder" && mkdir -p "$folder" && cp -R "$@" "$folder/" && : >"$folder/wap/warm.packed" && : >"$folder/wap/types.wasm" && printf '%s\n' 'print "Hello"' >"$folder/hello.wap" && cd "$folder" && "$native_wap" "$folder/wap/compiler.wap" hello.wap hello.wasm 2>&1 && "$native_wap" hello.wasm 2>&1
+}
+check "a compiler with no library beside it compiles hello" "$(cold_hello bare "$tree/wap")" "Hello"
+# a library file's use of a types module file, `use "types/host.wap"`, is read in the compiler's folder
+check "a compiler in wap's tree, the library beside its folder, compiles hello" "$(cold_hello tree "$tree/wap" "$tree/lib")" "Hello"
 # an option before the program is told to it (the user: every run of a painting program headless, --no-window): `--no-window` makes it windowless, a program without it is not
 printf '%s\n' 'use os' 'print windowless()' >"$stage/windowless.wap"
 check "wap --no-window runs the program windowless" "$(cd "$stage" && "$native_wap" --no-window windowless.wap 2>&1; "$native_wap" windowless.wap 2>&1)" "yes

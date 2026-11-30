@@ -9,6 +9,7 @@
 #   rule twice $x: int => $x + $x      a rule only ints take
 #   twice 3                            3 + 3, typed in place
 use "stages.wap"
+use "../type_notation.wap"
 use "lowering.wap"
 use "../analyze/scope.wap"
 use "../analyze/names.wap"
@@ -22,14 +23,14 @@ use "../analyze/declarations.wap"
 use "../analyze/definers.wap"
 
 # the typed rules and the scope what they write binds in: the program's top level, inside the library
-class KindRules { language: Language; scope: Scope }
+class KindRules { language: Language; scope: Scope; uses: map<text, list<text>> = {} }
 
 # the bound program typed, the typed rules firing as it is typed (a script's value is shown by one,
 # sugar/calls.wap); its definitions checked against the words every program has where its file runs a statement: a file
 # of definitions only is a library, which may replace one, as a module a program uses may
-typed_by_rules(language: Language, program: Block, library: list<Signature>, types: Library, signatures: list<Signature>, written: list<Signature>, runs: bool) as Block := {
+typed_by_rules(language: Language, program: Block, library: list<Signature>, types: Library, signatures: list<Signature>, written: list<Signature>, runs: bool, uses: map<text, list<text>>) as Block := {
 	scope = block_scope(program, statements_in(program), scope_around(library, []), PROGRAM_DEPTH)
-	typed_program(program, types, KindRules(language, scope), signatures, if runs then library else [], written)
+	typed_program(program, types, KindRules(language, scope, uses), signatures, if runs then library else [], written)
 }
 # typed code rewritten by the typed rule that fits it, what the rule wrote bound and typed in its place, the names it
 # defines given their ids first, `held = $a`; the typed rules never fire on what one wrote, so it is typed once
@@ -50,10 +51,14 @@ rule_rewritten(typed: Node, s: TypingState, f: TypeFrame, expected: Term?) as No
 # code the typing stage writes bound as the program's top level is, its definers given their ids: a rule's template,
 # a subtype's condition lowered first (core/analyze/shapes.wap narrowing_test)
 bound_in(code: Node, rules: KindRules, s: TypingState) as Node := bound(definers_identified(code, s.ids), rules.scope, PROGRAM_DEPTH)
+# the `it` of a condition already made a one-parameter function, whose body goes under the longer parameter list
+lambda_body(lowered: Node) as Node := match lowered { Fn(parameters, body) => body; _ => lowered }
 written_bound(code: Node, s: TypingState) as Node := {
 	rules = s.kind_rules ?? raise("a subtype's condition is read where no rules are")
 	# a condition written in a value's place comes lowered with it, one in a type's place as notation
-	bound_in(if code is Fn then code else lowered(rules.language, code), rules, s)
+	# one reading earlier parameters is their function first, `(n, it) => it < n`
+	names = dependency_of(code)
+	bound_in(if code is Fn then code else if names is empty then lowered(rules.language, code) else Fn(List(names.map(each => placed_like(each, code)) + [symbol(IT_WORD)], Bracket.Round, Separator.Comma), lambda_body(lowered(rules.language, code))), rules, s)
 }
 # a word and the map a blank parts from it, typed as two items, `size_of {"a": 1}`: the call of the word with the map
 # where a typed rule takes that phrase, else the two items, said with the glued call (decision spaced-is-two)
