@@ -32,12 +32,12 @@ unaffected (see "The seed rule").
 
 ## What stays in wap/extensions/theory
 
-- **The door** is wap/extensions/proof/verify (verify.wap, laws.wap, options.wap): a program's laws judged by the kernel.
+- **The door** is wap/extensions/prove (verify.wap, laws.wap, options.wap): a program's laws judged by the kernel.
 - **The courses** (`products(Pair, Unit)` and the course-of-values definitions) are ordinary definitions that the
   kernel checks, so they are not trusted code; core/analyze/courses.wap makes them.
 - **export.wap (103) and second/ (1,211).** The second opinion. T7 moves them to wap/extensions/proof. second/
   keeps its own unbounded numbers, because its job is to be independent of the kernel.
-- **wap/extensions/proof/prove (951).** The provers use wap/kernel.
+- **wap/extensions/prove (951).** The provers use wap/kernel.
 
 ## The persistent environment by id
 
@@ -94,7 +94,7 @@ class Environment {
 **Deleted by this:**
 - in the kernel: `copied` (13 lines), `reach_of` and `withdrawn`, the `places` and `declarations` maps, and the copy
   in inductive.wap `holding` and recursors.wap's axioms (the block's types are variables); with T2d `names_new` (6) and `ids`;
-- in proof/prove/goals.wap: the reach/withdraw pair (`kept_if_given`);
+- in prove/goals.wap: the reach/withdraw pair (`kept_if_given`);
 
 **Not deleted.** `refused_names` is not a rollback: it remembers why a refused name is missing so that a later use
 can say so. Analyze needs the same mechanism (a name declared in a refused statement).

@@ -3,6 +3,16 @@
 if [ "$(uname)" = Darwin ]; then slot_store=${WARP_COMPILER_STORE:-/Volumes/Build/compilers}
 elif [ -d /workspace/warp-store ]; then slot_store=${WARP_COMPILER_STORE:-/workspace/warp-store}  # the box's, shared by its agents
 else slot_store=${WARP_COMPILER_STORE:-$HOME/.cache/warp/compilers}; fi
+# the compilers built from wap's tree, shared by every tree on this Mac, each in a folder named by the hash of its
+# inputs (test/wap/compile.sh); its volume is the worktrees', so a tree copies from it by clones
+WAP_STORE_VOLUME=/Volumes/Worktrees
+WAP_STORE=$WAP_STORE_VOLUME/Build/wap-store
+# wap_store_found: the store's real path; elsewhere than a Mac there is none, and a Mac without its volume says so
+wap_store_found() {
+	[ "$(uname)" = Darwin ] || return 1
+	mount | grep -q " on $WAP_STORE_VOLUME " || { echo "wap: $WAP_STORE_VOLUME is not mounted: the compiler builds into this tree's data/, shared with no other tree" >&2; return 1; }
+	mkdir -p "$WAP_STORE" && (cd -P "$WAP_STORE" && pwd -P)
+}
 # how many test and census jobs run at once machine-wide, from every worktree: all cores but FREE_CORES, and no more
 # than the memory left after MEMORY_RESERVED holds at JOB_PEAK_MEMORY each (a compile of wap peaks at 3.2 GB), or
 # <store>/job-slots/count when present (43 parallel test runs of ten workers drove the load to 106)

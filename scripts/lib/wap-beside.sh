@@ -15,7 +15,7 @@ WAP_BESIDE=($(cd "$(dirname "${BASH_SOURCE[0]}")/../../wap" && ls | grep -vxF "$
 WAP_LIBRARY=lib
 # the tools the native wap runs beside its compiler, each a program of wap/ compiled once wherever a seed folder is made:
 # its module's name there, then its source (`wap verify`, wap/extensions/native/driver.wap)
-WAP_TOOLS=(verify.wasm:wap/extensions/proof/verify/verify.wap check.wasm:wap/extensions/proof/verify/check.wap usage.wasm:wap/extensions/usage/usage.wap)
+WAP_TOOLS=(verify.wasm:wap/extensions/prove/verify.wap check.wasm:wap/extensions/prove/check.wap usage.wasm:wap/extensions/usage/usage.wap)
 # the library module a compiler writes beside itself, named by its hash, which the tools link (extensions/wasm/library.wap)
 WAP_LIBRARY_LINKED='types-*.wasm'
 # a seed folder's parts, by name: the compiler, what it reads beside itself, the tools (its machine code *.cwasm is none)
@@ -102,4 +102,15 @@ wap_stage_compiled() {
 	local sources=(--sources)
 	[ "$1" != "$2" ] || sources=()
 	wap_ran "$1" ${sources[@]+"${sources[@]}"} "$(wap_file "$3" compiler.wap)" "$4"
+}
+# wap_staged_checked <wap> <tree> <scratch>: a native wap checked as it will be used, run in the scratch folder: an
+# expression, a program using the host's files, and the tree's test_hello with the seed beside it (wap-seed/ in its
+# folder); prints what failed (scripts/refresh-seed.sh, scripts/install.sh)
+wap_staged_checked() {
+	local wap=$1 tree=$2 scratch=$3 files
+	printf 'use os\nuse file\npath = temp_file()\nappend_file(path, "kept")\nprint read(path)\ndelete_file(path)\n' >"$scratch/files.wap"
+	[ "$(cd "$scratch" && "$wap" '1+1' 2>&1)" = 2 ] || { echo "fails to run 1+1"; return 1; }
+	files=$(cd "$scratch" && "$wap" files.wap 2>&1)
+	[ "$(echo "$files" | head -1)" = kept ] || { echo "runs no program using files ($(echo "$files" | tail -1 | cut -c1-200))"; return 1; }
+	PATH="$(dirname "$wap"):$PATH" bash "$tree/test/wap/test_hello.sh" >"$scratch/hello.log" 2>&1 && ! grep -q '✗' "$scratch/hello.log" || { echo "fails test_hello: $(grep -m1 '✗' "$scratch/hello.log")"; return 1; }
 }
