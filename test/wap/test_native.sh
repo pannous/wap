@@ -111,6 +111,8 @@ check "wap's compiler run from its source uses a library module" "$(cd "$stage" 
 # a compiler with no lib beside it nor one folder above it refuses a program that uses the library, saying so
 printf '%s\n' 'use version' >"$stage/uses_library.wap"
 check "a compiler with no library beside it nor above it says so where a program uses it" "$(rm -rf "$stage/lonely" && mkdir -p "$stage/lonely" && cp -R "$tree/wap" "$stage/lonely/" && : >"$stage/lonely/wap/warm.packed" && : >"$stage/lonely/wap/types.wasm" && cd "$stage" && "$native_wap" "$stage/lonely/wap/compiler.wap" uses_library.wap uses_library.wasm 2>&1 | grep -c 'no standard library: no folder lib beside .*/lonely/wap or above it')" "1"
+# the provers (wap/extensions/proof) are no part of the compiler: a tree without them compiles and runs a hello
+check "a tree without extensions/proof compiles a hello" "$(rm -rf "$stage/proofless" && mkdir -p "$stage/proofless" && cp -R "$tree/wap" "$stage/proofless/" && rm -rf "$stage/proofless/wap/extensions/proof" && cd "$stage" && "$native_wap" "$stage/proofless/wap/compiler.wap" hello.wap proofless.wasm && "$native_wap" proofless.wasm 2>&1)" "Hello"
 # C calling back a function of the program run (lib/native/callbacks.h, extensions/native/host_words.wap): qsort
 # compares by the program's c_callback_fired
 cat >"$stage/sorted.wap" <<'PROGRAM'
@@ -305,6 +307,11 @@ no"
 # `wap verify <file>` runs the verify program beside its compiler on the file, from any folder
 printf '%s\n' 'axiom choice: Prop' >"$stage/axiom_only.wap"
 check "wap verify gives each axiom and law its verdict, from any folder" "$(cd "$stage" && "$native_wap" verify axiom_only.wap 2>&1)" "choice: Axiom"
+# `wap trust` lists what a verdict rests on (wiki/cli.md "Proofs"): the kernel's files, and a program's axioms its laws rest on
+check "wap trust lists the kernel's files" "$("$native_wap" trust | grep -c '^kernel/terms.wap$')" "1"
+printf '%s\n' 'axiom fact: Prop' 'axiom given: fact' 'law uses_given: fact := given' >"$stage/resting.wap"
+check "wap trust of a program lists the axioms its laws rest on" "$(cd "$stage" && "$native_wap" trust resting.wap | grep -v -e '^kernel/' -e ' (types/')" "fact
+given"
 # a native wap built standalone holds its seed (build.sh --standalone): it runs with no seed folder beside it, its seed
 # unpacked into the cache folder of the user's home once
 native_wap_built "$stage/standalone" --standalone >/dev/null && rm -rf "$stage/standalone/wap-seed"

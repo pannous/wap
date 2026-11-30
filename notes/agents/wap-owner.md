@@ -199,11 +199,11 @@ wap/
     rules.wap                 the rule files a build loads beyond every program's: foreign lines, laws
     verify_rules.wap          the rule files `wap verify` loads in their place: foreign lines, each law a function
     laws.wap, law_runs.wap    a law a hint verify tests: `law` read as a function, each law run on trial values
-    verify/                   `wap verify`: the door reading programs with laws through analyze's terms (verify.wap, laws.wap, options.wap: `--tree <root>` or `--seed <folder>`)
+    proof/verify/             `wap verify`: the door reading programs with laws through analyze's terms (verify.wap, laws.wap, options.wap: `--tree <root>` or `--seed <folder>`)
     theory/                   what stays of the dependent type theory beside the compiler (notes/theory.md "Files")
       below.wap               the statements that bind names, below and course
       export.wap, second/     what the kernel accepted written as lean4export records, and the second checker that reads them
-    prove/                    the provers: a goal to a proof term, tried in order (notes/coc-plan.md 3.5 and 8)
+    proof/prove/              the provers: a goal to a proof term, tried in order (notes/coc-plan.md 3.5 and 8)
       goals.wap, prove.wap    the goal and the order the provers run in
       facts, computing, rewriting, introduction, induction, linear, apart   the ways to prove (wiki/proof.md)
     wasm/                     a compiled wap module used as its source
@@ -247,7 +247,7 @@ deletions, nothing rewritten; the handoff names what was trimmed.
 
 | stage | owner | files (under wap/) |
 |---|---|---|
-| lead: the queue, the contracts, the self-build | wap-supervisor | test/wap/test_self.sh, test/wap/ratchet_census.sh, scripts/wap-census.warp, compiler.wap, core/pipeline.wap, core/stage.wap, core/bindings.wap, core/type_notation.wap, core/errors.wap, kernel/, extensions/theory/, extensions/prove/; the test/wap/ scripts no other row names |
+| lead: the queue, the contracts, the self-build | wap-supervisor | test/wap/test_self.sh, test/wap/ratchet_census.sh, scripts/wap-census.warp, compiler.wap, core/pipeline.wap, core/stage.wap, core/bindings.wap, core/type_notation.wap, core/errors.wap, kernel/, extensions/theory/, extensions/proof/prove/; the test/wap/ scripts no other row names |
 | front: read, operators, rules, lowering | wap-reader | core/parse/, core/rules/, core/format.wap, core/language.wap, types/, sugar/, nodes.wap, extensions/packed.wap, extensions/warm.wap |
 | types: declare, bind, type | wap-binding | core/analyze/, core/paths.wap |
 | back: emitter, runtime, native | wap-emitter | core/emit/, extensions/wasm/, extensions/c/, extensions/native/; test/wap/test_native.sh, test/wap/test_guardrails.wap, test/wap/guardrail_shapes.awk, test/wap/guardrails_allowed.txt |
