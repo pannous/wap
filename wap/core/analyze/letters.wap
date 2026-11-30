@@ -20,8 +20,8 @@ has_letters(type: Term?) as bool := is_letter(type) or type != ø and type!.hold
 # elaboration (holes.wap), bound like a letter by the calls that use the list and answered so, `xs + [1]` settles it
 # to int; filled in everywhere once the program is typed, any where nothing answered it
 UNSETTLED = "this value's type is not settled yet where a function without a written result type takes it: write its type, `xs: list<int> = []`"
-unknown_type(s: TypingState) as Term := {
-	unknown_hole = hole(s.el, UNKNOWN_MARK, DATA_TERM)
+unknown_type(s: TypingState, letter: text = UNKNOWN_MARK) as Term := {
+	unknown_hole = hole(s.el, letter, DATA_TERM)
 	s.unknowns[variable_id(unknown_hole)] = unknown_hole
 	unknown_hole
 }
@@ -45,6 +45,9 @@ settled_by(answers: list<Answer>, s: TypingState) := {
 		if unknown_hole != ø and is_unknown(filled(s.el, unknown_hole!)) { unknown_settled(unknown_hole!, answered(answer.type, answers), s) }
 	}
 }
+# what an unknown nothing answered settles to: a letter's its letter, as the call's result wrote it, never a guess; an
+# empty list's item type any
+left_answer(unknown_hole: Term, s: TypingState) as Term := { name = (unanswered(s.el, unknown_hole) ?? return ANY_TERM).name; if name == UNKNOWN_MARK then ANY_TERM else word_term(name) }
 # an unknown settled to a type, remembered for every later use; one holding function values takes a further one in
 # instead, and settles only to their signature (core/analyze/function_values.wap member_settled)
 unknown_settled(unknown_hole: Term, type: Term, s: TypingState) := {
@@ -67,7 +70,7 @@ deferred_typed(definition: Signature, types: list, letters: list<Binding>, s: Ty
 # typed for the settled types; a function's own deferred calls are typed in turn
 all_settled(s: TypingState) := {
 	while s.deferred or s.unknowns.values().any(unknown_hole => is_unknown(filled(s.el, unknown_hole))) {
-		for hole in s.unknowns.keys() { settled_by([Answer(hole, ANY_TERM)], s) }
+		for hole in s.unknowns.keys() { settled_by([Answer(hole, left_answer(s.unknowns[hole], s))], s) }
 		waiting = s.deferred
 		s.deferred = []
 		for call in waiting {
@@ -101,7 +104,7 @@ same_instance(typed: TypedFunction, key: text, types: list<Term>, s: TypingState
 settled_arguments(typed: TypedFunction, s: TypingState) as list<Term> := typed.arguments.map(type => settled_type(type, s))
 # typed code with every unknown settled, the names its calls name too
 settled_everywhere(n: Node, s: TypingState) as Node := {
-	whole = facts_settled(refitted(with_parts(n, part => settled_everywhere(part, s)), n), s)
+	whole = facts_settled(rebuilt(n, part => settled_everywhere(part, s)), s)
 	definer = fact_of(whole, DEFINED_AT) ?? return whole
 	settled = facts_settled(definer, s)
 	with_fact(whole, DEFINED_AT, s.settled_calls.get(place_key(settled)) ?? settled)
@@ -149,10 +152,11 @@ letters_bound(definition: Signature, types: list, s: TypingState, denoted: list<
 	}
 	called_as(letters, bound, s)
 }
-# each letter as its hole is answered, one answered by nothing left out, and the unknowns answered, for the call to
-# settle
+# each letter as its hole is answered, and the unknowns answered, for the call to settle; a letter no argument answers,
+# `R` of `of(a: T): quotient(T, R)`, an unknown of the call's own, which the type wanted settles (wiki/quotient.md
+# `quotient.of(a)`)
 called_as(letters: list<Binding>, bound: list<Answer>, s: TypingState) as Called := {
-	held = letters.map(letter => Binding(letter.key, levels_filled(answered(letter.type, bound), s))).filter(letter => not is_unknown(letter.type) or s.unknowns.has(variable_id(letter.type)))
+	held = letters.map(letter => Binding(letter.key, levels_filled(answered(letter.type, bound), s))).map(letter => if is_unknown(letter.type) and not s.unknowns.has(variable_id(letter.type)) then Binding(letter.key, unknown_type(s, letter.key)) else letter)
 	Called(held, bound.filter(answer => s.unknowns.has(answer.hole)).map(answer => Answer(answer.hole, answered(answer.type, bound))))
 }
 # a type with the levels found so far in it, `Sort(1)` of a `Sort(u)` whose u a call found 1
@@ -185,12 +189,15 @@ letter_holes(definition: Signature, s: TypingState) as list<Binding> := {
 	holes: list<Binding> = []
 	# a record's parameters are its case's letters, `a` of `enum And(a: Prop, b: Prop)` too
 	named = if definition.record == ø then [] else record_letters(record_declared(definition.record!)).map(letter => text(letter))
+	for each in found_letters(definition) { holes += [Binding(type_text(each.word), hole(s.el, type_text(each.word), each.domain))] }
 	for letter in named + definition.parameters.flat_map(type => letters_in(type)) { if type_keyed(letter, holes) == ø { holes += [Binding(letter, hole(s.el, letter, DATA_TERM))] } }
 	s.letter_holes[definition.key] = holes
 	holes
 }
 # a definition's parameter types with its letters as their holes, as a call binds them
 parameters_holed(definition: Signature, s: TypingState) as list<Term?> := definition.parameters.map(type => substituted(type, letter_holes(definition, s)))
+# the letters a case of a family finds (inductives.wap found_written)
+found_letters(definition: Signature) as list<LetterFound> := if definition.member != ø then case_letters(definition.member!, record_letter_terms(definition.record!)) else []
 letters_in(type: Term?) as list<text> := if is_letter(type) then [type_text(type)] else (type_parts(type) ?? []).flat_map(part => letters_in(part))
 # whether a type holds the hole of a call's letter, not an unknown item type
 has_letter_holes(type: Term?, s: TypingState) as bool := is_unknown(type) and not s.unknowns.has(variable_id(type!)) or (type_parts(type) ?? []).any(part => has_letter_holes(part, s))
@@ -207,7 +214,7 @@ unified(wanted: Term, given: Term?, bound: list<Answer>, s: TypingState) as list
 	wanted_function = function_parts(wanted)
 	if wanted_function != ø and function_value_parts(given) != ø { return function_value_bound(wanted_function, given, bound, s) }
 	# a value binds as the type it reads as, a range's `T` of a list<T> an int
-	read = read_type(given, wanted, s.records)
+	read = read_type(given, wanted, s)
 	if read != ø and type_parts(read) != ø and type_parts(wanted) != ø { return unified(wanted, read, bound, s) }
 	# two universes are one where their levels are, `Sort(u)` given a `Sort(1)` finds u
 	wanted_level = universe_level(wanted)
@@ -229,14 +236,14 @@ bound_as(letter: Term, type: Term, bound: list<Answer>, s: TypingState) as list<
 	held = answer_of(hole, bound)
 	if held == ø { return if type == letter then bound else if holds_type(answered(type, bound), letter) then itself_bound(letter, bound, s) else bound + [Answer(hole, type)] }
 	# a letter bound to any, or to number, takes each value that boxes into it: a map as a map<text, any>'s value
-	if held == type or conversion(type, held, s) == Conversion.Read or boxed_fit(type, held) { return bound }
+	if held == type or conversion(type, held, s) == Conversion.Read or boxed_fit(type, held, s.reads) { return bound }
 	if has_unknowns(held) or has_unknowns(type) { return unified(held, type, bound, s) }
 	# a letter bound to a function type takes a function value of that type: `xs.add(a => f(a))`
 	if function_parts(held) != ø and function_value_parts(type) != ø { return unified(held, type, bound, s) }
 	# bound to a type and to one it reads as, boxes into or is as it is, the letter is that one: `same(["/"], paths)` of
 	# chars and texts, `m["a"] = 7` of a map<any, any>, `check(v: T, e: T)` of a list<bool or char> and a list<bool or
 	# text>
-	if boxed_fit(held, type) or conversion(held, type, s) in [Conversion.Same, Conversion.Read] { return bound.filter(answer => answer.hole != hole) + [Answer(hole, type)] }
+	if boxed_fit(held, type, s.reads) or conversion(held, type, s) in [Conversion.Same, Conversion.Read] { return bound.filter(answer => answer.hole != hole) + [Answer(hole, type)] }
 	# bound to a shape and to the type it narrows, the letter is that type: `[Call(…)] + inner` of a list<Node> adds
 	# two list<Node>s
 	if conversion(type, held, s) == Conversion.Same { return bound }
@@ -249,14 +256,14 @@ itself_bound(letter: Term, bound: list<Answer>, s: TypingState) as list<Answer>?
 # the type a value of the given type reads as where the wanted one is, by that type's word (calls.wap as_read): an
 # atom as its case where a Node is (nodes.wap Node(…)), an enum's case as the Symbol of its text, a char as its text, a range as its list of ints
 # (wiki/conversion.md "a range is a list of its numbers"); ø for others
-read_type(given: Term?, wanted: Term?, records: Records) as Term? := {
-	if wanted == NODE_TERM and given != ø and (type_text(given) in ATOM_TYPES or given != NODE_TERM and bare_fit(given, ENUM_TERM, records)) { return wanted }
-	read_of(given)
+read_type(given: Term?, wanted: Term?, s: TypingState) as Term? := {
+	if wanted == NODE_TERM and given != ø and given != NODE_TERM and bare_fit(given, ENUM_TERM, s.records) { return wanted }
+	read_of(given, wanted, s.reads)
 }
 # whether a value of the given type is read as one of the held type: an atom as a Node, a char as its text, a range as
 # a list
-reads_as(held: Term, given: Term, records: Records) as bool := {
-	read = read_type(given, held, records) ?? return no
+reads_as(held: Term, given: Term, s: TypingState) as bool := {
+	read = read_type(given, held, s) ?? return no
 	held == read or held == (word_term(type_word(read)))
 }
 # the letters bound with those a function value binds against a function type, [parameter types, result type]: its

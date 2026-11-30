@@ -26,10 +26,12 @@ case_typed(n: Node, subject: Node, arms: list, s: TypingState, f: TypeFrame, exp
 	# at run time (wiki/pattern-matching.md "Every case")
 	if witness != ø and expected == EMPTY_TERM { return refitted(Case(subject, typed), n) }
 	if witness != ø { typed += [raising_arm("no case for ${pattern_text(witness#1)}", n, subject, type, s, f, expected)] }
-	# GUESS: arms each expected their own type (arm_expected) are checked there and not joined; the Case has the type expected
-	own = arms.any(arm => arm_expected(pattern_of(arm), subject, f, expected, s) != expected)
-	joined = if own then expected else parts_type(typed, s, expected)
-	fitted = if own then typed else typed.map(arm => arm_as(arm, joined, s))
+	# each arm given as the type it is expected to give (a family result's arm its own instance, terms.wap arm_expected,
+	# an arm added here the Case's), joined only where all expect one
+	wanted = (1 to #typed).list().map(at => if at > #arms then expected else arm_expected(pattern_of(arms#at), subject, f, expected, s))
+	shared = wanted.all(type => type == expected)
+	joined = if shared then parts_type(typed, s, expected) else expected
+	fitted = (1 to #typed).list().map(at => arm_as(typed#at, if shared then joined else wanted#at, s))
 	joined_of(refitted(Case(subject, fitted), n), fitted, s, expected)
 }
 # the last arm, `_`, raising this message where no arm before it fits
@@ -56,7 +58,7 @@ arm_as(arm: Arm, type: Term?, s: TypingState) as Node := match arm { Arm(pattern
 	typed_like(refitted(Arm(pattern, given), arm), given)
 } }
 # A pattern of a value of this type: a name holding the value, `_`, a case, `Dot`, a case with the patterns of its
-# fields, `Circle(r)`, `Two(Dot, 3)`, or a value it equals
+# fields, `Circle(r)`, `Two(Dot, 3)`, or a value it equals, as the type has it: `":"`, a char, read as its text
 pattern_typed(pattern: Node, type: Term, s: TypingState, f: TypeFrame) as Node := {
 	if fits_any(pattern) and not names_subject_case(pattern, type, s) {
 		if pattern != symbol(WILDCARD) { remembered(pattern, type, s, f) }
@@ -73,7 +75,7 @@ pattern_typed(pattern: Node, type: Term, s: TypingState, f: TypeFrame) as Node :
 	# a case of an optional's value: `Text(name)` fits a Node? holding a text node, never ø
 	base = base_of_optional(type)
 	if base != ø and (pattern is Call or is_case_name(pattern)) { return pattern_typed(pattern, base, s, f) }
-	tested = if pattern is Call then case_pattern_typed(pattern, type, s, f) else if is_case_name(pattern) or names_subject_case(pattern, type, s) then case_in_enum_typed(case_bound(pattern, type, s), s, type) else typed_form(pattern, s, f, type)
+	tested = if pattern is Call then case_pattern_typed(pattern, type, s, f) else if is_case_name(pattern) or names_subject_case(pattern, type, s) then case_in_enum_typed(case_bound(pattern, type, s), s, type) else as_wanted(typed_form(pattern, s, f, type), type, s)
 	if (value_type(tested) ?? type) != type { refused(pattern, if fact_of(pattern, VALUED) == ø then "this pattern can never fit a value of type ${type_text(type)}" else "${pattern} reads two ways: the value ${pattern}, a ${type_text(value_type(tested)!)}, which no ${type_text(type)} equals, or a new name for the ${type_text(type)}; write another name for the new one") }
 	# a constant's value, typed as its call, stays a value pattern
 	if fact_of(pattern, VALUED) == ø then tested else with_fact(tested, VALUED, True)

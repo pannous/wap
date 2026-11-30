@@ -67,15 +67,31 @@ RESULT_WORD = "as"
 # result, its module's file, and whether typing has shaped its types. It holds no body: a stage finds the definition as
 # it is now by the key (core/analyze/types.wap define_of). record: a record's own Record node, held only because its
 # readers take its fields and cases from it today, never a second copy of its code
-class Signature { name: text; key: text; kind: DefinitionKind; definer: Node; parameters: list<Term?> = []; result: Term? = ø; module: text = ""; record: Node? = ø; shaped: bool = no }
+class Signature { name: text; key: text; kind: DefinitionKind; definer: Node; parameters: list<Term?> = []; result: Term? = ø; module: text = ""; record: Node? = ø; shaped: bool = no; member: Node? = ø }
 # the record of a function named, with its parameters' types and its written result
-signature_from(name: Node, parameters: list<Node>, result: Node?) as Signature := Signature(text(name), place_key(name), DefinitionKind.Function, name, parameters.map(type_given), written_type(result), file_of(name) ?? "")
+signature_from(name: Node, parameters: list<Node>, result: Node?) as Signature := Signature(text(name), place_key(name), DefinitionKind.Function, name, (1 to #parameters).map(at => type_given(depending(parameters#at, parameters.take(at - 1)))), written_type(result), file_of(name) ?? "")
+# a parameter whose subtype's condition names earlier parameters carries them on the condition, to be bound as the
+# condition's own first parameters where it is read (core/rules/typed.wap written_bound)
+depending(parameter: Node, earlier: list<Node>) as Node := match parameter {
+	Key(name, Op.Colon, type) => {
+		subset = subset_written(type) ?? return parameter
+		used = earlier.filter(each => nodes_in(subset#2).any(n => n is symbol and text(n) == text(declared_name(each))))
+		if used is empty { return parameter }
+		places = used.map(each => Number(earlier.index_of(each)))
+		condition = with_fact(with_fact(subset#2, DEPENDS, data_list(used)), DEPENDS_AT, data_list(places))
+		refitted(Key(name, Op.Colon, refitted(Call(call_written(type)!#1, [subset#1, condition]), type)), parameter)
+	}
+	_ => parameter
+}
 # the name a definition declares, `f` of `f(x) := …`
 defined_name(form: Define) as Node := match form { Define(name, parameters, body) => declared_name(name) }
+# whether a definition names a value, `zero: nat := 0`, written without parentheses: a program's own one shadows it, a
+# module exports it by its value's header line
+is_value_defined(definition: Node) as bool := match definition { Define(name, List(items, Bracket.Round, separator), body) => no; Define(name, parameters, body) => yes; _ => no }
 # whether a definition is an axiom, `@axiom f: A := …` (sugar/definitions.wap): taken as given, its body never read
-is_axiom(form: Define) as bool := annotation(form, AXIOM_ANNOTATION) != ø
+is_axiom(form: Node) as bool := annotation(form, AXIOM_ANNOTATION) != ø
 function_key(form: Define) as text := place_key(defined_name(form))
-statements_in(block: Block) as list := match block { Block(statements) => statements }
+statements_in(block: Block) as list<Node> := match block { Block(statements) => statements }
 # a list pattern's items but its rest
 fixed_items(items: list) as list := items.filter(item => rest_named(item) == ø)
 # A function's header line as its export is named (wiki/wasm-representation.md "Export names"):

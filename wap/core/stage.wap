@@ -15,7 +15,9 @@
 
 use "errors.wap"
 use "../kernel/forms.wap"
+use "../kernel/terms.wap"
 use "type_notation.wap"
+use "../types/questions.wap"
 
 # n replaced by what a stage built from it, every node built placed where n was written; the
 # result stands for n, so it also takes the facts earlier stages learned about n (a definition's declaration survives
@@ -45,6 +47,11 @@ placed_like(built: Node, origin: Node) as Node := {
 	file = file_of(origin) ?? return placed
 	with_fact(placed, SOURCE_FILE, Text(file))
 }
+# a node another file wrote, standing where origin is written: origin's line, column and file, so a refusal points there
+moved_to(n: Node, origin: Node) as Node := {
+	at = positioned_like(without_attribute(n, SOURCE_FILE), origin)
+	with_fact(at, SOURCE_FILE, Text(file_of(origin) ?? return at))
+}
 
 # The same node rebuilt, its parts replaced, as a stage that only learns facts rebuilds it (binding, typing): it keeps
 # its own position and the facts earlier stages learned. A new node a rewrite built takes only the position of the
@@ -61,6 +68,8 @@ with_facts_of(n: Node, original: Node) as Node := {
 	n
 }
 
+# n with each of its direct parts changed by f, keeping its position and facts (refitted)
+rebuilt(n: Node, f: (Node) -> Node) as Node := if direct_parts(n) is empty then n else refitted(with_parts(n, f), n)
 # a node with each of its direct parts changed by f
 with_parts(n: Node, f: (Node) -> Node) as Node := match n {
 	Key(left, op, right) => Key(f(left), op, f(right))
@@ -68,7 +77,13 @@ with_parts(n: Node, f: (Node) -> Node) as Node := match n {
 	_ => n
 }
 # code with each `name` in it read as another
-substituted(n: Node, name: text, value: Node) as Node := if n is symbol and text(n) == name then value else with_parts(n, part => substituted(part, name, value))
+substituted(n: Node, name: text, value: Node) as Node := {
+	values: map<text, Node> = {}
+	values[name] = value
+	substituted(n, values)
+}
+# code with each of these names read as its value at once, so a value holding another name is not read again
+substituted(n: Node, values: map<text, Node>) as Node := if n is symbol and values.has(text(n)) then values[text(n)] else with_parts(n, part => substituted(part, values))
 # a node's direct parts: a key's two sides, a list's items; none of an atom
 direct_parts(n: Node) as list<Node> := match n {
 	Key(left, op, right) => [left, right]
@@ -77,6 +92,8 @@ direct_parts(n: Node) as list<Node> := match n {
 }
 # a node and every node within it
 nodes_in(n: Node) as list<Node> := [n] + direct_parts(n).flat_map(nodes_in)
+# the names a node uses, a field's name after a dot apart: `it < limits.small` uses it and limits
+names_used(n: Node) as list<text> := match n { Get(subject, key) => names_used(subject); Symbol(name) => [name]; _ => direct_parts(n).flat_map(names_used) }
 
 # the fact of the `@annotations` written before a node, `@protocol Record(…)`: their phrase
 ANNOTATIONS = "meta"
@@ -90,6 +107,8 @@ AXIOM_ANNOTATION = "axiom"
 PARAMETERS_ANNOTATION = "parameters"
 # the mark of a law's or a theorem's proof (sugar/laws.wap)
 PROOF_ANNOTATION = "proof"
+# the annotation of a word that is the implicit conversion of its parameter's type to its result's, `@read text(c: codepoint): text`
+READ_ANNOTATION = "read"
 # the annotations written before a node, each one: `@final @protocol` two
 annotations_of(n: Node) as list<Node> := match fact_of(n, ANNOTATIONS) ?? Empty { Empty => []; List(items, Bracket.None, Separator.Space) => items; said => [said] }
 # the annotation of one word written before a node, `@protocol` or `@extends(A)`, ø without it
@@ -132,6 +151,13 @@ SOURCE_FILE = "file"
 # the spelling a program wrote for code the reader gave another shape, which `wap format` prints back: the text
 # `"a ${x} b"` read as ("a " + text(x) + " b")
 WRITTEN = "written"
+# the decimal digits of a whole literal past the largest int, which no i64 holds: it is an int (core/analyze/types.wap)
+# the kernel reads exactly (core/analyze/terms.wap) and a build refuses (core/emit/values.wap)
+WHOLE_DIGITS = "whole digits"
+# the words of the universes: Prop is Sort(0), Type is Sort(1), Type(n) is Sort(n + 1) (wiki/universe.md "Levels")
+PROP_WORD = "Prop"
+TYPE_UNIVERSE_WORD = "Type"
+SORT_WORD = "Sort"
 # a compound assignment's written spelling, `+=`, on the assignment and its operator's call (core/parse/keys.wap)
 COMPOUND = "compound"
 # a `{…}` the reader built from a block indented below its line, not one written there: `if c⏎\tbody`, not `Point{x: 1}`
@@ -145,6 +171,10 @@ SHAPE_OF = "shape_of"
 # `it`, the parameter code names without declaring it (core/rules/lowering.wap names_it): never a variable the program
 # assigns, which would make the code around it a block (wiki/Footguns.md)
 IT_WORD = "it"
+# a parameter's subtype condition that reads earlier parameters (wiki/subtype.md `below(n: int, m: int where it < n)`)
+# carries those parameters as written, and their places among the function's parameters: its function takes them first
+DEPENDS = "depends"
+DEPENDS_AT = "depends_at"
 # a function's inverse is the function of its name and INVERSE_MARK, `successor⁻¹`; a pattern naming a function with an
 # inverse carries INVERSE: binding, the inverse's name, typing, its call unwrapped (wiki/enum.md "Patterns by inverse")
 INVERSE_MARK = "⁻¹"
@@ -222,6 +252,8 @@ identified(definer: Node, ids: Definers) as Node := {
 # A definition's key: its definer's id (the same in each typed version), the name, and the signature of a typed
 # function, which tells its typed versions apart
 place_key(definer: Node) as text := "${definer_id(definer)} ${text(definer)}${signature_key(definer)}"
+# the name a place key was made of, the word after its definer's id; a name that is no key is itself
+key_word(key: text) as text := if #key.split(" ") > 1 then key.split(" ")#2 else key
 # a declaration's place in the source, one however often its module is read and identified; its key where it has none
 declaration_place(n: Node) as text := {
 	at = position_of(n) ?? return place_key(n)
@@ -233,6 +265,8 @@ signature_key(definer: Node) as text := if fact_of(definer, SIGNATURE) == ø the
 # DEFINED_AT on a bound name: the name that defined it, positioned (core/analyze/scope.wap learns it; its other
 # facts are in core/bindings.wap)
 DEFINED_AT = "defined_at"
+# FOUND_LETTER on the definer of a letter a case finds, `n` of `step(e: Even(n)): Even(n + 2)`
+FOUND_LETTER = "found_letter"
 # BINDING on a bound name: what it refers to, the word of its DefinitionKind as a Symbol
 BINDING = "binding"
 # REBOUND on a name read or set: the definer of the binding it holds there where an assignment of another type made
@@ -254,26 +288,16 @@ DEFAULT = "default"
 # on a written type shaped as a call, `a + 0 == a`, `P(f)`, its reading as code, lowered: what scope binds where its
 # head makes no type, a statement (scope.wap type_bound)
 AS_CODE = "as_code"
-# the words of a type test, `s is Circle`, where nothing else defines it, and of the equality `3 is 3` asks (scope.wap)
-TYPE_TEST_WORD = "is"
-# the word a value's static type is asked by, `type of x` (sugar/types.wap)
-TYPE_OF_WORD = "type_of"
-# the words of a proof (wiki/proof.md): `by` the laws it follows from, `refl` an equation's sides the same, `assume` a
-# statement taken as true
-BY_WORD = "by"
-REFL_WORD = "refl"
-ASSUME_WORD = "assume"
-PROOF_WORDS = [REFL_WORD, ASSUME_WORD]
-# a word the language reads itself where no program defines it: `is`, `type_of`, `by`, `refl`
+# a chain of equal steps, each by its laws (sugar/definitions.wap writes `chain` as it)
+# TODO (card seed-refresh) into types/questions.wap beside BY_WORD, after the seed refresh that carries it
+EQUAL_CHAIN_WORD = "equal_chain"
+# every proof word, which scope lets through: the proofs written as one word (types/questions.wap), `by` and a chain
+PROOF_SPELLINGS = PROOF_WORDS + [BY_WORD, EQUAL_CHAIN_WORD]
+# a word the language reads itself where no program defines it (types/questions.wap): `is`, `type_of`, `by`, `refl`
 question_word(n: Node, word: text) as bool := n is symbol and text(n) == word and fact_of(n, BINDING) == ø
 EQUALITY_WORD = "=="
-# the word a function's effects are asked by, `effects of f` (sugar/types.wap)
-EFFECTS_OF_WORD = "effects_of"
-# the compiler's questions, each answered by the compiler itself where no definition takes its word, its argument left
-# as written but for a value it names (core/analyze/scope.wap, calls.wap answered)
-QUESTION_WORDS = [TYPE_OF_WORD, EFFECTS_OF_WORD]
-# the words whose arguments scope binds only where they name values: the questions, and `by`, whose arguments name laws
-NAMING_WORDS = QUESTION_WORDS + [BY_WORD]
+# on the compiler's answer to a question, the thing asked of: a door prints each one it meets at the program's top
+ANSWERED = "answered"
 # on a body, the effects its function claims after it, `! IO` (core/analyze/effects.wap)
 CLAIMED = "claimed"
 # on a typed function's Define, the effects it has, each a word (core/analyze/effects.wap)
@@ -344,10 +368,28 @@ items_named(index: NameIndex, items: list<T>, name: text, name_of: (T) -> text) 
 # The Records a program declares, in the order written, found by name through their index; added_records is their
 # only writer, so the index keeps up with the list; extending, the names of those that extend another, so a type
 # extending none is never looked for
-class Records { items: list<Node> = [], names: NameIndex = NameIndex(), extending: list<text> = [] }
+class Records { items: list<Node> = [], names: NameIndex = NameIndex(), extending: list<text> = [], reads: list<Read> = [] }
 added_records(records: Records, added: list<Node>) as Records := {
 	kept = added.filter(statement => statement is Record)
-	Records(records.items + kept, records.names, records.extending + kept.filter(record => class_extended(record) != ø).map(record_name))
+	grown = Records(records.items + kept, records.names, records.extending + kept.filter(record => class_extended(record) != ø).map(record_name), records.reads + added.filter(statement => annotation(statement, READ_ANNOTATION) != ø).map(read_declared))
+	# each read marked again, as a record it reads from may come after it
+	for read in grown.reads { read.passes = declared_below(read, grown) }
+	grown
+}
+# A type's values read as another's, `@read text(c: codepoint): text` a code point as a text: the type given, the type read, and
+# the word declared @read that reads it, by its name and key, so the read calls that word and no other of its name;
+# whether an any's test for the type read passes the given one (declared_below); the file declaring it
+class Read { given: Term; read: Term; word: text; key: text; passes: bool = no; module: text = "" }
+# a word declared @read, its types as its signature writes them (bindings.wap signature_from)
+read_declared(statement: Node) as Read := match statement {
+	Define(name, parameters, body) => {
+		taken = items_of(parameters)
+		if #taken != 1 { refused(statement, "a word declared @read takes one value, the one it reads") }
+		given = written_type(declared_type(taken#1)) ?? refused(taken#1, "a word declared @read writes the type it reads")
+		read = written_type(declared_type(name)) ?? refused(name, "a word declared @read writes the type it reads as")
+		Read(given, read, text(declared_name(name)), place_key(declared_name(name)), no, file_of(statement) ?? "")
+	}
+	_ => refused(statement, "@read declares a word")
 }
 # A record's TYPE is its name, `Point`; these find a record among the Records a program declares, and its fields,
 # each a typed name `x: int` (declared_name, declared_type)
@@ -374,13 +416,20 @@ record_letters(name: Node) as list<Node> := record_parameters(name).map(paramete
 # what an annotation of one word says, `A` of `@extends(A)`; ø without it
 annotated(n: Node, word: text) as Node? := { said = annotated_all(n, word); if said is empty then ø else said#1 }
 annotated_all(n: Node, word: text) as list<Node> := match annotation(n, word) { Key(name, op, List(items, bracket, separator)) => items; _ => [] }
-# the type a subtype is (wiki/alias.md), `int` of `type Color < int` (core/rules/stages.wap): the type its record
-# extends, which is no record; ø for any other type
-subtype_base(type: Term, records: Records) as Term? := {
+# the type a record is declared below where that type is no record: `int` of `type Color < int`, `list<int>` of
+# `class Range < list<int>`; ø for any other type
+declared_base(type: Term, records: Records) as Term? := {
 	if not records.extending.contains(word_of(type) ?? return ø) { return ø }
 	base = type_term(class_extended(record_named(records, type) ?? return ø) ?? return ø)
 	if record_named(records, base) == ø then base else ø
 }
+# the type a subtype is (wiki/alias.md), `int` of `type Color < int` (core/rules/stages.wap): a record of no fields
+# below a type of no record, whose values are the base's; a class of fields below one, `class Range < list<int>`, keeps
+# its own struct and is seen as its base through its read (declared_below)
+subtype_base(type: Term, records: Records) as Term? := if fields_of(record_named(records, type) ?? return ø) is empty then declared_base(type, records) else ø
+# whether a read passes an any's test for the type it reads as: its given type is declared below it,
+# `Range < list<int>`; a read of no such declaration, `float(n: int)`, converts where it is written and is no test's
+declared_below(read: Read, records: Records) as bool := same(declared_base(read.given, records) ?? return no, read.read)
 # a record as a type, its name bound to it, so it means this record wherever another of its name is declared too
 record_type(record: Record) as Node := {
 	word = with_fact(symbol(record_name(record)), DECLARED_BY, record_declared(record))
@@ -396,9 +445,8 @@ cases_of(record: Record) as list<Node> := match record { Record(name, fields, va
 # colon beside its shape; case_result is that type's code, ø for a case giving its enum itself
 case_shape(case: Node) as Node := match case { Key(shape, Op.Colon, result) => shape; _ => case }
 case_result(case: Node) as Node? := match case { Key(shape, Op.Colon, result) => if is_spelling(result) then ø else result; _ => ø }
-# whether a case's part after its colon is its spelling, a written text or character (`fail = "✗"` reads as a Char),
-# not the type it gives
-is_spelling(part: Node) as bool := match part { Text(value) => yes; Char(value) => yes; _ => no }
+# whether a case's part after its colon is its spelling, a written text (`fail = "✗"`), not the type it gives
+is_spelling(part: Node) as bool := part is Text
 case_name(case: Node) as Node := match case_shape(case) { Call(called, fields) => called; shape => shape }
 # a declared case's text, its spelling or else its name: `empty = "ø"` is "ø" (core/analyze/declarations.wap case_lowered)
 SPELLING = "spelling"

@@ -13,6 +13,13 @@ cut and what is open.
   *elaborator*, which turns everything a program writes into complete terms, and builds them only through a small
   *kernel*, the only maker of checked facts. Only the kernel is trusted. The types module holds the vocabulary
   (`nat`, `list`, `Equal`) in plain wap; the provers are an extension that only `wap check` and proofs load.
+- **The theory covers what a proof can talk about** (user 2026-11-30): wap/kernel and the vocabulary proofs mention
+  (`nat`, `list`, `Equal`, int's laws and the like in wap/types) are typed as kernel terms and their laws proven.
+  wap/core (reader, rules, analyze, emit) stays plainly typed, no `any` and self-build green, but is not elaborated into
+  kernel terms: one typer, not required to make kernel terms of every compiler function. T is finished when (1) the
+  kernel and that vocabulary are typed and their laws proven, (2) `wap check` judges a program's laws through the
+  kernel, (3) the kernel's environment exported to Lean is accepted (notes/theory.md), (4) self-build from the seed is
+  green. A step that serves only the compiler's own source passing the theory is parked.
 - A script stays a script. Precision is added a step at a time and never forced: plain types, subtypes by condition
   (`type char = text where #it == 1`), types that depend on values, laws, proofs. What the compiler cannot prove it
   checks when the program runs.
@@ -40,7 +47,8 @@ A version of the Calculus of Constructions with
 Four conditions frame the plan:
 - The theory is wap's own type system, not a second language beside it. The measure is the user's example: a
   character is a text of length 1, so `char` is a subtype of `text`, by a general rule.
-- Lean's practices are adopted, Lean is not: no Lean install, no proof found by Lean, no library taken from it.
+- Lean's practices are adopted, Lean is not: wap builds and runs with no Lean install, no proof found by Lean, no library
+  taken from it; Lean's kernel checks the exported environment only in a test, the second opinion.
 - Architecture and syntax may be overhauled; anything wap does today may be given up where the theory needs it.
 - Everything needed can be built. The plan describes the target and names the parts workers can start now.
 
@@ -984,7 +992,10 @@ step, measured against the step before; more goes to the user.
 | T7 the theory extension retires | what is left of wap/extensions/theory goes: its run door and its prelude, whose words now live once in wap/types; the provers (P3, P4), the second opinion (K7), the export, the arithmetic proofs and the door `wap check` live in wap/extensions/proof, which only `wap check` and proofs load | every test as before; `wap check` and the second opinion from wap/extensions/proof; the trust base listed by a command |
 | T8 exact int (steps T8a to T8c: "T8" below) | a whole literal past i64 reads as an int; i64 and i32 are wrapping refinements of int; an `int` is stored as i32 or i64 where computing or a fact in scope shows it fits, else as a big number from a library only the programs that need it load | `2 ^ 62 * 4` prints 18446744073709551616; a loop counter stays an i64 and the benchmarks keep their guardrails |
 
-Order: what each open step waits on is on the board (below "Where each step stands"); each step's plan file has its own order.
+Order: the steps toward T's four ends ("In short") first: the kernel and the vocabulary typed and their laws proven,
+`wap check` judging laws through the kernel, the Lean export accepted, self-build from the seed; a step that only
+turns the compiler's own functions into kernel terms is parked. What each open step waits on is on the board (below
+"Where each step stands"); each step's plan file has its own order.
 Each of T3 to T6 deletes the files of wap/extensions/theory/elaborate whose job analyze took over, so the two typers
 never both do one job.
 
@@ -1121,7 +1132,7 @@ statement at the call's arguments):
 
 wiki/type.md "Proved or checked" puts proving (3) before the run check (4). V3 builds the check at typing
 (dispatch.wap narrowed_call, the narrowing word wrapped around the argument) and proves only in the check door
-(extensions/verify/check.wap), which emits nothing. So a module keeps the check of an obligation the door proved.
+(extensions/proof/verify/check.wap), which emits nothing. So a module keeps the check of an obligation the door proved.
 
 The change, in one compile:
 1. **check.wap runs between typing and emission.** The door already runs the compile's front (program_typed), then the
@@ -1158,7 +1169,7 @@ cases. The branch merges onto main with no conflict.
   successor of negative's. MINUS and DIFFERENCE go by from_zero. int_bridge_declared's two-case split (:243-262).
 - kernel/numbers.wap:44 int_numeral: `natural(numeral(v))`, or `negative(numeral(-1 - v))` below zero.
 - kernel/show.wap:48-58: an int's case shown as its whole number.
-- kernel/integer_laws.wap zero_of; extensions/prove/linear.wap's int value read (:319) and zero_of.
+- kernel/integer_laws.wap zero_of; extensions/proof/prove/linear.wap's int value read (:319) and zero_of.
 - Every int_split caller is generic over the arms (counting.wap :160-164, :258, :262; integer_laws.wap :221), so no
   other line changes.
 
@@ -1248,7 +1259,7 @@ Steps 2-3 need nothing. Step 4 is normal path. Step 5 is careful. Totals: kernel
   kernel proves. core +1 (row_term).
 - The wrapping meanings and the division identity need the kernel's numbers past LARGEST and an int ÷ and %: they are
   T8b-k, below. What they are:
-  - Int's division identity, `a == (a ÷ m) * m + a % m`, a law of the provers' (extensions/prove), with Q1's
+  - Int's division identity, `a == (a ÷ m) * m + a % m`, a law of the provers' (extensions/proof/prove), with Q1's
     distribute and times_negated.
   - The wrapping meanings: WRAPPED_SUM(a, b) := word.wrapped(SUM(a, b)), the wrap floored at the count (T8b-k step
     4), the same for subtract and multiply; ==, <, <= keep int's; ÷ and % keep int's, and i64's divisor excludes
@@ -1264,10 +1275,10 @@ Steps 2-3 need nothing. Step 4 is normal path. Step 5 is careful. Totals: kernel
 Read on int's two cases, `natural(n) | negative(n)` over the count, with negative(n) being -(n + 1), as Lean's Int
 is. origin/t8b-kernel 8dd2847b holds the code of all five steps, unbuilt, on that shape. It adds about kernel +147
 code lines, and the kernel's part below brings that to about +18. One builder, careful path, after int-takes and
-kernel-length (which moves integer_laws.wap to extensions/prove).
+kernel-length (which moves integer_laws.wap to extensions/proof/prove).
 
 The rule for the split: the kernel holds definitions and the statements a shortcut is fixed by. Every theorem about
-them is a law in extensions/prove/integer_laws.wap, declared when a prover loads.
+them is a law in extensions/proof/prove/integer_laws.wap, declared when a prover loads.
 
 1. **The count's divide and remainder, fixed by their recursion equations.**
    - `·remainder(m, k)` goes by the count's recursor on m: zero at zero, and at m's successor zero where the
@@ -1346,9 +1357,9 @@ the same word).
 What the batch (typed-by-result bf172282) already holds:
 - core enters a statement-typed parameter as its truth under the parameters before it (calls.wap statement_held,
   terms.wap parameters_entered), so a law's own function type is already `Π a, Π b, Π h: (a <= b) == yes, …`;
-- law_statement puts each subtype binder's condition as a premise (`n_holds`, verify/laws.wap condition_held);
+- law_statement puts each subtype binder's condition as a premise (`n_holds`, proof/verify/laws.wap condition_held);
 - the run skips a trial where a hypothesis is no (law_runs.wap, test_law_runs:34, :36 green);
-- proved and assumed laws are the provers' facts (prove/goals.wap laws_of, proved_laws);
+- proved and assumed laws are the provers' facts (proof/prove/goals.wap laws_of, proved_laws);
 - green: test_theory_verify:47 (an int hypothesis), :61 kept_bound (a nat hypothesis is its own proof).
 
 The plan, one mechanism twice: a hypothesis is a parameter of statement type, and nothing else is.
@@ -1422,7 +1433,7 @@ Estimates: core about +70 (the index sort +18, case results and found letters +3
 conversion check +20, Equal's binding +4), kernel 0, sugar 0, types 0 until the seed refresh.
 
 Tests that pin it, all red now: test_proposition_wanted "an enum of proofs proves its cases" and four_is_even;
-wap/test_proposition_wanted "Even(3) has no proof" and "two propositions defined together"; wap/test_theory "enums
+wap/test_proposition_refusals_wanted "Even(3) has no proof" and "two propositions defined together"; wap/test_theory "enums
 that name each other are one block" (proposition.md's Even and Odd). No gap: enum.md:95 shows Equal's declaration
 only, which every `refl` line already exercises once the types module states it.
 
@@ -1436,26 +1447,26 @@ page's own test file (test/test_<page>_wanted.wap, or test/wap/test_<page>_wante
 
 - **T6a3 indexed families.** proposition.md:74-80 (`Even`, `Even(4)` proved, `Even(3)` has no proof), :82-86 (Even
   with Odd), enum.md:94-95. Pinned: test_proposition_wanted "an enum of proofs proves its cases", `four_is_even`;
-  wap/test_proposition_wanted "Even(3) has no proof", "two propositions defined together" (all red). No gap.
+  wap/test_proposition_refusals_wanted "Even(3) has no proof", "two propositions defined together" (all red). No gap.
 - **T6a4 cases and induction.** proof.md:17-18, :42-45 (`double_even`, the theorem's own call), enum.md:100-114 (the
   recursor). Pinned: test_proof_wanted "a law's proof is a function giving a proof for each value", "a recursor
-  computes like the match it makes", "a function by its recursor"; wap/test_proof_wanted "a match that misses a case
+  computes like the match it makes", "a function by its recursor"; wap/test_proof_refusals_wanted "a match that misses a case
   proves nothing", "wap verify: a law with its proof is Proved" (all red). No gap.
 - **T6a5 False, Exists, effects.** proof.md:111-117 (a loop or a raise is no proof), proposition.md:24-28 (`False`,
   `exists`), :66 (an undecidable `if`), effects.md:81 (a proof refuses an impure function, naming the chain).
-  Pinned: wap/test_proof_wanted "a loop is no proof", "a raise is no proof"; wap/test_proposition_wanted "an if on a
+  Pinned: wap/test_proof_refusals_wanted "a loop is no proof", "a raise is no proof"; wap/test_proposition_refusals_wanted "an if on a
   proposition nobody can decide is refused" (red). The chain a refusal names is V2's line. No gap.
 - **T6a6 propositions as values, the logic in wap/types.** proposition.md:6-7, :16-24 (the table), :99-105 (`use
   classical`). Pinned: test_proposition_wanted "an equation is a proposition", "a false equation is a proposition
-  too", "True has its proof"; wap/test_proposition_wanted "a proof decides no data", "excluded middle comes with use
+  too", "True has its proof"; wap/test_proposition_refusals_wanted "a proof decides no data", "excluded middle comes with use
   classical" (red), its verdict in proof.md:77's words, `rests on`.
-- **T6a7 universes.** universe.md, all of it. Pinned: test_universe_wanted, 16 lines (red); wap/test_universe_wanted
+- **T6a7 universes.** universe.md, all of it. Pinned: test_universe_wanted, 16 lines (red); wap/test_universe_refusals_wanted
   "levels do not include each other", "a universe never holds itself" (red); test_universe_page "one definition
   serves a value" (green). Gap: universe.md:20-21 → `[Type(1), Type(2)] == [Sort(2), Sort(3)]` is yes.
 - **V1 one verdict per law.** proof.md:74-84 (the six verdicts, :84 the exit status), law.md:6-7 (a law never stops the
   program), law.md "Checking a law". Pinned: wap/test_law_runs, 5 lines (green: closed laws Proved or FAILED, Tested,
   the counterexample); test_theory_verify "a proof that uses an axiom is Proved and names what it rests on", with
-  `Axiom` (green); wap/test_proof_wanted "a law nobody proved is Tested", "a broken law shows its counterexample", "an
+  `Axiom` (green); wap/test_proof_refusals_wanted "a law nobody proved is Tested", "a broken law shows its counterexample", "an
   assume shows as Assumed", "an axiom is reported" (red); test_laws_page "a law with written binders leaves the
   program's value alone" (green); test_theory_layouts, a program's own `runs(…)` (red). Gaps:
   - proof.md:84: the exit status of `wap verify` on `law two: 2 + 2 == 5` → 1, and on `law both: 1 < 2` → 0.
@@ -1490,7 +1501,7 @@ page's own test file (test/test_<page>_wanted.wap, or test/wap/test_<page>_wante
   an unknown value (green), which must stay green. No wiki line beyond C2's; C4 is a shrink measured by its gate.
 - **Q1 quotients.** quotient.md, all of it. Pinned: test_quotient_wanted, 9 lines (red: the relation, `quotient.of`,
   `lift`, `lift_of` by `refl`, a set, function extensionality, i64's wrap, which is T8's);
-  wap/test_quotient_wanted "a function that tells joined values apart is refused" (red); test_quotient_page (green).
+  wap/test_quotient_refusals_wanted "a function that tells joined values apart is refused" (red); test_quotient_page (green).
   No gap.
 
 Net: core about +195 (T6a7 +45, V +50, C +50, Q1 +50), types +65, emit +20, kernel 0; the proof extension
@@ -1506,8 +1517,8 @@ example stays red. C2 needs T5's classes with type arguments (the trait's struct
 
 **Beside the dedup and the exact-big-literals landing.**
 - The dedup (unify-dedup: the equation toolkit and the regrouper shared by kernel/counting.wap,
-  extensions/prove/integer_laws.wap and extensions/prove/linear.wap) touches none of T6a7, V1, V2, C1, C2, C4 or Q1's
-  files, so these run in parallel with it. V3 touches extensions/prove (goals.wap, facts.wap), so it starts after the dedup lands. Of
+  extensions/proof/prove/integer_laws.wap and extensions/proof/prove/linear.wap) touches none of T6a7, V1, V2, C1, C2, C4 or Q1's
+  files, so these run in parallel with it. V3 touches extensions/proof/prove (goals.wap, facts.wap), so it starts after the dedup lands. Of
   T6a, T6a4 starts after it (a nat subject goes through int's case split in counting.wap); T6a3, T6a5 and T6a6 run
   beside it.
 - exact-big-literals touches the reader, kernel/numbers.wap, kernel/show.wap and lib/magnitude.wap; no T6 step does.
