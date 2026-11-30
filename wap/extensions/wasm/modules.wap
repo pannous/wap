@@ -4,6 +4,9 @@
 # function and value m exports under its header line, `add(a: int, b: int = 1) → int`, a foreign primitive the host
 # links by m's path (core/emit/host.wap foreign_imported). No source is read, so m needs none beside it.
 use "../../kernel/forms.wap"
+use "../../kernel/terms.wap"
+use "../../kernel/environment.wap"
+use "../../core/type_notation.wap"
 use "../../core/parse/cascade.wap"
 use "../../core/bindings.wap"
 use "../../core/analyze/calls.wap"
@@ -38,6 +41,9 @@ MODULE_MARK = "<module>"
 LINKED_MARK = "<linked>"
 # the custom section holding the folder of the held modules a module imports by their file names
 LIBRARY_SECTION = "wap.library"
+# the entry of a module's wap section beside its files' that holds its kernel's declarations of the functions it
+# compiles once: [key: [[level, …], type, value], …] (kernel_entry)
+KERNEL_ENTRY = "<kernel>"
 # a law of a module's stamp (LAWS_SECTION, core/sections.wap): a statement line `law <name>: <function>`, and its verdict line `<name>: Proved`
 LAW_LINE = "law "
 LAW_SEPARATOR = ": "
@@ -70,13 +76,26 @@ module_brought(language: Language, path: text) as bool := {
 	if section == "" { raise "${path} holds no wap code: compile it again" }
 	match unpack(section, written => in_module(written, path)) {
 		List(files, bracket, separator) => for file in files { match file {
-			Key(Text(at), op, List(kept, square, comma)) => file_brought(language, at, kept)
+			Key(Text(at), op, List(kept, square, comma)) => if at == KERNEL_ENTRY then carried_brought(kept) else file_brought(language, at, kept)
 			_ => raise "${path}: its wap section holds no file: compile it again"
 		} }
 		_ => raise "${path}: its wap section holds no files: compile it again"
 	}
 	language.build.laws += laws_proved(module_read(path), path)
 	yes
+}
+# The kernel's declarations a module carries, each made where the program's kernel first asks for its key
+# (core/analyze/terms.wap instance_entered), its constants then found by their names: the program's own, else entered
+# as the callee `entered` gives
+carried_brought(declarations: list<Node>) := for declaration in declarations { match declaration {
+	Key(Text(key), op, List(parts, square, comma)) => { TYPES.carried[key] = carried_made(key, parts) }
+	_ => raise "a compiled module's kernel entry holds no declaration: compile it again"
+} }
+carried_made(key: text, parts: list<Node>) as (((text) -> Term?) -> Declaration) := entered => Declaration(key, items_of(parts#1).map(level => text(level)), node_term(parts#2, constant_named(entered)), Defined(node_term(parts#3, constant_named(entered))))
+constant_named(entered: (text) -> Term?) as ((text) -> Term) := name => {
+	id = named_id(TYPES.environment, name)
+	if id != ø { return constant(id!, name, []) }
+	entered(name) ?? raise "a compiled module's definition names ${name}, which no program using it defines: compile it again"
 }
 # the laws a module's stamp holds proved, each as the function of its binders it is written as (core/analyze/laws.wap
 # law_closes reads them): a statement line whose law has its verdict line Proved
@@ -115,19 +134,44 @@ library_exports(modules: list<Module>) as list<Signature> := {
 compiled_body(statement: Node) as bool := match statement { Call(called, arguments) => not arguments#2 is Prim; _ => no }
 defined_by(statement: Node, ids: list<text>) as bool := declaration_of(statement) != ø and ids.contains(definer_id(declaration_name(declaration_of(statement)!)))
 # the wap section: the module's file as read, without the definitions compiled once, a definition of each export under
-# its header line in their place, its values' first, as the code reads them; then each file it carries. Each path in
-# them, a place's or a use's, is written inside the module, so a use reads no file beside it
+# its header line in their place, its values' first, as the code reads them, and beside it the same as declared, each
+# export's definition its declared one given the foreign body, so it keeps its id; then each file it carries, and the
+# kernel's declarations of the functions compiled once. Each path in them, a place's or a use's, and each id is written
+# inside the module, so a use reads no file beside it and keys each definition as the module did
 module_section(language: Language, file: text, module: Module, exported: list<Signature>, exports: list<ModuleExport>, carried: list<text>, typed: list) as text := {
 	claims = claims_by_header(typed)
 	cut = exported.map(signature => line_place(defining_statement(module.code, signature)!))
-	code = language.operated[file].code
-	kept = top_level_statements(code).filter(statement => not cut.contains(line_place(statement_place(statement)))).map(statement => carried_used(language, file, statement, carried))
-	values = operated_lines(language, file, exports.filter(item => item.kind == GLOBAL_KIND).map(item => foreign_value(LINKED_MARK, item.header)))
+	kept = (program: Node) => top_level_statements(program).filter(statement => not cut.contains(line_place(statement_place(statement)))).map(statement => carried_used(language, file, statement, carried))
+	values = exports.filter(item => item.kind == GLOBAL_KIND).map(item => Stub(foreign_value(LINKED_MARK, item.header), value_defined(module.code, item.header)))
+	defines = typed.filter(statement => statement is Define)
+	items = exports.filter(item => item.kind != GLOBAL_KIND)
+	compiled = items.map(item => defines.find(define => header_line(define) == item.header) ?? raise "${item.header}: a module exports no typed function of this header")
 	reads = reads_by_header(typed)
-	functions = operated_lines(language, file, exports.filter(item => item.kind != GLOBAL_KIND).map(item => (reads.get(item.header) ?? "") + foreign_definition(LINKED_MARK, item.header, claims.get(item.header) ?? raise "an export's effects are not found: ${item.header}")))
-	own = Operated(with_facts_of(List(values + kept + functions, Bracket.None, Separator.Newline), code), language.operated[file].words)
-	inside = written_files(file)
-	pack(List([file_entry(file, own)] + carried.map(path => file_entry(path, language.operated[path])), Bracket.Square, Separator.Comma), written => module_written(written, inside, carried))
+	functions = (1 to #items).list().map(at => Stub((reads.get(items#at.header) ?? "") + foreign_definition(LINKED_MARK, items#at.header, claims.get(items#at.header) ?? raise "an export's effects are not found: ${items#at.header}"), defined_at(module.code, line_place(defined_name(compiled#at)))))
+	code = language.operated[file].code
+	lines = (stubs: list<Stub>) => operated_lines(language, file, stubs.map(stub => stub.line))
+	operated = with_facts_of(List(lines(values) + kept(code) + lines(functions), Bracket.None, Separator.Newline), code)
+	declared_stubs = (stubs: list<Stub>) => stubs.map(stub => stubbed(language, file, stub))
+	declared = with_facts_of(List(declared_stubs(values) + kept(module.code) + declared_stubs(functions), Bracket.None, Separator.Newline), module.code)
+	own = Operated(operated, language.operated[file].words, ø, declared)
+	files = written_files(file) + carried
+	pack(List([file_entry(file, own)] + carried.map(path => file_entry(path, language.operated[path])) + [kernel_entry(compiled)], Bracket.Square, Separator.Comma), written => module_written(written, files))
+}
+# an export's foreign line, and its definition as the module declared it
+class Stub { line: text; declared: Node }
+# a declared definition given the body its foreign line declares, its head and so its id kept
+stubbed(language: Language, file: text, stub: Stub) as Node := with_value(stub.declared, value_of(top_level_statements(read_in(language, file, () => declared_operated(language, operated_program(language, notation(stub.line, file)))))#1))
+value_of(statement: Node) as Node := match statement { Call(called, parts) => parts.last; _ => raise "a module's export is declared as no definition: ${statement}" }
+with_value(statement: Node, value: Node) as Node := match statement { Call(called, parts) => refitted(Call(called, parts.take(#parts - 1) + [value]), statement); _ => statement }
+# the declared statement at a place, one however often its file is read (an id is numbered per reading), and the one defining a value of a header line, `x: int`
+defined_at(program: Node, place: text) as Node := top_level_statements(program).find(statement => line_place(statement_place(statement)) == place) ?? raise "no statement of the module defines its export at ${place}"
+value_defined(program: Node, header: text) as Node := top_level_statements(program).find(statement => declaration_of(statement) != ø and text(declaration_name(declaration_of(statement)!)) == header.split(": ")#1)!
+# the kernel's declarations of the functions compiled once, the bodies their wasm erases, so a program using the module
+# computes with them (notes/coc-t5.md row 18); a function the kernel only assumes carries none
+kernel_entry(compiled: list<Node>) as Node := Key(Text(KERNEL_ENTRY), Op.Colon, List(compiled.map(define => declaration(TYPES.environment, function_key(define))).compact().map(defined_node).compact(), Bracket.Square, Separator.Comma))
+defined_node(d: Declaration) as Node? := match d.kind {
+	Defined(value) => Key(Text(d.name), Op.Colon, List([List(d.levels.map(level => Symbol(level)), Bracket.Square, Separator.Comma), term_node(d.type), term_node(value)], Bracket.Square, Separator.Comma))
+	_ => ø
 }
 # lines of wap read as the file's code
 operated_lines(language: Language, file: text, lines: list<text>) as list<Node> := if lines is empty then [] else top_level_statements(read_in(language, file, () => operated_program(language, notation(lines.join("\n"), file))))
@@ -136,8 +180,17 @@ carried_used(language: Language, file: text, statement: Node, carried: list<text
 	path = beside(file_of(statement) ?? file, phrase_text(statement, USE_WORD) ?? return statement)
 	if carried.contains(path) then with_facts_of(operated_lines(language, file, ["${USE_WORD} \"${path}\""])#1, statement) else statement
 }
-# a path as the section writes it: the module's file its mark, a file it includes or carries inside it by its name
-module_written(written: text, inside: list<text>, carried: list<text>) as text := if written == inside#1 then MODULE_MARK else if inside.contains(written) or carried.contains(written) then MODULE_MARK + "/" + file_name(written) else written
+# a path as the section writes it: the module's file its mark, a file it includes or carries inside it by its name,
+# `<module>/host.wap`; and a place in one, `m.wap@3:4`, or an id or a key of a definition in one, `5#3 double` (core/
+# stage.wap identified), by that file's mark, `<module>#3 double`, so a program using the module keys it as the module did
+module_written(written: text, files: list<text>) as text := {
+	for file in files {
+		mark = if file == files#1 then MODULE_MARK else MODULE_MARK + "/" + file_name(file)
+		if written == file { return mark }
+		for start in ["${file}@", "${file_number(file)}#"] { if written.starts_with(start) { return mark + written[byte_count(start) - 1 ..] } }
+	}
+	written
+}
 # the functions and values a module exports, each under its header line
 module_exports(m: WasmModule) as list<ModuleExport> := m.exports.flat_map(entry => item_export(WasmReader(bytes_text(entry), 0)))
 line_place(statement: Node) as text := "${file_of(statement)}:${line_of(statement)}"
