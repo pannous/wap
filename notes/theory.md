@@ -301,9 +301,15 @@ rules of a warm state are believed as built.
 
 ## A second opinion
 
-The second checker, which checked an export of the kernel's environment again with nothing of the kernel, sits in
-parked/theory-second/ with its exporter: not built, and wired in again later by moving it back with the kernel's log
-of accepted statements. Todo laters: use Lean export/import!
+`wap verify --lean out.lean program.wap` writes the kernel's whole environment after typing the program, in the order
+it was accepted, as a Lean file (wap/extensions/proof/verify/lean.wap), and test/wap/test_lean_export.wap has an
+installed Lean check it; Lean is a checker of that test only, never a dependency of wap. Every term is written fully
+explicit: each constant with `@` and its levels, by its declaration's name, each binder typed and named by its depth.
+wap's counts, Equal and quotients are written as Lean's Nat, Eq and Quot, so literals stay literals; a use of a shape
+other than Lean's is refused by Lean, never trusted. A recursor is its type's `rec`, a structure with fields a Lean
+`structure` so projections read by place, a host operation an axiom. A declaration holding a text literal, or using
+one that does, is left out and named in a comment at the file's end. The JSON exporter and the second checker in
+parked/theory-second/ are replaced by it.
 
 ## Costs
 
