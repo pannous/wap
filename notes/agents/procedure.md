@@ -75,10 +75,10 @@ others look things up here when a task needs them.
 
 ## Handoff
 No Ready column, no merge queue: the worker never lands, pushes to main or publishes its work. Finished work goes to
-warp-integrator as the local commit or branch plus a patch, noted `land: <branch> <tip>` (`todo landing`); the
-integrator applies and checks it on the user's Mac and pushes to main. The note moves the card to In review, the
-integrator's queue; a refused landing goes back to In progress with the reason as a note (`todo move`, `todo note`).
-A handoff builds on main only: a branch carrying another card's unlanded work is refused (`todo note`); wait
+warp-integrator as the local commit or branch plus a patch, handed off by `todo handoff <card> [<tip>]` (`todo landing`); the
+integrator applies and checks it on the user's Mac and pushes to main. The handoff sets the fields Branch and Tip and moves the card to In review, the
+integrator's queue; a refused landing goes back to In progress with the reason as a note and you as Agent (`todo refuse`).
+A handoff builds on main only: a branch carrying another card's unlanded work is refused (`todo handoff`); wait
 for it to land, or build a different card.
 
 ## Done
