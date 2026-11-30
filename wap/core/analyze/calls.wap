@@ -617,6 +617,44 @@ does_as(definition: Signature, given: Term, arity: int, s: TypingState) as bool 
 	types = definition.parameters
 	#types == arity and (types#1 == ø or is_letter(types#1!) or refined_from(given).contains(shaped(types#1!, s)))
 }
+# The parameter types a function nothing calls is typed at, its untyped parameters found as a protocol's are (wiki/
+# function.md "Untyped and `any` parameters"): each untyped parameter is bound by the words its body passes it to, and
+# a type list holds where for every such call one definition of the word takes those types at those places, so several
+# untyped parameters take only the types the words take together. None where a written type is a letter or a function
+# type (typed anew at each call), or where no type does what the body asks
+implied_types(definition: Signature, s: TypingState) as list<list<Term?>> := {
+	if all_typed(definition, s.records) { return [definition.parameters] }
+	if typed_anew(definition, s) { return [] }
+	names = parameter_names_of(definition, s)
+	# the untyped parameters' keys at their places, "" at a typed one's, which no variable has
+	open = (1 to #names).list().map(place => if definition.parameters#place == ø then place_key(names#place) else "")
+	body = match define_of(definition, s) { Define(name, parameters, body) => body }
+	found = nodes_in(body).fold([definition.parameters], (held, n) => match n { Call(called, arguments) => held.flat_map(types => passed_types(types, called, arguments, open, s)).unique(); _ => held })
+	found.filter(types => types.all(type => type != ø))
+}
+# whether a written parameter type is a letter or a function type, typed anew at each call
+typed_anew(definition: Signature, s: TypingState) as bool := definition.parameters.any(type => type != ø and not once_typed(type, s.records))
+# a definition's parameters' names as written
+parameter_names_of(definition: Signature, s: TypingState) as list<Node> := match s.defines.get(definition.key) { Define(name, parameters, body) => items_of(parameters).map(parameter => parameter_name(parameter)); _ => [] }
+# these parameter types filled by each definition of a called word that takes the types they hold and the ones it
+# takes where the call passes an untyped parameter; as they are where it passes none or no definition of the word
+# takes as many values (a function value's call, `g(x)`)
+passed_types(types: list<Term?>, called: Node, arguments: list, open: list<text>, s: TypingState) as list<list<Term?>> := {
+	places = arguments.map(argument => if is_variable(argument) then open.index_of(place_key(defined_at(argument))) else 0)
+	if places.all(place => place == 0) or not called is symbol { return [types] }
+	words = definitions_named(text(called), s).filter(word => #word.parameters == #arguments)
+	if words is empty then [types] else words.map(word => filled(types, word.parameters, places, s)).compact()
+}
+# the types with a definition's taken at the places given, ø where one is taken anew at each call or differs from the
+# one held or from another taken at the same place; an untyped parameter or a letter takes the type held
+filled(types: list<Term?>, taking: list<Term?>, places: list<int>, s: TypingState) as list<Term?>? := {
+	taken = (1 to #places).list().filter(at => places#at > 0 and taking#at != ø and not is_letter(taking#at!))
+	if taken.any(at => not once_typed(taking#at, s.records) or (types#(places#at) ?? taking#at!) != taking#at or taken.any(other => places#other == places#at and taking#other != taking#at)) { return ø }
+	(1 to #types).list().map(place => {
+		at = taken.find(at => places#at == place)
+		if at == ø then types#place else taking#(at!)
+	})
+}
 # a type and the types it refines, nearest first: `nat` and `int`
 refined_from(type: Term) as list<Term> := [type] + (if narrowed_type(type) == ø then [] else refined_from(narrowed_type(type)!))
 
