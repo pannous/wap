@@ -123,7 +123,8 @@ module_section(language: Language, file: text, module: Module, exported: list<Si
 	code = language.operated[file].code
 	kept = top_level_statements(code).filter(statement => not cut.contains(line_place(statement_place(statement)))).map(statement => carried_used(language, file, statement, carried))
 	values = operated_lines(language, file, exports.filter(item => item.kind == GLOBAL_KIND).map(item => foreign_value(LINKED_MARK, item.header)))
-	functions = operated_lines(language, file, exports.filter(item => item.kind != GLOBAL_KIND).map(item => foreign_definition(LINKED_MARK, item.header, claims.get(item.header) ?? raise "an export's effects are not found: ${item.header}")))
+	reads = reads_by_header(typed)
+	functions = operated_lines(language, file, exports.filter(item => item.kind != GLOBAL_KIND).map(item => (reads.get(item.header) ?? "") + foreign_definition(LINKED_MARK, item.header, claims.get(item.header) ?? raise "an export's effects are not found: ${item.header}")))
 	own = Operated(with_facts_of(List(values + kept + functions, Bracket.None, Separator.Newline), code), language.operated[file].words)
 	inside = written_files(file)
 	pack(List([file_entry(file, own)] + carried.map(path => file_entry(path, language.operated[path])), Bracket.Square, Separator.Comma), written => module_written(written, inside, carried))
@@ -163,13 +164,21 @@ library_section(folder: text) as list<int> := custom_section(LIBRARY_SECTION, fo
 # where a top-level statement is written: its own place, a class's that of its name
 statement_place(statement: Node) as Node := if line_of(statement) == ø and declaration_of(statement) != ø then declaration_name(declaration_of(statement)!) else statement
 
+# a value of each typed definition, by its header line, a definition of none left out
+by_header(typed: list, value: (Node) -> text?) as map<text, text> := {
+	found: map<text, text> = {}
+	for statement in typed {
+		given = if statement is Define then value(statement) else ø
+		if given != ø { found[header_line(statement)] = given! }
+	}
+	found
+}
+# the @read a compiled definition declares: its line in the section declares it too, so a program using the module
+# reads its type as the module does (core/stage.wap read_declared)
+reads_by_header(typed: list) as map<text, text> := by_header(typed, statement => if annotation(statement, READ_ANNOTATION) != ø then "@${READ_ANNOTATION} " else ø)
 # each typed function's effects by its header line, as `effects of` names them: the claim of its foreign definition; a
 # value, `zero: nat := 0`, claims none
-claims_by_header(typed: list) as map<text, text> := {
-	claims: map<text, text> = {}
-	for statement in typed { if statement is Define and (is_value_defined(statement) or fact_of(statement, EFFECTS) != ø) { claims[header_line(statement)] = if is_value_defined(statement) then "" else text_of(fact_of(statement, EFFECTS))! } }
-	claims
-}
+claims_by_header(typed: list) as map<text, text> := by_header(typed, statement => if is_value_defined(statement) then "" else if fact_of(statement, EFFECTS) == ø then ø else text_of(fact_of(statement, EFFECTS))!)
 # `add(a: int, b: int = 1) as int := prim foreign("m.wasm", "add(a: int, b: int = 1) → int", a, b) ! Pure`, the
 # claim its effects
 foreign_definition(path: text, header: text, claim: text) as text := {
