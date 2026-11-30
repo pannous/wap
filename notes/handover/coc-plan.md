@@ -14,7 +14,7 @@ the user's decisions, section 13), notes/theory.md (the contract between the ker
 | `theory-arguments-found` | /Volumes/Worktrees/theory-arguments-found | pattern unification, unfinished, pushed: see below |
 | `theory-structures-typing` (local only, 6e960b0a) | none | stale: a merge with an old theory-numbers that was never pushed. Its work landed through 078a0a5a. Never push it; it goes with the branch cleanup the user runs |
 
-The probe of the unifier, terms built by hand, 23 lines: ~/Library/Logs/warp/theory-arguments-found/holes_probe.wap.
+The probe of the unifier, terms built by hand, 23 lines: /Users/me/dev/angles/wap/data/logs/theory-arguments-found/holes_probe.wap.
 The installed seed cannot compile a theory file until its lib holds `magnitude`; compile the probe with the tree's
 compiler (`wap data/wap-tests/wap1-<hash>/wap1.wasm probe.wap out.wasm`, then `wap out.wasm`), which
 test/wap/test_hello.sh builds.

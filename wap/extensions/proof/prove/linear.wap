@@ -2,27 +2,28 @@
 # numbers, minuses and unknowns (variables, and any other term taken as one) that holds wherever the hypotheses do.
 # Each hypothesis `a <= b` or `a == b` is a row `b - a >= 0` with a proof that `a + d == b` and that `0 <= d`, the
 # goal's negation `t - u - 1 >= 0` another, and each unknown's minus `-x` an unknown of its own, bound by
-# `x + -x == 0`; an unknown is bounded only by the hypotheses. Eliminating the unknowns one by one (Fourier and
+# `x + -x == 0`; an unknown is bounded only by the hypotheses, by the laws `by` names and by the kernel's laws of division (as omega knows them), at the goal's atoms. Eliminating the unknowns one by one (Fourier and
 # Motzkin), each row keeping how many of the first rows it sums, ends in a sum of rows that is a negative number: it
 # says how many of each hypothesis prove the goal. The proof is built of int's laws (integer_laws.wap): both sides
 # brought to one order, the hypotheses' sides cancelled, and `t + gap == u` with `0 <= gap` carried to `t <= u`. A goal
 # outside these forms, or rows no sum refutes, finds nothing; a goal choosing by a truth value is proved at yes once
 # the truth value is
-use "../../kernel/terms.wap"
-use "../../kernel/inductive.wap"
-use "../../kernel/environment.wap"
-use "../../kernel/typing.wap"
-use "../../kernel/compute.wap"
-use "../../kernel/numbers.wap"
-use "../../kernel/recursors.wap"
-use "../../kernel/equality.wap"
-use "../../kernel/show.wap"
+use "../../../kernel/terms.wap"
+use "../../../kernel/inductive.wap"
+use "../../../kernel/environment.wap"
+use "../../../kernel/typing.wap"
+use "../../../kernel/compute.wap"
+use "../../../kernel/numbers.wap"
+use "../../../kernel/recursors.wap"
+use "../../../kernel/equality.wap"
+use "../../../kernel/show.wap"
 use "integer_laws.wap"
-use "../../core/type_notation.wap"
-use "../../core/analyze/holes.wap"
-use "../../core/analyze/unify.wap"
+use "../../../core/type_notation.wap"
+use "../../../core/analyze/holes.wap"
+use "../../../core/analyze/unify.wap"
 use "goals.wap"
 use "rewriting.wap"
+use "introduction.wap"
 
 # how many rows the elimination holds before it gives up
 ROW_LIMIT := 400
@@ -43,8 +44,6 @@ class Bound { left: Term; difference: Term; right: Term; proof: Term; nonnegativ
 class Part { term: Term; nonnegative: Term }
 # a row `Σ coefficient·atom + number >= 0`, and how many of each first row it sums
 class Row { coefficients: list<int>; number: int; sources: list<int> }
-# a choice by a truth value: the function choosing, its parts at no and at yes, and the truth value deciding
-class TruthChoice { chooser: Term; at_no: Term; at_yes: Term; decided: Term }
 # what makes t at most u: `t + gap == u` and `0 <= gap`
 class Gap { gap: Term; equated: Identity; nonnegative: Term }
 
@@ -54,7 +53,47 @@ by_linear_arithmetic(goal: Goal): Term? := {
 	if open(el, wanted) { return ø }
 	s = sums_of(el.c) ?? return ø
 	bounds = goal.parameters.flat_map(parameter => bounds_of(s, filled(el, type_of(el.c, parameter)), parameter))
-	proved(s, bounds, wanted)
+	atoms = (compared_sides(s, wanted) + bounds.flat_map(bound_sides)).flat_map(side => atoms_of(s, side)).fold(NO_TERMS, with_new)
+	laws = (goal.named + laws_meeting(goal, s, atoms)).unique()
+	if laws is empty { return proved(s, bounds, wanted) }
+	proved(s, bounds + laws.flat_map(law => atoms.flat_map(atom => law_instance(goal, s, law, atom))), wanted)
+}
+# the laws in scope a goal's atoms may trigger, unnamed: the checked theorems and stated axioms (goals.wap proved_laws), each
+# kept where the head constant of its trigger heads one of the atoms; a law whose trigger is a bare hole is for `by` alone
+laws_meeting(goal: Goal, s: Sums, atoms: list<Term>): list<Declaration> := {
+	heads = atoms.map(atom => constant_id(head(atom)))
+	proved_laws(goal.el.c).filter(law => heads.contains(trigger_head(goal, s, law)))
+}
+# the head constant's id of a law's trigger, 0 where it has none
+trigger_head(goal: Goal, s: Sums, law: Declaration): int := attempt(goal.el, () => constant_id(head(law_trigger(goal.el, s, instance_of(goal.el, law)) ?? return ø))) ?? 0
+# the first atom of an instance's conclusion that holds every value it takes
+law_trigger(el: Elaboration, s: Sums, instance: LawInstance): Term? := {
+	values = instance.holes.filter(hole => not is_proposition(el.c, filled(el, type_of(el.c, hole))))
+	compared_sides(s, filled(el, instance.conclusion)).flat_map(side => atoms_of(s, side)).find(part => not is_hole_applied(el, part) and values.all(hole => occurrences(part, hole_id(hole)) > 0))
+}
+# the int sides a statement compares: an equation of ints, or a truth made yes comparing two; none for another
+compared_sides(s: Sums, statement: Term): list<Term> := {
+	equation = equation_of(s.c, statement) ?? return []
+	if of_integers(s, equation) { return [equation.left, equation.right] }
+	if not made_yes(s, equation) { return [] }
+	t = equation.left
+	beyond_of(s, t) ?? called(s, t, s.i.not_above) ?? called(s, t, s.equal.equality) ?? []
+}
+# A law `by` names as hypotheses, at an atom of the goal its trigger matches: the trigger is the first atom of its
+# conclusion that holds every value it takes, its premises are answered as a law's are (introduction.wap). So `by
+# truncated_identity` bounds `a == truncated_quotient(a, b) * b + truncated_remainder(a, b)` at the a and b of each
+# `truncated_quotient(a, b) * b` the goal holds; none where the trigger matches nothing
+law_instance(goal: Goal, s: Sums, law: Declaration, atom: Term): list<Bound> := {
+	if atom.loose > 0 { return [] }
+	el = goal.el
+	found = attempt(el, () => {
+		instance = instance_of(el, law)
+		trigger = law_trigger(el, s, instance) ?? return ø
+		if not (matched(el, trigger, atom) and instance.holes.all(hole => not open(el, filled(el, hole)) or premise_answered(goal, hole))) { return ø }
+		proof = filled(el, instance.proof)
+		if open(el, proof) then ø else LawInstance(proof, [], filled(el, instance.conclusion))
+	}) ?? return []
+	bounds_of(s, found.conclusion, found.proof)
 }
 # the sums of int's functions, ø where no int is declared
 sums_of(c: Checker): Sums? := {
@@ -100,26 +139,13 @@ equal_proof(s: Sums, bounds: list<Bound>, t: Term, u: Term): Term? := {
 # A goal choosing by a truth value (`a and b` is the choice of b at a's yes): proved where the truth value is proved
 # yes and the choice at yes is proved, the proof of that carried back along the truth value's equation
 chosen_proof(s: Sums, bounds: list<Bound>, t: Term): Term? := {
-	choice = choice_of(s, t) ?? return ø
+	choice = truth_choice(s.c, t) ?? return ø
 	truth = s.truths.truth
 	affirmed = s.truths.yes_case
 	sure = truth_proof(s, bounds, choice.decided) ?? return ø
 	at_yes = truth_proof(s, bounds, choice.at_yes) ?? return ø
 	turned = flipped(s.c, Identity(truth, choice.decided, affirmed, sure))
 	carried(s.c, equation(s, truth, affirmed, choice.decided), turned.proof, at_yes, v => truth_stated(s.c.environment, apply(choice.chooser, v)))
-}
-# t as a choice by a truth value, ø where it computes to none
-choice_of(s: Sums, t: Term): TruthChoice? := {
-	choice = computed_folded(s.c, t)
-	recursor = match head(choice).shape {
-		Constant(name, levels, _) => name
-		_ => return ø
-	}
-	facts = recursor_facts(s.c.environment, recursor) ?? return ø
-	given = arguments(choice)
-	if not is_constant(facts.of, s.truths.truth) or #given != before_major(facts) + 1 { return ø }
-	part = case => given#(facts.parameters + facts.motives + case_place(facts, case))
-	TruthChoice(apply_all(head(choice), given.take(#given - 1)), part(s.truths.no_case), part(s.truths.yes_case), given.last())
 }
 
 # --- the hypotheses
@@ -153,7 +179,7 @@ difference_bound(s: Sums, a: Term, b: Term, proof: Term): Bound := {
 }
 # A truth value choosing whose part at no is no (`a and b`): the truth value is yes, and the part at yes is
 chosen_bounds(s: Sums, t: Term, proof: Term): list<Bound> := {
-	choice = choice_of(s, t) ?? return []
+	choice = truth_choice(s.c, t) ?? return []
 	if not is_named(s, choice.at_no, s.truths.no_case) { return [] }
 	given = [choice.decided, choice.at_yes, proof]
 	truth_bounds(s, choice.decided, law(s, BOTH_FIRST, [], given)) + truth_bounds(s, choice.at_yes, law(s, BOTH_SECOND, [], given))
@@ -287,7 +313,7 @@ same_sum(s: Sums, a: Term, b: Term): Identity? := {
 }
 # t read as a sum and brought to one order
 normal(s: Sums, t: Term): Normal := {
-	found = unfolded_until(s, t, part => is_sum_part(s, part)) ?? return unknown_normal(s, t, spine_computed(s.c, t))
+	found = unfolded_until(s.c, t, part => is_sum_part(s, part)) ?? return unknown_normal(s, t, spine_computed(s.c, t))
 	value = integer_value(s, found)
 	if value is not ø { return number_normal(s, t, value!) }
 	negated = negated_of(s, found)
@@ -297,7 +323,7 @@ normal(s: Sums, t: Term): Normal := {
 }
 # t with each unknown in its sums replaced, the same sum by computing
 skeleton(s: Sums, t: Term, replaced: (Term) -> Term): Term := {
-	found = unfolded_until(s, t, part => is_sum_part(s, part)) ?? return replaced(spine_computed(s.c, t))
+	found = unfolded_until(s.c, t, part => is_sum_part(s, part)) ?? return replaced(spine_computed(s.c, t))
 	if integer_value(s, found) is not ø { return found }
 	apply_all(head(found), arguments(found).map(part => skeleton(s, part, replaced)))
 }
@@ -312,14 +338,13 @@ spine_computed(c: Checker, t: Term): Term := {
 }
 # an int literal, a minus, or a sum: what a sum is read of
 is_sum_part(s: Sums, t: Term): bool := integer_value(s, t) is not ø or negated_of(s, t) is not ø or calls(t, s.i.sum)
-# the int a term of int's cases holds: the zero case, or the positive or negative case of a count; ø for another term
+# the int a term of int's cases holds: the natural or negative case of a count; ø for another term
 integer_value(s: Sums, t: Term): int? := {
 	given = arguments(t)
-	if is_constant(head(t), s.i.zero) and given is empty { return 0 }
 	if #given != 1 { return ø }
-	sign = if is_constant(head(t), s.i.positive) then 1 else if is_constant(head(t), s.i.negative) then -1 else return ø
 	# a count past i64, a Large, is no int the sums hold: the prover leaves it
-	sign * ((literal(number_computed(s.c, s.n, given#1) ?? return ø) ?? return ø) + 1)
+	count = literal(number_computed(s.c, s.n, given#1) ?? return ø) ?? return ø
+	if is_constant(head(t), s.i.natural) then count else if is_constant(head(t), s.i.negative) then -1 - count else ø
 }
 # what a minus `-x` takes, ø for another term
 # (a program's `-x` is `0 - x`, its row meaning the sum `0 + -x`)
@@ -384,7 +409,7 @@ sound(s: Sums, a: Term, b: Term, proof: Term): Identity := Identity(s.i.type, a,
 complete(s: Sums, e: Identity): Term := apply_all(s.equal.complete!, [e.left, e.right, e.proof])
 added(s: Sums, a: Term, b: Term): Term := apply_all(s.i.sum, [a, b])
 minus_of(s: Sums, t: Term): Term := apply(s.i.minus, t)
-zero_of(s: Sums): Term := s.i.zero
+zero_of(s: Sums): Term := int_numeral(s.c.environment, 0)
 summed(s: Sums, parts: list<Term>): Term := parts.fold(zero_of(s), (sum, part) => added(s, sum, part))
 normal_term(s: Sums, unknowns: list<Term>, value: int): Term := added(s, summed(s, unknowns), int_numeral(s.c.environment, value))
 # the equation of a type between two values, by the kernel's equality
@@ -399,20 +424,20 @@ is_named(s: Sums, t: Term, constant: Term): bool := same(computed(s.c, t), const
 of_integers(s: Sums, equation: Equation): bool := is_named(s, equation.type, s.i.type)
 made_yes(s: Sums, equation: Equation): bool := is_named(s, equation.type, s.truths.truth) and is_named(s, equation.right, s.truths.yes_case)
 # the arguments of the two-argument call of a function that t unfolds to, ø where it unfolds to none
-called(s: Sums, t: Term, function: Term): list<Term>? := arguments(unfolded_until(s, t, found => calls(found, function)) ?? return ø)
+called(s: Sums, t: Term, function: Term): list<Term>? := arguments(unfolded_until(s.c, t, found => calls(found, function)) ?? return ø)
 calls(t: Term, function: Term): bool := #arguments(t) == 2 and same(head(t), function)
 # the ints of `not (a <= b)` t unfolds to, a choice by `a <= b` that is yes at no and no at yes; ø for another term
 beyond_of(s: Sums, t: Term): list<Term>? := {
-	negation = unfolded_until(s, t, found => negation_of(s, found) is not ø) ?? return ø
+	negation = unfolded_until(s.c, t, found => negation_of(s, found) is not ø) ?? return ø
 	called(s, negation_of(s, negation)!.decided, s.i.not_above)
 }
 negation_of(s: Sums, t: Term): TruthChoice? := {
-	choice = choice_of(s, t) ?? return ø
+	choice = truth_choice(s.c, t) ?? return ø
 	if is_named(s, choice.at_no, s.truths.yes_case) and is_named(s, choice.at_yes, s.truths.no_case) then choice else ø
 }
 # t unfolded, one step at a time, until it fits; ø where it unfolds no further first
-unfolded_until(s: Sums, t: Term, fits: (Term) -> bool): Term? := {
-	found = computed_folded(s.c, t)
-	while not fits(found) { found = computed_folded(s.c, unfolded(s.c, found) ?? return ø) }
+unfolded_until(c: Checker, t: Term, fits: (Term) -> bool): Term? := {
+	found = computed_folded(c, t)
+	while not fits(found) { found = computed_folded(c, unfolded(c, found) ?? return ø) }
 	found
 }

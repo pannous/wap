@@ -38,7 +38,7 @@ CLAUDE.md prose (Done "careful"): `test_self.sh` → `test_self.wap`.
 
 ## coverage: apply when scripts/coverage.wap lands
 crontab line 103, only the command changes:
-    20 * * * * cd /Users/me/dev/angles/wap && PATH=/Users/me/dev/bin:/opt/homebrew/bin:/usr/bin:/bin /usr/bin/lockf -t 0 data/coverage.lock nice -n 19 wap scripts/coverage.wap >> /Users/me/Library/Logs/warp/cron/wap-coverage.log 2>&1
+    20 * * * * cd /Users/me/dev/angles/wap && PATH=/Users/me/dev/bin:/opt/homebrew/bin:/usr/bin:/bin /usr/bin/lockf -t 0 data/coverage.lock nice -n 19 wap scripts/coverage.wap >> /Users/me/dev/angles/wap/data/logs/cron/wap-coverage.log 2>&1
 and its comment on line 102: `scripts/coverage.sh` → `scripts/coverage.wap`.
 
 ## start: apply when notes/agents/start.wap lands

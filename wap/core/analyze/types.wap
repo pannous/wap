@@ -32,6 +32,7 @@
 use folder
 use "../errors.wap"
 use "../stage.wap"
+use "../../types/questions.wap"
 use "../bindings.wap"
 use "../type_notation.wap"
 use "../../kernel/environment.wap"
@@ -66,12 +67,17 @@ class TypingState {
 	records: Records = Records()
 	# whether a type does a protocol's words, by the type and the protocol, as conforms found it (calls.wap)
 	conforming: map<text, bool> = {}
-	# the protocol words lacking for the last call refused for them, with that refusal's reason, so a function's
-	# refusal keeps them only when it is that one
+	# the protocol words lacking for the last call refused for them, with the message that refusal raised, so a
+	# function's refusal keeps them only when it is that one
 	lacked: Lacked = Lacked()
+	# the refusal of a function refused before, which a call reached again, and what that call raised, so its caller's
+	# refusal rests where it did: only a caller catching that same raise reads it, a trial that swallowed it leaves none
+	reached: RaisedRefusal? = ø
 	functions: list<TypedFunction> = []
 	# the key of the function whose body is being typed, ø at the top level: where an obligation sits (dispatch.wap)
 	within: text? = ø
+	# the lines of the obligations decided yes while compiling, whose narrowed calls are placed as their values
+	settled: list<text> = []
 	# the same typed functions by their function's key, where a call finds the instance it reuses
 	instances: map<text, list<TypedFunction>> = {}
 	globals: list<Binding> = []
@@ -111,6 +117,10 @@ class TypingState {
 	kind_rules: KindRules? = ø
 	# the scope the library's functions bind in, each once typing reaches it (core/analyze/scope.wap library_bound)
 	library_scopes: map<text, Scope> = {}
+	# the words declared @read that the file typed now sees, its own and its used modules' (wiki/conversion.md), and
+	# that file
+	reads: list<Read> = []
+	reading: text = ""
 	# the list and map types values were boxed into an any as, and the dispatches that choose among generic definitions
 	# by them (core/analyze/dispatch.wap)
 	boxed: list<Term> = []
@@ -140,18 +150,21 @@ instance_indexed(typed: TypedFunction, s: TypingState) := s.instances[typed.func
 name_for(word: text, definer: Node, at: Node? = ø) as Node := with_fact(placed_like(symbol(word), at ?? definer), DEFINER, fact_of(definer, DEFINER) ?? refused(definer, "a definer without an id"))
 # a name typing writes once for the whole program, wherever it is wanted, with an id of its own
 name_once(word: text, at: Node, s: TypingState) as Node := identified(placed_like(symbol(word), at), s.ids)
-# a function wap refuses: its key, why, the first reason of its chain, a function it calls refused first, and the
-# protocol words a type lacks where that is the reason, which each caller names as its own need
+# a function wap refuses: its key, why, the first reason of its chain, a function it calls refused first, the
+# protocol words a type lacks where that is the reason, which each caller names as its own need, and the function
+# refused for a reason of its own the chain ends at, which every refusal names, so `at` has no default
+class RaisedRefusal { refusal: Refusal; raised: text }
 class Refusal {
 	key: text
 	message: text
 	first: text
-	lacking: list<Lack> = []
+	lacking: list<Lack>
+	at: RefusedAt
 }
 # a word a type lacks for a protocol a call needs: the type, the protocol and the word as a fix-it defines it,
 # `compare(a: dot, b: dot)`
 class Lack { type: text; protocol: text; word: text }
-class Lacked { why: text = ""; lacking: list<Lack> = [] }
+class Lacked { message: text = ""; lacking: list<Lack> = [] }
 # A function typed for one tuple of argument types: the function, its argument types, its result's type (ø until its
 # body gives it) and the Define it became
 class TypedFunction {
@@ -232,6 +245,9 @@ typed_among(program: Block, library: list, rules: KindRules, library_scopes: map
 	s.definitions = signatures.filter(signature => is_function(signature))
 	definitions_held(defines, s)
 	records_added(library, s)
+	# the reads the program's own file sees, found once the records are in, whatever its file is named
+	s.reading = file_of(program) ?? ""
+	reads_seen(s)
 	globals_declared(library, s)
 	overloads_checked(defined, declared, words, s)
 	runtime_typed(defines, s)
@@ -247,7 +263,8 @@ typed_among(program: Block, library: list, rules: KindRules, library_scopes: map
 	if dispatches_completed(s) { return typed_among(program, library, rules, library_scopes, signatures, s) }
 	s.functions = distinct_instances(s.functions, s)
 	instances_indexed_again(s)
-	enums_entered(s.records.items)
+	enums_entered(s.records.items, s)
+	TYPES.reads = s.records.reads
 	entered = instances_entered(s.functions, s)
 	conditions_entered(conditions, entered, s)
 	obligations_entered(entered, s)
@@ -271,7 +288,10 @@ library_values(library: list) as list := library.filter(statement => match state
 # the names that came to hold any, then every function wap refuses and what else stopped the program, said together
 refusals_kept(s: TypingState) := {
 	kept = TYPES.refused ?? refused_all(s, [])
-	for each in s.refusals { kept[each.key] = each.message }
+	for each in s.refusals {
+		kept[each.key] = each.message
+		TYPES.rests[each.key] = each.at
+	}
 	TYPES.refused = kept
 }
 refused_all(s: TypingState, more: list) := raise (s.retypings + s.refusals.map(each => each.message) + more).join("\n")
@@ -292,7 +312,9 @@ typed_like(n: Node, source: Node) as Node := if jumps(source) then jumping(n) el
 
 # a kernel form with the types it learned, expected the type its place wants, ø for any, then rewritten by a typed rule
 # that fits it (core/rules/typed.wap); the code a typed rule's hole took as it is
-typed_form(n: Node, s: TypingState, f: TypeFrame, expected: Term?) as Node := if fact_of(n, TYPED_HOLE) != ø then n else kind_rewritten(form_typed(n, s, f, expected), s, f, expected)
+# a type in type notation where a universe is wanted, the body of `vector(T, n: nat): Type := list<T> where #it == n`, is
+# the type as a value, as a type's name is (names_type_value); a universe stays the kernel's to judge, `bad: Type := Type`
+typed_form(n: Node, s: TypingState, f: TypeFrame, expected: Term?) as Node := if fact_of(n, TYPED_HOLE) != ø then n else if universe_level(expected) != ø and universe_written(n) == ø and is_type_written(n) then type_value(type_term(n), n) else kind_rewritten(form_typed(n, s, f, expected), s, f, expected)
 form_typed(n: Node, s: TypingState, f: TypeFrame, expected: Term?) as Node := match n {
 	Block(statements) => block_typed(n, statements, s, f, expected)
 	Define(name, parameters, body) => n
@@ -316,9 +338,8 @@ form_typed(n: Node, s: TypingState, f: TypeFrame, expected: Term?) as Node := ma
 	Item(subject, key) => item_typed(n, subject, key, s, f)
 	Fn(parameters, body) => function_value_typed(n, parameters, body, s, f)
 	Symbol(name) => if PROOF_WORDS.contains(name) and question_word(n, name) then proof_typed(n, name, expected) else name_typed(n, s, f, expected)
-	Char(value) => if expected == TEXT_TERM then char_text(n) else with_type(n, CHAR_TYPE)
-	Number(value) => with_type(n, if value is int then whole_type(n, value, expected) else FLOAT_TYPE)
-	Text(value) => with_type(n, TEXT_TYPE)
+	Number(value) => with_type(n, if value is int then whole_type(n, value, expected) else if fact_of(n, WHOLE_DIGITS) != ø then INT_TYPE else FLOAT_TYPE)
+	Text(value) => if #value == 1 and expected != ø and type_text(expected!) == CODEPOINT_TYPE then with_type(refitted(Number(ord(value.codepoints#1)), n), CODEPOINT_TYPE) else with_type(n, TEXT_TYPE)
 	True => with_type(n, BOOL_TYPE)
 	False => with_type(n, BOOL_TYPE)
 	Empty => n
@@ -351,7 +372,7 @@ block_typed(n: Node, written: list, s: TypingState, f: TypeFrame, expected: Term
 	# may come after a definition naming its type
 	statements = written.map(statement => if statement is Define then define_of(held_function(statement, s), s) else statement)
 	# a statement wap refuses still lets the definitions beside it be typed, so their refusals are said with its own
-	typed = try (1 to #statements).map(at => typed_form(statements#at, s, f, if at == #statements then expected else EMPTY_TERM)) catch e {
+	typed = try (1 to #statements).map(at => statement_read(statements#at, s, f, if at == #statements then expected else EMPTY_TERM)) catch e {
 		typed_alone(statements, s)
 		raise e.message
 	}
@@ -401,7 +422,24 @@ globals_declared(statements: list, s: TypingState) := { s.declared += statements
 # a definition's are: a field of a pattern's type holds a Node
 records_added(statements: list, s: TypingState) := {
 	s.records = added_records(s.records, statements)
-	if statements.any(statement => statement is Record) { s.records = Records(s.records.items.map(record => record_shaped(record, s)), s.records.names, s.records.extending) }
+	if statements.any(statement => annotation(statement, READ_ANNOTATION) != ø) { reads_seen(s) }
+	if statements.any(statement => statement is Record) { s.records.items = s.records.items.map(record => record_shaped(record, s)) }
+}
+# a statement typed under the reads its own file sees, a program's top running the statements of all its modules
+statement_read(statement: Node, s: TypingState, f: TypeFrame, expected: Term?) as Node := {
+	reads_entered(file_of(statement) ?? s.reading, s)
+	typed_form(statement, s, f, expected)
+}
+# A read applies where its word is seen: in the module declaring it and the files that use that module
+reads_entered(file: text, s: TypingState) := if file != s.reading {
+	s.reading = file
+	reads_seen(s)
+}
+reads_seen(s: TypingState) := { s.reads = s.records.reads.filter(read => read_seen(read, s)) }
+# a read is seen in its file and the files using it; the library's, which no program module declares, everywhere
+read_seen(read: Read, s: TypingState) as bool := {
+	uses = if s.kind_rules == ø then {} else s.kind_rules!.uses
+	read.module == s.reading or not uses.has(read.module) or read.module in (uses.get(s.reading) ?? [])
 }
 record_shaped(record: Node, s: TypingState) as Node := match record {
 	Record(name, fields, variants) => refitted(Record(name, with_items(fields, items_of(fields).map(callable_held).map(field => if names_bare_kind(written_type(declared_type(field))) then refused(field, "a field writes its full type, list<int> rather than list: a bare kind takes the type of the value given, which a field has none of") else shaped_key(field, s))), variants), record)
@@ -428,7 +466,20 @@ function_added(definition: Define, s: TypingState) as Signature := {
 # every unknown settled: instances one settling made alike are one (letters.wap distinct_instances)
 instances_placed(n: Node, s: TypingState) as Node := match n {
 	Block(statements) => refitted(Block(statements.flat_map(statement => if statement is Define then functions_typed_from([statement], s).map(define => instances_placed(define, s)) else [instances_placed(statement, s)])), n)
-	_ => rebuilt(n, part => instances_placed(part, s))
+	_ => {
+		value = settled_value(n, s)
+		if value != ø then instances_placed(value!, s) else rebuilt(n, part => instances_placed(part, s))
+	}
+}
+# the value a narrowed call narrows where its line holds only obligations decided yes: a value at the same place left
+# to the run keeps its check. The call is told by its function, as code built from it keeps its facts
+settled_value(n: Node, s: TypingState) as Node? := match n {
+	Call(function, arguments) => {
+		if not text(function).starts_with(NARROWING_WORD) { return ø }
+		line = text_of(fact_of(n, NARROWED)) ?? return ø
+		if s.settled.contains(line) and not obligations.any(kept => kept.line == line) then arguments#1 else ø
+	}
+	_ => ø
 }
 # the Defines each of these definitions became, each definition's in the order typed
 functions_typed_from(definitions: list, s: TypingState) as list := definitions.flat_map(definition => instances_of(function_key(definition), s).map(typed => typed.define))
@@ -470,10 +521,17 @@ set_typed(n: Node, place: Node, value: Node, s: TypingState, f: TypeFrame, expec
 	Get(subject, key) => {
 		forgotten(path_key(place) ?? "", f)
 		held = typed_form(subject, s, f, ø)
-		setter_called(n, held, key, value, s, f) ?? item_set_typed(n, part_got(place, held, key, s, f, ø), value, s, f)
+		setter_called(n, held, key, value, s, f) ?? field_boxed(item_set_typed(n, part_got(place, held, key, s, f, ø), value, s, f), held, key, s)
 	}
 	Item(subject, key) => item_set_typed(n, typed_form(place, s, f, ø), value, s, f)
 	_ => if is_bound(place, DefinitionKind.Field) then item_set_typed(n, typed_form(receiver_field(place), s, f, ø), value, s, f) else name_set_typed(n, place, value, s, f, expected)
+}
+# a field of a parameter's type, `item: T`, given its value boxed, as a construction gives it (fits.wap field_checked)
+field_boxed(set: Node, held: Node, key: Node, s: TypingState) as Node := {
+	record = record_named(s.records, value_type(held)) ?? return set
+	field = field_named(record, key) ?? return set
+	if not is_parameter_of(written_type(declared_type(field)), record) { return set }
+	match set { Set(place, given) => refitted(Set(place, converted(given, ANY_TERM, s, set, "the field holds")), set); _ => set }
 }
 # a receiver's field named bare in a method, `c`, as the Get `self.c` (core/analyze/scope.wap receiver_fields)
 receiver_field(name: Node) as Node := {
@@ -483,7 +541,8 @@ receiver_field(name: Node) as Node := {
 name_set_typed(n: Node, place: Node, value: Node, s: TypingState, f: TypeFrame, expected: Term?) as Node := {
 	name = declared_name(place)
 	# a name written `any` holds the type of what it is given (a later other type retypes it)
-	written = opened(substituted(written_type(declared_type(place)), f.letters), s)
+	said = declared_type(place)
+	written = if said != ø and is_family_call(said!) then type_read(said!, f, s) else opened(substituted(written_type(said), f.letters), s)
 	declared = if written != ø and shaped(written, s) == ANY_TERM then ø else written
 	key = place_key(defined_at(name))
 	if f.function != ø { s.read[key] = yes }
@@ -564,6 +623,8 @@ name_typed(n: Node, s: TypingState, f: TypeFrame, expected: Term?) as Node := {
 		return if names_constant(n, expected, s) then call_typed(n, n, [], s, f, expected) else function_named_typed(n, expected, s)
 	}
 	if is_bound(n, DefinitionKind.Global) { s.read[place_key(defined_at(n))] = yes }
+	# a `by` proves only by the laws it names: alone it would prove anything
+	if question_word(n, BY_WORD) { refused(n, "by names the laws it uses, as in by add_zero, add_commutes") }
 	type = variable_type(n, s, f) ?? read_before_given(n, s, f)
 	if is_bound(n, DefinitionKind.Global) and f.function != ø {
 		s.function_globals += [n]
@@ -590,9 +651,13 @@ as_found(n: Node, read: Node, s: TypingState, f: TypeFrame) as Node := {
 	held = base_of_optional(value_type(read))
 	present = if held == ø then read else with_type_of(word_called(n, REQUIRED_WORD, [read], ø, s), held!)
 	if value_type(present) == known { return present }
-	readers = passing_types(known).filter(given => given != known and read_of(given) != ø)
-	readers.fold(unboxed(present, known, n), (otherwise, given) => with_type_of(placed_like(If(boxed_tested(present, given, n), as_read(unboxed(present, given, n), known, s), otherwise), n), known))
+	tested_reads(present, known, unboxed(present, known, n), n, s)
 }
+# a boxed path's value where a type is wanted: tested for each type that passes as it and read so, `text(c)` of a char
+# that passed `is text`; the last way where none of them is held, the value of the wanted type itself
+tested_reads(held: Node, wanted: Term, last: Node, at: Node, s: TypingState) as Node := readers_of(wanted, s).fold(last, (otherwise, given) => with_type_of(placed_like(If(boxed_tested(held, given, at), as_read(unboxed(held, given, at), wanted, s), otherwise), at), wanted))
+# the types that pass as a wanted one and read as it by a declared read, each tested where a held value may be one
+readers_of(wanted: Term, s: TypingState) as list<Term> := passing_types(wanted, s.reads).filter(given => given != wanted and read_found(given, wanted, s.reads) != ø)
 unboxed(read: Node, type: Term, at: Node) as Node := with_type_of(placed_like(Prim(symbol(OPTIONAL_VALUE), [read]), at), type)
 # A path a condition may find, its key: a variable's own, `x`, a field of a path, `m.pattern`, and an item of a path at
 # a written place, `types#1`, and the place a condition gives its value, `(x = v) is int`; ø for any other form. A path
@@ -648,10 +713,15 @@ case_call_typed(n: Node, called: Node, arguments: list<Node>, s: TypingState, f:
 	case = case_declaring(s.records, called)
 	fields = case_fields(case)
 	values = arranged_in(fields, arguments) ?? refused(n, "${called} takes a value for each of its fields: ${field_names(fields)}")
-	known = expected_holder(enum, expected)
-	typed = (1 to #values).map(at => typed_form(values#at, s, f, if known == ø then field_wanted(fields#at, enum) else field_type_in(fields#at, known!, enum)))
-	holder = known ?? holder_made(enum, fields, typed, "case ${place_key(case_name(case))}", called, s)
-	case_typed_as(n, called, (1 to #values).map(at => field_checked(typed#at, fields#at, holder, enum, values#at, s)), s, holder)
+	written = case_result(case) != ø
+	known = if written then ø else expected_holder(enum, expected)
+	found = if written then case_found(enum, case) else []
+	typed = (1 to #values).map(at => typed_form(values#at, s, f, if known == ø then field_wanted(fields#at, enum, found) else field_type_in(fields#at, known!, enum)))
+	# a family's case gives the member it writes, its fields typed by the letters its values bound
+	made = case_made(enum, case, fields, "case ${place_key(case_name(case))}", called, s)
+	bound = if known == ø then case_bound(made, typed, called, s) else []
+	holder = known ?? holder_bound(enum, case, made, bound, called, s, expected)
+	case_typed_as(n, called, (1 to #values).map(at => field_checked(typed#at, fields#at, holder, enum, values#at, s, if written then substituted(made.parameters#at, bound) else ø)), s, holder)
 }
 # the type of its enum a place expects of a case, `Stack<text>` of `words: Stack<text> = Stack.item("a", Stack.empty)`,
 # its letters filled before the values are typed; ø where it expects another type or the enum's any-instance

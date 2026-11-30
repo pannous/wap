@@ -18,6 +18,7 @@
 
 use "../errors.wap"
 use "../stage.wap"
+use "../../types/questions.wap"
 use folder
 use "../bindings.wap"
 use "../type_notation.wap"
@@ -29,6 +30,8 @@ use "../rules/patterns.wap"
 
 # depth of the program's own statements: names defined there are globals and top-level functions
 PROGRAM_DEPTH = 0
+# the depth a case gives the letters it finds, one in from the program
+FOUND_DEPTH = 1
 # depth of the words of the modules the program uses, around it, and of the types module's declarations, around those
 # (core/analyze/declarations.wap): a name means the innermost, local > parameter > program > used module > types
 MODULE_DEPTH = -1
@@ -38,8 +41,15 @@ TYPES_DEPTH = -2
 # two modules defining one name are refused, used or not
 bound_program(program: Block, types: list<Signature>, modules: list<Module>, standard: map<text, list<text>>) as Block := {
 	known = identified_program(program, types, modules, standard)
-	finished(known, known.statements.map(statement => bound(statement, known.scope, PROGRAM_DEPTH)))
+	finished(known, statements_computed(known.statements).map(statement => bound(statement, known.scope, PROGRAM_DEPTH)))
 }
+# a type's name, `nat: Type := int where it >= 0`: no value to compute, each use of it the type it names (type_bound)
+is_type_name(statement: Node) as bool := match statement { Define(name, parameters, body) => items_of(parameters) is empty and defines_type(statement); _ => no }
+# a definition giving a type, a name or one with parameters, `vector(T, n: nat): Type := list<T> where #it == n`
+defines_type(statement: Node) as bool := match statement { Define(name, parameters, body) => gives_type(name) and not is_axiom(statement); _ => no }
+# the statements with a value to compute: a type's name has none, its uses are the type
+statements_computed(statements: list<Node>) as list<Node> := statements.filter(statement => not is_type_name(statement))
+gives_type(name: Node) as bool := match name { Key(head, Op.Colon, result) => universe_written(result) != ø; _ => no }
 # the words around a program: the modules it uses, then the types module's, outermost, and the standard library's
 # beyond them
 scope_around(types: list<Signature>, modules: list<Module>, standard: map<text, list<text>> = {}) as Scope := Scope([Layer(modules_scope(modules) + types_scope(types))], no, standard)
@@ -57,13 +67,19 @@ library_words(signature: Signature, depth: int) as list<Definition> := match sig
 # code bound inside a scope; a typed rule's hole holds code bound and typed already, which stays as it is
 bound(n: Node, scope: Scope, depth: int) as Node := if fact_of(n, TYPED_HOLE) != ø then n else form_bound(n, scope, depth)
 form_bound(n: Node, scope: Scope, depth: int) as Node := match n {
-	Symbol(name) => resolved(n, scope, depth)
+	# a type's name as a value is the type it names, at the place it is written
+	Symbol(name) => {
+		named = named_in(scope, name)
+		moved_to(named_type(named, name, scope) ?? return resolved_named(n, named, ø, scope, depth), n)
+	}
 	Block(statements) => refitted(Block(all_bound(statements, block_scope(n, statements, scope, depth), depth)), n)
-	Define(name, parameters, body) => with_captures(refitted(Define(defined_bound(name, parameters, scope, depth), parameters_bound(parameters, scope, depth), body_bound(parameters, body, scope, depth)), n), scope, depth)
+	# a definition giving a type, `vector(T, n: nat): Type := list<T> where #it == n`: a body standing as a type is bound as
+	# one, a body computing the type, `same(A: Sort(u), B: Sort(u)): Sort(u) := A`, as code
+	Define(name, parameters, body) => with_captures(refitted(Define(defined_bound(name, parameters, scope, depth), parameters_bound(parameters, scope, depth), if defines_type(n) and stands_as_type(body, scope) then type_bound(body, body_scope(parameters, scope, depth), depth + 1) else body_bound(parameters, body, scope, depth)), n), scope, depth)
 	Fn(parameters, body) => with_captures(refitted(Fn(parameters_bound(parameters, scope, depth), body_bound(parameters, body, scope, depth)), n), scope, depth)
 	Set(place, value) => refitted(Set(bound(place, if declares_global(n) then program_scope(scope) else scope, depth), bound(value, declaring(scope, declared_name(place)), depth)), n)
 	# a function type where a value stands, `(a, b) -> a + b`, is no value: types are written after a colon
-	Call(called, arguments) => if text(called) == FUNCTION_ARROW then refused(n, "-> writes a function type; a function value is written with =>: `(a, b) => a + b`") else module_call(n, called, arguments, scope, depth) ?? if core_word(called, TYPE_TEST_WORD, scope) then type_test_bound(n, called, arguments, scope, depth) else if NAMING_WORDS.any(word => core_word(called, word, scope)) then refitted(Call(called, arguments.map(of => if names_value(of, scope) then bound(of, scope, depth) else of)), n) else if claims_effects(called, arguments) then refitted(Call(called, all_bound(arguments.take(1), scope, depth) + arguments.drop(1)), n) else if rest_named(n) != ø then refitted(Call(called, all_bound(arguments, scope, depth)), n) else field_called(n, called, arguments, scope, depth) ?? refitted(Call(called_bound(with_receiver(called, scope, depth), #arguments, scope, depth), arguments_bound(arguments, scope, depth)), n)
+	Call(called, arguments) => if text(called) == FUNCTION_ARROW then refused(n, "-> writes a function type; a function value is written with =>: `(a, b) => a + b`") else value_family_bound(n, scope, depth) ?? module_call(n, called, arguments, scope, depth) ?? if core_word(called, TYPE_TEST_WORD, scope) then type_test_bound(n, called, arguments, scope, depth) else if NAMING_WORDS.any(word => core_word(called, word, scope)) then refitted(Call(called, arguments.map(of => if names_value(of, scope) or of is symbol and functions_named(text(of), scope) is not empty then bound(of, scope, depth) else of)), n) else if claims_effects(called, arguments) then refitted(Call(called, all_bound(arguments.take(1), scope, depth) + arguments.drop(1)), n) else if rest_named(n) != ø then refitted(Call(called, all_bound(arguments, scope, depth)), n) else field_called(n, called, arguments, scope, depth) ?? refitted(Call(called_bound(with_receiver(called, scope, depth), #arguments, scope, depth), arguments_bound(arguments, scope, depth)), n)
 	Prim(operation, arguments) => refitted(Prim(operation, all_bound(arguments, scope, depth)), n)
 	If(condition, then_part, else_part) => refitted(If(bound(condition, scope, depth), bound(then_part, scope, depth), bound(else_part, scope, depth)), n)
 	While(condition, body) => refitted(While(bound(condition, scope, depth), bound(body, looped_scope(scope, depth), depth)), n)
@@ -80,10 +96,9 @@ form_bound(n: Node, scope: Scope, depth: int) as Node := match n {
 	# a function's name glued to a map calls it with the map, `style{a: 1}` style({a: 1}) (wiki/significant-whitespace.md)
 	Key(head, Op.None, List(items, Bracket.Curly, separator)) => if names_function_in(head, scope) then bound(refitted(Call(head, [refitted(List(items, Bracket.Curly, separator), n)]), n), scope, depth) else refitted(Key(type_named_bound(head, scope), Op.None, List(items.map(field => field_bound(field, scope, depth)), Bracket.Curly, separator)), n)
 	List(items, Bracket.Curly, separator) => refitted(List(items.map(field => field_bound(field, scope, depth)), Bracket.Curly, separator), n)
-	Record(name, fields, variants) => refitted(Record(name, with_items(fields, items_of(fields).map(field => field_bound(field, scope))), with_items(variants, items_of(variants).map(variant => field_bound(variant, scope)))), n)
+	Record(name, fields, variants) => refitted(Record(header_bound(name, scope), with_items(fields, items_of(fields).map(field => field_bound(field, scope))), with_items(variants, items_of(variants).map(variant => field_bound(variant, found_scope(variant, n, scope))))), n)
 	Number(value) => n
 	Text(value) => n
-	Char(value) => n
 	True => n
 	False => n
 	Empty => n
@@ -105,9 +120,12 @@ case_owner(scope: Scope, name: text) as Definition? := {
 	cases = named_in(scope, name).filter(definition => definition.kind == DefinitionKind.Case and definition.fields > 0)
 	if #cases == 1 then record_meant(scope, cases#1.owner) else ø
 }
-# a record's field, or a case with fields, its written types bound as a parameter's are
+# a case's scope: the letters it finds are parameters named by the case, `n` of `step(e: Even(n)): Even(n + 2)`
+found_scope(case: Node, record: Node, scope: Scope) as Scope := within(scope, found_written(case, record_letter_terms(record), scope).map(each => Definition(type_text(each.word), DefinitionKind.Parameter, found_definer(each, case), FOUND_DEPTH)))
+# a record's field, or a case with fields, its written types bound as a parameter's are, a family's values under the
+# letters its case finds
 field_bound(field: Node, scope: Scope) as Node := match field {
-	Key(name, Op.Colon, type) => refitted(Key(name, Op.Colon, type_named_bound(type, scope)), field)
+	Key(name, Op.Colon, type) => refitted(Key(field_bound(name, scope), Op.Colon, type_bound(type, scope, FOUND_DEPTH)), field)
 	Set(place, value) => refitted(Set(field_bound(place, scope), value), field)
 	Call(called, fields) => refitted(Call(called, fields.map(each => field_bound(each, scope))), field)
 	_ => field
@@ -116,14 +134,57 @@ field_bound(field: Node, scope: Scope) as Node := match field {
 # any other its record names bound
 type_bound(type: Node, scope: Scope, depth: int) as Node := {
 	code = fact_of(type, AS_CODE)
-	if code != ø and is_code_call(code!, scope) then bound(code!, scope, depth) else type_named_bound(type, scope)
+	if code != ø and is_code_call(code!, scope) { return bound(code!, scope, depth) }
+	# a subset's condition is code, a function of the value, `list<T> where #it == n` reading the parameter n
+	subset = subset_written(type)
+	if subset != ø and type is Call { return refitted(Call(call_written(type)!#1, [type_bound(subset!#1, scope, depth), if has_fact(subset!#2, DEPENDS) then subset!#2 else bound(subset!#2, scope, depth)]), type) }
+	family_bound(type, scope, depth) ?? type_named_bound(type, scope)
 }
+# a family applied to values where a value stands, `Even(4)`, is the type it writes; ø for any other call
+value_family_bound(n: Node, scope: Scope, depth: int) as Node? := {
+	called = (call_written(n) ?? return ø)#1
+	if not (called is symbol) or record_meant(scope, text(called)) == ø { return ø }
+	family = family_bound(n, scope, depth) ?? return ø
+	if is_family_call(family) then family else ø
+}
+# a family applied to values in a type's place, `Even(n + 2)`: each value bound as code, as the type's reading as code
+# has it (rules/lowering.wap written_lowered), each type as a type; ø for any other type
+family_bound(type: Node, scope: Scope, depth: int) as Node? := {
+	call = call_written(type) ?? return ø
+	head = type_named_bound(call#1, scope)
+	if not is_type_former(family_type(head)) { return ø }
+	code = call_written(fact_of(type, AS_CODE) ?? type) ?? call
+	arguments = (1 to #call - 1).list().map(at => if takes_value(head, at) then bound(code#(at + 1), scope, depth) else type_bound(call#(at + 1), scope, depth))
+	match type {
+		Call(called, items) => refitted(Call(head, arguments), type)
+		Key(name, op, parts) => match parts { List(items, bracket, separator) => refitted(Key(head, op, refitted(List(arguments, bracket, separator), parts)), type); _ => ø }
+		_ => ø
+	}
+}
+# A record with its header bound where it is defined: the types its sort and its parameters name are what scope makes
+# of them anywhere, `nat` of `enum Even: nat -> Prop` the type it names, so its word is declared with them
+headed(record: Node, scope: Scope) as Node := match record { Record(name, fields, variants) => refitted(Record(header_bound(name, scope), fields, variants), record); _ => record }
+header_bound(name: Node, scope: Scope) as Node := {
+	said = fact_of(name, ANNOTATIONS) ?? return name
+	with_fact(name, ANNOTATIONS, match said { List(items, Bracket.None, Separator.Space) => with_items(said, items.map(each => annotation_bound(each, scope))); _ => annotation_bound(said, scope) })
+}
+# a header's annotation bound: each type of a sort, each parameter's type; a parameter's letter and any other annotation as written
+annotation_bound(said: Node, scope: Scope) as Node := match said {
+	Key(word, Op.None, items) => if text(word) == INDUCTIVE_ANNOTATION then items_bound(said, item => type_named_bound(item, scope)) else if text(word) == PARAMETERS_ANNOTATION then items_bound(said, item => parameter_type_bound(item, scope)) else said
+	_ => said
+}
+# an annotation with each of its items bound
+items_bound(said: Node, bind: (Node) -> Node) as Node := match said { Key(word, op, items) => refitted(Key(word, op, with_items(items, items_of(items).map(bind))), said); _ => said }
+parameter_type_bound(parameter: Node, scope: Scope) as Node := match parameter { Key(letter, Op.Colon, type) => refitted(Key(letter, Op.Colon, type_named_bound(type, scope)), parameter); _ => parameter }
 type_named_bound(type: Node, scope: Scope) as Node := match type {
 	Symbol(name) => {
-		record = record_meant(scope, name)
+		# the record or the named type its scope sees, the innermost: a type's name is the type it names, as written
+		meant = named_in(scope, name).filter(definition => definition.kind == DefinitionKind.Record or fact_of(definition.definer, TYPE_NAMED) != ø)
+		named = named_type(meant, name, scope)
+		if named != ø { return named! }
 		# a case word narrows the enum its scope sees, whatever other enums hold a case so named
-		if record == ø { return with_fact(type, NARROWS, type_named_bound(symbol((case_owner(scope, name) ?? return type).name), scope)) }
-		with_fact(type, DECLARED_BY, record_declared(record!.definer))
+		if meant is empty { return with_fact(type, NARROWS, type_named_bound(symbol((case_owner(scope, name) ?? return type).name), scope)) }
+		with_fact(type, DECLARED_BY, record_declared(meant#1.definer))
 	}
 	List(items, bracket, separator) => refitted(List(items.map(item => type_named_bound(item, scope)), bracket, separator), type)
 	Call(called, arguments) => refitted(Call(called, arguments.map(argument => type_named_bound(argument, scope))), type)
@@ -135,8 +196,12 @@ type_named_bound(type: Node, scope: Scope) as Node := match type {
 # family, `Equal(…)`; a call of any other function in scope is code, a statement or a value a type names, `a + 0 == a`,
 # `P(f)`, bound as code is
 is_code_call(type: Node, scope: Scope) as bool := match type { Call(called, arguments) => not is_type_written(type) and text(called) != ARRAY_TIMES and names_function_in(called, scope) and not makes_type(called, scope); _ => no }
+# a type in its place, written in type notation or a call that is no code (is_code_call): `quotient(list<T>, same)`
+stands_as_type(n: Node, scope: Scope) as bool := is_type_written(n) or (n is Call and not is_code_call(n, scope))
 # whether a head makes types, a definition it means a record, a family or a function giving a universe
 makes_type(called: Node, scope: Scope) as bool := definitions_meant(text(called), scope).any(definition => definition.types)
+# the type the innermost of these definitions names, as written by its name; ø where it names none
+named_type(definitions: list<Definition>, name: text, scope: Scope) as Node? := if definitions is empty then ø else with_fact(type_named_bound(fact_of(definitions#1.definer, TYPE_NAMED) ?? return ø, scope), WRITTEN, Text(name))
 # An arm: the name its pattern holds a new variable of the arm, which its result sees; `_` and literals name none
 arm_bound(arm: Arm, scope: Scope, depth: int) as Node := match arm {
 	Arm(pattern, result) => {
@@ -193,7 +258,6 @@ pattern_variables(pattern: Node, scope: Scope, depth: int) as list<Definition> :
 	Get(subject, key) => []
 	Number(value) => []
 	Text(value) => []
-	Char(value) => []
 	True => []
 	False => []
 	Empty => []
@@ -206,8 +270,8 @@ pattern_variables(pattern: Node, scope: Scope, depth: int) as list<Definition> :
 core_word(called: Node, word: text, scope: Scope) as bool := called is symbol and text(called) == word and definitions_meant(word, scope) is empty
 type_test_bound(n: Node, called: Node, arguments: list, scope: Scope, depth: int) as Node := {
 	tested = arguments#2
-	if names_value(tested, scope) { return bound(refitted(Call(symbol(EQUALITY_WORD), arguments), n), scope, depth) }
-	type = if tested is symbol and names_case(tested, scope) then resolved(tested, scope, depth) else tested
+	if names_value(tested, scope) and not stands_as_type(tested, scope) { return bound(refitted(Call(symbol(EQUALITY_WORD), arguments), n), scope, depth) }
+	type = if tested is symbol and names_case(tested, scope) then resolved(tested, scope, depth) else type_named_bound(tested, scope)
 	refitted(Call(called, [bound(arguments#1, scope, depth), type]), n)
 }
 # a call's argument: a named one, `by: f`, its value bound and its name the parameter's word
@@ -227,7 +291,9 @@ for_bound(n: Node, place: Node, count: Node, body: Node, scope: Scope, depth: in
 # the scope inside a block: its variables, then what its statements define, innermost
 block_scope(block: Node, statements: list, scope: Scope, depth: int) as Scope := {
 	variables = within(scope, named_variables(block, scope, depth))
-	within(variables, defined_in(statements, variables, depth))
+	defined = defined_in(statements, variables, depth)
+	whole = within(variables, defined)
+	within(variables, defined.map(definition => if definition.kind == DefinitionKind.Record then Definition(definition.name, definition.kind, headed(definition.definer, whole), definition.depth, definition.owner, definition.fields, definition.types) else definition))
 }
 all_bound(forms: list, scope: Scope, depth: int) as list := forms.map(form => bound(form, scope, depth))
 # the scope an assignment's value is read in: the variable it gives its first value does not exist yet, so
@@ -242,14 +308,15 @@ defined_bound(name: Node, parameters: List, scope: Scope, depth: int) as Node :=
 	_ => bound(name, scope, depth)
 }
 parameters_bound(parameters: List, scope: Scope, depth: int) as Node := match parameters {
-	List(items, bracket, separator) => with_items(parameters, items.map(p => default_bound(bound(p, within(scope, parameter_definitions(parameters, depth + 1)), depth + 1), scope, depth)))
+	List(items, bracket, separator) => with_items(parameters, (1 to #items).map(at => default_bound(bound(depending(items#at, items.take(at - 1)), within(scope, parameter_definitions(parameters, depth + 1)), depth + 1), scope, depth)))
 }
 # a parameter's default value, `y: int = k`, bound where the function is defined
 default_bound(parameter: Node, scope: Scope, depth: int) as Node := {
 	given = fact_of(parameter, DEFAULT)
 	if given == ø then parameter else with_fact(parameter, DEFAULT, bound(given, scope, depth))
 }
-body_bound(parameters: List, body: Node, scope: Scope, depth: int) as Node := bound(body, within(scope, parameter_definitions(parameters, depth + 1) + receiver_fields(parameters, scope, depth + 1)), depth + 1)
+body_bound(parameters: List, body: Node, scope: Scope, depth: int) as Node := bound(body, body_scope(parameters, scope, depth), depth + 1)
+body_scope(parameters: List, scope: Scope, depth: int) as Scope := within(scope, parameter_definitions(parameters, depth + 1) + receiver_fields(parameters, scope, depth + 1))
 # A Try's handler, run in place: its parameter, the caught Error, one more of the function around it, which its body
 # reads and returns from as its own
 handler_bound(handler: Fn, scope: Scope, depth: int) as Node := match handler { Fn(parameters, body) => {
@@ -310,15 +377,27 @@ parameter_name(parameter: Node) as Node := if declared_name(parameter) is symbol
 # defines is refused
 resolved(name: Node, scope: Scope, depth: int) as Node := resolved_taking(name, ø, scope, depth)
 # a called name resolved by how many values the call gives, which picks among cases of one name
-called_bound(called: Node, given: int, scope: Scope, depth: int) as Node := if called is symbol then resolved_taking(called, given, scope, depth) else bound(called, scope, depth)
-resolved_taking(name: Node, given: int?, scope: Scope, depth: int) as Node := {
-	meant = if has_fact(name, DERIVED) then rule_word_meant(text(name), scope) else definitions_meant(text(name), scope)
+called_bound(called: Node, given: int, scope: Scope, depth: int) as Node := {
+	if not called is symbol { return bound(called, scope, depth) }
+	named = named_in(scope, text(called))
+	word_named_call(called, named, given, scope, depth) ?? resolved_named(called, named, given, scope, depth)
+}
+# a call of a type's name is a call of the type it names: a word's, `int32(1)` i32(1), or a subtype made of its
+# value, `nat(5)` (wiki/conversion.md "Making"); ø for a name of no type
+word_named_call(called: Node, named_here: list<Definition>, given: int, scope: Scope, depth: int) as Node? := {
+	named = named_type(named_here, text(called), scope) ?? return ø
+	if named is symbol then called_bound(named, given, scope, depth) else named
+}
+resolved_taking(name: Node, given: int?, scope: Scope, depth: int) as Node := resolved_named(name, named_in(scope, text(name)), given, scope, depth)
+# a name resolved among the definitions of its name the scope holds, looked up once by the caller
+resolved_named(name: Node, named: list<Definition>, given: int?, scope: Scope, depth: int) as Node := {
+	meant = if has_fact(name, DERIVED) then rule_word_meant(text(name), scope) else meant_of(named)
 	# a name nothing defines is read as the word its alias gives, `length` count (types/operators.wap word_aliases),
 	# else as a standard module's word
 	if meant is empty {
 		# a universe, `Prop`, and a proof's words, `refl`, are the language's own: typing reads them (types.wap
 		# names_type_value, proof_typed)
-		if universe_written(name) != ø or PROOF_WORDS.contains(text(name)) { return name }
+		if universe_written(name) != ø or PROOF_SPELLINGS.contains(text(name)) { return name }
 		alias = word_aliased(text(name))
 		if alias != text(name) and (not definitions_meant(alias, scope) is empty or scope.standard.has(alias)) { return resolved_taking(refitted(symbol(alias), name), given, scope, depth) }
 		return standard_word_bound(name, scope)
