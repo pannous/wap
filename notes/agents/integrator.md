@@ -42,7 +42,7 @@ measured on the merge with main, named in the merge message: the change's approv
   user's checkout first; promote-self.sh and tiers 1-2 (`scripts/gate.sh`) follow apart (`--slow`, in
   /Volumes/Worktrees/integrate-slow), so they never hold the next install; each install stops a slow run still going on an older tip and starts its own. One install run at a time: a second one
   returns, the running one loops while main moved past what it handled, installing the newest tip first.
-- What goes red becomes a card in Now naming the commits pushed since; the pusher fixes it forward. A red smoke test
+- What goes red becomes a card in In progress naming the commits pushed since; the pusher fixes it forward. A red smoke test
   (hello) on main is urgent, and revert first, bisect after (user, standing): when the suspect push is known,
   `git revert` it at once, name the decision revert-first in the commit, push, tell the owner and the Supervisor; the
   owner hands the fix back (notes/agents/procedure.md "Handoff"). A lane regression with no suspect: `git bisect run` from the newest good/* tag (handbook).
@@ -74,7 +74,7 @@ measured on the merge with main, named in the merge message: the change's approv
   changed constant a complaint; each becomes a card or a question for the Interviewer.
 
 ## Branches of retired sessions
-- Now cards noted `land: <branch> <tip>` (`todo landing`; `todo stray` lists every unmerged branch): their session
+- In progress cards noted `land: <branch> <tip>` (`todo landing`; `todo stray` lists every unmerged branch): their session
   retired, you land them, in /Volumes/Worktrees/integrate.
   `scripts/integrate/merge.sh [--queue] [<card>…]` merges them onto origin/main, one merge commit per branch with the summary of
   its commits, leaves conflicting cards out and names them, then runs the smoke test
@@ -83,7 +83,7 @@ measured on the merge with main, named in the merge message: the change's approv
   test on a merged tip handed over. `scripts/integrate/land.sh --tree <tree>` (required, workers never run it) pushes exactly the tested hash, closes the cards with
   their merge commits, deletes the branches and starts after-push.sh. Run both from the main checkout's copy.
 - Conflicts: formatting, list-of-lines and adjacent additions you resolve yourself; a move of code (re-apply the
-  change where it now lives); logic touched on both sides goes to `todo move <card> Now` + `todo note`. Never "take
+  change where it now lives); logic touched on both sides goes to `todo move <card> "In progress"` + `todo note`. Never "take
   ours/theirs" blindly.
 - Every landing gets a try line to wap-interviewer: `/Users/me/dev/bin/warp <full path>`.
 - The three-uses rule (AGENTS.md Layers): `scripts/compiler-growth.sh <tree>` on every landing; a red one goes back
@@ -96,7 +96,7 @@ measured on the merge with main, named in the merge message: the change's approv
   as it arrives (user 11-11); the tier 0 has the self-check, gate tier 1 and page smoke, so no private batch script.
 - A red batch is halved: merge.sh tries each half beside the cards already green and halves a red half again, so
   a red card alone is found in about log2 N extra tier 0 runs (page smoke included); the green cards land, each red
-  one goes back to Now with its error as a card note. Only a batch with no green card is dropped whole.
+  one goes back to In progress with its error as a card note. Only a batch with no green card is dropped whole.
 - The queue is the `land/<card>` branches (`git push origin <tip>:refs/heads/land/<card>`, by the worker or by you),
   swept on the Mac: `merge.sh --tree /Volumes/Worktrees/integrate --queue [<card>…] && land.sh --tree …`. A red
   card's tip moves to land/red/<card>; note it on the card, tell the worker. Its builds go first in the machine's
