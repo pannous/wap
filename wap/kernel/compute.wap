@@ -50,7 +50,6 @@ computed_folded(c: Checker, t: Term): Term := {
 			}
 			Constant(name, levels, _) => { result = eliminated(c, leading, given) ?? break }
 			Projection(structure, field, of) => { result = apply_all(field_of(c, structure, field, of) ?? break, given) }
-			Quoted(value) => { result = apply_all(text_opened(c, value), given) }
 			_ => break
 		}
 		stepped(c)
@@ -71,15 +70,25 @@ eliminated(c: Checker, constant: Term, given: list<Term>): Term? := {
 # literals' binding; ø while an argument computes to no literal, refused where an arithmetic row passes i64 (6.7)
 row_step(c: Checker, operation: text, given: list<Term>): Term? := {
 	if #given != 2 { return ø }
+	if TEXT_ROWS.has(operation) { return texts_folded(c, operation, computed(c, given#1), computed(c, given#2)) }
 	a = literal(computed(c, given#1)) ?? return ø
 	b = literal(computed(c, given#2)) ?? return ø
-	truths = c.environment.literals ?? return ø
 	value = folded(operation, a, b)
 	if value == ø and FOLDED_ARITHMETIC.contains(operation) { refused(ROW_OVERFLOW, "${operation} of ${a} and ${b} passes the largest whole number") }
 	match value ?? return ø {
 		Whole(whole) => numeral(whole)
-		Truth(holds) => if holds then truths.yes_case else truths.no_case
+		Truth(holds) => truth(c, holds)
 	}
+}
+# yes or no as the literals' binding has them
+truth(c: Checker, holds: bool): Term? := {
+	truths = c.environment.literals ?? return ø
+	if holds then truths.yes_case else truths.no_case
+}
+# two literal texts joined into one or compared; ø while either computes to no literal text
+texts_folded(c: Checker, operation: text, a: Term, b: Term): Term? := match a.shape {
+	Quoted(first) => match b.shape { Quoted(second) => if TEXT_ROWS[operation] == TEXT_JOINING then quoted(first + second) else truth(c, first == second); _ => ø }
+	_ => ø
 }
 # A recursor applied to a case (iota, notes/coc-plan.md 7): the case's computation rule at the recursor's levels,
 # applied to the recursor's parameters, motives and minor premises, to the case's fields and to the arguments left
@@ -122,7 +131,7 @@ case_standing(c: Checker, facts: RecursorFacts, value: Term): Term? := {
 field_of(c: Checker, structure: Term, field: int, of: Term): Term? := {
 	facts = structure_facts(c.environment, structure) ?? return ø
 	shared = facts.block.parameters
-	made = computed(c, of)
+	made = as_case(c, computed(c, of))
 	if not made_by(made, block_case(facts, structure, 1), shared + facts.fields#1#1) { return ø }
 	arguments(made)#(shared + field)
 }
