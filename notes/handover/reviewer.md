@@ -1,6 +1,6 @@
 # Reviewer handover (2026-11-23)
 
-Role: notes/agents/reviewer.md rules, applied to pannous/wap. Log: ~/Library/Logs/warp/reviews/2026-11-22.md.
+Role: notes/agents/reviewer.md rules, applied to pannous/wap. Log: /Users/me/dev/angles/wap/data/logs/reviews/2026-11-22.md.
 
 ## Last reviewed
 - wap main up to d00b034 (library-embedded 1b09da9 included). Start the next review at `git log --first-parent d00b034..origin/main`.

@@ -1,9 +1,11 @@
 # The theory's kernel: its files and what each gives the others
 
-The kernel of notes/coc-plan.md (sections 6 and 7) lies in `wap/kernel/` (terms.wap to integer_laws.wap below);
+also see wiki/theory.md
+
+The kernel of notes/coc-plan.md (sections 6 and 7) lies in `wap/kernel/` (terms.wap to counting.wap below; the provers' integer_laws.wap is in `wap/extensions/proof/prove/`);
 core typing writes a program's terms into it (`wap/core/analyze/terms.wap`), the verify door
-(`wap/extensions/verify/`) judges a program's laws with it, and the export and the second checker lie in
-`wap/extensions/theory/`. This note is the contract between its files: what each holds, the functions the others call, and the rules
+(`wap/extensions/proof/verify/`) judges a program's laws with it, and the export and the second checker are parked
+in `parked/theory-second/`. This note is the contract between its files: what each holds, the functions the others call, and the rules
 all of them keep. The plan says what the rules are; this note says where they live.
 
 ## Files
@@ -25,11 +27,11 @@ all of them keep. The plan says what the rules are; this note says where they li
 | `equality.wap` | `Equal` and `Equal.refl`, the equality laws state, and the laws the provers glue proofs with | T5 |
 | `logic.wap` | the proposition with no proof and the one with one, and the first laws of the truths | T5 |
 | `counting.wap` | the count int's cases carry, its functions and shortcuts; int, its meanings and the bridge between its two equalities | T5 |
-| `integer_laws.wap` | int's laws the linear prover builds its proofs of, declared before the first goal | T5 |
+| `extensions/proof/prove/integer_laws.wap` | int's laws the linear prover builds its proofs of, declared before the first goal | T5 |
 | `core/analyze/courses.wap` | core's products, Pair and Unit, and each enum's below and course | 8, T5c |
 | `core/analyze/holes.wap`, `unify.wap` | holes and unification, which are not trusted: notes/elaborate.md | 8 |
-| `extensions/verify/` | the door: a program's laws judged by the kernel (below) | P1 |
-| `extensions/prove/` | the provers, whose proofs the kernel checks | P2 |
+| `extensions/proof/verify/` | the door: a program's laws judged by the kernel (below) | P1 |
+| `extensions/proof/prove/` | the provers, whose proofs the kernel checks | P2 |
 | `extensions/theory/export.wap` | what the environment accepted written as an export, one record a line | K7 |
 | `extensions/theory/second/` | the second checker: an export checked again by rules of its own | K7 |
 
@@ -163,7 +165,7 @@ The files use each other freely: computing, equality and typing call one another
   each checked as it is declared: `equality_declared`, `logic_declared`, `count_declared`, `int_declared`. Their own
   names carry the mark `·`, so no program writes or meets them; `Equal` is the one a law states.
 - `equated(e, level, type, a, b)`: `Equal(type, a, b)`; `truth_stated(e, value)`: the proposition that a bool is yes.
-- `integer_laws_ready(e)`: int's laws declared once, before the first goal a prover is given (prove/goals.wap).
+- `integer_laws_ready(e)`: int's laws declared once, before the first goal a prover is given (proof/prove/goals.wap).
 
 ## Rules every file keeps
 
@@ -247,20 +249,20 @@ each of `N`: `f(m, Z) == m` is `(m: N) -> …`, and `f(Z, Z) == yes` has no bind
 | `shortcut(multiply, f, …)` | `f: N -> N -> N`, after add `g` | `f(m, Z) == Z`; `f(m, S(n)) == g(f(m, n), m)` |
 | `shortcut(equal, f, …)` | `f: N -> N -> bool` | `f(Z, Z) == yes`; `f(S(m), Z) == no`; `f(Z, S(n)) == no`; `f(S(m), S(n)) == f(m, n)` |
 | `shortcut(at_most, f, …)` | `f: N -> N -> bool` | `f(Z, n) == yes`; `f(S(m), Z) == no`; `f(S(m), S(n)) == f(m, n)` |
-| `shortcut(divide, d, r, …)` | `d`, `r: N -> N -> N`, after add `g`, multiply `p`, at most `l` | `g(p(d(m, n), n), r(m, n)) == m`; `d(m, Z) == Z`; `l(r(m, S(n)), n) == yes` |
-| the kernel's own int difference `d` (no statement binds it) | `d: N -> N -> int` | `d(Z, Z) == zero`; `d(S(m), Z) == positive(m)`; `d(Z, S(n)) == negative(n)`; `d(S(m), S(n)) == d(m, n)` |
+| `shortcut(divide, d, r, …)` | `d`, `r: N -> N -> N`, after equal `e` | `d(Z, n) == Z`; `d(S(m), n) == if e(S(r(m, n)), n) then S(d(m, n)) else d(m, n)`; `r(Z, n) == Z`; `r(S(m), n) == if e(S(r(m, n)), n) then Z else S(r(m, n))` (the `if` the truth values' recursor) |
+| the kernel's own int difference `d` (no statement binds it) | `d: N -> N -> int` | `d(Z, Z) == natural(Z)`; `d(S(m), Z) == natural(S(m))`; `d(Z, S(n)) == negative(n)`; `d(S(m), S(n)) == d(m, n)` |
 
 A theorem licenses its shortcut when it is a declared theorem whose type is the built statement (`same`, so binder
 names aside) and neither it nor the function rests on an axiom (`axioms_of` is empty for both). A shortcut fires
 only on its bound constant, without levels, applied to two numbers, and gives what the arithmetic of numbers
 without a bound gives: a number, or a truth value. A statement the order forbids is refused: multiply needs add
-bound, divide needs add, multiply and at most. The rules these statements refuse by are `numbers` (a shape that
+bound, divide needs equal. The rules these statements refuse by are `numbers` (a shape that
 is not the wanted one, a second numbers statement) and `shortcut` (a function's type, a theorem's statement, an
 axiom rested on, a function bound already or needed and not bound).
 
 ## The door
 
-`wap verify program.wap` (wap/extensions/verify/verify.wap, run as `verify.wasm --seed <seed folder> program.wap` by
+`wap verify program.wap` (wap/extensions/proof/verify/verify.wap, run as `verify.wasm --seed <seed folder> program.wap` by
 the native wap, or with `--tree <root>`, options.wap) reads a program in plain wap. The program goes through the
 compile's front and core typing (laws.wap `laws_typed`): each law becomes the bool function of its binders
 (extensions/law_statements.wap), and core enters each pure function into the compile's environment as a kernel
@@ -291,7 +293,7 @@ joined only by these beliefs, kept small:
 | a text literal | its code points | wap's text | |
 
 A function the kernel only assumes (it writes, raises or acts) is an axiom, and a law naming it is refused
-(extensions/verify/laws.wap), so no belief about its effects enters a proof.
+(extensions/proof/verify/laws.wap), so no belief about its effects enters a proof.
 
 The compiler adds one outside the theory: its warm state (extensions/warm.wap). The rules it brings in were checked
 to terminate when the state was written, and `rules_checked` marks them checked without checking them again, so the
@@ -301,7 +303,7 @@ rules of a warm state are believed as built.
 
 The second checker, which checked an export of the kernel's environment again with nothing of the kernel, sits in
 parked/theory-second/ with its exporter: not built, and wired in again later by moving it back with the kernel's log
-of accepted statements.
+of accepted statements. Todo laters: use Lean export/import!
 
 ## Costs
 

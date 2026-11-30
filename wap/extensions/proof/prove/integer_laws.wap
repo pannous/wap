@@ -4,17 +4,18 @@
 # difference by `difference_parts`. Declared once, before the first goal a prover is given (goals.wap), so a
 # compile that proves nothing never checks them.
 
-use "../../kernel/terms.wap"
-use "../../kernel/levels.wap"
-use "../../kernel/environment.wap"
-use "../../kernel/typing.wap"
-use "../../kernel/equal.wap"
-use "../../kernel/show.wap"
-use "../../kernel/numbers.wap"
-use "../../kernel/recursors.wap"
-use "../../kernel/equality.wap"
-use "../../kernel/logic.wap"
-use "../../kernel/counting.wap"
+use "../../../kernel/terms.wap"
+use "../../../kernel/levels.wap"
+use "../../../kernel/environment.wap"
+use "../../../kernel/typing.wap"
+use "../../../kernel/compute.wap"
+use "../../../kernel/equal.wap"
+use "../../../kernel/show.wap"
+use "../../../kernel/numbers.wap"
+use "../../../kernel/recursors.wap"
+use "../../../kernel/equality.wap"
+use "../../../kernel/logic.wap"
+use "../../../kernel/counting.wap"
 
 # the bridge's theorems, between `(a == b) == yes` and `Equal(T, a, b)`
 COUNT_EQUALS_ITSELF := "·count_equals_itself"
@@ -65,6 +66,28 @@ SUM_DIFFERENCE := "·sum_difference"
 MINUS_DIFFERENCE := "·minus_difference"
 TIMES_DIFFERENCE := "·times_difference"
 NOT_ABOVE_DIFFERENCE := "·not_above_difference"
+# the count's division laws: (m ÷ k)·k + m % k == m, m ÷ 0 == 0, m % (k + 1) <= k, and the step they rest on
+COUNT_DIVISION := "·count_division"
+DIVIDED_BY_ZERO := "·divided_by_zero"
+REMAINDER_BOUND := "·remainder_bound"
+AT_MOST_STEP := "·at_most_step"
+# int's truncated division identity, a == (a ÷ c)·c + a % c of the host's div_s and rem_s
+DIVISION_IDENTITY := "·division_identity"
+# x != y -> x <= y -> x < y: an order of unequal ints is strict
+UNEQUAL_STEP := "·unequal_step"
+# its truncated remainder's bounds, -|c| < a rem c < |c|, by c's sign: below c and above -c where 0 < c, below -c and
+# above c where c < 0 (declared in this order)
+TRUNCATED_BOUNDS := ["·truncated_below_positive", "·truncated_above_positive", "·truncated_below_negative", "·truncated_above_negative"]
+# Lean's sum and order (kernel/counting.wap int_declared) as the crossed counts the laws go by
+COUNTS_SUBTRACTED_DIFFERENCE := "·counts_subtracted_difference"
+NATURAL_DIFFERENCE := "·natural_difference"
+SUM_CROSSED := "·sum_crossed"
+TIMES_CROSSED := "·times_crossed"
+# one step up and down joined to int's two cases, each by computing
+NATURAL_STEP := "·natural_step"
+NEGATIVE_ZERO_STEP := "·negative_zero_step"
+NEGATIVE_STEP := "·negative_step"
+ZERO_STEP_BACK := "·zero_step_back"
 
 # an int as the difference of two counts, and the proof that it is `difference(up, down)`
 class Counts { up: Term; down: Term; identity: Identity }
@@ -79,11 +102,15 @@ integer_laws_declared(e: Environment) := {
 	bridge.sound = named(b, EQUALS_SOUND)
 	bridge.complete = named(b, EQUALS_COMPLETE)
 	count_laws_declared(b)
+	division_laws_declared(b)
+	crossed_laws_declared(b)
 	difference_laws_declared(b)
 	sum_laws_declared(b)
 	product_laws_declared(b)
 	order_laws_declared(b)
+	truncated_bounds_declared(b)
 	truth_laws_declared(b)
+	step_laws_declared(b)
 }
 
 # --- equations as values
@@ -146,7 +173,7 @@ rearranged(m: Monoid, from: Term, to: Term): Identity := {
 	one = ordered(m, from)
 	place_of_match = (atom: Term) => one.atoms.index_where(known => equal(m.c, known, atom))
 	other = ordered(Monoid(m.c, m.type, m.zero, m.addition, m.zero_law, m.grouping_law, m.order_law, place_of_match), to)
-	if not equal(m.c, one.identity.right, other.identity.right) { raise "the sums ${shown(from)} and ${shown(to)} are not of the same atoms" }
+	if not equal(m.c, one.identity.right, other.identity.right) { raise "the sums ${shown_by(m.c, from)} and ${shown_by(m.c, to)} are not of the same atoms" }
 	followed(m.c, [one.identity, flipped(m.c, other.identity)])
 }
 
@@ -213,9 +240,11 @@ product_expanded(b: Building, m: Term, n: Term): Identity := {
 	}
 	before_m = called(b, PREDECESSOR, [m])
 	if equal(b.c, m, successor(b, before_m)) { return further(add(b, multiply(b, before_m, n), n), called(b, SUCCESSOR_MULTIPLY, [before_m, n])) }
-	if hash_rank(m) > hash_rank(n) { return applied(b, count, MULTIPLY_COMMUTATIVE, [m, n], product, multiply(b, n, m)) }
+	if computed_rank(b, m) > computed_rank(b, n) { return applied(b, count, MULTIPLY_COMMUTATIVE, [m, n], product, multiply(b, n, m)) }
 	itself(b.c, count, product)
 }
+# an atom's rank by what it computes to, so two spellings of one count, `ups(natural(d))` and `d`, take one place
+computed_rank(b: Building, atom: Term): int := hash_rank(computed(b.c, atom))
 
 # --- the count's laws
 
@@ -323,10 +352,13 @@ difference_laws_declared(b: Building) := {
 	int = int_of(b)
 	zero = named(b, COUNT_ZERO)
 	x = entered(b.c, "x", int)
-	# difference(ups(x), downs(x)) == x and -x == difference(downs(x), ups(x)), each case by computing
+	# difference(ups(x), downs(x)) == x and -x == difference(downs(x), ups(x)), each case by computing at its count's
+	# zero and successor, since the count's functions go by its cases
 	by_cases = (name: text, left: (Term) -> Term, right: (Term) -> Term) => {
 		stated = (t: Term) => ints_equal(b, left(t), right(t))
-		theorem(b, name, [x], stated(x.variable), int_split(b, Zero, stated, (at, n) => reflexive(b.e, TYPE_LEVEL, int, left(valued(b, at, n))), x.variable))
+		computed_at = (at: int, n: Term) => reflexive(b.e, TYPE_LEVEL, int, left(valued(b, at, n)))
+		by_count = (at: int, n: Term) => induced(b, k => stated(valued(b, at, k)), computed_at(at, zero), (k, h) => computed_at(at, successor(b, k)), n)
+		theorem(b, name, [x], stated(x.variable), int_split(b, Zero, stated, by_count, x.variable))
 	}
 	by_cases(PARTS_BACK, t => difference(b, ups(b, t), downs(b, t)), t => t)
 	by_cases(MINUS_PARTS, t => minus(b, t), t => difference(b, downs(b, t), ups(b, t)))
@@ -355,6 +387,61 @@ difference_laws_declared(b: Building) := {
 }
 # `difference(l + j, r + j) == difference(l, r)`
 shift(b: Building, l: Term, r: Term, j: Term): Identity := applied(b, int_of(b), DIFFERENCE_SHIFTED, [l, r, j], difference(b, add(b, l, j), add(b, r, j)), difference(b, l, r))
+# --- Lean's definitions as the crossed counts: m - n of counts as their paired difference, a paired difference
+# natural where its second count is at most its first, a sum as the crossed counts' difference
+
+crossed_sum(b: Building, x: Term, y: Term): Term := difference(b, add(b, ups(b, x), ups(b, y)), add(b, downs(b, x), downs(b, y)))
+sum_crossed(b: Building, x: Term, y: Term): Identity := applied(b, int_of(b), SUM_CROSSED, [x, y], sum(b, x, y), crossed_sum(b, x, y))
+crossed_product(b: Building, x: Term, y: Term): Term := apply_all(named(b, DIFFERENCE), product_counts(b, ups(b, x), downs(b, x), ups(b, y), downs(b, y)))
+times_crossed(b: Building, x: Term, y: Term): Identity := applied(b, int_of(b), TIMES_CROSSED, [x, y], called(b, TIMES, [x, y]), crossed_product(b, x, y))
+subtracted_difference(b: Building, m: Term, n: Term): Identity := applied(b, int_of(b), COUNTS_SUBTRACTED_DIFFERENCE, [m, n], subtracted(b, m, n), difference(b, m, n))
+# `difference(x, zero) == natural(x)`, by x's two forms
+difference_zero(b: Building, x: Term): Identity := Identity(int_of(b), difference(b, x, named(b, COUNT_ZERO)), valued(b, 1, x), induced(b, t => ints_equal(b, difference(b, t, named(b, COUNT_ZERO)), valued(b, 1, t)), reflexive(b.e, TYPE_LEVEL, int_of(b), valued(b, 1, named(b, COUNT_ZERO))), (k, h) => reflexive(b.e, TYPE_LEVEL, int_of(b), valued(b, 1, successor(b, k))), x))
+crossed_laws_declared(b: Building) := {
+	count = count_of(b)
+	int = int_of(b)
+	truth = truth_of(b)
+	zero = named(b, COUNT_ZERO)
+	truth_yes = b.e.literals!.yes_case
+	truth_no = b.e.literals!.no_case
+	less = (m: Term, n: Term) => called(b, SUBTRACT, [m, n])
+	zero_less = (n: Term) => Identity(count, less(zero, n), zero, called(b, ZERO_SUBTRACT, [n]))
+	both_less = (m: Term, n: Term) => Identity(count, less(successor(b, m), successor(b, n)), less(m, n), called(b, SUCCESSORS_SUBTRACT, [m, n]))
+	m = entered(b.c, "m", count)
+	n = entered(b.c, "n", count)
+	# subtracted(m, n) == difference(m, n), by both counts at once: at two successors n - m and m - n are each the
+	# difference of the counts before
+	same_at = (i: Term, j: Term) => ints_equal(b, subtracted(b, i, j), difference(b, i, j))
+	same_zero = function_of(b, "n", count, j => induced(b, t => same_at(zero, t), reflexive(b.e, TYPE_LEVEL, int, valued(b, 1, zero)), (k, h) => reflexive(b.e, TYPE_LEVEL, int, valued(b, 2, k)), j))
+	same_first = (i: Term) => mapped(b.c, int, t => subtracted_over(b, less(successor(b, i), zero), t), zero_less(successor(b, i))).proof
+	same_both = (i: Term, j: Term, before: Term) => followed(b.c, [mapped_both(b.c, int, (major, base) => subtracted_over(b, base, major), both_less(j, i), both_less(i, j)), Identity(int, subtracted(b, i, j), difference(b, i, j), before)]).proof
+	theorem(b, COUNTS_SUBTRACTED_DIFFERENCE, [m, n], same_at(m.variable, n.variable), apply(paired(b, Zero, same_at, same_zero, same_first, same_both, m.variable), n.variable))
+	# natural_tested(difference(m, n)) == at_most(n, m), by both counts at once, each case computing
+	natural_at = (i: Term, j: Term) => truths_equal(b.e, natural_tested(b, difference(b, i, j)), at_most(b, j, i))
+	natural_zero = function_of(b, "n", count, j => induced(b, t => natural_at(zero, t), reflexive(b.e, TYPE_LEVEL, truth, truth_yes), (k, h) => reflexive(b.e, TYPE_LEVEL, truth, truth_no), j))
+	theorem(b, NATURAL_DIFFERENCE, [m, n], natural_at(m.variable, n.variable), apply(paired(b, Zero, natural_at, natural_zero, (i: Term) => reflexive(b.e, TYPE_LEVEL, truth, truth_yes), (i: Term, j: Term, before: Term) => before, m.variable), n.variable))
+	a = entered(b.c, "a", int)
+	c = entered(b.c, "c", int)
+	# Lean's sum at each pair of cases, a natural with a negative by subtracted's difference, zero's add and the
+	# successor's add moving the counts' zeros and steps where the crossed counts hold them
+	both_cases(b, SUM_CROSSED, a, c, (x, y) => ints_equal(b, sum(b, x, y), crossed_sum(b, x, y)), (i, p, j, q) => if i == j then (if i == 1 then flipped(b.c, difference_zero(b, add(b, p, q))).proof else mapped(b.c, int, t => valued(b, 2, t), flipped(b.c, successor_added(b, p, q))).proof) else {
+		# the natural's count, and the negative's one short of its size; zero's add on the natural's place q
+		natural = if i == 1 then p else q
+		short = if i == 1 then q else p
+		moved = (t: Term) => if i == 1 then difference(b, natural, successor(b, t)) else difference(b, t, successor(b, short))
+		followed(b.c, [subtracted_difference(b, natural, successor(b, short)), mapped(b.c, int, moved, flipped(b.c, zero_added(b, q)))]).proof
+	})
+	# Lean's product at each pair of cases: a natural product as the difference from zero, a negative one as
+	# from_zero's, which difference(zero, n) is; 0·q and 0 + x moved where the crossed counts hold them
+	zero_times = (q: Term) => flipped(b.c, Identity(count, multiply(b, zero, q), zero, called(b, ZERO_MULTIPLY, [q])))
+	crossed_at = (l: Identity, r: Identity) => mapped_both(b.c, int, (x, y) => difference(b, x, y), l, r)
+	both_cases(b, TIMES_CROSSED, a, c, (x, y) => ints_equal(b, called(b, TIMES, [x, y]), crossed_product(b, x, y)), (i, p, j, q) => {
+		sizes = multiply(b, if i == 1 then p else successor(b, p), if j == 1 then q else successor(b, q))
+		natural = (l: Identity, r: Identity) => followed(b.c, [flipped(b.c, difference_zero(b, sizes)), crossed_at(l, r)])
+		(if i == 1 and j == 1 then natural(itself(b.c, count, sizes), mapped(b.c, count, t => add(b, zero, t), zero_times(q))) else if i == 1 then crossed_at(mapped(b.c, count, t => add(b, zero, t), zero_times(q)), itself(b.c, count, sizes)) else if j == 1 then crossed_at(zero_times(q), flipped(b.c, zero_added(b, sizes))) else natural(flipped(b.c, zero_added(b, sizes)), zero_times(q))).proof
+	})
+}
+
 # `difference(ups(d), downs(d))` of a difference d of m and n: `ups(d) + n == downs(d) + m`
 parts(b: Building, m: Term, n: Term): Identity := {
 	d = difference(b, m, n)
@@ -370,7 +457,7 @@ differences_laws_declared(b: Building, m: Local, n: Local, p: Local, q: Local) :
 	# difference(m, n) + difference(p, q) == difference(m + p, n + q)
 	summed = through(b, add(b, add(b, ups(b, first), ups(b, second)), add(b, n.variable, q.variable)), [parts(b, m.variable, n.variable), parts(b, p.variable, q.variable)], add(b, add(b, m.variable, p.variable), add(b, downs(b, first), downs(b, second))))
 	sum_law = differences_equal(b, add(b, ups(b, first), ups(b, second)), add(b, downs(b, first), downs(b, second)), add(b, m.variable, p.variable), add(b, n.variable, q.variable), summed)
-	theorem(b, SUM_DIFFERENCE, [m, n, p, q], equated(b.e, TYPE_LEVEL, int, sum(b, first, second), sum_law.right), sum_law.proof)
+	theorem(b, SUM_DIFFERENCE, [m, n, p, q], equated(b.e, TYPE_LEVEL, int, sum(b, first, second), sum_law.right), followed(b.c, [sum_crossed(b, first, second), sum_law]).proof)
 	# -difference(m, n) == difference(n, m)
 	turned = followed(b.c, [flipped(b.c, parts(b, m.variable, n.variable)), rearranged(count_sums(b), add(b, ups(b, first), n.variable), add(b, n.variable, ups(b, first)))])
 	minus_law = followed(b.c, [applied(b, int, MINUS_PARTS, [first], minus(b, first), difference(b, downs(b, first), ups(b, first))), differences_equal(b, downs(b, first), ups(b, first), n.variable, m.variable, turned)])
@@ -387,16 +474,14 @@ differences_laws_declared(b: Building, m: Local, n: Local, p: Local, q: Local) :
 	shared = add(b, add(b, add(b, multiply(b, n.variable, ups(b, second)), multiply(b, m.variable, downs(b, second))), multiply(b, m.variable, ups(b, second))), multiply(b, n.variable, downs(b, second)))
 	crossed = through(b, add(b, add(b, own#1, shared), given#2), knowns, add(b, given#1, add(b, own#2, shared)))
 	product_law = followed(b.c, [flipped(b.c, shift(b, own#1, own#2, shared)), differences_equal(b, add(b, own#1, shared), add(b, own#2, shared), given#1, given#2, crossed)])
-	theorem(b, TIMES_DIFFERENCE, [m, n, p, q], equated(b.e, TYPE_LEVEL, int, called(b, TIMES, [first, second]), product_law.right), product_law.proof)
-	# not_above(difference(m, n), difference(p, q)) == at_most(m + q, p + n): both sides shifted by n + q, then
-	# by downs(first) + downs(second)
-	x = add(b, ups(b, first), downs(b, second))
-	y = add(b, ups(b, second), downs(b, first))
-	k = add(b, n.variable, q.variable)
-	both_downs = add(b, downs(b, first), downs(b, second))
-	left = through(b, add(b, x, k), [parts(b, m.variable, n.variable), itself(b.c, count_of(b), add(b, downs(b, second), q.variable))], add(b, add(b, m.variable, q.variable), both_downs))
-	right = through(b, add(b, y, k), [parts(b, p.variable, q.variable), itself(b.c, count_of(b), add(b, downs(b, first), n.variable))], add(b, add(b, p.variable, n.variable), both_downs))
-	order = followed(b.c, [flipped(b.c, at_most_shifted(b, x, y, k)), at_most_both(b, left, right), at_most_shifted(b, add(b, m.variable, q.variable), add(b, p.variable, n.variable), both_downs)])
+	theorem(b, TIMES_DIFFERENCE, [m, n, p, q], equated(b.e, TYPE_LEVEL, int, called(b, TIMES, [first, second]), product_law.right), followed(b.c, [times_crossed(b, first, second), product_law]).proof)
+	# not_above(difference(m, n), difference(p, q)) == at_most(m + q, p + n): q - p plus the turned first is
+	# difference(p + n, q + m), natural where q + m is at most p + n
+	turned_sum = mapped(b.c, int, t => sum(b, second, t), applied(b, int, MINUS_DIFFERENCE, [m.variable, n.variable], minus(b, first), difference(b, n.variable, m.variable)))
+	summed_parts = applied(b, int, SUM_DIFFERENCE, [p.variable, q.variable, n.variable, m.variable], turned_sum.right, difference(b, add(b, p.variable, n.variable), add(b, q.variable, m.variable)))
+	natural = applied(b, truth, NATURAL_DIFFERENCE, [add(b, p.variable, n.variable), add(b, q.variable, m.variable)], natural_tested(b, summed_parts.right), at_most(b, add(b, q.variable, m.variable), add(b, p.variable, n.variable)))
+	ordered = at_most_both(b, count_sums(b).order_law(q.variable, m.variable), itself(b.c, count_of(b), add(b, p.variable, n.variable)))
+	order = followed(b.c, [mapped(b.c, truth, t => natural_tested(b, t), followed(b.c, [turned_sum, summed_parts])), natural, ordered])
 	theorem(b, NOT_ABOVE_DIFFERENCE, [m, n, p, q], truths_equal(b.e, called(b, NOT_ABOVE, [first, second]), order.right), order.proof)
 }
 
@@ -425,16 +510,18 @@ negated_counts(b: Building, t: Term): Counts? := {
 	turned = applied(b, int, MINUS_DIFFERENCE, [inner.up, inner.down], minus(b, difference(b, inner.up, inner.down)), difference(b, inner.down, inner.up))
 	Counts(inner.down, inner.up, followed(b.c, [mapped(b.c, int, x => minus(b, x), inner.identity), turned]))
 }
-zero_of(b: Building): Term := case_of(b, 1)
+zero_of(b: Building): Term := valued(b, 1, named(b, COUNT_ZERO))
 not_above(b: Building, left: Term, right: Term): Term := called(b, NOT_ABOVE, [left, right])
 complete(b: Building, i: Identity): Term := called(b, EQUALS_COMPLETE, [i.left, i.right, i.proof])
 sound(b: Building, left: Term, right: Term, proof: Term): Identity := Identity(int_of(b), left, right, called(b, EQUALS_SOUND, [left, right, proof]))
 # `left == right` of ints from their counts' equation `up(left) + down(right) == up(right) + down(left)`, which the
 # count's add laws regroup
-regrouped(b: Building, left: Term, right: Term): Identity := {
+regrouped(b: Building, left: Term, right: Term, knowns: list<Identity> = []): Identity := {
 	l = counts_of(b, left)
 	r = counts_of(b, right)
-	crossed = distributed(b, add(b, l.up, r.down), add(b, r.up, l.down))
+	first = add(b, l.up, r.down)
+	second = add(b, r.up, l.down)
+	crossed = if knowns is empty then distributed(b, first, second) else through(b, first, knowns, second)
 	followed(b.c, [l.identity, differences_equal(b, l.up, l.down, r.up, r.down, crossed), flipped(b.c, r.identity)])
 }
 # `not_above(left, right) == at_most(up(left) + down(right), up(right) + down(left))`
@@ -494,6 +581,77 @@ product_laws_declared(b: Building) := {
 	equation_law(b, TIMES_COMMUTATIVE, ["a", "b"], v => [times(v#1, v#2), times(v#2, v#1)])
 	equation_law(b, TIMES_DISTRIBUTIVE, ["a", "b", "c"], v => [times(sum(b, v#1, v#2), v#3), sum(b, times(v#1, v#3), times(v#2, v#3))])
 	equation_law(b, TIMES_NEGATED, ["a", "b"], v => [times(minus(b, v#1), v#2), minus(b, times(v#1, v#2))])
+	# a == (a ÷ c)·c + a % c, truncated, by both ints' cases through the count's identity of their sizes: a natural
+	# a's size is its count, a negative's its count's successor
+	int = int_of(b)
+	count = count_of(b)
+	a = entered(b.c, "a", int)
+	c = entered(b.c, "b", int)
+	rebuilt = (y: Term, quotient: Term, remainder: Term) => sum(b, times(quotient, y), remainder)
+	both_cases(b, DIVISION_IDENTITY, a, c, (x, y) => told(b, x, rebuilt(y, called(b, TRUNCATED_QUOTIENT, [x, y]), called(b, TRUNCATED_REMAINDER, [x, y]))), (i, p, j, q) => {
+		sizes = [sized(b, i, p), sized(b, j, q)]
+		quotient = called(b, DIVIDE, sizes)
+		remainder = called(b, REMAINDER, sizes)
+		identity = applied(b, count, COUNT_DIVISION, sizes, add(b, multiply(b, quotient, sizes#2), remainder), sizes#1)
+		computed = rebuilt(valued(b, j, q), with_sign(b, i == j, quotient), with_sign(b, i == 1, remainder))
+		complete(b, regrouped(b, valued(b, i, p), computed, [if i == 1 then flipped(b.c, identity) else identity]))
+	})
+}
+# a theorem of two ints by both ints' cases, each case given the index and count of a's, then of c's
+both_cases(b: Building, name: text, a: Local, c: Local, stated: (Term, Term) -> Term, case: (int, Term, int, Term) -> Term) := theorem(b, name, [a, c], stated(a.variable, c.variable), both_split(b, stated, case, a.variable, c.variable))
+# a proof of `stated(x, y)` by both ints' cases, each case given the index and count of x's, then of y's
+both_split(b: Building, stated: (Term, Term) -> Term, case: (int, Term, int, Term) -> Term, x: Term, y: Term): Term := {
+	int = int_of(b)
+	against = (i: int, p: Term) => function_of(b, "c", int, z => int_split(b, Zero, t => stated(valued(b, i, p), t), (j, q) => case(i, p, j, q), z))
+	apply(int_split(b, Zero, t => for_every(b, int, z => stated(t, z)), against, x), y)
+}
+
+# --- the truncated remainder's bounds
+
+truncated_bounds_declared(b: Building) := {
+	for at in 0 upto #TRUNCATED_BOUNDS { truncated_bound(b, TRUNCATED_BOUNDS[at], at < 2, at % 2 == 0) }
+}
+# A bound of the truncated remainder t of every int a by every int c of a sign, the premise: `t < d` (upper) or
+# `-d < t`, d being c's distance from zero, by both ints' cases. A divisor of the other sign, or a natural zero, makes
+# the premise no. Else c's size is k + 1 and t is the count remainder R by it, of a's sign, where R <= k: a natural
+# a's t below d and a negative's above -d rest on that, the other two are below or above at once, the counts computed
+# (a negative's with each sum's counts swapped, as the count's sum computes by its second count)
+truncated_bound(b: Building, name: text, positive: bool, upper: bool) := {
+	int = int_of(b)
+	zero = zero_of(b)
+	one = int_numeral(b.e, 1)
+	below = (l: Term, r: Term) => called(b, BELOW, [l, r])
+	signed = (y: Term) => truth_stated(b.e, if positive then below(zero, y) else below(y, zero))
+	distance = (y: Term) => if positive then y else minus(b, y)
+	opposite = (y: Term) => if positive then minus(b, y) else y
+	stated = (t: Term, y: Term) => truth_stated(b.e, if upper then below(t, distance(y)) else below(opposite(y), t))
+	law = (x: Term, y: Term) => stated(called(b, TRUNCATED_REMAINDER, [x, y]), y)
+	premised = (x: Term, y: Term) => pis(premise_locals(b, [signed(y)]), law(x, y))
+	refused = (x: Term, y: Term) => assuming(b, signed(y), h => absurd(b, law(x, y), h))
+	bounded = (i: int, p: Term, y: Term, k: Term) => assuming(b, signed(y), h => {
+		natural = i == 1
+		t = with_sign(b, natural, called(b, REMAINDER, [sized(b, i, p), successor(b, k)]))
+		known = if natural == upper then called(b, REMAINDER_BOUND, [sized(b, i, p), k]) else yes_proved(b)
+		if upper then counted_yes(b, sum(b, t, one), distance(y), known, not natural) else counted_yes(b, sum(b, opposite(y), one), t, known, not natural)
+	})
+	a = entered(b.c, "a", int)
+	c = entered(b.c, "b", int)
+	h = entered(b.c, "h", signed(c.variable))
+	proof = both_split(b, premised, (i, p, j, q) => {
+		x = valued(b, i, p)
+		y = valued(b, j, q)
+		if positive != (j == 1) then refused(x, y) else if not positive then bounded(i, p, y, q) else induced(b, n => premised(x, valued(b, j, n)), refused(x, valued(b, j, named(b, COUNT_ZERO))), (k, before) => bounded(i, p, valued(b, j, successor(b, k)), k), q)
+	}, a.variable, c.variable)
+	theorem(b, name, [a, c, h], law(a.variable, c.variable), apply(proof, h.variable))
+}
+# `not_above(left, right) == yes` from a proof of its counts' comparison, which the kernel computes to the comparison
+# proved; swapped, each side's two counts are swapped first
+counted_yes(b: Building, left: Term, right: Term, proof: Term, swapped: bool): Term := {
+	counted = compared_counts(b, left, right)
+	sides = arguments(counted.right)
+	turned = (t: Term) => if swapped then count_sums(b).order_law(arguments(t)#1, arguments(t)#2) else itself(b.c, count_of(b), t)
+	both = at_most_both(b, turned(sides#1), turned(sides#2))
+	followed(b.c, [counted, both, yes_known(b, both.right, proof)]).proof
 }
 
 order_laws_declared(b: Building) := {
@@ -503,6 +661,28 @@ order_laws_declared(b: Building) := {
 	nonnegative_add_declared(b, a, c)
 	gap_bound_declared(b)
 	beyond_not_above_declared(b, a, c)
+	unequal_step_declared(b, a, c)
+}
+# x != y -> x <= y -> x < y, by their counts: x <= y compares up(x) + down(y) with up(y) + down(x), which are no equal
+# counts, as their equality makes x == y and so x != y no; so the first's successor is at most the second
+unequal_step_declared(b: Building, a: Local, c: Local) := {
+	truths = b.e.literals!
+	truth = truth_of(b)
+	x = a.variable
+	y = c.variable
+	unequal = entered(b.c, "h", truth_stated(b.e, called(b, UNEQUAL, [x, y])))
+	ordered = entered(b.c, "h", truth_stated(b.e, not_above(b, x, y)))
+	crossed = arguments(compared_counts(b, x, y).right)
+	equal_counts = called(b, EQUALS, crossed)
+	clash = (known: Term) => {
+		same = complete(b, regrouped(b, x, y, [Identity(count_of(b), crossed#1, crossed#2, called(b, COUNT_EQUALS_SOUND, crossed + [known]))]))
+		negated = mapped(b.c, truth, t => called(b, NEGATED, [t]), yes_known(b, called(b, EQUAL_INTEGERS, [x, y]), same))
+		absurd(b, truths_equal(b.e, truths.yes_case, truths.no_case), followed(b.c, [flipped(b.c, negated), Identity(truth, negated.left, truths.yes_case, unequal.variable)]).proof)
+	}
+	apart = truth_cases(b, equal_counts, t => truths_equal(b.e, t, truths.no_case), known => reflexive(b.e, TYPE_LEVEL, truth, truths.no_case), clash)
+	one = int_numeral(b.e, 1)
+	stepped = yes_known(b, at_most(b, add(b, crossed#1, ups(b, one)), add(b, crossed#2, downs(b, one))), called(b, AT_MOST_STEP, crossed + [counts_known(b, x, y, ordered.variable).proof, apart]))
+	theorem(b, UNEQUAL_STEP, [a, c, unequal, ordered], truth_stated(b.e, called(b, BELOW, [x, y])), comparison_from(b, sum(b, x, one), y, stepped).proof)
 }
 # `0 <= x == yes`
 nonnegative(b: Building, x: Term): Term := truth_stated(b.e, not_above(b, zero_of(b), x))
@@ -592,6 +772,88 @@ induced(b: Building, motive: (Term) -> Term, base: Term, step: (Term, Term) -> T
 inducted(b: Building, name: text, binders: list<Local>, motive: (Term) -> Term, base: Term, step: (Term, Term) -> Term, major: Term) := theorem(b, name, binders, motive(major), induced(b, motive, base, step, major))
 # a function of a proof of `premise`, its body made from the proof
 assuming(b: Building, premise: Term, body: (Term) -> Term): Term := function_of(b, "h", premise, body)
+# a proof of `Π premises. body`, the body made from the premises' proofs
+assuming_all(b: Building, premises: list<Term>, body: (list<Term>) -> Term): Term := if premises is empty then body([]) else assuming(b, premises#1, h => assuming_all(b, premises.drop(1), rest => body([h] + rest)))
+# a local proof of each premise
+premise_locals(b: Building, premises: list<Term>): list<Local> := premises.map(premise => entered(b.c, "h", premise))
+# the proof of `yes == yes`
+yes_proved(b: Building): Term := reflexive(b.e, TYPE_LEVEL, truth_of(b), b.e.literals!.yes_case)
+# the step of a motive each successor leaves as it is: the proof before is the proof after
+unchanged(j: Term, before: Term): Term := before
+# a theorem of two counts m and n under premises, by both counts at once (counting.wap paired): each arm given the
+# premises' proofs
+paired_law(b: Building, name: text, premised: (Term, Term) -> list<Term>, concluded: (Term, Term) -> Term, at_zero: (Term, list<Term>) -> Term, at_first: (Term, list<Term>) -> Term, at_both: (Term, Term, Term, list<Term>) -> Term) := {
+	count = count_of(b)
+	zero = named(b, COUNT_ZERO)
+	motive = (i: Term, j: Term) => pis(premise_locals(b, premised(i, j)), concluded(i, j))
+	zero_arm = function_of(b, "n", count, j => assuming_all(b, premised(zero, j), proofs => at_zero(j, proofs)))
+	first_arm = (i: Term) => assuming_all(b, premised(successor(b, i), zero), proofs => at_first(i, proofs))
+	both_arm = (i: Term, j: Term, before: Term) => assuming_all(b, premised(successor(b, i), successor(b, j)), proofs => at_both(i, j, before, proofs))
+	m = entered(b.c, "m", count)
+	n = entered(b.c, "n", count)
+	premises = premise_locals(b, premised(m.variable, n.variable))
+	every = paired(b, Zero, motive, zero_arm, first_arm, both_arm, m.variable)
+	theorem(b, name, [m, n] + premises, concluded(m.variable, n.variable), apply_all(every, [n.variable] + variables(premises)))
+}
+# a proof of `stated(c)` by c's two truths, each arm given its proof of `c == no` or `c == yes`
+truth_cases(b: Building, c: Term, stated: (Term) -> Term, at_no: (Term) -> Term, at_yes: (Term) -> Term): Term := {
+	truths = b.e.literals!
+	called(b, BOOL_CASES, [c, function_of(b, "y", truths.truth, stated), assuming(b, truths_equal(b.e, c, truths.no_case), at_no), assuming(b, truths_equal(b.e, c, truths.yes_case), at_yes)])
+}
+
+# --- the count's division
+
+# the count's division laws, each by induction on its dividend: what the Divide shortcut's recursion equations
+# (kernel/counting.wap) give for every count, not only for numerals
+division_laws_declared(b: Building) := {
+	count = count_of(b)
+	m = entered(b.c, "m", count)
+	k = entered(b.c, "k", count)
+	at_most_step_declared(b)
+	quotient = (dividend: Term, divisor: Term) => called(b, DIVIDE, [dividend, divisor])
+	remainder = (dividend: Term, divisor: Term) => called(b, REMAINDER, [dividend, divisor])
+	theorem(b, COUNT_DIVISION, [m, k], counts_equal(b, add(b, multiply(b, quotient(m.variable, k.variable), k.variable), remainder(m.variable, k.variable)), m.variable), division_identity_proof(b, m.variable, k.variable))
+	theorem(b, DIVIDED_BY_ZERO, [m], counts_equal(b, quotient(m.variable, named(b, COUNT_ZERO)), named(b, COUNT_ZERO)), induced(b, j => counts_equal(b, quotient(j, named(b, COUNT_ZERO)), named(b, COUNT_ZERO)), reflexive(b.e, TYPE_LEVEL, count, named(b, COUNT_ZERO)), unchanged, m.variable))
+	theorem(b, REMAINDER_BOUND, [m, k], truth_stated(b.e, at_most(b, remainder(m.variable, successor(b, k.variable)), k.variable)), remainder_bound_proof(b, m.variable, k.variable))
+}
+# a proof of `stated(r)`, r the remainder by k at m's successor, by whether m % k returns there: at_no given the
+# proof that it does not, at_yes that it does
+remainder_step(b: Building, m: Term, k: Term, stated: (Term) -> Term, at_no: (Term) -> Term, at_yes: (Term) -> Term): Term := truth_cases(b, returns_at(b, m, k), y => stated(remainder_after(b, y, called(b, REMAINDER, [m, k]))), at_no, at_yes)
+# `(m ÷ k)·k + m % k == m`, by m: at a return the quotient's successor adds k, the remainder's successor
+division_identity_proof(b: Building, dividend: Term, divisor: Term): Term := {
+	count = count_of(b)
+	quotient = (j: Term) => called(b, DIVIDE, [j, divisor])
+	remainder = (j: Term) => called(b, REMAINDER, [j, divisor])
+	identity = (j: Term) => counts_equal(b, add(b, multiply(b, quotient(j), divisor), remainder(j)), j)
+	induced(b, identity, called(b, ZERO_MULTIPLY, [divisor]), (j, h) => {
+		product = multiply(b, quotient(j), divisor)
+		grown = successors(b, Identity(count, add(b, product, remainder(j)), j, h))
+		stated = (y: Term) => counts_equal(b, add(b, multiply(b, branched(b, count, y, successor(b, quotient(j)), quotient(j)), divisor), remainder_after(b, y, remainder(j))), successor(b, j))
+		returned = (known: Term) => {
+			reached = Identity(count, successor(b, remainder(j)), divisor, called(b, COUNT_EQUALS_SOUND, [successor(b, remainder(j)), divisor, known]))
+			one_more = applied(b, count, SUCCESSOR_MULTIPLY, [quotient(j), divisor], multiply(b, successor(b, quotient(j)), divisor), add(b, product, divisor))
+			followed(b.c, [one_more, mapped(b.c, count, z => add(b, product, z), flipped(b.c, reached)), grown]).proof
+		}
+		truth_cases(b, returns_at(b, j, divisor), stated, known => grown.proof, returned)
+	}, dividend)
+}
+# `m % (k + 1) <= k`, by m: a remainder that does not return is no k, so its successor is at most k
+remainder_bound_proof(b: Building, dividend: Term, bound: Term): Term := {
+	divisor = successor(b, bound)
+	remainder = (j: Term) => called(b, REMAINDER, [j, divisor])
+	induced(b, j => truth_stated(b.e, at_most(b, remainder(j), bound)), yes_proved(b), (j, h) => remainder_step(b, j, divisor, r => truth_stated(b.e, at_most(b, r, bound)), short => called(b, AT_MOST_STEP, [remainder(j), bound, h, short]), reached => yes_proved(b)), dividend)
+}
+# at_most(r, k) == yes -> equals(r, k) == no -> at_most(r + 1, k) == yes. At zero, zero equals zero, and one is at
+# most every successor
+at_most_step_declared(b: Building) := {
+	truths = b.e.literals!
+	zero = named(b, COUNT_ZERO)
+	unequal = (i: Term, j: Term) => truths_equal(b.e, called(b, EQUALS, [i, j]), truths.no_case)
+	stepped = (i: Term, j: Term) => truth_stated(b.e, at_most(b, successor(b, i), j))
+	same = assuming(b, unequal(zero, zero), d => absurd(b, stepped(zero, zero), flipped(b.c, Identity(truths.truth, truths.yes_case, truths.no_case, d)).proof))
+	at_zero = (k: Term, proofs: list<Term>) => apply(induced(b, j => pis(premise_locals(b, [unequal(zero, j)]), stepped(zero, j)), same, (j, r) => assuming(b, unequal(zero, successor(b, j)), d => yes_proved(b)), k), proofs#2)
+	paired_law(b, AT_MOST_STEP, (i, j) => [truth_stated(b.e, at_most(b, i, j)), unequal(i, j)], stepped, at_zero, (i, proofs) => absurd(b, stepped(successor(b, i), zero), proofs#1), (i, j, before, proofs) => apply_all(before, proofs))
+}
 # anything, from `no == yes`
 absurd(b: Building, wanted: Term, h: Term): Term := apply_all(constant_of(b.e, FALSE_ELIM, [Zero]), [wanted, apply(named(b, NO_IS_NOT_YES), h)])
 # `successor(left) == successor(right)` from `left == right`
@@ -627,11 +889,11 @@ int_bridge_declared(b: Building) := {
 		apart = called(b, COUNT_EQUALS_SOUND, [shifted(n), shifted(m), h])
 		followed(b.c, [flipped(b.c, zero_added(b, m)), flipped(b.c, Identity(named(b, COUNT), shifted(n), shifted(m), apart)), zero_added(b, n)]).proof
 	}
-	# one case against itself: zero is zero, positives and negatives are equal by their counts
-	same = (at: int, m: Term?, n: Term?, h: Term) => if at == 1 then reflexive(b.e, TYPE_LEVEL, int, valued(b, 1, ø)) else mapped(b.c, int, t => apply(case_of(b, at), t), Identity(named(b, COUNT), m!, n!, if at == 2 then called(b, COUNT_EQUALS_SOUND, [m!, n!, h]) else unshifted(m!, n!, h))).proof
+	# one case against itself: naturals and negatives are equal by their counts
+	same = (at: int, m: Term, n: Term, h: Term) => mapped(b.c, int, t => valued(b, at, t), Identity(named(b, COUNT), m, n, if at == 1 then called(b, COUNT_EQUALS_SOUND, [m, n, h]) else unshifted(m, n, h))).proof
 	# by a's cases for every b, each by b's cases: two different cases are never told equal
 	sound_at = (left: Term, right: Term) => pis([entered(b.c, "h", told(b, left, right))], ints_equal(b, left, right))
-	against = (at: int, m: Term?) => function_of(b, "r", int, right => int_split(b, Zero, t => sound_at(valued(b, at, m), t), (other, n) => assuming(b, told(b, valued(b, at, m), valued(b, other, n)), proof => if other == at then same(at, m, n, proof) else absurd(b, ints_equal(b, valued(b, at, m), valued(b, other, n)), proof)), right))
+	against = (at: int, m: Term) => function_of(b, "r", int, right => int_split(b, Zero, t => sound_at(valued(b, at, m), t), (other, n) => assuming(b, told(b, valued(b, at, m), valued(b, other, n)), proof => if other == at then same(at, m, n, proof) else absurd(b, ints_equal(b, valued(b, at, m), valued(b, other, n)), proof)), right))
 	a = entered(b.c, "a", int)
 	r = entered(b.c, "r", int)
 	h = entered(b.c, "h", told(b, a.variable, r.variable))
@@ -640,4 +902,19 @@ int_bridge_declared(b: Building) := {
 	same_ints = entered(b.c, "h", ints_equal(b, a.variable, r.variable))
 	motive = motive_of(b.e, b.c, TYPE_LEVEL, int, a.variable, y => told(b, a.variable, y))
 	theorem(b, EQUALS_COMPLETE, [a, r, same_ints], told(b, a.variable, r.variable), rewritten(b.e, TYPE_LEVEL, int, a.variable, motive, called(b, EQUAL_INTEGERS_ITSELF, [a.variable]), r.variable, same_ints.variable))
+}
+
+# x + 1 and x - 1 at int's cases, so the provers rewrite a step at the case level without unfolding the sum:
+# natural(c) + 1 == natural(c + 1), negative(0) + 1 == natural(0), negative(c + 1) + 1 == negative(c) and
+# natural(0) - 1 == negative(0), each by computing (natural is int's first case, negative its second)
+step_laws_declared(b: Building) := {
+	int = int_of(b)
+	zero = named(b, COUNT_ZERO)
+	one = valued(b, 1, successor(b, zero))
+	c = entered(b.c, "c", count_of(b))
+	stepped = (name: text, binders: list<Local>, left: Term, right: Term) => theorem(b, name, binders, ints_equal(b, left, right), reflexive(b.e, TYPE_LEVEL, int, left))
+	stepped(NATURAL_STEP, [c], sum(b, valued(b, 1, c.variable), one), valued(b, 1, successor(b, c.variable)))
+	stepped(NEGATIVE_ZERO_STEP, [], sum(b, valued(b, 2, zero), one), valued(b, 1, zero))
+	stepped(NEGATIVE_STEP, [c], sum(b, valued(b, 2, successor(b, c.variable)), one), valued(b, 2, c.variable))
+	stepped(ZERO_STEP_BACK, [], called(b, SUBTRACTED, [valued(b, 1, zero), one]), valued(b, 2, zero))
 }
