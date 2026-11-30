@@ -149,7 +149,8 @@ measured on the merge with main, named in the merge message: the change's approv
   with the most tests go to the Mac, the others to the cloud. Push the merged batch as `land-cloud-<name>` and fire
   the routine "wap landing suite (cloud)" (trig_011cmHALEcetTyXhmnbBcZjW); its report compares against the Linux
   results on main. A cloud-green batch lands like a Mac-green one: push its tip to main and delete the land-cloud
-  branch. Speed and size (test_self, census) are measured on the Mac only, for the batches that change compiler code.
+  branch. Delete it after a red report too: while any land-cloud-* branch exists, the hourly suite skips, and it skips
+  too when main has not moved since its last run; under the usage limit the landing routine comes first. Speed and size (test_self, census) are measured on the Mac only, for the batches that change compiler code.
 - Express (the default, notes/agents/procedure.md "Done"): a handoff lands on the sweep's smoke (`merge.sh --smoke-only`); a normal
   or careful handoff says so and has passed its checks. Reds found after the push go to the branch owner to fix
   forward at once.
