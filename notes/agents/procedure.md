@@ -11,6 +11,8 @@ others look things up here when a task needs them.
   integrator (Handoff), never push it onto main. Never touch
   /Volumes/Worktrees/wap (cowtree's donor) or the Integrator's trees. At most 2 open worktrees per worker, the one
   handed off and the one being built: hand off before opening another; waiting work is a plan on its card.
+- A branch starts from origin/main only, never from an unlanded branch: a card that needs an unlanded step waits in
+  Backlog until that step lands. A worker with 2 cards in In review takes no new card; it helps land them (user).
 - Every wap file has one owner, its expert (notes/agents/wap-owner.md "Owners"), who reviews every change to it;
   outside wap/core and wap/kernel a change of about 10 lines lands at once and is reviewed afterwards.
 - Commit and push your branch's progress all the time, notes, handovers and WIP included: a box or session can
