@@ -88,6 +88,8 @@ statement_term(written: Node, typed: TypedFunction, reading: Entering, s: Typing
 # arguments; then the function it means, typed for these argument types
 call_typed(n: Node, called: Node, arguments: list, s: TypingState, f: TypeFrame, expected: Term?) as Node := {
 	if is_bound(called, DefinitionKind.Case) { return case_call_typed(n, called, arguments, s, f, expected) }
+	# a family applied to values where a value stands is the type it writes, `Even(4)`
+	if fact_of(called, DECLARED_BY) != ø and is_family_call(n) { return type_value(type_read(n, f, s), n) }
 	if is_type_written(called) and #arguments == 1 { return converted(typed_form(arguments#1, s, f, ø), type_term(called), s, n, "the type made is") }
 	if is_type_written(called) and declared_by(type_term(called)) == ø { refused(n, "a type makes its value of one other, ${text(fact_of(called, WRITTEN) ?? called)}(x): this gives ${#arguments}") }
 	if question_word(called, TYPE_TEST_WORD) { return type_test_typed(n, arguments, s, f) }
@@ -738,17 +740,25 @@ body_typed(typed: TypedFunction, definition: Signature, name: Node, parameters: 
 	typed_parameters = (1 to #typed.arguments).map(at => parameter_typed(items_of(parameters)#at, typed.arguments#at, frame)).map(parameter => match parameter { Key(name, Op.Colon, type) => refitted(Key(name, Op.Colon, statement_typed(type, s, frame)), parameter); _ => parameter })
 	frame.variables += captured_by(define_of(definition, s), typed.arguments)
 	typed.written = if typed.written == ø then ø else statement_typed(typed.written!, s, frame)
+	# a result of a family applied to values, read under the typed parameters as the kernel reads it (terms.wap kernel_result)
+	family = typed.written != ø and is_family_call(typed.written!)
+	if family {
+		typed.define = refitted(Define(name, with_items(parameters, typed_parameters), body), define_of(definition, s))
+		typed.result = typing_words(kernel_result(typed, instances_keyed(s.functions), s)!)
+		frame.result = typed.result
+	}
+	wanted = if family then typed.result else written
 	enclosing = s.within
 	s.within = function_key(define_of(definition, s))
 	reading = s.reading
 	reads_entered(file_of(name) ?? reading, s)
 	# an axiom is its written type alone: its body is never read
-	typed_body = if is_axiom(define_of(definition, s)) then with_type_of(body, written) else typed_form(body, s, frame, typed.result)
+	typed_body = if is_axiom(define_of(definition, s)) then with_type_of(body, wanted) else typed_form(body, s, frame, typed.result)
 	given = result_given(typed_body, frame, name, s)
 	# a written result stays the result, `show(x: any): text := raise(…)`; one that writes none and never returns jumps
 	typed.jumps = typed.jumps or written == ø and jumps(typed_body) and frame.returns is empty
 	# the body gives the result, the one written or the body's and the returns' types joined: an int beside `return` an int?
-	result = written ?? given
+	result = wanted ?? given
 	if result != ø and not typed.jumps { typed_body = converted(typed_body, result!, s, body, FUNCTION_GIVES) }
 	typed.result = typed.result ?? (if given != ø and given != EMPTY_TERM and base_of_optional(written) != ø then optional_type(given) else given)
 	typed.define = refitted(Define(signed_name(typed, s), with_items(parameters, typed_parameters), typed_body), define_of(definition, s))
