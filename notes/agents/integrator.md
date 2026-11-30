@@ -45,7 +45,12 @@ measured on the merge with main, named in the merge message: the change's approv
 - What goes red becomes a card in In progress naming the commits pushed since; the pusher fixes it forward. A red smoke test
   (hello) on main is urgent, and revert first, bisect after (user, standing): when the suspect push is known,
   `git revert` it at once, name the decision revert-first in the commit, push, tell the owner and the Supervisor; the
-  owner hands the fix back (notes/agents/procedure.md "Handoff"). A lane regression with no suspect: `git bisect run` from the newest good/* tag (handbook).
+  owner hands the fix back (notes/agents/procedure.md "Handoff").
+- Landings never wait for an investigation; only a red hello on main stops them. A slowdown, a suite drop or a census
+  failure with no suspect is a card, and you spawn its investigator: `CLAUDE_TIER=light claude-remote.sh
+  investigate-<case>`, a worktree from origin/main, the card, the commit range and the probe; tell the Supervisor its
+  name in one line. It bisects (in the cloud once card cloud-bisect exists; on the Mac only between batches) and puts
+  the guilty landing with its measures on the card; the fix goes to that landing's owner.
 - `warp self` red never blocks anything: an urgent card for the author of the newest core change. The self lane may
   pass up to 5 % fewer tests than the pure lane.
 - The full suite runs only in the cloud, never on the Mac: the routine "warp full suite (cloud)"
