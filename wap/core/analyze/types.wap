@@ -60,6 +60,8 @@ class TypingState {
 	entering: map<text, bool> = {}
 	# whether every function is typed, so an entry the kernel only assumes is final (terms.wap instance_entered)
 	typed_all: bool = no
+	# the keys of the definitions a law's statement calls (terms.wap stated_keys)
+	stated: map<text, bool> = {}
 	# each definition as it is now, by its record's key: shaped, bound, lifted (define_of)
 	defines: map<text, Define> = {}
 	# the definitions' places by name, for definitions_named, and by the key of the place each is written at, for
@@ -228,17 +230,11 @@ class TypeFrame {
 # the program typed, after the types module's functions it calls, the typed rules firing as it is typed; its definitions
 # first checked against the functions every program has (words): those its own file writes, beside the types every
 # module it uses declares
-typed_program(program: Block, library: Library, rules: KindRules, signatures: list<Signature>, words: list<Signature>, written: list<Signature>) as Block := typed_among(program, statements_in(library.code), rules, library.scopes, library.signatures + signatures, TypingState(), written, words, signatures)
+typed_program(program: Block, library: Library, rules: KindRules, signatures: list<Signature>, words: list<Signature>, written: list<Signature>) as Block := typed_among(program, statements_in(library.code), rules, library.scopes, library.signatures + signatures, written, words, signatures)
 # the program typed, after the library's records and those of its definitions it calls, each definition shaped and
 # bound when typing first reaches it (core/analyze/calls.wap reached)
-typed_among(program: Block, library: list, rules: KindRules, library_scopes: map<text, Scope>, signatures: list<Signature>, before: TypingState = TypingState(), defined: list<Signature> = [], words: list<Signature> = [], declared: list<Signature> = []) as Block := {
+typed_among(program: Block, library: list, rules: KindRules, library_scopes: map<text, Scope>, signatures: list<Signature>, defined: list<Signature> = [], words: list<Signature> = [], declared: list<Signature> = []) as Block := {
 	s = TypingState()
-	# shared with the round before: the unknowns types may name and the function values those hold
-	s.unknowns = before.unknowns
-	s.el = before.el
-	back_to(s.el, Found({}, {}, [], [], []))
-	s.members = before.members
-	s.boxed = before.boxed.drop(0)
 	s.kind_rules = rules
 	s.library_scopes = library_scopes
 	s.ids = definers_of(program)
@@ -255,14 +251,15 @@ typed_among(program: Block, library: list, rules: KindRules, library_scopes: map
 	runtime_typed(defines, s)
 	library_typed = library_values(library).map(value => typed_form(value, s, TypeFrame(), ø))
 	typed = try typed_form(program, s, TypeFrame(), ø) catch (e: text) { refused_all(s, [e.message]) }
+	# the library's laws, whose statements tell the kernel what the words they call compute (terms.wap stated_keys)
+	for law in defines.filter(statement => annotation(statement, PROOF_ANNOTATION) != ø) { law_tried(law, s) }
 	global_reads_checked(s)
 	conditions = conditions_typed(s)
 	if s.refusals { refusals_kept(s) }
 	for retyping in s.retypings { hint(retyping) }
 	statements = library_typed + statements_in(typed)
 	if memory_of(s) == ø { exported_dispatchers(defined, s) }
-	if s.unknowns is not empty { all_settled(s) }
-	if dispatches_completed(s) { return typed_among(program, library, rules, library_scopes, signatures, s) }
+	dispatches_completed(s)
 	s.functions = distinct_instances(s.functions, s)
 	s.instances = {}
 	for instance in s.functions { instance_indexed(instance, s) }
@@ -385,13 +382,20 @@ block_typed(n: Node, written: list, s: TypingState, f: TypeFrame, expected: Term
 # letters its level parameters (other code at letters is typed where it is called), and one claiming its effects at the
 # types its untyped parameters' words take (implied_types), so the claim is checked for each; one wap refuses ends alone. The catch is empty because function_typed has already kept its refusal for the
 # end: only what function_typed raises may reach it, never a raise that skips that record
-typed_alone(statements: list, s: TypingState) := for statement in statements {
-	if statement is Define and fact_of(statement, TYPED_WHEN_CALLED) == ø {
-		held = held_function(statement, s)
-		fixed = if all_typed(held, s.records) or is_axiom(statement) then held.parameters else if annotation(statement, PROOF_ANNOTATION) != ø then letters_fixed(held, s) else ø
-		given = if fixed != ø then [fixed!] else if claims_in(statement) then implied_types(held, s) else []
-		for types in given { try function_typed(held, types, s, statement) catch (e: text) { } }
-	}
+typed_alone(statements: list, s: TypingState) := for statement in statements.filter(statement => statement is Define and fact_of(statement, TYPED_WHEN_CALLED) == ø) { alone_typed(statement, s) }
+# a library law typed on its own is a trial: one typing does not type leaves no refusal and no instance behind
+law_tried(law: Define, s: TypingState) := {
+	trial = trial_taken(s)
+	if not alone_typed(law, s) or #s.refusals > #trial.refusals { trial_undone(trial, s) }
+}
+# whether the definition typed alone, at its parameters' types or a proof's fixed letters, else at each type its claims
+# imply, every typing tried
+alone_typed(statement: Define, s: TypingState) as bool := {
+	held = held_function(statement, s)
+	fixed = if all_typed(held, s.records) or is_axiom(statement) then held.parameters else if annotation(statement, PROOF_ANNOTATION) != ø then letters_fixed(held, s) else ø
+	given = if fixed != ø then [fixed!] else if claims_in(statement) then implied_types(held, s) else []
+	typings = given.map(types => try { function_typed(held, types, s, statement); yes } catch (e: text) { no })
+	typings is not empty and typings.all(typed => typed)
 }
 # A definition's parameter types for every letter at once: each level letter at Type, each type letter a type of its
 # own that nothing else is, so what holds of it holds for each (a proof's binders, wiki/proof.md); ø where a parameter
