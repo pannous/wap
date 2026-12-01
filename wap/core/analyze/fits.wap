@@ -174,7 +174,7 @@ field_checked(given: Node, field: Node, holder: Term, record: Node, value: Node,
 # list<int> is; checked, an any's value where another type is, raising there when it holds another; ø when it cannot.
 # The conversions a choice of overloads asks for, the static ones, never check: an any argument, or a Node where a
 # shape is wanted, is chosen for at run time (core/analyze/dispatch.wap).
-enum Conversion { Same, Boxed, Read, Wrapped, Subtyped, Narrowed, Settled, Checked, Adapted }
+enum Conversion { Same, Boxed, Read, Wrapped, Subtyped, Narrowed, Settled, Checked, Adapted, Held }
 STATIC_CONVERSIONS = [Conversion.Same, Conversion.Boxed, Conversion.Read, Conversion.Wrapped]
 # a bool counted as 1 or 0 where a call's argument is an int, `true + true` 2, never where an int is declared
 # (wiki/Footguns.md "Booleans count as 1/0"), and the primitive that counts it
@@ -221,6 +221,9 @@ conversion(given: Term?, wanted: Term?, s: TypingState) as Conversion? := {
 	if optional != ø and base_of_optional(given) != ø and conversion(base_of_optional(given), optional, s) == Conversion.Same { return Conversion.Same }
 	if optional != ø and (given == EMPTY_TERM or conversion(given, optional, s) == Conversion.Same) { return Conversion.Wrapped }
 	if (has_unknowns(given) or has_unknowns(wanted)) and unified(wanted, given, [], s) != ø { return Conversion.Settled }
+	# where a trait's held class is wanted, `@holds(shape)` on its name, a value is boxed by the class's maker, which
+	# refuses a type lacking a word of the trait (wap/sugar/records.wap)
+	if given != ANY_TERM and held_trait(wanted, s) != ø { return Conversion.Held }
 	# two settled types the kernel holds equal are one, `P(f)` and `P((x: Prop) => f(x))` (wiki/universe.md); never
 	# where one holds a subtype, which the kernel holds as its parent: a list<int> is no list<nat>
 	if not has_unknowns(given) and not has_unknowns(wanted) and not holds_subtype(given) and not holds_subtype(wanted) and kernel_equal(given, wanted) { return Conversion.Same }
@@ -230,6 +233,8 @@ conversion(given: Term?, wanted: Term?, s: TypingState) as Conversion? := {
 # whether a read keeps the value, an atom read as its Node, a char as its text; a declared read that makes a new value,
 # an int's as a float, does not
 read_keeps(given: Term, wanted: Term, s: TypingState) as bool := (read_found(given, wanted, s.reads) ?? return yes).passes
+# the trait a held class holds, ø for any other type
+held_trait(type: Term, s: TypingState) as Node? := annotated(record_declared(record_named(s.records, type) ?? return ø), HOLDS_ANNOTATION)
 # typed code as the wanted type has its value, its conversion written: an unknown settled, a character read as its
 # text, an any's value checked by `prim cast`, typed the wanted type, at the code's place; refused at `at` when it
 # cannot get there, naming the place that wants it, `the field holds a`
@@ -274,6 +279,7 @@ repacked(n: Node, way: Conversion, wanted: Term, s: TypingState) as Node := matc
 	Conversion.Boxed => boxed(boxing_noted(n, wanted, s), wanted)
 	Conversion.Wrapped => if value_type(n) == EMPTY_TERM then with_type_of(n, wanted) else boxed(n, wanted)
 	Conversion.Adapted => function_converted(n, wanted, s)
+	Conversion.Held => word_called(n, type_word(wanted), [n], ø, s)
 	_ => n
 }
 # a list or a map put into an any or a union, its type kept for the dispatches that choose among generic definitions by it
