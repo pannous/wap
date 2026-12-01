@@ -46,6 +46,8 @@ measured on the merge with main, named in the merge message: the change's approv
   (hello) on main is urgent, and revert first, bisect after (user, standing): when the suspect push is known,
   `git revert` it at once, name the decision revert-first in the commit, push, tell the owner and the Supervisor; the
   owner hands the fix back (notes/agents/procedure.md "Handoff").
+- No landing ever waits for a census (test/wap/ratchet_census.sh): it runs after the push, in the background, as a
+  report on main, and its red becomes a test/reds.txt line or a fix-forward card.
 - Landings never wait for an investigation; only a red hello on main stops them. A slowdown, a suite drop or a census
   failure with no suspect is a card, and you spawn its investigator: `CLAUDE_TIER=light claude-remote.sh
   investigate-<case>`, a worktree from origin/main, the card, the commit range and the probe; tell the Supervisor its
@@ -145,6 +147,7 @@ measured on the merge with main, named in the merge message: the change's approv
 - Proofs never hold up a landing : the proof mechanism is core, a proof's verdict is not. A red
   verdict line (Proved, Untested in theory_verify, law_runs, proof_*) goes into test/reds.txt and never refuses a
   landing; only a crash of the mechanism and the compiler's own build count.
+- A theory batch's areas include theory_elaborate.
 - Fast lane : a landing whose diff touches only test/, the wiki or notes runs test_hello and the test
   files it touches, never the batch areas, and lands at once, between batches if need be. A compiler change never
   takes it.
