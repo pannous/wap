@@ -66,7 +66,7 @@ types_scope(types: list<Signature>) as list<Definition> := types.flat_map(signat
 # class or an enum it declares, its cases and its fields for methods, as the program's own
 library_words(signature: Signature, depth: int) as list<Definition> := match signature.kind {
 	DefinitionKind.Record => definitions_made_by(signature.record!, Scope(), depth)
-	DefinitionKind.Function => [Definition(signature.name, DefinitionKind.Library, signature.definer, depth, fields: #signature.parameters, types: universe_level(signature.result) != ø)]
+	DefinitionKind.Function => [Definition(signature.name, DefinitionKind.Library, signature.definer, depth, word_of(signature.result) ?? "", fields: #signature.parameters, types: universe_level(signature.result) != ø)]
 	_ => [Definition(signature.name, signature.kind, signature.definer, depth)]
 }
 
@@ -155,7 +155,7 @@ type_bound(type: Node, scope: Scope, depth: int) as Node := {
 	if type is If { return bound(type, scope, depth) }
 	# a subset's condition is code, a function of the value, `list<T> where #it == n` reading the parameter n
 	subset = subset_written(type)
-	if subset != ø and type is Call { return refitted(Call(call_written(type)!#1, [type_bound(subset!#1, scope, depth), if has_fact(subset!#2, DEPENDS) then subset!#2 else bound(subset!#2, scope, depth)]), type) }
+	if subset != ø and type is Call { return refitted(Call(call_written(type)!#1, [type_bound(subset!#1, scope, depth), if has_fact(subset!#2, DEPENDS) then subset!#2 else bound(subset!#2, scope, depth)] + subset!.drop(2)), type) }
 	family_bound(type, scope, depth) ?? type_named_bound(type, scope)
 }
 # a type name with parameters applied in a value's place, `vector(int, 2 + 1) == vector(int, 3)`: the type it names,
@@ -176,13 +176,16 @@ family_bound(type: Node, scope: Scope, depth: int) as Node? := {
 	head = type_named_bound(call#1, scope)
 	if not is_type_former(family_type(head)) { return ø }
 	code = call_written(fact_of(type, AS_CODE) ?? type) ?? call
-	arguments = (1 to #call - 1).list().map(at => if takes_value(head, at) then bound(code#(at + 1), scope, depth) else type_bound(call#(at + 1), scope, depth))
+	arguments = (1 to #call - 1).list().map(at => if takes_value(head, at) and not is_value_letter(code#(at + 1), scope) then bound(code#(at + 1), scope, depth) else type_bound(call#(at + 1), scope, depth))
 	match type {
 		Call(called, items) => refitted(Call(head, arguments), type)
 		Key(name, op, parts) => match parts { List(items, bracket, separator) => refitted(Key(head, op, refitted(List(arguments, bracket, separator), parts)), type); _ => ø }
 		_ => ø
 	}
 }
+# a letter at a family's value place, `R` of `quotient(T, R)`, a one-letter name nothing defines: it stands for the value
+# the argument's type holds there, as T for its type
+is_value_letter(n: Node, scope: Scope) as bool := n is symbol and is_letter_text(text(n)) and named_in(scope, text(n)) is empty
 # A record with its header bound where it is defined: the types its sort and its parameters name are what scope makes
 # of them anywhere, `nat` of `enum Even: nat -> Prop` the type it names, so its word is declared with them
 headed(record: Node, scope: Scope) as Node := match record { Record(name, fields, variants) => refitted(Record(header_bound(name, scope), fields, variants), record); _ => record }
@@ -223,12 +226,14 @@ parts_named_bound(type: Node, scope: Scope) as Node := match type {
 is_code_call(type: Node, scope: Scope) as bool := match type { Call(called, arguments) => not is_type_written(type) and text(called) != ARRAY_TIMES and (names_function_in(called, scope) or QUESTION_WORDS.any(word => core_word(called, word, scope))) and not makes_type(called, scope); _ => no }
 # a type in its place, written in type notation or a call that is no code (is_code_call): `quotient(list<T>, same)`
 stands_as_type(n: Node, scope: Scope) as bool := is_type_written(n) or (n is Call and not is_code_call(n, scope))
-# whether a head makes types, a definition it means a record, a family or a function giving a universe
-makes_type(called: Node, scope: Scope) as bool := definitions_meant(text(called), scope).any(definition => definition.types)
-# the type the innermost of these definitions names, as written by its name; ø where it names none
+# whether a head makes types, a definition it means a record, a family or a function giving a universe, or a family of
+# the kernel's, `quotient` beside the library's function of that name
+makes_type(called: Node, scope: Scope) as bool := definitions_meant(text(called), scope).any(definition => definition.types) or is_type_former(family_type(called))
 # whether a definition names a type, `type nat = int where it >= 0`
 names_type(definition: Definition) as bool := fact_of(definition.definer, TYPE_NAMED) != ø
-named_type(definitions: list<Definition>, name: text, scope: Scope) as Node? := if definitions is empty then ø else with_fact(type_named_bound(fact_of(definitions#1.definer, TYPE_NAMED) ?? return ø, scope), WRITTEN, Text(name))
+# the type the innermost of these definitions names, as written by its name, bound as a type in its place is, the
+# values a family takes among it (`same` of `type num = quotient(int, same)`); ø where it names none
+named_type(definitions: list<Definition>, name: text, scope: Scope) as Node? := if definitions is empty then ø else with_fact(type_bound(fact_of(definitions#1.definer, TYPE_NAMED) ?? return ø, scope, PROGRAM_DEPTH), WRITTEN, Text(name))
 # A type name with parameters applied, `vector(int, 3)`: its body with the arguments written in for the parameters,
 # `list<int> where #it == 3`, a subtype by condition (type_bound shows it by the use as written); ø where the call
 # names no such type
@@ -356,7 +361,7 @@ block_scope(block: Node, statements: list, scope: Scope, depth: int) as Scope :=
 all_bound(forms: list, scope: Scope, depth: int) as list := forms.map(form => bound(form, scope, depth))
 # the scope an assignment's value is read in: the variable it gives its first value does not exist yet, so
 # `make = m.make()` calls m's field make and `twice = n.twice()` the function twice
-declaring(scope: Scope, place: Node) as Scope := Scope(scope.layers, scope.looped, scope.standard, scope.declaring + [place])
+declaring(scope: Scope, place: Node) as Scope := Scope(scope.layers, scope.looped, scope.standard, scope.declaring + [place], scope.letters)
 
 
 # A function's parameters and body, one depth further in than the function's definition, the body seeing the
@@ -424,7 +429,9 @@ default_bound(parameter: Node, scope: Scope, depth: int) as Node := {
 	if given == ø then parameter else with_fact(parameter, DEFAULT, bound(given, scope, depth))
 }
 body_bound(parameters: List, body: Node, scope: Scope, depth: int) as Node := bound(body, body_scope(parameters, scope, depth), depth + 1)
-body_scope(parameters: List, scope: Scope, depth: int) as Scope := within(scope, parameter_definitions(parameters, depth + 1) + receiver_fields(parameters, scope, depth + 1))
+body_scope(parameters: List, scope: Scope, depth: int) as Scope := lettered(within(scope, parameter_definitions(parameters, depth + 1) + receiver_fields(parameters, scope, depth + 1)), parameters)
+# a scope that knows the letters its function's parameters write in their types, `R` of `equals(a: quotient(T, R), …)`
+lettered(scope: Scope, parameters: List) as Scope := Scope(scope.layers, scope.looped, scope.standard, scope.declaring, scope.letters + items_of(parameters).flat_map(p => nodes_in(declared_type(p) ?? Empty).filter(n => n is symbol and is_letter_text(text(n))).map(n => text(n))))
 # A Try's handler, run in place: its parameter, the caught Error, one more of the function around it, which its body
 # reads and returns from as its own
 handler_bound(handler: Fn, scope: Scope, depth: int) as Node := match handler { Fn(parameters, body) => {
@@ -509,6 +516,9 @@ resolved_named(name: Node, named: list<Definition>, given: int?, scope: Scope, d
 		# names_type_value, proof_typed); a type's name, `Holds`, is the type its scope declares
 		if universe_written(name) != ø or PROOF_SPELLINGS.contains(text(name)) { return name }
 		if record_meant(scope, text(name)) != ø { return type_named_bound(name, scope) }
+		# a letter its function's parameters write is its function's, what the call binds it to: typing reads it
+		# (types.wap letter_function); any other is a name nothing defines
+		if scope.letters.contains(text(name)) { return name }
 		alias = word_aliased(text(name))
 		if alias != text(name) and (not definitions_meant(alias, scope) is empty or scope.standard.has(alias)) { return resolved_taking(refitted(symbol(alias), name), given, scope, depth) }
 		return standard_word_bound(name, scope)
@@ -524,14 +534,15 @@ resolved_named(name: Node, named: list<Definition>, given: int?, scope: Scope, d
 }
 # the depths of these definitions, each once, innermost first as they come
 depths_of(definitions: list) as list := definitions.map(definition => definition.depth).unique()
-# A case named by its enum, `Side.Right`: that enum's case, bound as the bare name `Right` would be, even where a case
-# of another enum has the enum's name (LexemeKind.Separator beside the enum Separator) or a function does (the case a
-# text spells, `"error" as Level`); ø for any other part of a value
+# A word named by the type it gives, a case by its enum, `Side.Right`, a function by its result, `quotient.of(a)`:
+# bound as the bare name would be, to that definition alone, even where a case of another enum has the enum's name
+# (LexemeKind.Separator beside the enum Separator) or a function does (the case a text spells, `"error" as Level`); ø
+# for any other part of a value
 qualified_case(n: Node, subject: Node, key: Node, scope: Scope) as Node? := {
 	if not subject is symbol or not key is text or not definitions_meant(text(subject), scope).all(definition => definition.kind in [DefinitionKind.Case, DefinitionKind.Function, DefinitionKind.Library]) { return ø }
 	for definition in named_in(scope, text(key)) {
-		if definition.kind == DefinitionKind.Case and definition.owner == text(subject) {
-			return with_fact(with_binding(placed_like(symbol(text(key)), n), DefinitionKind.Case), DEFINED_AT, definition.definer)
+		if definition.owner == text(subject) {
+			return with_fact(with_binding(placed_like(symbol(text(key)), n), definition.kind), DEFINED_AT, definition.definer)
 		}
 	}
 	ø
