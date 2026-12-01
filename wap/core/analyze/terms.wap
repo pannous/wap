@@ -157,7 +157,7 @@ parameters_entered(typed: TypedFunction, c: Checker, s: TypingState, by_key: map
 	names = parameter_nodes(typed)
 	for at in 1 to #typed.arguments {
 		before = fresh_reading(c, by_key, s).under(locals, names.take(at - 1).map(place_key))
-		locals += [entered(c, text(names#at), statement_held(declared_type(parameters_of(typed)#at), typed, before, s) ?? kernel_headed(parameters_named(settled_type(typed.arguments#at, s), locals), c))]
+		locals += [entered(c, text(names#at), statement_held(declared_type(parameters_of(typed)#at), typed, before, s) ?? kernel_headed(parameters_named(settled_type(typed.arguments#at, s), locals), c, s))]
 	}
 	locals
 }
@@ -174,38 +174,84 @@ parameter_nodes(typed: TypedFunction) as list := parameters_of(typed).map(parame
 # read as values under the parameters (`Even(double(n))`, each value through term_of and the checker's Locals); any other result as settled
 kernel_result(typed: TypedFunction, by_key: map<text, TypedFunction>, s: TypingState) as Term? := {
 	if is_statement_written(typed.written) { return statement_held(typed.written, typed, parameters_reading(typed, by_key, s), s) }
-	if typed.written == ø or not is_family_call(typed.written!) { return kernel_settled(parameters_named(typed.result ?? return ø, parameters_locals(typed, s, by_key)), s, parameters_checker(typed, s)) }
+	if not reads_values(typed.written) { return kernel_settled(parameters_named(typed.result ?? return ø, parameters_locals(typed, s, by_key)), s, parameters_checker(typed, s)) }
 	call = call_written(typed.written!) ?? return ø
-	kernel_headed(family_term(call, reading_frame(typed), () => parameters_reading(typed, by_key, s), s), typed.checker ?? refused(call#1, "${call#1}(…) is read before the parameters of ${typed.function.name} are"))
+	c = typed.checker ?? refused(call#1, "${call#1}(…) is read before the parameters of ${typed.function.name} are")
+	read = family_term(call, reading_frame(typed), () => parameters_reading(typed, by_key, s), s)
+	kernel_headed(read, c, s)
 }
-# a family applied to values as the kernel reads it: each value typed in the frame and read as a term, each type as written
-# (the program's enums entered first, so a value of one is a term: `Even(nat.zero)`)
-family_term(call: list<Node>, frame: TypeFrame, reading: () -> Entering, s: TypingState) as Term := { enums_entered(s.records.items, s); family_read(call, item => term_of(typed_form(item, s, frame, ø), reading()) ?? refused(item, "a type may depend only on values the program computes without acting"), item => kernel_type(type_term(item))!) }
+# each value given a family, read as the parameter it fills wants it: a bool function where a proposition-valued one is
+# wanted is the truths it states, `same_value` of `quotient(fraction, same_value)` (notes/coc-q1.md step 1)
+relations_stated(family: Term, given: list<Term>, c: Checker) as list<Term> := (1 to #given).list().map(at => match instantiated_all(peeled(family, at - 1), given.take(at - 1)).shape {
+	Pi(binder, domain, body) => if #arrow_parts(domain) > 1 and same(arrow_parts(domain).last, PROP) and not arrow_parts(type_of(c, given#at)).last.shape is Sort then truths_of(given#at, domain) else given#at
+	_ => given#at
+})
+# a function of a proposition-valued function's binders stating that a bool function's value at them is yes
+truths_of(given: Term, wanted: Term, depth: int = 0) as Term := match wanted.shape {
+	Pi(binder, domain, body) => lambda(binder, domain, truths_of(given, body, depth + 1))
+	_ => truth_stated(TYPES.environment, apply_all(given, (1 to depth).list().map(at => bound(depth - at))))
+}
+# a family applied to values as the kernel reads it: each value typed in the frame and read as a term (the program's
+# enums entered first, so a value of one is a term: `Even(nat.zero)`), a word as typing holds it, each type as written
+family_term(call: list<Node>, frame: TypeFrame, reading: () -> Entering, s: TypingState) as Term := family_read(call, item => word_given(item) ?? value_term(item, frame, reading, s), item => kernel_type(type_term(item))!)
+value_term(item: Node, frame: TypeFrame, reading: () -> Entering, s: TypingState) as Term := {
+	enums_entered(s.records.items, s)
+	term_of(typed_form(item, s, frame, ø), reading()) ?? refused(item, "a type may depend only on values the program computes without acting")
+}
+# a value of a family that is a word while typing, as written (type_notation.wap index_term): a function's name,
+# `same_value` of `quotient(fraction, same_value)`, which the kernel's reading takes as the function (place_function),
+# or a letter, `R` of `quotient(T, R)`; ø for any other value
+word_given(item: Node) as Term? := if item is symbol and (names_function(item) or is_letter_text(text(item)) and fact_of(item, BINDING) == ø) then index_term(item) else ø
+# whether a family applied in a type's place reads values under the parameters, `Even(double(n))`: a value at one
+# of its places that is no word while typing (word_given)
+reads_values(n: Node?) as bool := {
+	call = call_written(n ?? return no) ?? return no
+	is_family_call(n!) and (2 to #call).list().any(at => takes_value(call#1, at - 1) and word_given(call#at) == ø)
+}
+# A function named at a family's place, as the kernel reads it: the instance of the function of that name at the
+# parameters the family's place takes after the arguments before it, typed there when nothing calls it, so naming it
+# in a type is a use of it; ø for any other argument
+place_function(family: Declaration, at: int, before: list<Term>, part: Term, s: TypingState) as Term? := {
+	if not header_takes_value(family.type, at) { return ø }
+	name = function_word_name(part) ?? return ø
+	definition = s.definitions.find(each => each.kind == DefinitionKind.Function and each.name == name) ?? return ø
+	place = match instantiated_all(peeled(family.type, at - 1), before).shape { Pi(binder, domain, body) => domain; _ => ø }
+	parameters = arrow_parts(place ?? return ø)
+	instance_entered(function_typed(definition, parameters.take(#parameters - 1), s, definition.definer), instances_keyed(s.functions), s)
+}
 # a written type as typing holds it: a family applied to values read as the kernel reads it, in typing's names
 # (wiki/proposition.md `Even(2 + 2)` is `Even(4)`); any other type as written
 type_read(written: Node, frame: TypeFrame, s: TypingState) as Term := if is_family_call(written) then typing_words(family_term(call_written(written)!, frame, () => frame_reading(frame, s), s)) else type_term(written)
 # values read under the parameters of the function the frame types, under none outside one
 frame_reading(frame: TypeFrame, s: TypingState) as Entering := if frame.typed_function == ø then fresh_reading(environment_checker(), instances_keyed(s.functions), s) else parameters_reading(frame.typed_function!, instances_keyed(s.functions), s)
 # A type as the kernel reads it, on the checker its terms are read on: every kernel family applied in it, under its
-# binders and in its arguments too, is headed at the levels its arguments give (family_head); a term holding no level
-# parameter, typing's bare levels, is as it is
-kernel_headed(t: Term, c: Checker) as Term := if not t.holds_parameter then t else match t.shape {
+# binders and in its arguments too, is headed at the levels its arguments give (family_head), a function named at a
+# value place that function (place_function), a bool relation where a proposition is wanted its truths
+# (relations_stated); a term holding no level parameter, typing's bare levels, is as it is
+kernel_headed(t: Term, c: Checker, s: TypingState) as Term := if not t.holds_parameter then t else match t.shape {
 	Apply(function, argument) => {
-		given = arguments(t).map(part => kernel_headed(part, c))
 		family = declared_at(TYPES.environment, constant_id(head_of(t)))
-		if family == ø or family!.levels is empty then apply_all(kernel_headed(head_of(t), c), given) else apply_all(family_head(family!, given, c), given)
+		given: list<Term> = []
+		# each part as typing has settled it so far, `R` of `quotient(T, R)` the relation the type wanted gave
+		for part in arguments(t).map(each => filled(s.el, each)) { given += [(if family == ø then ø else place_function(family!, #given + 1, given, part, s)) ?? kernel_headed(part, c, s)] }
+		if family == ø { return apply_all(kernel_headed(head_of(t), c, s), given) }
+		# a value place typing has not settled yet, an unknown (applied to the binders in scope) or a function the
+		# kernel holds no constant of, leaves the type as typing holds it
+		if given.any(part => function_word_name(part) != ø or is_unknown(head_of(part))) { return t }
+		stated = relations_stated(family!.type, given, c)
+		if family!.levels is empty then apply_all(kernel_headed(head_of(t), c, s), stated) else apply_all(family_head(family!, stated, c), stated)
 	}
-	Pi(binder, domain, body) => binder_headed(c, binder, domain, body, pi)
-	Lambda(binder, domain, body) => binder_headed(c, binder, domain, body, lambda)
-	Projection(structure, field, of) => projection(structure, field, kernel_headed(of, c))
+	Pi(binder, domain, body) => binder_headed(c, s, binder, domain, body, pi)
+	Lambda(binder, domain, body) => binder_headed(c, s, binder, domain, body, lambda)
+	Projection(structure, field, of) => projection(structure, field, kernel_headed(of, c, s))
 	_ => t
 }
 # a binder made again of its domain headed and its body headed with the binder entered as a variable of that domain
 # GUESS: a named kernel maker (pi, lambda) passes as a function value
-binder_headed(c: Checker, binder: text, domain: Term, body: Term, made: (text, Term, Term) -> Term) as Term := {
-	headed = kernel_headed(domain, c)
+binder_headed(c: Checker, s: TypingState, binder: text, domain: Term, body: Term, made: (text, Term, Term) -> Term) as Term := {
+	headed = kernel_headed(domain, c, s)
 	inside = entered(c, binder, headed)
-	made(binder, headed, abstracted(kernel_headed(instantiated(body, inside.variable), c), variable_id(inside.variable)))
+	made(binder, headed, abstracted(kernel_headed(instantiated(body, inside.variable), c, s), variable_id(inside.variable)))
 }
 # a kernel family with a level hole for each level parameter, its arguments unified with its binders' types in turn,
 # each dependent binder taking the argument before it, so the levels found fill the holes (`Equal(nat, a, b)`: u from
@@ -249,7 +295,7 @@ definition_of(typed: TypedFunction, by_key: map<text, TypedFunction>, s: TypingS
 		# kernel checks it against the function's type as it enters it
 		stood_in = typed.result == STATEMENT_TERM
 		proof = if stood_in then with_type_of(body, wanted) else body
-		if not stood_in and not equal(inside.c, kernel_value(proof) ?? return ø, wanted) { return ø }
+		if not stood_in and not equal(inside.c, value_headed(proof, inside) ?? return ø, wanted) { return ø }
 		lambdas(typed.locals, term_of(proof, inside) ?? found_within_budget(() => course_defined(typed, proof, inside)) ?? measured_defined(typed, proof, inside) ?? return ø)
 	}
 	_ => ø
@@ -281,7 +327,7 @@ term_of(n: Node, x: Entering) as Term? := match n {
 	Symbol(name) => binder_term(n, x) ?? refl_term(n) ?? case_term(n, constructor_called(n), [], x)
 	Get(receiver, field) => field_term(receiver, field, x)
 	Key(head, Op.None, List(items, Bracket.Curly, separator)) => instance_term(n, items, x)
-	Call(called, arguments) => settled_term(n, x) ?? chain_term(called, arguments, x) ?? by_term(n, called, arguments, x) ?? recursive_called(called, arguments, x) ?? called_term(n, called, arguments, x) ?? case_term(n, constructor_called(called), arguments, x)
+	Call(called, arguments) => settled_term(n, x) ?? chain_term(called, arguments, x) ?? by_term(n, called, arguments, x) ?? recursive_called(called, arguments, x) ?? kernel_called(n, called, arguments, x) ?? called_term(n, called, arguments, x) ?? case_term(n, constructor_called(called), arguments, x)
 	Prim(operation, arguments) => row_term(n, text(operation), arguments, x)
 	If(condition, then_part, else_part) => choice_term(n, condition, then_part, else_part, x)
 	Case(subject, arms) => choice_term(n, subject, truth_arm(arms, yes), truth_arm(arms, no), x) ?? match_term(n, subject, arms, x)
@@ -340,6 +386,42 @@ binder_term(n: Node, x: Entering) as Term? := {
 	at = x.binders.index_of(place_key(definer))
 	if at <= 0 then ø else x.variables#at
 }
+# the rule a call is refused by whose obligation the provers prove none of, lift's respect proof (wiki/quotient.md)
+UNPROVED_CONDITION_RULE = "unproved condition"
+# A call of a word that is a kernel constant, written `@kernel(quotient.of)` where the word is defined, `quotient.of(a)`
+# and `q.lift(f)`: the constant, each of its binders the call's argument of that name, else a hole the arguments'
+# types and the result answer, and a proposition still open the provers' proof, lift's `respects`, the call refused
+# naming it where they find none (wiki/quotient.md "Functions out of a quotient", notes/coc-q1.md steps 4 and 5); ø
+# for a call of any other word
+kernel_called(n: Node, called: Node, arguments: list, x: Entering) as Term? := {
+	function = x.by_key.get(place_key(fact_of(called, DEFINED_AT) ?? return ø)) ?? return ø
+	member = declaration(TYPES.environment, dotted_text(annotated(function.define, KERNEL_ANNOTATION) ?? return ø)) ?? return ø
+	result = value_headed(n, x) ?? return ø
+	given = arguments.map(argument => term_of(argument, x))
+	if given.any(term => term == ø) { return ø }
+	names = parameter_nodes(function).map(name => text(name))
+	elaborated_over(x.c, el => {
+		instance = instance_at(el, member, (binder, domain) => {
+			at = names.index_of(binder)
+			if at <= 0 { return ø }
+			if not unified(el, domain, type_of(el.c, given#at!)) { rule_refused(arguments#at, ARGUMENT_TYPE, "${called} takes ${binder} as ${shown(filled(el, domain))} here, and this is ${shown(type_of(el.c, given#at!))}") }
+			given#at!
+		})
+		if not unified(el, instance.conclusion, result) { return ø }
+		for value in instance.holes.filter(value => unanswered(el, value) != ø and is_proposition(el.c, type_of(el.c, value))) {
+			statement = filled(el, type_of(el.c, value))
+			if TYPES.prove == ø { return ø }
+			proof = proof_by(statement, [], x) ?? rule_refused(n, UNPROVED_CONDITION_RULE, "${called} needs a proof that ${shown(statement)}, which the provers find none of: state it as a law before this call, `law ${called}_holds: ${shown(statement)}`")
+			if not unified(el, value, proof) { return ø }
+		}
+		filled(el, instance.proof)
+	})
+}
+# a name as written with dots, `quotient.of`
+dotted_text(n: Node) as text := match n {
+	Call(called, items) => if text(called) == text(Op.Dot) then items.map(dotted_text).join(text(Op.Dot)) else text(n)
+	_ => text(n)
+}
 # a call of a typed function the kernel took in, each argument of its parameter's own type, giving its own result
 called_term(n: Node, called: Node, arguments: list, x: Entering) as Term? := {
 	definer = fact_of(called, DEFINED_AT) ?? return ø
@@ -352,8 +434,8 @@ called_term(n: Node, called: Node, arguments: list, x: Entering) as Term? := {
 	found = arguments.map(argument => term_of(argument, x))
 	if found.any(term => term == ø) { return ø }
 	given = found.map(term => term!)
-	for at in 1 to #arguments { if not equal(x.c, kernel_value(arguments#at) ?? return ø, taken(after_arguments(callee, given.take(at - 1)))) { return ø } }
-	if not equal(x.c, kernel_value(n) ?? return ø, after_arguments(callee, given)) { return ø }
+	for at in 1 to #arguments { if not equal(x.c, value_headed(arguments#at, x) ?? return ø, taken(after_arguments(callee, given.take(at - 1)))) { return ø } }
+	if not equal(x.c, value_headed(n, x) ?? return ø, after_arguments(callee, given)) { return ø }
 	terms_applied(function, arguments, x)
 }
 # whether a function is one the kernel only assumes and that computes a value: what it does is unknown (it may write,
@@ -389,7 +471,7 @@ taken(callee: Term) as Term := match callee.shape { Pi(binder, domain, body) => 
 row_term(n: Node, operation: text, arguments: list, x: Entering) as Term? := {
 	if not FOLDED_ROWS.contains(operation) { return ø }
 	parts = arguments + [n]
-	types = parts.map(part => kernel_value(part))
+	types = parts.map(part => value_headed(part, x))
 	if types.any(type => type == ø) { return ø }
 	terms_applied(row_constant(operation, types, parts.map(part => value_type(part) ?? kernel_value(part))), arguments, x)
 }
@@ -427,7 +509,7 @@ choice_term(n: Node, condition: Node, at_yes: Node?, at_no: Node?, x: Entering) 
 # every binder around it; ø where nothing proves, a build's, so the function is assumed
 by_term(n: Node, called: Node, laws: list<Node>, x: Entering) as Term? := {
 	if not question_word(called, BY_WORD) { return ø }
-	proof_by(kernel_value(n) ?? return ø, laws, x)
+	proof_by(value_headed(n, x) ?? return ø, laws, x)
 }
 # the proof TYPES.prove finds of a statement from the laws named, over every binder around it, a binder a split took
 # for a value no longer one
@@ -465,10 +547,10 @@ named_constant(name: text, levels: list<Level> = []) as Term := constant(named_i
 # a type's recursor into a motive, applied to its minor premises and then the major premise
 # (kernel/recursors.wap: its motive level where it may be taken apart into any universe, the level of the universe
 # the motive gives, then the type's own levels; its parameters, then the motives)
-recursor_applied(type: Term, motive: Term, arguments: list<Term>, c: Checker) as Term := recursor_through(type, block_of(TYPES.environment, type, MATCH_RULE), motive, arguments, c)
+recursor_applied(type: Term, motive: Term, arguments: list<Term>, c: Checker) as Term := recursor_through(type, block_of(TYPES.environment, head_of(type), MATCH_RULE), motive, arguments, c)
 # (its block's facts read once by the caller)
 recursor_through(type: Term, facts: InductiveFacts, motive: Term, arguments: list<Term>, c: Checker) as Term := {
-	name = recursor_name(word_key(word_id(type)))
+	name = recursor_name(word_key(word_id(head_of(type))))
 	recursor = named_constant(name, (if facts.any_motive then [motive_level(motive, arguments.last, c)] else []) + constant_levels(head(type)))
 	apply_all(apply(apply_all(recursor, parameters_given(type, facts)), motive), arguments)
 }
@@ -505,7 +587,7 @@ class Recursed { types: list<Term>; blocks: list<InductiveFacts>; motives: list<
 # where a case gives none, the type is one of several enums that name each other, or it takes parameters its
 # containers are functions of
 taken_apart_into(domain: Term, motive: Term, minor_for: (int, Recursed) -> Term?, major: Term, x: Entering) as Term? := {
-	facts = block_of(TYPES.environment, domain, MATCH_RULE)
+	facts = block_of(TYPES.environment, head_of(domain), MATCH_RULE)
 	# a type of a generic function's letters is taken apart in each instance, where they are known
 	if has_letters(domain) or has_unknowns(domain) or #facts.block.types != 1 or facts.block.parameters != 0 and facts.nested is not empty { return ø }
 	r = Recursed([domain] + facts.nested, [facts] + facts.nested.map(container => block_of(TYPES.environment, head_of(container), MATCH_RULE)), [motive] + facts.nested.map(container => lambda("_", container, container)))
@@ -644,7 +726,7 @@ lets_term(statements: list, x: Entering) as Term? := {
 	match statements#1 {
 		Set(place, value) => {
 			if #statements == 1 or not place is Symbol or fact_of(place, DEFINER) == ø or x.binders.contains(place_key(place)) { return ø }
-			type = kernel_value(value) ?? return ø
+			type = value_headed(value, x) ?? return ø
 			given = term_of(value, x) ?? return ø
 			let_read(x, place, type, given, inside => lets_term(statements.drop(1), inside))
 		}
@@ -660,8 +742,10 @@ terms_applied(function: Term, arguments: list, x: Entering) as Term? := {
 kernel_domain(type: Term) as Term := if subset_condition(type) == ø and narrowed_type(type) != ø then kernel_domain(narrowed_type(type)!) else type
 # a type as the kernel reads a value's: every typing type becomes a kernel term here, its families headed at their
 # levels on the checker its terms are of
-kernel_settled(type: Term, s: TypingState, c: Checker = environment_checker()) as Term := kernel_headed(kernel_type(settled_type(type, s))!, c)
+kernel_settled(type: Term, s: TypingState, c: Checker = environment_checker()) as Term := kernel_headed(kernel_type(settled_type(type, s))!, c, s)
 kernel_value(n: Node) as Term? := kernel_type(value_type(n))
+# a value's type as the kernel reads it under a reading, its families headed (kernel_headed)
+value_headed(n: Node, x: Entering) as Term? := kernel_headed(kernel_value(n) ?? return ø, x.c, x.s)
 
 # Each subtype's condition, a definition of the parent's values named after the subtype, `int where it >= 0 holds`:
 # typed as the function value it is with the program's functions, then its body read with `it` its one binder
