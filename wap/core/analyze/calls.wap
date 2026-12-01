@@ -192,9 +192,24 @@ call_chosen(n: Node, called: Node, scopes: list, given: list, expected: Term?, s
 	taken = arguments_fitted(meant, given, s) + defaults_given(meant, #given, s, f ?? TypeFrame())
 	s.levels_written.remove(text(called))
 	s.letters_given.remove(text(called))
+	call = call_typed_of(meant, called, taken, n, s, f)
+	lone = lone_narrowing(candidates_of(called, scopes, s), passed_types(given), s) ?? return call
+	settled_directly(call, lone, called, given, taken, n, s, f)
+}
+# a typed call of the definition meant, of the arguments taken
+call_typed_of(meant: Signature, called: Node, taken: list, n: Node, s: TypingState, f: TypeFrame?) as Node := {
 	chosen = function_typed(meant, taken.map(argument => value_type(argument)), s, n)
 	if f != ø { called_reads(chosen, n, s, f!) }
 	result_of(refitted(Call(calling(called, chosen, s), taken), n), chosen)
+}
+# a dispatcher's call that is its lone definition's call once the obligations its tested arguments make are decided yes
+# while compiling: no run check, no Fail (wiki/type.md "Proved or checked")
+settled_directly(call: Node, lone: Signature, called: Node, given: list, taken: list, n: Node, s: TypingState, f: TypeFrame?) as Node := {
+	types = passed_types(given)
+	# a place a proved law closes makes no obligation
+	lines = tested_places(lone, types, s).map(at => obliged(called, given#at, lone.parameters#at!, s, earlier(lone.parameters#at!, given))).compact()
+	direct = call_typed_of(lone, called, tested_reads(lone, taken, types, s), n, s, f)
+	if lines is empty then direct else settling(call, lines, direct)
 }
 # whether a value is of a record its class reads through `get(of: Signal)`
 got_from(argument: Node, s: TypingState) as bool := record_named(s.records, value_type(argument)) != ø and definitions_named(GETTER_WORD, s).any(definition => #definition.parameters == 1 and (definition.parameters#1 ?? ANY_TERM) == value_type(argument)!)
@@ -426,8 +441,8 @@ definition_keyed(key: text, s: TypingState) as Signature? := {
 # The one definition that takes these typed arguments, by their types, then by the type expected; none or several
 # refused. A literal that reads both ways fits either: `"!"` a char or a text parameter.
 chosen_definition(n: Node, called: Node, scopes: list, given: list, expected: Term?, s: TypingState) as Signature := {
-	candidates = owned(scopes.flat_map(scope => scope).map(definition => reached(definition, s)), called, s)
-	types = given.map(argument => value_of(argument, "to pass"))
+	candidates = candidates_of(called, scopes, s)
+	types = passed_types(given)
 	dispatcher = dispatching(called, candidates, given, types, s)
 	if dispatcher != ø { return dispatcher }
 	fitting = candidates.filter(definition => takes_fitting(definition, given, s) and not reads_all_nodes(definition, given, s))
@@ -444,6 +459,9 @@ chosen_definition(n: Node, called: Node, scopes: list, given: list, expected: Te
 	if #fitting > 1 { refused(n, "this reads as a call of each of ${candidates_text(fitting, s)}; write the arguments' types or the type wanted") }
 	fitting#1
 }
+# the types of the arguments a call passes
+passed_types(given: list) as list<Term> := given.map(argument => value_of(argument, "to pass"))
+candidates_of(called: Node, scopes: list, s: TypingState) as list<Signature> := owned(scopes.flat_map(scope => scope).map(definition => reached(definition, s)), called, s)
 # a word called through a type takes only the definitions (shaped, so their parameter types read alike) with a parameter of exactly that type
 owned(definitions: list<Signature>, called: Node, s: TypingState) as list<Signature> := {
 	owner = text_of(fact_of(called, OWNER)) ?? return definitions
