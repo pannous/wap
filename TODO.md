@@ -1,3 +1,8 @@
 - `git merge --no-ff --no-commit origin/main` in a cowtree worktree (/Volumes/Worktrees/template-shape, 2026-11-26) fails with `fatal: stash failed`, though no merge.autoStash or rebase.autoStash is configured; `git -c merge.autoStash=false merge …` works. Likely cowtree's or a hook's doing.
 - A compiler that holds the library (wap1 and later) refuses its own types module given again by a relative path, `wap wap1.wasm --sources types/types.wap out.wasm` (types/text_bytes.wap line 8:1: byte_count is a function every program has …), but takes it by its absolute path: one file, two names. Found on stage-library-once 2026-11-26; the build steps now write the library once, by wap0.
 - name_for in inductives.wap says 'a definer without an id' for an enum case named yes/no in a Prop/param enum, before the rule's own refusal 'a definition is named by a word … reads as a value': the located refusal should win (enum G(p: Prop): Prop { yes(h: p) })
+- lib/logic.wap and_swap: `h.right` of `h: And(a, b)` is "nothing defines right … as a field of And(a, b)": a Prop enum's one case gives no field access
+- lib/logic.wap `Prop(b: bool): Prop := b == yes` is refused "this gives bool, the function says it gives Prop": a statement body of a Prop-giving function stays bool
+- `use logic` then `law u(a: Prop, h: a): not not a := (n) => n(h)`: "not's x is a type, and this is a value"
+- `law same: add_one == one_more` (wiki/quotient.md): a named function as a value is typed bare `function`, so "no == takes (function, function)"
+- a hypothesis `h: (n: int) -> f(n) == g(n)` is "(Call == f(n) g(n)) is no type": a statement as a function type's result
