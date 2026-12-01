@@ -130,8 +130,9 @@ beside=$scratch/wap-seed-beside.tar.gz
 COPYFILE_DISABLE=1 tar -czf "$beside" -C "$folder" $(cd "$folder" && ls | grep -v -e '\.cwasm$' -e '^wap\.wasm$') || { echo "refresh-seed: what the seed reads beside itself was not packed" >&2; exit 1; }
 release=wap-seed-$(date +%Y-%m-%d)-$(shasum -a 256 "$seed" | cut -c1-8)
 gh release create "$release" "$seed" "$beside" --repo "$REPOSITORY" --prerelease --title "$release" --target "$source_commit" \
-	--notes "wap's seed compiler: wap/compiler.wap of ${source_commit:0:10}, compiled by the stages A B C." &&
-	echo "refresh-seed: published $release"
+	--notes "wap's seed compiler: wap/compiler.wap of ${source_commit:0:10}, compiled by the stages A B C." ||
+	{ echo "refresh-seed: $release was not published (its source ${source_commit:0:10} must be on GitHub first: push it); wap-seed.lock is unchanged" >&2; exit 1; }
+echo "refresh-seed: published $release"
 echo "$release $(shasum -a 256 "$seed" | cut -d' ' -f1)" >"$tree/$LOCK"
 git -C "$tree" add "$LOCK" && git -C "$tree" commit -q -m "chore: $LOCK names $release, built from ${source_commit:0:10}" -- "$LOCK" &&
 	echo "refresh-seed: $LOCK committed in $tree: push it with the tree"

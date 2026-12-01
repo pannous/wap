@@ -8,9 +8,15 @@ use "../../core/pipeline.wap"
 use "../../core/emit/wasm.wap"
 use "../../core/paths.wap"
 use "../../core/stage.wap"
+use "../../core/bindings.wap"
 use "../../core/emit/functions.wap"
 use "../../core/analyze/types.wap"
 use "../../kernel/forms.wap"
+use "../../core/language.wap"
+use "../../core/emit/emitter.wap"
+use "../../core/emit/erasure.wap"
+use "../c/functions.wap"
+use "../warm.wap"
 
 # where the library stands among the compiler's files, carrying the files it uses (modules.wap carried_files), so it
 # reads no source
@@ -29,3 +35,28 @@ library_carried(folder: text, program: text) as list<text> := if is_library(fold
 raise_module(folder: text, library: text) as text := if library == LIBRARY_MODULE then linked_name(in_folder(folder, LIBRARY_MODULE)) else ""
 # whether the program compiled is the library, the types module
 is_library(folder: text, program: text) as bool := library_place(program) == library_place(in_folder(folder, TYPES_FILE))
+
+# What a compile types a program with, the compiler's and wap verify's alike (extensions/prove/laws.wap), so a module
+# either writes links the library modules the compiler wrote: the language warmed by the warm state, or reading every
+# file where the state is "", its build's rules loaded, the library's bytes held ("" holds none), and the types module
+# declared from the file the library is read from
+class Warmed { types: Module; library: text }
+warmed(language: Language, folder: text, state: text, rules: text, held: text, program: text) as Warmed := {
+	if state != "" { warm_brought(language, folder, state) } else { language.build.standard = standard_words(language, folder) }
+	language.build.use_free_modules = USE_FREE_MODULES
+	rules_files_loaded(language, folder)
+	rules_files_loaded(language, folder, rules)
+	if state != "" { rules_checked(language) }
+	library_held(folder, held)
+	library = library_file(folder, program)
+	Warmed(types_declared(language, folder, library), library)
+}
+# a typed program as a module's bytes: its functions compiled once each and exported, the rest of its code, as read, in
+# its wap section
+module_written(language: Language, folder: text, warm: Warmed, modules: list<Module>, typed: Block, file: text) as list<int> := {
+	own = modules.last
+	exported = compiled_once(own, added_records(Records(), statements_in(typed)))
+	m = emitted(typed, file, (exported + library_exports(modules)).map(signature => export_key(signature.definer)), language.build.memory, raise_module(folder, warm.library), is_library(folder, file))
+	m.header = module_section(language, file, own, exported, module_exports(m), library_carried(folder, file), statements_in(erased_program(typed)))
+	c_described(m, module_bytes(m)) + (if shares_library(m) then library_section(folder) else [])
+}

@@ -12,7 +12,7 @@ https://github.com/pannous/wap
 - The seed: wap.wasm beside the native wap, with the types module and kernel it reads beside it (pre-releases
   wap-seed-<date>-<sha8>, named by wap-seed.lock; scripts/refresh-seed.sh refreshes it). test/wap/compile.sh builds the
   tests' compiler from it: the seed beside its own types module makes wap0, wap0 beside the tree's types module wap1.
-- The seed rule: the compiler's source uses only types words the seed's types module holds, and a new rule or syntax
+- The seed rule: the compiler's source uses only types words the seed's 'types' module holds, and a new rule or syntax
   form enters the types module only where the source does not use it; a change that needs more lands after a seed
   refresh.
 - Throwaway programs in the session scratchpad or data/<topic>/, never the repo.
@@ -20,10 +20,9 @@ https://github.com/pannous/wap
 ## Layers
 
 The compiler has four layers under wap/ :
-- **kernel**: basis of proof theory and forms lowering to wasm, forms.wap and the primitives, the emitter's whole input.    
-- **core**: just enough for wap to compile itself (parse/, rules/, analyze/, emit/), the walker (stage.wap) 
-  - operators.wap and sugar/ rules 
+- **kernel**: basis of proof theory and forms lowering to wasm, forms.wap and primitives, the emitter's whole input.    
 - **types/**: the language every program gets, in plain wap: lists, texts, numbers, nodes, the operator table
+- **core**: just enough for wap to compile itself (parse/, rules/, analyze/, emit/), the walker (stage.wap) operators.wap and sugar/ rules 
 - **extensions**: every other language feature
 - **libraries**: modules programs import
 
@@ -139,9 +138,10 @@ when a task needs it: in wiki/. After a context swap, these files beat the hando
 - NO environment variables as an interface, configure exclusively via command-line options.
 
 ## Talking
+- If you notice ANYTHING in the process that can be optimized, escalate it to the supervisor immediately, or create a card!
 - One name per session, `wap-<role>`: claude.ai title, SendMessage address, tmux session. Address peers by it.
 - Swap notices ("Swap: … was replaced by me") get an EMPTY reply and are never reported to the user.
-- Never block: make the smart reversible decision yourself and keep working (an existing-test edit in its own
+- Never block: make smart reversible decisions yourself and keep working (an existing-test edit in its own
   commit). Only what cannot be undone, or what the user might not want undone, goes to the interviewer with the exact
   action.
 - A wrong value that another reading could make right, or a bug that may not matter, goes to the interviewer with
