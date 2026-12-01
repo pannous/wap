@@ -48,14 +48,38 @@ class Fix { line: int; column: int; end_line: int; end_column: int; spelling: te
 # rewritten_by): each carries its rule (fact RULE) and stands where the code it replaced was, the code its holes took
 # keeping their places
 made_by_rules(n: Node): list<Node> := if fact_of(n, RULE) != ø and written_of(n) != ø then [n] else direct_parts(n).flat_map(made_by_rules)
-# the words a rule's pattern writes before its first hole and after its last, which the code it made does not hold:
-# `twice` of `rule twice $x => $x + $x`, `squared` of `rule $x squared => $x * $x` (the fact RULE holds the pattern
-# after the rule word, or the whole rule)
-pattern_items(rule: Node): list<Node> := match rule { Call(called, arguments) => phrase_items(arguments#1).drop(1); _ => phrase_items(rule).drop(1) }
-leading_words(items: list<Node>): list<text> := {
-	words: list<text> = []
-	for item in items { if is_hole_word(item) or not item is symbol { return words } else { words.add(spelling_written(item)) } }
-	words
+# what a rule's pattern writes before its first hole and after its last, which the code it made does not hold:
+# `twice` of `rule twice $x => $x + $x`, `squared` of `rule $x squared`, `list<` and `>` of `rule list<$item>` (the
+# fact RULE holds the pattern after the rule word, or the whole rule)
+class Ends { head: text; tail: text }
+pattern_ends(rule: Node, language: Language): Ends := {
+	written = formatted(language, match rule { Call(called, arguments) => arguments#1; _ => rule })
+	pattern = if written.starts_with(RULE_WORD + " ") then written[#RULE_WORD + 1 ..] else written
+	first = (1 to #pattern).find(at => sign_at(pattern, at) == HOLE_SIGN) ?? return Ends(pattern, "")
+	last = (1 to #pattern).filter(at => sign_at(pattern, at) == HOLE_SIGN).last
+	after = last + 1
+	while after <= #pattern and (WORD_CHARACTERS + ".").contains(sign_at(pattern, after)) { after += 1 }
+	Ends(pattern[.. first - 1], pattern[after - 1 ..])
+}
+# the column after a piece of code written from a column on, spaces aside; ø where it is not written there
+matched_after(line: text, column: int, piece: text): int? := {
+	at = column
+	for sign in (1 to #piece).map(k => sign_at(piece, k)).filter(sign => sign != " ") {
+		while at <= #line and sign_at(line, at) == " " { at += 1 }
+		if at > #line or sign_at(line, at) != sign { return ø }
+		at += 1
+	}
+	at
+}
+# the column a piece of code written just before a column starts at, spaces aside; ø where it is not written there
+matched_before(line: text, column: int, piece: text): int? := {
+	at = column - 1
+	for sign in (1 to #piece).map(k => sign_at(piece, k)).filter(sign => sign != " ").reversed() {
+		while at >= 1 and sign_at(line, at) == " " { at -= 1 }
+		if at < 1 or sign_at(line, at) != sign { return ø }
+		at -= 1
+	}
+	at + 1
 }
 # the places of a node and its parts, those that have one
 places_in(n: Node): list<Position> := nodes_in(n).filter(part => position_of(part) != ø).map(part => position_of(part)!)
@@ -101,20 +125,12 @@ fix_of(lines: list<text>, made: Node, language: Language): Fix := {
 	places = places_in(made)
 	first = places.fold(places#1, (a, b) => if before(b, a) then b else a)
 	last = places.fold(places#1, (a, b) => if before(a, b) then b else a)
-	pattern = pattern_items(fact_of(made, RULE)!)
-	start = first.column
-	for word in leading_words(pattern).reversed() {
-		at = start - 1
-		while at > 1 and sign_at(lines#(first.line), at) == " " { at -= 1 }
-		if at >= #word and lines#(first.line)[(at - #word) .. at] == word and not lines#(first.line)[start - 1 ..].starts_with(word) { start = at - #word + 1 }
-	}
+	ends = pattern_ends(fact_of(made, RULE)!, language)
+	head_line = lines#(first.line)
+	start = if matched_after(head_line, first.column, ends.head) != ø then first.column else matched_before(head_line, first.column, ends.head) ?? first.column
 	line = lines#(last.line)
 	end = token_end(line, last.column)
-	for word in leading_words(pattern.reversed()).reversed() {
-		at = end
-		while at <= #line and sign_at(line, at) == " " { at += 1 }
-		if line[at - 1 ..].starts_with(word) { end = at + #word }
-	}
+	end = matched_after(line, end, ends.tail) ?? end
 	open = open_between(line, if first.line == last.line then start else 1, end)
 	while open > 0 and end <= #line {
 		if CLOSERS.contains(sign_at(line, end)) { open -= 1 }
