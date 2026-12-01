@@ -245,6 +245,7 @@ let_read(x: Entering, name: Node, type: Term, given: Term, body: (Entering) -> T
 term_of(n: Node, x: Entering) as Term? := match n {
 	Number(value) => if kernel_value(n) != INT_TERM then ø else if fact_of(n, WHOLE_DIGITS) != ø then int_written(TYPES.environment, text_of(fact_of(n, WHOLE_DIGITS))!) else if value is int then int_numeral(TYPES.environment, value) else ø
 	Text(value) => if universe_level(kernel_value(n)) == ø then quoted(value) else ø
+	List(items, Bracket.Square, separator) => list_term(n, items, x)
 	True => TYPES.environment.literals!.yes_case
 	False => TYPES.environment.literals!.no_case
 	Symbol(name) => binder_term(n, x) ?? refl_term(n) ?? case_term(n, n, [], x)
@@ -254,6 +255,16 @@ term_of(n: Node, x: Entering) as Term? := match n {
 	Case(subject, arms) => choice_term(n, subject, truth_arm(arms, yes), truth_arm(arms, no), x) ?? match_term(n, subject, arms, x)
 	Block(statements) => lets_term(statements, x)
 	_ => ø
+}
+# a list literal, its items folded into list's cases as a text's code points are: [1, 2] is item(1, item(2, empty))
+# (type_notation.wap lists_declared); ø where an item has no term or the items' type is not settled, `[]` of a bare list
+list_term(n: Node, items: list, x: Entering) as Term? := {
+	held = item_type(kernel_value(n)) ?? return ø
+	if free_variables(held).any(id => x.s.unknowns.has(id)) { return ø }
+	terms = items.map(item => term_of(item, x))
+	if terms.any(term => term == ø) { return ø }
+	case = (at: int) => constant_of(TYPES.environment, case_constructed(LIST_TYPE, LIST_CASES#at), [])
+	terms.reverse.fold(apply(case(1), held), (rest, item) => apply_all(case(2), [held, item!, rest]))
 }
 # a name a binder around it holds, its free variable
 binder_term(n: Node, x: Entering) as Term? := {
@@ -422,7 +433,7 @@ taken_apart_into(domain: Term, motive: Term, minor_for: (int, Recursed) -> Term?
 	facts = block_of(TYPES.environment, domain, MATCH_RULE)
 	# a type of a generic function's letters is taken apart in each instance, where they are known
 	if has_letters(domain) or has_unknowns(domain) or #facts.block.types != 1 or facts.block.parameters != 0 and facts.nested is not empty { return ø }
-	r = Recursed([domain] + facts.nested, [facts] + facts.nested.map(container => block_of(TYPES.environment, container, MATCH_RULE)), [motive] + facts.nested.map(container => lambda("_", container, container)))
+	r = Recursed([domain] + facts.nested, [facts] + facts.nested.map(container => block_of(TYPES.environment, head_of(container), MATCH_RULE)), [motive] + facts.nested.map(container => lambda("_", container, container)))
 	again = (1 to #facts.nested).list().flat_map(place => r.blocks#(place + 1).cases#1.map(id => minor_of(id, ø, r, value => ø, x, (inside, value, fields) => value, place + 1)))
 	minors = facts.block.types#1.cases.map(case => minor_for(named_id(TYPES.environment, case.name)!, r)) + again
 	if minors.any(minor => minor == ø) then ø else recursor_through(domain, facts, r.motives#1, r.motives.drop(1) + minors.map(minor => minor!) + [major], x.c)
