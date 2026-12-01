@@ -1,0 +1,156 @@
+# `wap fix [--rules <file>] <file|folder>` and `wap fix check …` (wiki/cli.md "Fixes"), run as
+# `fix.wasm --seed <seed folder> --rules <rule file> [--check] <file>…` by the native wap (its driver lists a folder's
+# files) or with `--tree <root>` (options.wap): each file read by the compiler's own reader, the rule file's rules
+# (plain `rule <old spelling> => <preferred spelling>`) applied as the shape stage applies a program's rules, top-down,
+# and each node a rule rewrote replaced in the file by the formatted spelling of what the rules made of it, the code's
+# own extent only: comments and layout stay. `--check` lists the changes, `file:line: fix: <the line fixed>`, and exits
+# 1 if any, as `wap format check` does
+use "../prove/options.wap"
+use "../../kernel/forms.wap"
+use "../../core/stage.wap"
+use "../../core/pipeline.wap"
+use "../../core/format.wap"
+use "../../core/rules/stages.wap"
+use "../../core/rules/patterns.wap"
+use "../../core/language.wap"
+use "../../types/operators.wap"
+use "../../core/parse/operators.wap"
+use "../../core/parse/cascade.wap"
+
+RULES_OPTION := "--rules"
+CHECK_OPTION := "--check"
+USAGE := "fix.wasm ${SEED_OPTION} <seed folder> ${RULES_OPTION} <rule file> [${CHECK_OPTION}] <file>…"
+FAILED_EXIT := 1
+# the kernel forms a template writes, in the wap folder
+FORMS_FILE := "kernel/forms.wap"
+QUOTE := "\""
+ESCAPE := "\\"
+OPENERS := "([{"
+CLOSERS := ")]}"
+CLOSER_OF: map<text, text> = {"(": ")", "[": "]", "{": "}"}
+WORD_CHARACTERS := "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_"
+
+# a stretch of a file the rules rewrote: from its first character to the one after its last, each `line:column`
+# (both counted from 1), and its new spelling
+class Fix { line: int; column: int; end_line: int; end_column: int; spelling: text }
+
+# the nodes the rules made, outermost first, out of the code the shape stage's own walk rewrote (stages.wap
+# rewritten_by): each carries its rule (fact RULE) and stands where the code it replaced was, the code its holes took
+# keeping their places
+made_by_rules(n: Node): list<Node> := if fact_of(n, RULE) != ø and written_of(n) != ø then [n] else direct_parts(n).flat_map(made_by_rules)
+# the words a rule's pattern writes before its first hole and after its last, which the code it made does not hold:
+# `twice` of `rule twice $x => $x + $x`, `squared` of `rule $x squared => $x * $x` (the fact RULE holds the pattern
+# after the rule word, or the whole rule)
+pattern_items(rule: Node): list<Node> := match rule { Call(called, arguments) => phrase_items(arguments#1).drop(1); _ => phrase_items(rule).drop(1) }
+leading_words(items: list<Node>): list<text> := {
+	words: list<text> = []
+	for item in items { if is_hole_word(item) or not item is symbol { return words } else { words.add(spelling_written(item)) } }
+	words
+}
+# the places of a node and its parts, those that have one
+places_in(n: Node): list<Position> := nodes_in(n).filter(part => position_of(part) != ø).map(part => position_of(part)!)
+before(a: Position, b: Position): bool := a.line < b.line or a.line == b.line and a.column < b.column
+# the column after the token that starts at this column of the line: a text up to its closing quote, a word, else
+# the run of signs up to a space or a bracket
+token_end(line: text, column: int): int := {
+	at = column
+	if line[at - 1 .. at] == QUOTE {
+		at += 1
+		while at <= #line and line[at - 1 .. at] != QUOTE { at += if line[at - 1 .. at] == ESCAPE then 2 else 1 }
+		return at + 1
+	}
+	word = WORD_CHARACTERS.contains(line[at - 1 .. at])
+	while at <= #line and line[at - 1 .. at] != " " and not (OPENERS + CLOSERS).contains(line[at - 1 .. at]) and WORD_CHARACTERS.contains(line[at - 1 .. at]) == word { at += 1 }
+	at
+}
+# the brackets opened and not closed between two columns of a line, texts skipped
+open_between(line: text, from: int, to: int): int := {
+	open = 0
+	at = from
+	while at < to {
+		sign = line[at - 1 .. at]
+		if sign == QUOTE { at = token_end(line, at) } else {
+			if OPENERS.contains(sign) { open += 1 }
+			if CLOSERS.contains(sign) { open -= 1 }
+			at += 1
+		}
+	}
+	open
+}
+# code as the rules write it in pattern notation, each form's phrase, `Call + y y`, in its brackets, `(Call + y y)`,
+# as format reads it (format.wap: `(Call + a b)` is `a + b`)
+notation_grouped(language: Language, n: Node): Node := match n {
+	List(items, Bracket.None, Separator.Space) => if items is not empty and names_pattern(language, items#1) then with_facts_of(List(items.map(item => notation_grouped(language, item)), Bracket.Round, Separator.Space), n) else with_parts(n, part => notation_grouped(language, part))
+	_ => with_parts(n, part => notation_grouped(language, part))
+}
+# a made node's stretch in the file's lines: from its place to the last token of the code it took, the words its
+# pattern ends with after that, and the brackets it opened closed (on that token's line)
+fix_of(lines: list<text>, made: Node, language: Language): Fix := {
+	places = places_in(made)
+	first = places.fold(places#1, (a, b) => if before(b, a) then b else a)
+	last = places.fold(places#1, (a, b) => if before(a, b) then b else a)
+	pattern = pattern_items(fact_of(made, RULE)!)
+	start = first.column
+	for word in leading_words(pattern).reversed() {
+		at = start - 1
+		while at > 1 and lines#(first.line)[at - 1 .. at] == " " { at -= 1 }
+		if at >= #word and lines#(first.line)[at - #word .. at] == word and lines#(first.line)[start - 1 ..].starts_with(word) == no { start = at - #word + 1 }
+	}
+	line = lines#(last.line)
+	end = token_end(line, last.column)
+	for word in leading_words(pattern.reversed()).reversed() {
+		at = end
+		while at <= #line and line[at - 1 .. at] == " " { at += 1 }
+		if line[at - 1 ..].starts_with(word) { end = at + #word }
+	}
+	open = open_between(line, if first.line == last.line then start else 1, end)
+	while open > 0 and end <= #line {
+		if CLOSERS.contains(line[end - 1 .. end]) { open -= 1 }
+		end += 1
+	}
+	spelling = spelled(language, made)
+	# brackets the code was written in stay around what the rules made of it, `f(twice y)` → `f(y + y)`
+	opener = lines#(first.line)[start - 1 .. start]
+	if CLOSER_OF.has(opener) and not spelling.starts_with(opener) { spelling = opener + spelling + CLOSER_OF[opener] }
+	Fix(first.line, start, last.line, end, spelling)
+}
+# what the rules made, in format's spelling
+spelled(language: Language, made: Node): text := formatted(language, notation_grouped(language, made))
+# the file's text with the fixes made, the last first so none moves another
+fixed_text(lines: list<text>, fixes: list<Fix>): text := {
+	out = lines.map(line => line)
+	for fix in fixes.sorted(by: fix => -(fix.line * 100000 + fix.column)) {
+		before = out#(fix.line)[.. fix.column - 1]
+		after = out#(fix.end_line)[fix.end_column - 1 ..]
+		out = out.take(fix.line - 1) + [before + fix.spelling + after] + out.drop(fix.end_line)
+	}
+	out.join("\n")
+}
+
+try {
+	taken_rules = option_taken(args.filter(word => word != CHECK_OPTION), [RULES_OPTION])
+	folder = option_taken(taken_rules.rest, [TREE_OPTION, SEED_OPTION])
+	if folder.value == "" { raise NO_TREE }
+	if taken_rules.value == "" { raise "fix needs ${RULES_OPTION} <rule file>: ${USAGE}" }
+	stray = folder.rest.find(word => word.starts_with(OPTION_MARK))
+	if stray is not ø { raise "${stray!} is no option: ${USAGE}" }
+	if folder.rest is empty { raise "fix needs a file: ${USAGE}" }
+	checking = args.contains(CHECK_OPTION)
+	language = base_language()
+	wap_folder = if taken_rules.rest.contains(TREE_OPTION) then in_folder(folder.value, WAP_IN_TREE) else folder.value
+	# the kernel's forms first, so a rule's template writes them as the compiler's rules do
+	rules_loaded(language, program_operated(language, in_folder(wap_folder, FORMS_FILE)))
+	rules_loaded(language, program_operated(language, taken_rules.value))
+	rules = rules_of_stage(language, SHAPE_STAGE)
+	changed = no
+	for file in folder.rest {
+		lines = read(file).split("\n")
+		fixes = made_by_rules(rewritten_by(language, rules, program_operated(language, file)).code).map(made => fix_of(lines, made, language))
+		if fixes is not empty {
+			changed = yes
+			fixed = fixed_text(lines, fixes).split("\n")
+			if checking { for at in (1 to #fixed).filter(at => at > #lines or fixed#at != lines#at) { print "${file}:${at}: fix: ${fixed#at}" } } else { write(file, fixed.join("\n")) }
+		}
+	}
+	if checking and changed { exit(FAILED_EXIT) }
+} catch (refusal: text) { eprint refusal.message; exit(FAILED_EXIT) }
