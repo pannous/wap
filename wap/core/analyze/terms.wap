@@ -33,6 +33,9 @@ use "../../kernel/levels.wap"
 
 # the provers' step a measure is proved by: linear arithmetic over the values the code computes
 MEASURE_STEP = "arithmetic"
+# the step an obligation reading the parameters is proved by where the provers are loaded: every prover; a plain
+# compile's provers answer the measure step alone, so its checks stay
+OBLIGATION_STEP = "auto"
 ROW_MARK = "prim"
 # the binder of an arm's premise in a proof by a bool's cases, that the bool is the arm's case
 CASE_PREMISE = "·case"
@@ -514,7 +517,7 @@ by_term(n: Node, called: Node, laws: list<Node>, x: Entering) as Term? := {
 # the proof TYPES.prove finds of a statement from the laws named, over every binder around it, a binder a split took
 # for a value no longer one
 # (quiet: a loop's measure asks, answered ø where they find none, no refusal)
-proof_by(statement: Term, laws: list<Node>, x: Entering, quiet: bool = no) as Term? := (TYPES.prove ?? return ø)(ByHole(x.c, x.variables.filter(variable => variable_id(variable) != 0), statement, laws, name => function_named(name, x), quiet))
+proof_by(statement: Term, laws: list<Node>, x: Entering, quiet: bool = no, given: list<Term> = []) as Term? := (TYPES.prove ?? return ø)(ByHole(x.c, x.variables.filter(variable => variable_id(variable) != 0) + given, statement, laws, name => function_named(name, x), quiet))
 # the provers' proof that a measure holds or falls, a loop's or a recursion's, by every step they know; ø where they
 # find none, which says only that the code may run on
 measure_proved(statement: Term, x: Entering) as Term? := proof_by(statement, [Symbol(MEASURE_STEP)], x, quiet: yes)
@@ -813,8 +816,18 @@ obligation_entered(obligation: Obligation, by_key: map<text, TypedFunction>, s: 
 	for each in obligation.before { before += [term_of(each, reading) ?? return no] }
 	statement = beta(held, before + [argument])
 	obligation.value = lambdas(locals, statement)
-	# a statement reading none of the parameters is closed, `3` as a nat result of any parameters
-	free_variables(statement) is empty and closed_obligation_holds(obligation, statement)
+	# a statement reading none of the parameters is closed, `3` as a nat result of any parameters; one reading them is
+	# settled where the provers are loaded and prove it at every value of the parameters, `n * 2` as a nat of a nat n
+	if free_variables(statement) is empty { return closed_obligation_holds(obligation, statement) }
+	TYPES.prove != ø and proof_by(truth_stated(TYPES.environment, statement), [symbol(OBLIGATION_STEP)], reading, quiet: yes, given: locals.flat_map(local => condition_hypothesis(local, reading.c))) != ø
+}
+# a parameter's condition as a hypothesis, `n >= 0` of n: nat; none for a type of no condition or of one reading other
+# values
+condition_hypothesis(local: Local, c: Checker) as list<Term> := {
+	if subset_condition(local.domain) == ø or dependency_of(subset_condition(local.domain)!) is not empty { return [] }
+	name = condition_name(TYPES.environment, local.domain) ?? return []
+	if named_id(TYPES.environment, name) == ø { return [] }
+	[hypothesis(c, name, truth_stated(TYPES.environment, apply(named_constant(name), local.variable)))]
 }
 # a closed obligation computed on a checker of its own with a small budget: yes settles it, no is refused where the
 # argument is written, and a check that gives up (or computes to neither) leaves the condition to the run
