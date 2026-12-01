@@ -39,10 +39,13 @@ COURSE_RULE = "course"
 MATCH_RULE = "match"
 EQUAL_ROW = "i64.eq"
 
-# the typed functions entered, callees before their callers: each by its key, once
-instances_entered(functions: list<TypedFunction>, s: TypingState) as map<text, TypedFunction> := {
+# the typed functions entered, callees before their callers: each by its key, once; the subtypes' conditions first, so
+# a statement's call whose obligations they decide yes reads as the call it settles as (settled_term)
+instances_entered(functions: list<TypedFunction>, s: TypingState, conditions: list<Condition> = []) as map<text, TypedFunction> := {
 	by_key = instances_keyed(functions)
-	s.typed_all = yes
+	# the enums first, so a course over one finds it a kernel type; asked while typing goes on, those typed so far
+	enums_entered(s.records.items, s)
+	conditions_entered(conditions, by_key, s)
 	for typed in by_key.values() { instance_entered(typed, by_key, s) }
 	by_key
 }
@@ -68,7 +71,7 @@ instance_entered(typed: TypedFunction, by_key: map<text, TypedFunction>, s: Typi
 	carried = if TYPES.carried.has(name) then try carried_entered(name, by_key, s) catch e { hint("${name} is assumed: the definition its module carries is not made, ${e.message}"); ø } else ø
 	if carried != ø { return carried }
 	type = kernel_settled(instance_type(typed), s)
-	value = try definition_of(typed, by_key, s) catch e { entering_refused(name, e.message) }
+	value = try definition_of(typed, by_key, s) catch (e: text) { entering_refused(name, e.message) }
 	kind = if value == ø then DeclarationKind.Axiom else Defined(value!)
 	signature = kernel_signature(typed, by_key, s)
 	stated = signature != ø and is_proposition(checker(TYPES.environment, term_levels(signature!)), signature!)
@@ -82,7 +85,7 @@ instance_entered(typed: TypedFunction, by_key: map<text, TypedFunction>, s: Typi
 	# level parameters, `u` of `pick(T: Sort(u), x: T): T`; an open one is assumed
 	if signature != ø {
 		# an assumed one the kernel refuses is kept as its verdict where the compile keeps refusals (wap verify's laws)
-		try declared(TYPES.environment, Declaration(name, term_levels(signature!), signature!, kind)) catch e { if value == ø { return entering_refused(name, e.message) }; refused(written_name(typed.define), "the kernel refuses what typing made of this function: ${e.message}") }
+		try declared(TYPES.environment, Declaration(name, term_levels(signature!), signature!, kind)) catch (e: text) { if value == ø { return entering_refused(name, e.message) }; refused(written_name(typed.define), "the kernel refuses what typing made of this function: ${e.message}") }
 	} else { axiom_added(TYPES.environment, name, type) }
 	if value != ø and signature != ø { TYPES.defined += 1 } else {
 		# an assumed statement, however it was written (`assume`, `@axiom`, a proof refused), is an axiom what rests on it
@@ -129,7 +132,7 @@ parameters_locals(typed: TypedFunction, s: TypingState, by_key: map<text, TypedF
 		# its variables numbered on typing's own list, after its holes, so a hole never reads as a parameter of its number
 		c.hypotheses = s.el.c.hypotheses
 		# GUESS: raise takes a text, so the error is raised again by its message
-		locals = try parameters_entered(typed, c, s, by_key) catch e { typed.entering_locals = no; raise e.message }
+		locals = try parameters_entered(typed, c, s, by_key) catch (e: text) { typed.entering_locals = no; raise e.message }
 		typed.entering_locals = no
 		typed.arguments = (1 to #typed.arguments).list().map(at => if is_statement_written(declared_type(parameters_of(typed)#at)) then locals#at.domain else typed.arguments#at)
 		typed.locals = locals
@@ -241,8 +244,9 @@ definition_of(typed: TypedFunction, by_key: map<text, TypedFunction>, s: TypingS
 # each the free variable of the checker c it was entered with; a term read under them is closed over them with `lambdas`
 class Entering { binders: list<text>; variables: list<Term>; c: Checker; by_key: map<text, TypedFunction>; s: TypingState; recursion: Recursion? = ø }
 # the same reading under more binders, entered as locals under these keys
-# (a course's case names the values of the parameter at the fields its values below hold hypotheses of)
-under(x: Entering, locals: list<Local>, keys: list<text>, fields: list<Term> = []) as Entering := if #keys != #locals then raise "a reading's binders and their variables go out of step: ${keys.join(", ")} for ${#locals} variables" else reread(x, x.binders + keys, x.variables + variables(locals), if fields is empty or x.recursion == ø then x.recursion else Recursion(x.recursion!.key, x.recursion!.place, x.recursion!.held, x.recursion!.of, fields))
+# (a course's case names the values of the parameter at the fields its values below hold hypotheses of; a match inside
+# the case takes apart another value, so the course's value taken apart is no longer one it splits)
+under(x: Entering, locals: list<Local>, keys: list<text>, fields: list<Term> = []) as Entering := if #keys != #locals then raise "a reading's binders and their variables go out of step: ${keys.join(", ")} for ${#locals} variables" else reread(x, x.binders + keys, x.variables + variables(locals), if fields is empty or x.recursion == ø then x.recursion else Recursion(x.recursion!.key, x.recursion!.place, x.recursion!.held, fields: fields, equating: x.recursion!.equating))
 # the same reading with a free variable taken for a value, in every binder's term
 valued(x: Entering, of: Term, value: Term) as Entering := reread(x, x.binders, x.variables.map(variable => replaced_by(variable, variable_id(of), value)), x.recursion)
 # the same reading over other binders, their variables and a recursion, every other part carried
@@ -260,12 +264,22 @@ term_of(n: Node, x: Entering) as Term? := match n {
 	True => TYPES.environment.literals!.yes_case
 	False => TYPES.environment.literals!.no_case
 	Symbol(name) => binder_term(n, x) ?? refl_term(n) ?? case_term(n, n, [], x)
-	Call(called, arguments) => chain_term(called, arguments, x) ?? by_term(n, called, arguments, x) ?? recursive_called(called, arguments, x) ?? called_term(n, called, arguments, x) ?? case_term(n, called, arguments, x)
+	Call(called, arguments) => settled_term(n, x) ?? chain_term(called, arguments, x) ?? by_term(n, called, arguments, x) ?? recursive_called(called, arguments, x) ?? called_term(n, called, arguments, x) ?? case_term(n, called, arguments, x)
 	Prim(operation, arguments) => row_term(n, text(operation), arguments, x)
 	If(condition, then_part, else_part) => choice_term(n, condition, then_part, else_part, x)
 	Case(subject, arms) => choice_term(n, subject, truth_arm(arms, yes), truth_arm(arms, no), x) ?? match_term(n, subject, arms, x)
 	Block(statements) => lets_term(statements, x)
 	_ => ø
+}
+# a call whose obligations the kernel computes yes, as the call it settles as (types.wap settled_value); a statement
+# typed anew makes its obligations anew, so they are decided here
+settled_term(n: Node, x: Entering) as Term? := {
+	lines = settling_lines(n) ?? return ø
+	decided = lines.all(line => {
+		left = obligations.filter(kept => kept.line == line)
+		(left is not empty or x.s.settled.contains(line)) and left.all(kept => obligation_entered(kept, x.by_key, x.s))
+	})
+	if decided then term_of(settled_node(n)!, x) else ø
 }
 # a name a binder around it holds, its free variable
 binder_term(n: Node, x: Entering) as Term? := {
@@ -641,13 +655,15 @@ obligation_entered(obligation: Obligation, by_key: map<text, TypedFunction>, s: 
 	obligation.function_type = pis(locals, BOOL_TERM)
 	before: list<Term> = []
 	for each in obligation.before { before += [term_of(each, reading) ?? return no] }
-	obligation.value = lambdas(locals, beta(held, before + [argument]))
-	locals is empty and closed_obligation_holds(obligation)
+	statement = beta(held, before + [argument])
+	obligation.value = lambdas(locals, statement)
+	# a statement reading none of the parameters is closed, `3` as a nat result of any parameters
+	free_variables(statement) is empty and closed_obligation_holds(obligation, statement)
 }
 # a closed obligation computed on a checker of its own with a small budget: yes settles it, no is refused where the
 # argument is written, and a check that gives up (or computes to neither) leaves the condition to the run
-closed_obligation_holds(obligation: Obligation) as bool := {
-	answer = try decided(TYPES.environment, obligation.value!, OBLIGATION_BUDGET) catch gave_up { ø }
+closed_obligation_holds(obligation: Obligation, statement: Term) as bool := {
+	answer = try decided(TYPES.environment, statement, OBLIGATION_BUDGET) catch (gave_up: text) { ø }
 	if answer == no { refused(obligation.argument, "${REFUSED_BY_CONDITION} ${condition_shown(subset_condition(obligation.type)!)}") }
 	answer == yes
 }
@@ -660,7 +676,7 @@ past_word(argument: Term) as bool := {
 		value = computed(c, argument)
 		given = arguments(value)
 		number_computed(c, TYPES.environment.numbers!, if given is empty then value else given#1)
-	} catch gave_up { return yes }
+	} catch (gave_up: text) { return yes }
 	(count ?? return no).shape is Large
 }
 # the name of a subtype's condition: its word's name and "holds"
