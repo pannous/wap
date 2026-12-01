@@ -60,14 +60,15 @@ wap <module.wasm> <program.wap> <out.wasm>   # a compiler module run by the nati
 - The wiki is the specification: a rewrite of what a wiki page says (a rule, an example's result, a dropped or new
   form; not typos, links or layout) goes to the user via the interviewer first, with the old and the new text; the
   user approves it. A worker's wiki-only change otherwise lands as usual.
-- The wiki specification shows an ideal state in simple English for users without any history or internals (NO
-  *not yet*, planned, cards, commits, dates, decision, ...!! )
+- The wiki specification shows an ideal state in simple English for users, without internals.
+- Comments, notes and the wiki say how things are now, never how they came to be: no "was renamed", "used to",
+  *not yet*, planned, dates, cards, commits, decisions or stories. History is in git.
 
 ## Folders
 - `test/` 
 - `data/<topic>/` = kept but ignored: logs, builds, dumps 
 - `notes/` = the design: backbone.md (stages, milestones), debts.md, theory.md, coc-plan.md; owners and layout in
-  notes/agents/wap-owner.md. Notes say how things are, never how they came to be: no history, no "learned on <date>", no (user 2026) decisions; no stories; history is in git
+  notes/agents/wap-owner.md.
 
 # Rules for every wap session
 
