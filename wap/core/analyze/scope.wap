@@ -355,7 +355,7 @@ block_scope(block: Node, statements: list, scope: Scope, depth: int) as Scope :=
 all_bound(forms: list, scope: Scope, depth: int) as list := forms.map(form => bound(form, scope, depth))
 # the scope an assignment's value is read in: the variable it gives its first value does not exist yet, so
 # `make = m.make()` calls m's field make and `twice = n.twice()` the function twice
-declaring(scope: Scope, place: Node) as Scope := Scope(scope.layers, scope.looped, scope.standard, scope.declaring + [place])
+declaring(scope: Scope, place: Node) as Scope := Scope(scope.layers, scope.looped, scope.standard, scope.declaring + [place], scope.letters)
 
 
 # A function's parameters and body, one depth further in than the function's definition, the body seeing the
@@ -423,7 +423,9 @@ default_bound(parameter: Node, scope: Scope, depth: int) as Node := {
 	if given == ø then parameter else with_fact(parameter, DEFAULT, bound(given, scope, depth))
 }
 body_bound(parameters: List, body: Node, scope: Scope, depth: int) as Node := bound(body, body_scope(parameters, scope, depth), depth + 1)
-body_scope(parameters: List, scope: Scope, depth: int) as Scope := within(scope, parameter_definitions(parameters, depth + 1) + receiver_fields(parameters, scope, depth + 1))
+body_scope(parameters: List, scope: Scope, depth: int) as Scope := lettered(within(scope, parameter_definitions(parameters, depth + 1) + receiver_fields(parameters, scope, depth + 1)), parameters)
+# a scope that knows the letters its function's parameters write in their types, `R` of `equals(a: quotient(T, R), …)`
+lettered(scope: Scope, parameters: List) as Scope := Scope(scope.layers, scope.looped, scope.standard, scope.declaring, scope.letters + items_of(parameters).flat_map(p => nodes_in(declared_type(p) ?? Empty).filter(n => n is symbol and is_letter_text(text(n))).map(n => text(n))))
 # A Try's handler, run in place: its parameter, the caught Error, one more of the function around it, which its body
 # reads and returns from as its own
 handler_bound(handler: Fn, scope: Scope, depth: int) as Node := match handler { Fn(parameters, body) => {
@@ -509,8 +511,9 @@ resolved_named(name: Node, named: list<Definition>, given: int?, scope: Scope, d
 		# names_type_value, proof_typed); a type's name, `Holds`, is the type its scope declares
 		if universe_written(name) != ø or PROOF_SPELLINGS.contains(text(name)) { return name }
 		if record_meant(scope, text(name)) != ø { return type_named_bound(name, scope) }
-		# a letter is its function's, what the call binds it to: typing reads it (types.wap letter_function)
-		if is_letter_text(text(name)) { return name }
+		# a letter its function's parameters write is its function's, what the call binds it to: typing reads it
+		# (types.wap letter_function); any other is a name nothing defines
+		if scope.letters.contains(text(name)) { return name }
 		alias = word_aliased(text(name))
 		if alias != text(name) and (not definitions_meant(alias, scope) is empty or scope.standard.has(alias)) { return resolved_taking(refitted(symbol(alias), name), given, scope, depth) }
 		return standard_word_bound(name, scope)
