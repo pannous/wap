@@ -225,9 +225,11 @@ sorted(sort: Node) as Term? := {
 record_header(declared: Node, sort: Term) as Term := {
 	letters = record_letters(declared)
 	ids = letters.map(letter => word_id(type_term(letter)))
-	types = record_parameters(declared).map(parameter => match parameter { Key(letter, Op.Colon, type) => type_term(type); _ => DATA_TERM })
+	types = record_parameters(declared).map(parameter_domain)
 	(1 to #letters).list().reverse.fold(block_named(sort, ids, 0), (body, at) => pi(text(letters#at), block_named(types#at, ids.take(at - 1), 0), body))
 }
+# the type a record's parameter takes, `Prop` of `a: Prop`, data for a bare letter
+parameter_domain(parameter: Node) as Term := match parameter { Key(letter, Op.Colon, type) => type_term(type); _ => DATA_TERM }
 # a term with each of these words, named by its id, the binder standing for it this deep
 block_named(t: Term, ids: list<int>, depth: int) as Term := match t.shape {
 	Constant(name, levels, id) => if ids.contains(id) then bound(depth + #ids - ids.index_of(id)) else t
@@ -465,7 +467,7 @@ function_value_key(type: Term?) as text? := if type == ø then ø else TYPES.fun
 # a type as the program wrote it, read into its term; ø where none is written
 # (a statement in a result's or a parameter's place is a bool where a signature is read, its truth where typing reads
 # the function: core/analyze/calls.wap statement_held)
-written_type(written: Node?) as Term? := if written == ø or is_unbound_call(written) then ø else if is_statement_written(written) then STATEMENT_TERM else type_term(written!)
+written_type(written: Node?) as Term? := if written == ø or holds_unbound_call(written!) then ø else if is_statement_written(written) then STATEMENT_TERM else type_term(written!)
 # a type the compiler writes into code it makes, as its notation carrying its term
 written_of(type: Term) as Node := with_fact(symbol(type_text(type)), TYPE, type_fact(type))
 # a type refused as code is, where it has no place of its own
@@ -496,15 +498,18 @@ type_term(n: Node) as Term := {
 # a trait in a value's place, a type's part, `list<shape>`, is the class holding its values with their words,
 # `@held(held_shape)` on its name (wap/sugar/records.wap); a parameter of the trait itself stays it, typed per type
 held_where_trait(type: Term) as Term := type_term(annotated(declared_by(type) ?? return type, HELD_ANNOTATION) ?? return type)
-# a generic record's word written alone, `Stack`, is any of its types: each letter any, as a bare `list` takes any list
+# a generic record's word written alone, `Stack`, is any of its types: each letter any of its domain, as a bare `list`
+# takes any list and a bare `Decidable` the decision of any proposition
 any_instance(word: Term) as Term := {
-	letters = record_letters(declared_by(word) ?? return word)
-	if letters is empty then word else applied(word, letters.map(letter => ANY_TERM))
+	parameters = record_parameters(declared_by(word) ?? return word)
+	if parameters is empty then word else applied(word, parameters.map(parameter => any_of(parameter_domain(parameter))))
 }
+# the any of a domain: core's any for data, else one word of that domain standing for each of its values
+any_of(domain: Term) as Term := if domain == DATA_TERM then ANY_TERM else word_keyed(ANY_TYPE, "${ANY_TYPE} ${type_text(domain)}", domain)
 # whether a type is one of a record's parameters, `T` of `item: T`, `a` of `left: a`
 is_parameter_of(type: Term?, record: Node) as bool := is_word(type) and record_letters(record_declared(record)).any(letter => text(letter) == type_text(type))
 # whether a type is a generic record's any instance, which each of its types fits as it is: one struct holds them all
-is_any_instance(type: Term) as bool := declared_by(type) != ø and parts_of(type) is not empty and parts_of(type).all(part => part == ANY_TERM)
+is_any_instance(type: Term) as bool := declared_by(type) != ø and parts_of(type) is not empty and parts_of(type).all(part => type_text(part) == ANY_TYPE)
 # GUESS (T6a3's value reader): a declared type applied to values, `Even(double(n))`, or to types alone, `Decidable(True)`.
 # While typing, an argument that is no type stands as its code, as a subtype's condition does (the type is keyed by it);
 # terms.wap family_read reads the values under the function's parameters
@@ -575,6 +580,8 @@ is_statement_written(n: Node?) as bool := match n ?? Empty { Call(head, items) =
 # a call written in a type's place before scope bound it, which a declaration takes as no type yet: scope makes it code
 # or a type, or refuses it
 is_unbound_call(n: Node?) as bool := match n ?? Empty { Call(head, items) => fact_of(head, BINDING) == ø and text(head) != ARRAY_TIMES and not is_type_written(n!) and not is_family_call(n!); _ => no }
+# a type that is one or holds one among its parts, `(not p) -> T`
+holds_unbound_call(n: Node) as bool := is_unbound_call(n) or (written_parts(n) ?? []).any(holds_unbound_call)
 # a value: an expression, or a name bound as a parameter or a value; any other name is no value, so a misspelt type is unknown as everywhere
 is_value_written(item: Node) as bool := not (is_type_written(item) or fact_of(item, DECLARED_BY) != ø or core_place(text(item)) != ø) and (not item is symbol or fact_of(item, DEFINED_AT) != ø)
 family_typed(call: list<Node>) as Term := family_read(call, index_term, type_term)
