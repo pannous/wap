@@ -26,17 +26,26 @@ CLOSURE_NAME = "closure"
 #   unsettled. Captures are copied when a value is made, so a later change of one is refused. Paid off when a
 #   deferred call settles an unknown holding function values by typing them for its argument types.
 function_value_typed(n: Node, parameters: Node, body: Node, s: TypingState, f: TypeFrame) as Node := {
-	lambda = lambda_of(n, parameters, body, s)
+	lambda = lambda_of(n, parameters, body, s, f.letters)
 	captures = captures_of(n).map(definer => type_keyed(place_key(definer), f.variables + s.globals) ?? refused(definer, "a function value reads this before any value is given to it"))
 	s.captured += captures_of(n).map(place_key)
 	s.found_in[lambda.key] = f.present.filter(known => captures_of(n).any(definer => within(known.key, place_key(definer))))
 	with_type_of(n, function_value_type(lambda.key, captures))
 }
-# the function of a function value, made once: named and placed where the value is written
-lambda_of(n: Node, parameters: Node, body: Node, s: TypingState) as Signature := {
+# the function of a function value, made once for each binding of the letters around it, whose body reads them as its
+# own: `x => x as U` is one function where U is a float and another where it is a text
+lambda_of(n: Node, parameters: Node, body: Node, s: TypingState, letters: list<Binding> = []) as Signature := {
 	name = name_for(LAMBDA_NAME, n)
-	definition_keyed(place_key(name), s) ?? lambda_made(name, n, parameters, body, s)
+	made = lambda_keys(n, s).filter(key => letters_shown(s.letters_in[key]) == letters_shown(letters))
+	if made is not empty { return definition_keyed(made#1, s)! }
+	lambda = lambda_made(if s.lambdas_at.has(place_key(name)) then name_once(LAMBDA_NAME, n, s) else name, n, parameters, body, s)
+	s.lambdas_at[place_key(name)] = lambda_keys(n, s) + [lambda.key]
+	s.letters_in[lambda.key] = letters
+	lambda
 }
+# the keys of the functions made of a function value, one for each binding of the letters around it
+lambda_keys(n: Node, s: TypingState) as list<text> := s.lambdas_at.get(place_key(name_for(LAMBDA_NAME, n))) ?? []
+letters_shown(letters: list<Binding>) as text := letters.map(letter => "${letter.key} ${type_text(letter.type)}").join(", ")
 lambda_made(name: Node, n: Node, parameters: Node, body: Node, s: TypingState) as Signature := {
 	lambda = refitted(Define(name, with_items(parameters, [name_for(CLOSURE_NAME, n)] + items_of(parameters)), body), n)
 	s.lambdas[place_key(name)] = lambda
@@ -73,6 +82,9 @@ value_call_typed(n: Node, called: Node, arguments: list, s: TypingState, f: Type
 word_call_offered(n: Node, called: Node, arguments: list, s: TypingState, f: TypeFrame, expected: Term?) as Node? := match called {
 	Get(subject, key) => if not key is text or fact_of(subject, TYPED_HOLE) != ø or not definitions_named(text(key), s) is empty then ø else {
 		held = ([subject] + arguments).map(part => marked_typed(typed_form(part, s, f, ø)))
+		# a letter the frame binds calls its type's word, `x as U` at U = float float(x)
+		bound = type_keyed(text(key), f.letters)
+		if bound != ø { return call_chosen(n, refitted(symbol(type_word(bound!)), called), word_scopes(type_word(bound!), s), held, expected, s, f) }
 		offered = refitted(Call(refitted(symbol(text(key)), called), held), n)
 		fired = kind_rewritten(offered, s, f, expected)
 		if fired != offered then fired else value_call_typed(n, refitted(Get(held#1, key), called), held.drop(1), s, f, expected)
