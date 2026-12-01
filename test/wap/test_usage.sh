@@ -57,11 +57,11 @@ area(r: int): int := r * r
 area(w: text): int := #w
 	whole = 3
 	whole + 1"
-check "rename needs the word and the new word" "$(run_in_project rename area)" "wap: it is wap rename [--at <place>] <word> <new> [<file|folder>]
+check "rename needs the word and the new word" "$(run_in_project rename area)" "wap: it is wap rename [--at <file:line:col>] <word> <new> [<file|folder>]
 exit 2"
-check "usage refuses an option it has not" "$(run_in_project usage --nope area a.wap)" "wap: --nope is no option of this command; it is wap usage [--at <place>] <word> [<file|folder>]
+check "usage refuses an option it has not" "$(run_in_project usage --nope area a.wap)" "wap: --nope is no option of this command; it is wap usage [--at <file:line:col>] <word> [<file|folder>]
 exit 2"
-check "usage without arguments says how it is called" "$(run_in_project usage)" "wap: it is wap usage [--at <place>] <word> [<file|folder>]
+check "usage without arguments says how it is called" "$(run_in_project usage)" "wap: it is wap usage [--at <file:line:col>] <word> [<file|folder>]
 exit 2"
 check "usage and rename are in the help" "$("$native_wap" help | grep -c -e '^  wap usage ' -e '^  wap rename ')" "2"
 # `wap fix [check] [--rules <file>] [<file|folder>]` (wiki/cli.md "Fixes"): format's canonical words and a rule file's
@@ -89,3 +89,4 @@ echo 'area(r: int): int := 3 * r * r' >"$project/shapes/round/circle.wap"
 printf 'use "../shapes/round/circle.wap"   # the circle\nprint(area(2))\n' >"$project/shapes/uses_circle.wap"
 check "fix names a module used by its path by its dotted name from the top folder, the comment kept" "$(run_in_project fix shapes/uses_circle.wap; head -1 "$project/shapes/uses_circle.wap")" "exit 0
 use shapes.round.circle   # the circle"
+check "a command followed by --help shows its own usage and runs nothing" "$(run_in_project rename --help | grep -c -e '^  wap rename \[--at <file:line:col>\] <word> <new> ' -e '^exit 0$')" "2"
