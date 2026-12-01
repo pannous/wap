@@ -232,6 +232,8 @@ for test in "$@"; do
 			[ ${#tests[@]} -gt "$found" ] || { echo "no test of $test" >&2; exit 2; } ;;
 	esac
 done
+# each test once, though two areas name it, `subtype_lists subtype_lists_wanted`: two runs would write one output
+[ ${#tests[@]} -gt 0 ] && mapfile -t tests < <(printf '%s\n' "${tests[@]}" | awk '!seen[$0]++')
 if [ $# -gt 0 ]; then all=no; set -- "${tests[@]}"; else all=yes; set -- "$programs"/test_*.wap "$here"/test_*.wap "$here"/test_*.sh; fi
 for test in "$@"; do [ -f "$test" ] || { echo "no test $test" >&2; exit 2; }; done
 mapfile -t ordered < <(longest_first "$@") && set -- "${ordered[@]}"
