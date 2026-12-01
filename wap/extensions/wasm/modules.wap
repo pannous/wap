@@ -137,7 +137,7 @@ defined_by(statement: Node, ids: list<text>) as bool := declaration_of(statement
 # header line, so the statements keep their order and their ids; then each file it carries, and the kernel's
 # declarations of the functions compiled once. Each path in them, a place's or a use's, and each id is written
 # inside the module, so a use reads no file beside it and keys each definition as the module did
-module_section(language: Language, file: text, module: Module, exported: list<Signature>, exports: list<ModuleExport>, carried: list<text>, typed: list) as text := {
+module_section(language: Language, file: text, module: Module, exports: list<ModuleExport>, carried: list<text>, typed: list) as text := {
 	claims = claims_by_header(typed)
 	placed = (statement: Node) => line_place(statement_place(statement))
 	values = exports.filter(item => item.kind == GLOBAL_KIND)
@@ -146,19 +146,12 @@ module_section(language: Language, file: text, module: Module, exported: list<Si
 	compiled = items.map(item => defines.find(define => header_line(define) == item.header) ?? raise "${item.header}: a module exports no typed function of this header")
 	reads = reads_by_header(typed)
 	function_lines = items.map(item => (reads.get(item.header) ?? "") + foreign_definition(LINKED_MARK, item.header, claims.get(item.header) ?? raise "an export's effects are not found: ${item.header}"))
-	owned = (at: int) => exported.find(signature => definer_id(signature.definer) == definer_id(defined_name(compiled#at)))
-	# a function a module it uses exports is defined there, and its header line follows the module's own statements
-	own_functions = (1 to #items).list().filter(at => owned(at) != ø)
-	used_functions = (1 to #items).list().filter(at => owned(at) == ø)
-	places = values.map(item => placed(value_defined(module.code, item.header))) + own_functions.map(at => placed(defining_statement(module.code, owned(at)!)!))
-	stubs = operated_lines(language, file, values.map(item => foreign_value(LINKED_MARK, item.header)) + own_functions.map(at => function_lines#at))
+	places = values.map(item => placed(value_defined(module.code, item.header))) + compiled.map(define => line_place(defined_name(define)))
+	stubs = operated_lines(language, file, values.map(item => foreign_value(LINKED_MARK, item.header)) + function_lines)
 	stub_at = (statement: Node) => (1 to #places).list().find(at => places#at == placed(statement))
-	code = language.operated[file].code
-	own_statements = top_level_statements(code).map(statement => { at = stub_at(statement); if at != ø then stubs#(at!) else carried_used(language, file, statement, carried) })
-	statements = own_statements + operated_lines(language, file, used_functions.map(at => function_lines#at))
-	own = Operated(with_facts_of(List(statements, Bracket.None, Separator.Newline), code), language.operated[file].words)
+	stubbed = (path: text) => { operated = language.operated[path]; Operated(with_facts_of(List(top_level_statements(operated.code).map(statement => { at = stub_at(statement); if at != ø then stubs#(at!) else carried_used(language, file, statement, carried) }), Bracket.None, Separator.Newline), operated.code), operated.words) }
 	files = written_files(file) + carried
-	pack(List([file_entry(file, own)] + carried.map(path => file_entry(path, language.operated[path])) + [kernel_entry(compiled)], Bracket.Square, Separator.Comma), written => module_written(written, files))
+	pack(List([file_entry(file, stubbed(file))] + carried.map(path => file_entry(path, stubbed(path))) + [kernel_entry(compiled)], Bracket.Square, Separator.Comma), written => module_written(written, files))
 }
 # the statement defining a value of a header line, `x: int`
 value_defined(program: Node, header: text) as Node := top_level_statements(program).find(statement => declaration_of(statement) != ø and text(declaration_name(declaration_of(statement)!)) == header.split(": ")#1)!
