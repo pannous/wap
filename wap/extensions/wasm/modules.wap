@@ -44,6 +44,7 @@ LIBRARY_SECTION = "wap.library"
 # the entry of a module's wap section beside its files' that holds its kernel's declarations of the functions it
 # compiles once: [key: [[level, …], type, value], …] (kernel_entry)
 KERNEL_ENTRY = "<kernel>"
+ID_MARK = "#"
 # a law of a module's stamp (LAWS_SECTION, core/sections.wap): a statement line `law <name>: <function>`, and its verdict line `<name>: Proved`
 LAW_LINE = "law "
 LAW_SEPARATOR = ": "
@@ -106,8 +107,15 @@ laws_proved(bytes: text, path: text) as list<Node> := {
 	named.map(law => notation(law[#law_name(law) + #LAW_SEPARATOR ..], path))
 }
 law_name(statement: text) as text := statement.split(LAW_SEPARATOR)#1
-# a path the section writes, as the module at the path stands for it
-in_module(written: text, path: text) as text := if written == LINKED_MARK then linked_name(path) else if written.starts_with(MODULE_MARK) then path + written[#MODULE_MARK ..] else written
+# a path the section writes, as the module at the path stands for it; an id, `<module>#3 double`, by its file's number,
+# as the program numbers the definitions it reads there
+in_module(written: text, path: text) as text := {
+	if written == LINKED_MARK { return linked_name(path) }
+	if not written.starts_with(MODULE_MARK) { return written }
+	at = path + written[#MODULE_MARK ..]
+	parts = at.split(ID_MARK)
+	if #parts == 2 then "${file_number(parts#1)}${ID_MARK}${parts#2}" else at
+}
 # `x: int = prim foreign("m.wasm", "x: int")`: m's global, the one x every module using m shares
 foreign_value(path: text, header: text) as text := "${header} = prim foreign(\"${path}\", \"${header}\")"
 
@@ -148,13 +156,17 @@ module_section(language: Language, file: text, module: Module, exports: list<Mod
 	function_lines = items.map(item => (reads.get(item.header) ?? "") + foreign_definition(LINKED_MARK, item.header, claims.get(item.header) ?? raise "an export's effects are not found: ${item.header}"))
 	places = values.map(item => placed(value_defined(module.code, item.header))) + compiled.map(define => line_place(defined_name(define)))
 	stubs = operated_lines(language, file, values.map(item => foreign_value(LINKED_MARK, item.header)) + function_lines)
+	# the module computes its values: an assignment of one after the first is its own, the stub stands for them all
+	value_names = values.map(item => value_name(item.header))
 	stub_at = (statement: Node) => (1 to #places).list().find(at => places#at == placed(statement))
-	stubbed = (path: text) => { operated = language.operated[path]; Operated(with_facts_of(List(top_level_statements(operated.code).map(statement => { at = stub_at(statement); if at != ø then stubs#(at!) else carried_used(language, file, statement, carried) }), Bracket.None, Separator.Newline), operated.code), operated.words) }
+	stubbed = (path: text) => { operated = language.operated[path]; Operated(with_facts_of(List(top_level_statements(operated.code).filter(statement => stub_at(statement) != ø or not assigns(statement, value_names)).map(statement => { at = stub_at(statement); if at != ø then stubs#(at!) else carried_used(language, file, statement, carried) }), Bracket.None, Separator.Newline), operated.code), operated.words) }
 	files = written_files(file) + carried
 	pack(List([file_entry(file, stubbed(file))] + carried.map(path => file_entry(path, stubbed(path))) + [kernel_entry(compiled)], Bracket.Square, Separator.Comma), written => module_written(written, files))
 }
-# the statement defining a value of a header line, `x: int`
-value_defined(program: Node, header: text) as Node := top_level_statements(program).find(statement => declaration_of(statement) != ø and text(declaration_name(declaration_of(statement)!)) == header.split(": ")#1)!
+# the statement defining a value of a header line, `x: int`, its first assignment
+value_defined(program: Node, header: text) as Node := top_level_statements(program).find(statement => assigns(statement, [value_name(header)]))!
+value_name(header: text) as text := header.split(": ")#1
+assigns(statement: Node, names: list<text>) as bool := declaration_of(statement) != ø and names.contains(text(declaration_name(declaration_of(statement)!)))
 # the kernel's declarations of the functions compiled once, the bodies their wasm erases, so a program using the module
 # computes with them (notes/coc-t5.md row 18); a function the kernel only assumes carries none
 kernel_entry(compiled: list<Node>) as Node := Key(Text(KERNEL_ENTRY), Op.Colon, List(compiled.map(define => declaration(TYPES.environment, function_key(define))).compact().map(defined_node).compact(), Bracket.Square, Separator.Comma))
@@ -176,7 +188,7 @@ module_written(written: text, files: list<text>) as text := {
 	for file in files {
 		mark = if file == files#1 then MODULE_MARK else MODULE_MARK + "/" + file_name(file)
 		if written == file { return mark }
-		for start in ["${file}@", "${file_number(file)}#"] { if written.starts_with(start) { return mark + written[byte_count(start) - 1 ..] } }
+		for start in ["${file}@", "${file_number(file)}${ID_MARK}"] { if written.starts_with(start) { return mark + written[byte_count(start) - 1 ..] } }
 	}
 	written
 }
