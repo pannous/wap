@@ -95,3 +95,7 @@ printf 'x  =  2 × 3\n' >"$project/plain.wap"
 check "fix without rules writes the canonical words, then the layout" "$(run_in_project fix plain.wap; cat "$project/plain.wap")" "exit 0
 x = 2 * 3"
 check "a command followed by --help shows its own usage and runs nothing" "$(run_in_project rename --help | grep -c -e '^  wap rename \[--at <file:line:col>\] <word> <new> ' -e '^exit 0$')" "2"
+cp "$tree/style.wap" "$project/style.wap"
+printf 'f(a: list<int?>): list<text> := []   # kept\n' >"$project/styled.wap"
+check "fix with the tree's example style.wap writes list types in brackets, the comment kept" "$(run_in_project fix rules style.wap styled.wap; cat "$project/styled.wap")" "exit 0
+f(a: [int?]): [text] := []   # kept"
