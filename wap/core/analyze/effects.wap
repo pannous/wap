@@ -40,10 +40,10 @@ class Callee { key: text; caught: bool }
 # parameters it writes into (their places), its State only where a caller gives it what the caller holds; the locals
 # it made itself, a literal or its own allocation, whose writes stay inside it, and those given anything else; the
 # variables of functions around it that it writes into; the arguments it gives its callees, and the functions it gives
-# as values; the locals made whole, each part of them made too; the locals given a part of another value, each with
-# where it is reached from; where its result is reached from, `held_keys(m)` from its m, and whether its result is a
-# value it made itself, and made whole
-class Own { effects: list<Effect> = []; calls: list<Callee> = []; parameters: list<text> = []; divisors: list<int>? = []; assigned: list<int> = []; written: list<int> = []; made: list<text> = []; given: list<text> = []; captured: list<text> = []; passes: list<Pass> = []; values: list<Callee> = []; globals: list<text> = []; named_set: list<text> = []; whole: list<text> = []; parts: map<text, Root> = {}; holds: Root? = ø; fresh: bool = no; fresh_whole: bool = no }
+# as values; the locals made whole, each part of them made too, and the value each other local was given, read where
+# the function writes into it (Empty for one given two); where its result is reached from, `held_keys(m)` from its m,
+# and whether it gives back a value it made itself
+class Own { effects: list<Effect> = []; calls: list<Callee> = []; parameters: list<text> = []; divisors: list<int>? = []; assigned: list<int> = []; written: list<int> = []; made: list<text> = []; given: list<text> = []; captured: list<text> = []; passes: list<Pass> = []; values: list<Callee> = []; globals: list<text> = []; named_set: list<text> = []; whole: list<text> = []; sources: map<text, Node> = {}; holds: Root? = ø; fresh: bool = no }
 # the arguments given to a callee: what the callee writes into of them, the giver writes into too
 class Pass { key: text; arguments: list<Node>; caught: bool }
 # The effects of the typed functions, joined over the groups of functions that call each other round (groups.wap):
@@ -120,9 +120,8 @@ own_of(key: text, x: Joining) as Own := {
 	# a parameter the body assigns no longer holds what the caller gave
 	if own.divisors != ø and own.divisors!.any(at => own.assigned.contains(at)) { own.divisors = ø }
 	result = unwrapped(match body { Block(statements) => statements.last; _ => body })
-	own.holds = written_root(result, 0, own, x)
-	own.fresh = is_made(result, x) or holds_own(own.made, own)
-	own.fresh_whole = own.fresh and (is_whole(result, x) or holds_own(own.whole, own))
+	own.holds = written_root(result, 0, own, x, yes)
+	own.fresh = is_made(result, x) or made_root(own.holds, own)
 	x.own[key] = own
 	own
 }
@@ -252,11 +251,13 @@ divisor_met(divisor: Node, caught: bool, own: Own) as bool := {
 	no
 }
 # A write into a value, `xs.add(1)` into xs, `c.n = 1` into c: one a parameter holds, or a part of it (`boxes#1.n = 1`),
-# the function writes into; a local it made itself, a literal or a new record, keeps a write into that value itself,
-# never one into a value it holds (`ys = [p]; ys#1.n = 1` writes into p), but one into a part it made whole with it
-# (`r = Runs([], []); r.starts.add(1)`) until a write into the local itself may give it another; any other is State
+# the function writes into; a local it made itself, a literal, a new record or what a call made anew, keeps a write
+# into that value itself, never one into a value it holds (`ys = [p]; ys#1.n = 1` writes into p), but one into a part
+# it made whole with it (`r = Runs([], []); r.starts.add(1)`) until a write into the local itself may give it another;
+# any other is State
 written_into(target: Node, caught: bool, own: Own, x: Joining) := {
-	root = written_root(target, 0, own, x) ?? return effect_added(Effect.State, caught, own)
+	root = written_root(target, 0, own, x, yes) ?? return effect_added(Effect.State, caught, own)
+	if root.fresh { return if root.steps > 0 { effect_added(Effect.State, caught, own) } }
 	at = parameter_at(root.name, own)
 	if at > 0 { return added_once(own.written, at) }
 	key = local_key(root.name)
@@ -265,56 +266,56 @@ written_into(target: Node, caught: bool, own: Own, x: Joining) := {
 	if root.steps > reach or not own.made.contains(key) or own.given.contains(key) { effect_added(Effect.State, caught, own) }
 	if root.steps == 0 { whole_lost(key, own) }
 }
-# the name a value written into is reached from, through fields and items, and how many of them: a local given a
-# part of another value, `values = held_values(m)`, from where that part is, and a call giving a part of what it is
-# given, `held_keys(m)`, from that argument; ø for a name of no variable and a value of any other expression,
+# the name a value written into is reached from, through fields and items, and how many of them, or the call that
+# made it anew (fresh): a local given another value once, from where that value is reached (`values =
+# held_values(m)`, `ys = xs`, `out = copy(m)`), one alias deep where `follow` says so; a call giving a part of what it
+# is given, `held_keys(m)`, from that argument; ø for a name of no variable and a value of any other expression,
 # `pick(a, b).n`
-class Root { name: Node; steps: int }
-written_root(n: Node, steps: int, own: Own, x: Joining) as Root? := match n {
+class Root { name: Node; steps: int; fresh: bool = no }
+written_root(n: Node, steps: int, own: Own, x: Joining, follow: bool) as Root? := match n {
 	Symbol(name) => {
 		if fact_of(n, DEFINED_AT) == ø and fact_of(n, DEFINER) == ø { return ø }
-		part = own.parts.get(local_key(n)) ?? return Root(n, steps)
-		Root(part.name, steps + part.steps)
+		source = if follow then own.sources.get(local_key(n)) else ø
+		if source == ø { return Root(n, steps) }
+		written_root(source!, steps, own, x, no) ?? Root(n, steps)
 	}
-	Get(subject, key) => written_root(subject, steps + 1, own, x)
+	Get(subject, key) => written_root(subject, steps + 1, own, x, follow)
 	Call(called, arguments) => {
-		if text(called) == PLACE_WORD and arguments is not empty { return written_root(arguments#1, steps + 1, own, x) }
+		if text(called) == PLACE_WORD and arguments is not empty { return written_root(arguments#1, steps + 1, own, x, follow) }
 		callee = callee_of(called, x) ?? return ø
+		if callee.fresh { return Root(n, steps, yes) }
 		held = callee.holds ?? return ø
-		at = callee.parameters.index_of(local_key(held.name))
-		if at > 0 and at <= #arguments then written_root(arguments#at, steps + held.steps, own, x) else ø
+		at = if held.fresh then 0 else callee.parameters.index_of(local_key(held.name))
+		if at > 0 and at <= #arguments then written_root(arguments#at, steps + held.steps, own, x, follow) else ø
 	}
-	Prim(operation, arguments) => if HELD_OPERATIONS.contains(text(operation)) then written_root(arguments#1, steps, own, x) else ø
+	Prim(operation, arguments) => if HELD_OPERATIONS.contains(text(operation)) then written_root(arguments#1, steps, own, x, follow) else ø
 	_ => ø
 }
-# a local given a value: one it made itself where the value is a literal or a new record, one given a part of another
-# value where it is reached from one, else one given anything
+# a local given a value: one it made itself where the value is a literal or a new record, made whole where each of
+# its parts is too; else one given anything, its value kept for a write into it to read
 local_set(place: Node, value: Node, own: Own, x: Joining) := {
 	key = local_key(declared_name(place))
-	made = is_made(unwrapped(value), x)
-	part = if made then ø else written_root(value, 0, own, x)
-	if made and is_whole(unwrapped(value), x) { added_once(own.whole, key) } else { whole_lost(key, own) }
-	if made { added_once(own.made, key) } else if part != ø and not own.given.contains(key) { own.parts[key] = part! } else {
+	if is_made(unwrapped(value), x) {
+		added_once(own.made, key)
+		if is_whole(unwrapped(value), x) { added_once(own.whole, key) } else { whole_lost(key, own) }
+	} else {
 		added_once(own.given, key)
-		own.parts.remove(key)
+		whole_lost(key, own)
+		own.sources[key] = if own.sources.has(key) then Empty else value
 	}
 }
-# a value made where it is written: a literal, a new record or case, a host operation's new value, or a call whose
-# function gives back a value it made itself, `copy(m)` (an operation is told apart first, and a call's arm comes
-# before a list's, whose pattern a call matches too)
+# a value made where it is written: a literal, a new record or case, or a host operation's new value (an operation is
+# told apart first, and a call's arm comes before a list's, whose pattern a call matches too)
 is_made(value: Node, x: Joining) as bool := if value is Prim then made_operation(value) else made_written(value, x)
 made_operation(value: Node) as bool := match value { Prim(operation, arguments) => MADE_OPERATIONS.contains(text(operation)); _ => no }
-made_written(value: Node, x: Joining) as bool := match value { Call(called, arguments) => is_bound(called, DefinitionKind.Case) or makes_record(called, x) or gives_new(called, no, x); List(items, bracket, separator) => yes; Text(t) => yes; _ => no }
-# whether a call's function gives back a value it made itself, made whole too where asked
-gives_new(called: Node, whole: bool, x: Joining) as bool := {
-	callee = callee_of(called, x) ?? return no
-	if whole then callee.fresh_whole else callee.fresh
-}
-# whether the function's result is one of these locals of its own, held whole, not a part of one
-holds_own(locals: list<text>, own: Own) as bool := {
-	held = own.holds ?? return no
+made_written(value: Node, x: Joining) as bool := match value { Call(called, arguments) => is_bound(called, DefinitionKind.Case) or makes_record(called, x); List(items, bracket, separator) => yes; Text(t) => yes; _ => no }
+# whether a value reached from is one the function made itself, held whole, not a part of it
+made_root(root: Root?, own: Own) as bool := {
+	held = root ?? return no
+	if held.steps > 0 { return no }
+	if held.fresh { return yes }
 	key = local_key(held.name)
-	held.steps == 0 and locals.contains(key) and not own.given.contains(key)
+	own.made.contains(key) and not own.given.contains(key)
 }
 # what a typed function a call names does itself, ø for a name of no typed function
 callee_of(called: Node, x: Joining) as Own? := {
@@ -325,7 +326,7 @@ callee_of(called: Node, x: Joining) as Own? := {
 whole_lost(key: text, own: Own) := if own.whole.contains(key) { own.whole = own.whole.filter(held => held != key) }
 # a value made with each of its parts made too, `Runs([], [])`, a number or a text as the plainest
 is_whole(value: Node, x: Joining) as bool := if value is Prim then no else whole_written(value, x)
-whole_written(value: Node, x: Joining) as bool := match value { Call(called, arguments) => is_made(value, x) and arguments.all(argument => is_whole(unwrapped(argument), x)) or gives_new(called, yes, x); Number(n) => yes; Text(t) => yes; List(items, bracket, separator) => items.all(item => is_whole(unwrapped(item), x)); _ => no }
+whole_written(value: Node, x: Joining) as bool := match value { Call(called, arguments) => is_made(value, x) and arguments.all(argument => is_whole(unwrapped(argument), x)); Number(n) => yes; Text(t) => yes; List(items, bracket, separator) => items.all(item => is_whole(unwrapped(item), x)); _ => no }
 # a call of a record's maker, `Pair2([], [])`, its name defined where the record is declared
 makes_record(called: Node, x: Joining) as bool := {
 	defined = fact_of(called, DEFINED_AT) ?? return no
