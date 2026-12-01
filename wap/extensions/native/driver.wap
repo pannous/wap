@@ -84,6 +84,8 @@ RENAME_OPTION := "--rename"
 RULES_OPTION := "--rules"
 # `wap fix rules <file>`: the rule file it applies, alone, instead of the default rules
 RULES_WORD := "rules"
+APPLY_COMMAND := "apply"
+FIX_COMMAND := "fix"
 CHECK_OPTION := "--check"
 DEFAULT_PLACE := "."
 KERNEL_CLAIM := "@kernel("
@@ -213,20 +215,40 @@ succeeded(command: list<text>): bool := system(command.map(word => "'${word}'").
 fix_ran(words: list<text>) := {
 	checking = #words > 1 and words#2 == CHECK_COMMAND
 	given = words.drop(if checking then 2 else 1)
-	rules = if #given >= 2 and given#1 == RULES_WORD then [RULES_OPTION, given#2] else []
-	rest = given.drop(#rules)
-	if #rest > 1 or rest.any(word => word.starts_with(OPTION_START)) {
+	if given is not empty and given#1 == RULES_WORD { rules_aliased(FIX_COMMAND, words, checking) }
+	if #given > 1 or given.any(word => word.starts_with(OPTION_START)) {
 		eprint("wap: it is ${row_doing(Action.Fix).written}")
 		exit(2)
 	}
-	files = place_files(if rest is empty then DEFAULT_PLACE else rest#1)
-	if files is empty { eprint("wap: no ${WAP_SUFFIX} file in ${rest#1}"); exit(2) }
-	command = [executable_path, seed_part(FIX_PART), SEED_OPTION, seed_part("")] + rules + (if checking then [CHECK_OPTION] else []) + files
-	fixed = succeeded(command)
-	# no rules given: the default rules, then the whole layout, as wap format writes it
-	if rules is not empty { exit(if fixed then 0 else 1) }
+	files = place_files(if given is empty then DEFAULT_PLACE else given#1)
+	if files is empty { eprint("wap: no ${WAP_SUFFIX} file in ${given#1}"); exit(2) }
+	# the default rules, then the whole layout, as wap format writes it
+	fixed = succeeded(fix_command([], checking, files))
 	laid = files.map(file => if checking then not layout_listed(file) else layout_written(file))
 	exit(if fixed and laid.all(ok => ok) then 0 else 1)
+}
+# fix.wasm's command line: the rule file's option, check's, then the files
+fix_command(rules: list<text>, checking: bool, files: list<text>): list<text> := [executable_path, seed_part(FIX_PART), SEED_OPTION, seed_part("")] + rules + (if checking then [CHECK_OPTION] else []) + files
+# `wap fix rules …` and `wap format rules …` are `wap apply …`, said with a got-it note
+rules_aliased(command: text, words: list<text>, checking: bool) := {
+	eprint("got it: wap ${command} ${RULES_WORD} is wap ${APPLY_COMMAND}")
+	applied([words#1] + (if checking then [CHECK_COMMAND] else []) + words.drop(if checking then 3 else 2))
+}
+# `wap apply [check] <rule file> [<file|folder>]`: only the rule file's rules, in place, comments and layout kept;
+# without a place nothing is written: the project's changes are listed, and how to write them (name `.`)
+applied(words: list<text>) := {
+	checking = #words > 1 and words#2 == CHECK_COMMAND
+	given = words.drop(if checking then 2 else 1)
+	if given is empty or #given > 2 or given.any(word => word.starts_with(OPTION_START)) {
+		eprint("wap: it is ${row_doing(Action.Apply).written}")
+		exit(2)
+	}
+	listing = checking or #given == 1
+	files = place_files(if #given == 1 then DEFAULT_PLACE else given#2)
+	if files is empty { eprint("wap: no ${WAP_SUFFIX} file in ${given#2}"); exit(2) }
+	clean = succeeded(fix_command([RULES_OPTION, given#1], listing, files))
+	if #given == 1 and not clean { eprint("wap: nothing written; to write these, name the place: wap ${APPLY_COMMAND} ${given#1} .") }
+	exit(if clean then 0 else 1)
 }
 # a file written in wap's canonical layout, left as it is where that is its layout already; whether the format took it
 layout_written(file: text): bool := {
@@ -304,7 +326,7 @@ compiler_ran(command: text, words: list<text>) := module_file_ran([words#1, comp
 # `wap format check <file.wap>` lists the lines the format would change, the file formatted into a temporary file of
 # this template
 FORMATTED_TEMPLATE := "/wap-formatted-XXXXXX.wap"
-formatted(words: list<text>) := if words#2 == CHECK_COMMAND then format_checked(words#3) else compiler_ran(FORMAT_COMMAND, words)
+formatted(words: list<text>) := if words#2 == RULES_WORD or #words > 2 and words#2 == CHECK_COMMAND and words#3 == RULES_WORD then rules_aliased(FORMAT_COMMAND, words, words#2 == CHECK_COMMAND) else if words#2 == CHECK_COMMAND then format_checked(words#3) else compiler_ran(FORMAT_COMMAND, words)
 # each line of the file the format would change, `app.wap:3: layout: <the line formatted>`; the run exits 1 if any
 # would, else 0
 format_checked(file: text) := exit(if layout_listed(file) then 1 else 0)
@@ -411,6 +433,7 @@ ran(action: Action, words: list<text>) := match action {
 	Action.Uses => usage_ran(action, words)
 	Action.Rename => usage_ran(action, words)
 	Action.Fix => fix_ran(words)
+	Action.Apply => applied(words)
 	Action.Proved => proved_ran(words)
 	Action.Module => module_file_ran(words)
 	Action.Program => program_ran(words)
