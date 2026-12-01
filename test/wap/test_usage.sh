@@ -64,3 +64,23 @@ exit 2"
 check "usage without arguments says how it is called" "$(run_in_project usage)" "wap: it is wap usage [--at <place>] <word> [<file|folder>]
 exit 2"
 check "usage and rename are in the help" "$("$native_wap" help | grep -c -e '^  wap usage ' -e '^  wap rename ')" "2"
+# `wap fix [check] [--rules <file>] [<file|folder>]` (wiki/cli.md "Fixes"): format's canonical words and a rule file's
+# rules written in place, comments and layout kept
+cat >"$project/c.wap" <<'WAP'
+import math   # a comment stays
+x = 2 × 3
+print(twice  x)
+WAP
+cat >"$project/preferred.wap" <<'WAP'
+rule twice $x => $x + $x
+WAP
+check "fix check lists each line a fix would change and fails" "$(run_in_project fix check --rules preferred.wap c.wap)" "c.wap:1: fix: use math   # a comment stays
+c.wap:2: fix: x = 2 * 3
+c.wap:3: fix: print(x + x)
+exit 1"
+check "fix writes the canonical words and the rule file's spellings, the comments and layout kept" "$(run_in_project fix --rules preferred.wap c.wap; cat "$project/c.wap")" "exit 0
+use math   # a comment stays
+x = 2 * 3
+print(x + x)"
+check "fix check of a fixed file finds nothing" "$(run_in_project fix check --rules preferred.wap c.wap)" "exit 0"
+check "fix is in the help" "$("$native_wap" help | grep -c -e '^  wap fix ')" "2"
