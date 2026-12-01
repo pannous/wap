@@ -19,6 +19,8 @@ DIGITS := "0123456789"
 LONG_TEXT_BYTES := 64
 # the blanks trim takes off: space, tab, line feed, carriage return
 BLANK_BYTES := [32, 9, 10, 13]
+# what ends a line a write gives one
+LINE_END := "\n"
 # the exit status of a program stopped by a write that failed or took nothing
 WRITE_FAILED_STATUS := 1
 # WASI's error of a write to a pipe whose reader is gone, `prog | head`, and the status a shell gives a program it
@@ -74,21 +76,25 @@ place(t: text) := {
 	memory_holding(byte_count(t))
 	memory_placed(BYTES_AT, t)
 }
-# a text written to a file, a line end after it when `line` says so: again from where a write stopped until every byte
-# is taken; a write that fails or takes none ends the program, as the host's own work does, never an Error a `try` catches:
+# a text written to a file, a line end after it when `line` says so; a write that fails or takes none ends the program, as the host's own work does, never an Error a `try` catches:
 # quietly with CLOSED_PIPE_STATUS where the reader is gone, else saying so
 write(t: text, file: int, line: bool) := {
-	at = bytes_placed(t)
+	bytes_written(bytes_placed(t), byte_count(t), file)
+	if line { bytes_written(bytes_placed(LINE_END), byte_count(LINE_END), file) }
+}
+# count bytes from an address written to the file: again from where a write stopped until every byte is taken
+bytes_written(at: int, count: int, file: int) := {
 	done = 0
-	while done < byte_count(t) {
-		iovec_named(at + done, byte_count(t) - done)
+	while done < count {
+		iovec_named(at + done, count - done)
 		error = fd_write(file, IOVEC_AT, 1, MOVED_AT)
 		moved = memory_word(MOVED_AT)
 		if error == CLOSED_PIPE_ERROR { exit(CLOSED_PIPE_STATUS) }
-		if error != 0 or moved == 0 { write_failed() }
+		if error != 0 { write_failed() }
+		# a write that took no byte failed too, so each round moves the write on
+		if moved <= 0 { write_failed() }
 		done += moved
 	}
-	if line { write("\n", file, no) }
 }
 # the one iovec at IOVEC_AT naming count bytes from an address
 iovec_named(at: int, count: int) := {
