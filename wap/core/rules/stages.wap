@@ -150,28 +150,34 @@ shaped_rest(language: Language, program: Node, rest: Node) as Node := {
 	for stage in RULE_STAGES { terminating(language, rules_of_stage(language, stage)) }
 	# the rewritten program stands for the program: it keeps its facts, the file it was read from among them; a
 	# program of rules only is an empty block, as Empty carries no facts
-	shaped = rewritten_by(language, language.grammar.shape_rules, proofs_attached(rest)).code ?? Block([])
+	shaped = rewritten_by(language, language.grammar.shape_rules, proofs_attached(language, rest)).code ?? Block([])
 	with_facts_of(if shaped is Empty then Block([]) else shaped, program)
 }
-# A proof apart from its law (wiki/law.md), `proof k: refl`, is the proof of the law the program states under that
-# name: the law takes it as its value, `law k: … := refl`, before any rule reads either, so it is that law's proof in
-# every build. A proof naming no law the program states, or a law's second proof, is refused
+# A proof apart from its law (wiki/law.md), `proof k: refl`, in the program or in a module it uses, is the proof of the
+# law the program states under that name: the law takes it as its value, `law k: … := refl`, before any rule reads
+# either, so it is that law's proof in every build. A proof naming no law of the program or of its own module, or a
+# law's second proof, is refused; a module's own proofs wait for the program using it
 PROOF_WORD = "proof"
 LAW_WORD = "law"
 REFUSED_PROOF = "refused by proof"
-proofs_attached(program: Node) as Node := {
+proofs_attached(language: Language, program: Node) as Node := {
 	statements = top_level_statements(program)
+	used = used_files(program).filter(file => language.operated.has(file)).map(file => top_level_statements(language.operated[file].rest ?? Empty))
 	proofs: map<text, Node> = {}
-	for statement in statements.filter(statement => proved_name(statement) != ø) {
-		name = proved_name(statement)!
-		if proofs.has(name) { refused(statement, "${REFUSED_PROOF}: ${name} has a proof already; a law has one proof") }
-		proofs[name] = statement
+	for proof in (statements + used.flat_map(module => module)).filter(statement => proved_name(statement) != ø) {
+		name = proved_name(proof)!
+		if proofs.has(name) { refused(proof, "${REFUSED_PROOF}: ${name} has a proof already; a law has one proof") }
+		proofs[name] = proof
 	}
 	if proofs is empty { return program }
-	stated = statements.map(stated_name).filter(name => name != ø)
-	for name in proofs.keys { if not stated.contains(name) { refused(proofs[name], "${REFUSED_PROOF}: no law ${name} in the program, which this proof names") } }
+	stated = stated_names(statements)
+	unstated = used.flat_map(module => unproved(module, stated + stated_names(module))) + (if language.grammar.module then [] else unproved(statements, stated))
+	for proof in unstated { refused(proof, "${REFUSED_PROOF}: no law ${proved_name(proof)!} in the program, which this proof names") }
 	rebuilt_statements(program, statements.filter(statement => proved_name(statement) == ø).map(statement => law_proved(statement, proofs)))
 }
+stated_names(statements: list<Node>) as list<text> := statements.map(stated_name).filter(name => name != ø)
+# the proofs among statements that name none of these laws
+unproved(statements: list<Node>, stated: list<text>) as list<Node> := statements.filter(statement => proved_name(statement) != ø and not stated.contains(proved_name(statement)!))
 # a law with the proof written apart for it, `law k: … := refl`; any other statement as it is
 law_proved(statement: Node, proofs: map<text, Node>) as Node := {
 	proof = proofs.get(stated_name(statement) ?? return statement) ?? return statement
