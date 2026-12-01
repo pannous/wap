@@ -25,6 +25,7 @@ use "core/parse/cascade.wap"
 use "core/parse/atoms.wap"
 use "core/analyze/declarations.wap"
 use "core/analyze/variables.wap"
+use "core/analyze/dispatch.wap"
 use "core/parse/operators.wap"
 use "core/rules/stages.wap"
 use "core/format.wap"
@@ -49,13 +50,18 @@ WARM_STATE := embedded("warm.packed")
 # the library compiled once this compiler was built with (extensions/wasm/library.wap), held so no file can drift from it
 LIBRARY := embedded("types.wasm")
 SOURCES_OPTION = "--sources"
+# `--proved <file>`: the obligations the check door proved, a line each, whose run checks the module leaves out
+PROVED_OPTION = "--proved"
 WARM_COMMAND = "warm"
 FORMAT_COMMAND = "format"
 OPTIMIZE_COMMAND = "optimize"
 NATIVE_COMMAND = "native"
 WAP_EXTENSION = ".wap"
 from_sources = #args > 0 and args#1 == SOURCES_OPTION
-given = if from_sources then args[1 ..] else args
+sourced = if from_sources then args[1 ..] else args
+proved_at = sourced.index_of(PROVED_OPTION)
+if proved_at > 0 { for line in read(sourced#(proved_at + 1)).split("\n").filter(line => line != "") { proved_lines.add(line) } }
+given = if proved_at > 0 then sourced.take(proved_at - 1) + sourced.drop(proved_at + 1) else sourced
 
 language = base_language()
 # the extensions this compiler is built with: a compiled module brought in as its code; C functions as lib writes them
@@ -126,6 +132,10 @@ else if given#1 == WARM_COMMAND {
 }
 else if given#1 == NATIVE_COMMAND { write_bytes(given#3, compiled(given#2)) }
 else {
-	write_bytes(given#2, compiled(given#1))
+	module = compiled(given#1)
+	# an obligation the check proved that this compile does not meet is a check it cannot leave out: refused
+	missed = proved_lines.filter(line => not (line in proved_met))
+	if missed is not empty { raise "the check proved an obligation this compile does not meet: ${missed#1}" }
+	write_bytes(given#2, module)
 	held_written()
 }

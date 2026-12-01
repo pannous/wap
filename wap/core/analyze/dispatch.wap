@@ -33,8 +33,13 @@ LINES_JOINED = "\n"
 # that function: for every value of its parameters the condition holds of the argument. Its statement, `function_type`
 # and `value` (the function of the parameters giving the condition at the argument), is entered with the functions
 # (core/analyze/terms.wap obligations_entered); ø where the argument or the type has no kernel term
-class Obligation { line: text; argument: Node; type: Term; within: text?; function_type: Term? = ø; value: Term? = ø; before: list<Node> = [] }
+class Obligation { line: text; argument: Node; type: Term; within: TypedFunction?; function_type: Term? = ø; value: Term? = ø; before: list<Node> = [] }
 obligations: list<Obligation> = []
+# the lines of the obligations the check door proved (`wap check app.wap out.wasm`): a module built so leaves out their
+# run checks
+proved_lines: list<text> = []
+# those this compile met, each where its check is left out
+proved_met: list<text> = []
 OBLIGATION_LEFT = "is checked when the program runs"
 
 # The dispatching function a call of these definitions with arguments of these types means; ø when no argument is an
@@ -276,16 +281,16 @@ raising(raised: Node, at: Node, s: TypingState) as Node := named_call(RAISE_WORD
 # A value where a narrowing of its type is wanted, `Record` where a Node is given (core/analyze/shapes.wap) or a
 # subtype where its parent is, as a call of the function the typing stage writes once for it: the value when it is of
 # the narrowing, else a raise naming the place that wanted it
-narrowed_call(n: Node, wanted: Term, at: Node, s: TypingState) as Node := {
-	name = name_once("${NARROWING_WORD}(${type_text(wanted, yes)})", n, s)
-	# one for each shape, wherever it is wanted
+narrowed_call(n: Node, wanted: Term, at: Node, s: TypingState, before: list<Node> = []) as Node := {
+	name = name_once("${NARROWING_WORD}(${type_text(wanted, yes)}${before.map(read => ", " + type_text(value_type(read), yes)).join("")})", n, s)
+	# one for each shape and the types of the values its condition reads before it, wherever it is wanted
 	if definitions_named(text(name), s) is empty {
-		reads = parameters_of(name, [narrowed_type(wanted) ?? NODE_TERM, TEXT_TERM])
-		body = placed_like(If(narrowing_test(reads#1, wanted, name, s), reads#1, raising(reads#2, name, s)), name)
+		reads = parameters_of(name, [narrowed_type(wanted) ?? NODE_TERM, TEXT_TERM] + before.map(read => value_type(read)!))
+		body = placed_like(If(narrowing_test(reads#1, wanted, name, s, reads.drop(2)), reads#1, raising(reads#2, name, s)), name)
 		dispatcher_made(name, reads, body, [wanted], s)
 	}
-	line = obliged(at, n, wanted, s)
-	settling(word_called(n, text(name), [n, with_type(placed_like(Text(other_shape(wanted, at, s)), at), TEXT_TYPE)], wanted, s), [line], n)
+	line = obliged(at, n, wanted, s, before) ?? return with_type_of(n, wanted)
+	settling(word_called(n, text(name), [n, with_type(placed_like(Text(other_shape(wanted, at, s)), at), TEXT_TYPE)] + before, wanted, s), [line], n)
 }
 # a call that is another node once the obligations of these lines are decided yes
 settling(call: Node, lines: list<text>, settled: Node) as Node := match call {
@@ -319,10 +324,14 @@ unfailed_call(n: Node, given: Term, wanted: Term, s: TypingState) as Node := {
 error_part(type: Term) as Term? := union_parts(type).find(is_error)
 is_error(type: Term) as bool := narrowed_type(type) == NODE_TERM and type_text(type) == ERROR_CASE
 # a narrowing left to the run at a place, its warning in the obligations once: a subtype's condition as written, a shape
-# by its name. Gives the line
-obliged(at: Node, argument: Node, type: Term, s: TypingState, before: list<Node> = []) as text := {
+# by its name. Gives the line; ø, and left out, where the check door proved it
+obliged(at: Node, argument: Node, type: Term, s: TypingState, before: list<Node> = []) as text? := {
 	condition = subset_condition(type)
 	line = warning_of(at, "${if condition == ø then type_text(type) else condition_shown(condition!)} ${OBLIGATION_LEFT}")
+	if line in proved_lines {
+		proved_met.add(line)
+		return ø
+	}
 	if not obligations.any(kept => kept.line == line and kept.argument == argument) { obligations.add(Obligation(line, argument, type, s.within, before: before)) }
 	line
 }
