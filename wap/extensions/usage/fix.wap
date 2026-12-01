@@ -13,6 +13,9 @@ use "../../core/format.wap"
 use "../../core/rules/stages.wap"
 use "../../core/rules/patterns.wap"
 use "../../core/rules/matcher.wap"
+use "../../core/analyze/declarations.wap"
+use "../../core/paths.wap"
+use "../../core/parse/operator_table.wap"
 use "../../core/language.wap"
 use "../../types/operators.wap"
 use "../../core/parse/operators.wap"
@@ -123,10 +126,37 @@ spelled(language: Language, made: Node): text := formatted(language, notation_gr
 # `import` or `×`, written as that word, `use` or `*` (types/operators.wap aliases)
 alias_fixes(code: Node): list<Fix> := nodes_in(code).filter(n => n is symbol and position_of(n) != ø).flat_map(n => {
 	written = text_written(n) ?? spelling_written(n)
-	canonical = canonical_word(written)
+	canonical = aliased(written, Fixity.Anywhere)
 	at = position_of(n)!
 	if canonical == written then [] else [Fix(at.line, at.column, at.line, at.column + #written, canonical)]
 })
+# the default rules' use: a module named by its path, `use "../../kernel/terms.wap"`, named by its dotted name from
+# the top folder that names it from the using file (declarations.wap words_named), `use kernel.terms` inside wap's own
+# folder, whose copies (a seed's) hold no folder wap, `use wap.kernel.terms` outside it; a path no dotted name reaches
+# stays
+use_fixes(notation: Node, file: text, wap_folder: text): list<Fix> := top_level_statements(notation).flat_map(statement => {
+	path = phrase_part(statement, USE_WORD)
+	at = if path is text then position_of(path!) else ø
+	dotted = if at == ø then ø else dotted_name(used_path(file, text(path!)), statement, file, wap_folder)
+	if dotted == ø then [] else [Fix((at!).line, (at!).column, (at!).line, token_end(read(file).split("\n")#((at!).line), (at!).column), dotted!)]
+})
+# the dotted name of a module file from a using file: its folders and its name from the topmost folder that names it,
+# never the wap folder itself for a file inside it
+dotted_name(module: text, statement: Node, file: text, wap_folder: text): text? := {
+	# a name never climbs above the folder wap fix runs in
+	if normalized_path(module).starts_with("/") { return ø }
+	parts = normalized_path(module).split("/")
+	words = parts.take(#parts - 1) + [parts.last.split(".")#1]
+	inside = normalized_path(file).starts_with(normalized_path(wap_folder) + "/")
+	for count in (1 to #words).reversed() {
+		tried = words.drop(#words - count)
+		named = if tried.all(is_plain_name) and not (inside and tried#1 == WAP_IN_TREE) then try { words_named(tried, statement, file) } catch (e: text) { [] } else []
+		if #named == 1 and normalized_path(named#1) == normalized_path(module) { return tried.join(".") }
+	}
+	ø
+}
+# a word a dotted name may hold: letters, digits and `_`, no digit first
+is_plain_name(word: text): bool := word is not empty and not "0123456789".contains(sign_at(word, 1)) and (1 to #word).all(at => WORD_CHARACTERS.contains(sign_at(word, at)))
 # the file's text with the fixes made, the last first so none moves another
 fixed_text(lines: list<text>, fixes: list<Fix>): text := {
 	out = lines.map(line => line)
@@ -157,7 +187,8 @@ try {
 		lines = read(file).split("\n")
 		code = program_operated(language, file)
 		made = made_by_rules(rewritten_by(language, rules, code).code).map(made => fix_of(lines, made, language))
-		fixes = made + alias_fixes(read_notation(language, file)).filter(alias => not made.any(fix => fix.line <= alias.line and alias.line <= fix.end_line))
+		notation = read_notation(language, file)
+		fixes = made + (alias_fixes(notation) + use_fixes(notation, file, wap_folder)).filter(alias => not made.any(fix => fix.line <= alias.line and alias.line <= fix.end_line))
 		if fixes is not empty {
 			changed = yes
 			fixed = fixed_text(lines, fixes).split("\n")

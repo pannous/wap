@@ -84,3 +84,8 @@ x = 2 * 3
 print(x + x)"
 check "fix check of a fixed file finds nothing" "$(run_in_project fix check --rules preferred.wap c.wap)" "exit 0"
 check "fix is in the help" "$("$native_wap" help | grep -c -e '^  wap fix ')" "2"
+mkdir -p "$project/shapes/round"
+echo 'area(r: int): int := 3 * r * r' >"$project/shapes/round/circle.wap"
+printf 'use "../shapes/round/circle.wap"   # the circle\nprint(area(2))\n' >"$project/shapes/uses_circle.wap"
+check "fix names a module used by its path by its dotted name from the top folder, the comment kept" "$(run_in_project fix shapes/uses_circle.wap; head -1 "$project/shapes/uses_circle.wap")" "exit 0
+use shapes.round.circle   # the circle"
