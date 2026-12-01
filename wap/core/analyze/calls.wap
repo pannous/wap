@@ -728,7 +728,7 @@ callee_refused(at: Node, definition: Signature, refusal: Refusal, library: bool,
 # A function typed for these argument types, its written types' shapes known first, so it types alike however it is
 # reached: from a block, a call, or alone
 # It ends alone when wap refuses it: refused once, and each caller is refused naming it
-function_typed(definition: Signature, argument_types: list, s: TypingState, at: Node) as TypedFunction := {
+function_typed(definition: Signature, argument_types: list, s: TypingState, at: Node, letters: list<Binding> = []) as TypedFunction := {
 	key = definition.key
 	library = has_fact(define_of(definition, s), UNBOUND)
 	known = s.refusals.find(each => each.key == key)
@@ -740,7 +740,7 @@ function_typed(definition: Signature, argument_types: list, s: TypingState, at: 
 	}
 	before = #s.refusals
 	s.reached = ø
-	try shaped_typed(shaped_once(definition, s), argument_types, s, at) catch (e: text) {
+	try shaped_typed(shaped_once(definition, s), argument_types, s, at, letters) catch (e: text) {
 		# the reached raise as it arrives here, the place of each call it passed on its way written before it
 		# TODO (card verify-refused-once) the refusal itself, not its text, once a raise can carry a value: a raise is text
 		#   (prelude.wap raise_text), so a later raise ending in the same words would read as this one
@@ -765,15 +765,19 @@ result_given(body: Node, frame: TypeFrame, name: Node, s: TypingState) as Term? 
 	result
 }
 A_DEFINE = "a function's definition is a Define"
-shaped_typed(definition: Signature, argument_types: list, s: TypingState, at: Node) as TypedFunction := match define_of(definition, s) { Define(name, parameters, body) => {
+shaped_typed(definition: Signature, argument_types: list, s: TypingState, at: Node, settled: list<Binding> = []) as TypedFunction := match define_of(definition, s) { Define(name, parameters, body) => {
 	key = definition.key
 	called = letters_bound(definition, argument_types, s) ?? NOTHING_CALLED
 	settled_by(called.answers, s)
-	letters = called.letters
+	# a letter no argument binds, U of `items(xs: list<T>): list<U>`, is an unknown of the call's own: the function waits
+	# for the place wanting its value to settle it, then is typed for the letters settled, once for each
+	letters = if settled is empty then called.letters else settled
 	types = (1 to #argument_types).map(place => parameter_type(definition.parameters#place, answered(argument_types#place ?? refused(at, "an argument reached typing without its type"), called.answers), letters, s.records))
-	if (1 to #types).any(place => has_unknowns(types#place) and not takes_any_item(definition.parameters#place)) { return deferred_typed(definition, types, letters, s, at) }
+	waits = letters.any(letter => is_unknown(letter.type))
+	if (1 to #types).any(place => has_unknowns(types#place) and not takes_any_item(definition.parameters#place)) or waits { return deferred_typed(definition, types, letters, s, at, if waits then letters else []) }
+	written = substituted(written_type(declared_type(name)), letters)
 	for typed in instances_of(key, s) {
-		if same_instance(typed, key, types, s) {
+		if same_instance(typed, key, types, s) and (settled is empty or typed.result == written) {
 			# a call of itself before its result is known gives no value; a function giving one is typed again below
 			typed.called_unknown = typed.called_unknown or not typed.done and typed.result == ø
 			return typed
@@ -781,7 +785,6 @@ shaped_typed(definition: Signature, argument_types: list, s: TypingState, at: No
 	}
 	typed = TypedFunction(definition, types)
 	typed.written = declared_type(name)
-	written = substituted(written_type(typed.written), letters)
 	# a bare `list` (or `list?`) written takes the body's own type, as a bare list parameter takes its argument's
 	typed.jumps = written == NEVER_TERM
 	typed.result = if names_bare_kind(written) or typed.jumps then ø else written
