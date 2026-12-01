@@ -64,29 +64,34 @@ exit 2"
 check "usage without arguments says how it is called" "$(run_in_project usage)" "wap: it is wap usage [--at <file:line:col>] <word> [<file|folder>]
 exit 2"
 check "usage and rename are in the help" "$("$native_wap" help | grep -c -e '^  wap usage ' -e '^  wap rename ')" "2"
-# `wap fix [check] [--rules <file>] [<file|folder>]` (wiki/cli.md "Fixes"): format's canonical words and a rule file's
-# rules written in place, comments and layout kept
+# `wap fix [check] [rules <file>] [<file|folder>]` (wiki/cli.md "Formatting"): a rule file's rules alone written in
+# place, comments and layout kept; with none, format's canonical words and dotted uses, then the layout
 cat >"$project/c.wap" <<'WAP'
 import math   # a comment stays
 x = 2 × 3
 print(twice  x)
 WAP
 cat >"$project/preferred.wap" <<'WAP'
+canonical words
 rule twice $x => $x + $x
 WAP
-check "fix check lists each line a fix would change and fails" "$(run_in_project fix check --rules preferred.wap c.wap)" "c.wap:1: fix: use math   # a comment stays
+check "fix check lists each line a rule file's fix would change and fails" "$(run_in_project fix check rules preferred.wap c.wap)" "c.wap:1: fix: use math   # a comment stays
 c.wap:2: fix: x = 2 * 3
 c.wap:3: fix: print(x + x)
 exit 1"
-check "fix writes the canonical words and the rule file's spellings, the comments and layout kept" "$(run_in_project fix --rules preferred.wap c.wap; cat "$project/c.wap")" "exit 0
+check "fix with a rule file writes its rules alone, the comments and layout kept" "$(run_in_project fix rules preferred.wap c.wap; cat "$project/c.wap")" "exit 0
 use math   # a comment stays
 x = 2 * 3
 print(x + x)"
-check "fix check of a fixed file finds nothing" "$(run_in_project fix check --rules preferred.wap c.wap)" "exit 0"
-check "fix is in the help" "$("$native_wap" help | grep -c -e '^  wap fix ')" "2"
+check "fix check of a fixed file finds nothing" "$(run_in_project fix check rules preferred.wap c.wap)" "exit 0"
+check "fix is in the help" "$("$native_wap" help | grep -c -e '^  wap fix ')" "3"
 mkdir -p "$project/shapes/round"
 echo 'area(r: int): int := 3 * r * r' >"$project/shapes/round/circle.wap"
 printf 'use "../shapes/round/circle.wap"   # the circle\nprint(area(2))\n' >"$project/shapes/uses_circle.wap"
-check "fix names a module used by its path by its dotted name from the top folder, the comment kept" "$(run_in_project fix shapes/uses_circle.wap; head -1 "$project/shapes/uses_circle.wap")" "exit 0
+printf 'canonical uses\n' >"$project/uses.wap"
+check "fix names a module used by its path by its dotted name from the top folder, the comment kept" "$(run_in_project fix rules uses.wap shapes/uses_circle.wap; head -1 "$project/shapes/uses_circle.wap")" "exit 0
 use shapes.round.circle   # the circle"
+printf 'x  =  2 × 3\n' >"$project/plain.wap"
+check "fix without rules writes the canonical words, then the layout" "$(run_in_project fix plain.wap; cat "$project/plain.wap")" "exit 0
+x = 2 * 3"
 check "a command followed by --help shows its own usage and runs nothing" "$(run_in_project rename --help | grep -c -e '^  wap rename \[--at <file:line:col>\] <word> <new> ' -e '^exit 0$')" "2"

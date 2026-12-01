@@ -1,4 +1,4 @@
-# `wap fix [--rules <file>] <file|folder>` and `wap fix check …` (wiki/cli.md "Fixes"), run as
+# `wap fix [rules <file>] <file|folder>` and `wap fix check …` (wiki/cli.md "Fixes"), run as
 # `fix.wasm --seed <seed folder> --rules <rule file> [--check] <file>…` by the native wap (its driver lists a folder's
 # files) or with `--tree <root>` (options.wap): each file read by the compiler's own reader, the rule file's rules
 # (plain `rule <old spelling> => <preferred spelling>`) applied as the shape stage applies a program's rules, top-down,
@@ -27,6 +27,12 @@ USAGE := "fix.wasm ${SEED_OPTION} <seed folder> [${RULES_OPTION} <rule file>] [$
 FAILED_EXIT := 1
 # the kernel forms a template writes, in the wap folder
 FORMS_FILE := "kernel/forms.wap"
+# the rules wap fix applies when it is given none, in the wap folder
+DEFAULT_RULES := "extensions/usage/canonical.wap"
+# a rule file's line naming a built-in canonical rule, `canonical uses`, and the names it may give
+CANONICAL_WORD := "canonical"
+CANONICAL_WORDS := "words"
+CANONICAL_USES := "uses"
 QUOTE := "\""
 ESCAPE := "\\"
 OPENERS := "([{"
@@ -157,6 +163,15 @@ dotted_name(module: text, statement: Node, file: text, wap_folder: text): text? 
 }
 # a word a dotted name may hold: letters, digits and `_`, no digit first
 is_plain_name(word: text): bool := word is not empty and not "0123456789".contains(sign_at(word, 1)) and (1 to #word).all(at => WORD_CHARACTERS.contains(sign_at(word, at)))
+# the built-in canonical rules a rule file names, `canonical words`, `canonical uses`; another name is refused, naming
+# those there are
+canonical_named(rules: Node): list<text> := top_level_statements(rules).flat_map(statement => {
+	items = phrase_items(statement)
+	if #items != 2 or items#1 != symbol(CANONICAL_WORD) { return [] }
+	name = spelling_written(items#2)
+	if not [CANONICAL_WORDS, CANONICAL_USES].contains(name) { raise "${CANONICAL_WORD} ${name} is no rule: there are ${CANONICAL_WORD} ${CANONICAL_WORDS} and ${CANONICAL_WORD} ${CANONICAL_USES}" }
+	[name]
+})
 # the file's text with the fixes made, the last first so none moves another
 fixed_text(lines: list<text>, fixes: list<Fix>): text := {
 	out = lines.map(line => line)
@@ -180,7 +195,9 @@ try {
 	wap_folder = if taken_rules.rest.contains(TREE_OPTION) then in_folder(folder.value, WAP_IN_TREE) else folder.value
 	# the kernel's forms first, so a rule's template writes them as the compiler's rules do
 	rules_loaded(language, program_operated(language, in_folder(wap_folder, FORMS_FILE)))
-	if taken_rules.value != "" { rules_loaded(language, program_operated(language, taken_rules.value)) }
+	rule_file = if taken_rules.value != "" then taken_rules.value else in_folder(wap_folder, DEFAULT_RULES)
+	canonical = canonical_named(read_notation(language, rule_file))
+	rules_loaded(language, program_operated(language, rule_file))
 	rules = rules_of_stage(language, SHAPE_STAGE)
 	changed = no
 	for file in folder.rest {
@@ -188,7 +205,7 @@ try {
 		code = program_operated(language, file)
 		made = made_by_rules(rewritten_by(language, rules, code).code).map(made => fix_of(lines, made, language))
 		notation = read_notation(language, file)
-		fixes = made + (alias_fixes(notation) + use_fixes(notation, file, wap_folder)).filter(alias => not made.any(fix => fix.line <= alias.line and alias.line <= fix.end_line))
+		fixes = made + ((if canonical.contains(CANONICAL_WORDS) then alias_fixes(notation) else []) + (if canonical.contains(CANONICAL_USES) then use_fixes(notation, file, wap_folder) else [])).filter(alias => not made.any(fix => fix.line <= alias.line and alias.line <= fix.end_line))
 		if fixes is not empty {
 			changed = yes
 			fixed = fixed_text(lines, fixes).split("\n")

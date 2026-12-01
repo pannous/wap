@@ -82,6 +82,8 @@ FIX_PART := "fix.wasm"
 AT_OPTION := "--at"
 RENAME_OPTION := "--rename"
 RULES_OPTION := "--rules"
+# `wap fix rules <file>`: the rule file it applies, alone, instead of the default rules
+RULES_WORD := "rules"
 CHECK_OPTION := "--check"
 DEFAULT_PLACE := "."
 KERNEL_CLAIM := "@kernel("
@@ -203,13 +205,15 @@ usage_ran(action: Action, words: list<text>) := {
 	tool_ran(command)
 }
 # a tool's command run, each word quoted; wap exits as it did, 1 on any failure
-tool_ran(command: list<text>) := exit(if system(command.map(word => "'${word}'").join(" ")) == 0 then 0 else 1)
+tool_ran(command: list<text>) := exit(if succeeded(command) then 0 else 1)
+# whether a command, each word quoted, exits 0
+succeeded(command: list<text>): bool := system(command.map(word => "'${word}'").join(" ")) == 0
 # `wap fix [check] [--rules <file>] [<file|folder>]`: fix.wasm over the place's files, `check` listing what it would
 # change (extensions/usage/fix.wap)
 fix_ran(words: list<text>) := {
 	checking = #words > 1 and words#2 == CHECK_COMMAND
 	given = words.drop(if checking then 2 else 1)
-	rules = if #given >= 2 and given#1 == RULES_OPTION then [RULES_OPTION, given#2] else []
+	rules = if #given >= 2 and given#1 == RULES_WORD then [RULES_OPTION, given#2] else []
 	rest = given.drop(#rules)
 	if #rest > 1 or rest.any(word => word.starts_with(OPTION_START)) {
 		eprint("wap: it is ${row_doing(Action.Fix).written}")
@@ -218,7 +222,18 @@ fix_ran(words: list<text>) := {
 	files = place_files(if rest is empty then DEFAULT_PLACE else rest#1)
 	if files is empty { eprint("wap: no ${WAP_SUFFIX} file in ${rest#1}"); exit(2) }
 	command = [executable_path, seed_part(FIX_PART), SEED_OPTION, seed_part("")] + rules + (if checking then [CHECK_OPTION] else []) + files
-	tool_ran(command)
+	fixed = succeeded(command)
+	# no rules given: the default rules, then the whole layout, as wap format writes it
+	if rules is not empty { exit(if fixed then 0 else 1) }
+	laid = files.map(file => if checking then not layout_listed(file) else layout_written(file))
+	exit(if fixed and laid.all(ok => ok) then 0 else 1)
+}
+# a file written in wap's canonical layout, left as it is where that is its layout already; whether the format took it
+layout_written(file: text): bool := {
+	canonical = temporary_made(FORMATTED_TEMPLATE, WAP_SUFFIX)
+	took = system("${formatted_into(file, canonical)} && { cmp -s '${canonical}' '${file}' || cat '${canonical}' >'${file}'; }") == 0
+	unlink(canonical)
+	took
 }
 # the axioms a verdict rests on: an axiom itself, or those its law names (`uses_given: Proved, rests on given`)
 rested_on(verdict: text): list<text> := {
@@ -292,15 +307,24 @@ FORMATTED_TEMPLATE := "/wap-formatted-XXXXXX.wap"
 formatted(words: list<text>) := if words#2 == CHECK_COMMAND then format_checked(words#3) else compiler_ran(FORMAT_COMMAND, words)
 # each line of the file the format would change, `app.wap:3: layout: <the line formatted>`; the run exits 1 if any
 # would, else 0
-format_checked(file: text) := {
+format_checked(file: text) := exit(if layout_listed(file) then 1 else 0)
+# the shell command writing a file in wap's canonical layout into another
+formatted_into(file: text, canonical: text): text := "'${executable_path}' '${compiler_path}' ${FORMAT_COMMAND} '${file}' >'${canonical}'"
+# the file in wap's canonical layout, as wap format prints it; ø where the format refuses it
+layout_of(file: text): text? := {
 	canonical = temporary_made(FORMATTED_TEMPLATE, WAP_SUFFIX)
-	if system("'${executable_path}' '${compiler_path}' ${FORMAT_COMMAND} '${file}' >'${canonical}'") != 0 { exit(1) }
-	written = file_text(file).split("\n")
-	wanted = file_text(canonical).split("\n")
+	refused = system(formatted_into(file, canonical)) != 0
+	laid = file_text(canonical)
 	unlink(canonical)
+	if refused then ø else laid
+}
+# each line of the file the layout would change, printed; whether any would, or the format refused the file
+layout_listed(file: text): bool := {
+	wanted = (layout_of(file) ?? return yes).split("\n")
+	written = file_text(file).split("\n")
 	changed = (0 upto max(#written, #wanted)).filter(at => line_at(written, at) != line_at(wanted, at))
 	for at in changed { print "${file}:${at + 1}: layout: ${line_at(wanted, at)}" }
-	exit(if changed is empty then 0 else 1)
+	changed is not empty
 }
 # the line at the place, "" past the last
 line_at(lines: list<text>, at: int): text := if at < #lines then lines[at] else ""
