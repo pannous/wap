@@ -147,6 +147,7 @@ measured on the merge with main, named in the merge message: the change's approv
 - Proofs never hold up a landing : the proof mechanism is core, a proof's verdict is not. A red
   verdict line (Proved, Untested in theory_verify, law_runs, proof_*) goes into test/reds.txt and never refuses a
   landing; only a crash of the mechanism and the compiler's own build count.
+- A theory batch's areas include theory_elaborate.
 - Fast lane : a landing whose diff touches only test/, the wiki or notes runs test_hello and the test
   files it touches, never the batch areas, and lands at once, between batches if need be. A compiler change never
   takes it.
