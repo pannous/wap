@@ -85,7 +85,7 @@ use math   # a comment stays
 x = 2 * 3
 print(x + x)"
 check "apply check of a file its rules changed finds nothing" "$(run_in_project apply check preferred.wap c.wap)" "exit 0"
-check "fix and apply are in the help" "$("$native_wap" help | grep -c -e '^  wap fix ' -e '^  wap apply ')" "4"
+check "fix and apply are in the help" "$("$native_wap" help | grep -c -e '^  wap fix ' -e '^  wap apply ' -e '^  wap format rules ')" "5"
 mkdir -p "$project/shapes/round"
 echo 'area(r: int): int := 3 * r * r' >"$project/shapes/round/circle.wap"
 printf 'use "../shapes/round/circle.wap"   # the circle\nprint(area(2))\n' >"$project/shapes/uses_circle.wap"
@@ -111,3 +111,9 @@ printf 'x = 2\nif x > 1 { print x }   # small\n' >"$project/flat.wap"
 check "apply of style.wap flattens a one-statement if block, the comment kept" "$(run_in_project apply style.wap flat.wap; cat "$project/flat.wap")" "exit 0
 x = 2
 if x > 1: print x   # small"
+printf 'f(a: list<int>):int:=1 // one\n' >"$project/laid.wap"
+check "format rules applies the rule file, then lays the whole file out" "$(run_in_project format rules style.wap laid.wap; cat "$project/laid.wap")" "exit 0
+f(a: [int]): int := 1 # one"
+printf 'x  =  1 // one\n' >"$project/slashed.wap"
+check "fix turns a // comment into a # comment, as the layout does" "$(run_in_project fix slashed.wap; cat "$project/slashed.wap")" "exit 0
+x = 1 # one"
