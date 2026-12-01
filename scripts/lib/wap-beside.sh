@@ -56,12 +56,13 @@ wap_seed_linked() {
 # beside its source (`use name` finds name.wasm, core/analyze/declarations.wap MODULE_ENDINGS). An example (examples/)
 # is no module; lib's unported warp files compile in no wap. A module that does not compile is named and refused
 wap_library_compiled() {
-	local folder module failed="" verified=() name
+	local folder module failed="" verified=() name error
 	folder=$(cd "$(dirname "$1")" && pwd -P)
 	for name in "${WAP_LIBRARY_VERIFIED[@]}"; do verified+=(-not -name "$name"); done
 	echo "wap-beside: skipped, read by wap verify only: ${WAP_LIBRARY_VERIFIED[*]}" >&2
 	for module in $(cd "$folder" && find "$WAP_LIBRARY" -name '*.wap' -not -path '*/examples/*' "${verified[@]}"); do
-		(cd "$folder" && wap "${1##*/}" "$folder/$module" "$folder/${module%.wap}.wasm" >/dev/null 2>&1) || failed="$failed $module"
+		error=$(cd "$folder" && wap "${1##*/}" "$folder/$module" "$folder/${module%.wap}.wasm" 2>&1 >/dev/null) ||
+			{ failed="$failed $module"; echo "wap-beside: $module: $(echo "$error" | head -1 | cut -c1-300)" >&2; }
 	done
 	[ -z "$failed" ] || { echo "wap-beside: these library modules do not compile alone:$failed" >&2; return 1; }
 }
