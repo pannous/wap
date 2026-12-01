@@ -340,7 +340,7 @@ choice_term(n: Node, condition: Node, at_yes: Node?, at_no: Node?, x: Entering) 
 	if guarded != ø { return guarded }
 	if kernel_value(then_part) != type or kernel_value(else_part) != type { return ø }
 	terms = [else_part, then_part, condition].map(part => term_of(part, x))
-	if terms.any(term => term == ø) then ø else recursor_applied(BOOL_TERM, lambda("_", BOOL_TERM, type), terms.map(term => term!))
+	if terms.any(term => term == ø) then ø else recursor_applied(BOOL_TERM, lambda("_", BOOL_TERM, type), terms.map(term => term!), x.c)
 }
 # `by f, g` in a proof: the proof TYPES.prove finds of the statement typing wanted here, from the laws it names, over
 # every binder around it; ø where nothing proves, a build's, so the function is assumed
@@ -377,26 +377,39 @@ refl_term(n: Node) as Term? := {
 # the constant the environment holds by a name, at these levels
 named_constant(name: text, levels: list<Level> = []) as Term := constant(named_id(TYPES.environment, name)!, name, levels)
 # a type's recursor into a motive, applied to its minor premises and then the major premise
-# (kernel/recursors.wap: its motive level where it may be taken apart into any universe, then the type's own levels;
-# its parameters, then the motives)
-recursor_applied(type: Term, motive: Term, arguments: list<Term>) as Term := recursor_through(type, block_of(TYPES.environment, type, MATCH_RULE), motive, arguments)
+# (kernel/recursors.wap: its motive level where it may be taken apart into any universe, the level of the universe
+# the motive gives, then the type's own levels; its parameters, then the motives)
+recursor_applied(type: Term, motive: Term, arguments: list<Term>, c: Checker) as Term := recursor_through(type, block_of(TYPES.environment, type, MATCH_RULE), motive, arguments, c)
 # (its block's facts read once by the caller)
-recursor_through(type: Term, facts: InductiveFacts, motive: Term, arguments: list<Term>) as Term := {
+recursor_through(type: Term, facts: InductiveFacts, motive: Term, arguments: list<Term>, c: Checker) as Term := {
 	name = recursor_name(word_key(word_id(type)))
-	recursor = named_constant(name, (if facts.any_motive then [TYPE_LEVEL] else []) + constant_levels(head(type)))
+	recursor = named_constant(name, (if facts.any_motive then [motive_level(motive, arguments.last, c)] else []) + constant_levels(head(type)))
 	apply_all(apply(apply_all(recursor, parameters_given(type, facts)), motive), arguments)
 }
 # the arguments a type applies its block's parameters to, its indices left out
 parameters_given(type: Term, facts: InductiveFacts) as list<Term> := arguments(type).take(facts.block.parameters)
+# the level of the universe a motive gives, the same at every value of its domain; a recursor reads it at its major
+# premise, the last of its arguments
+motive_level(motive: Term, value: Term, c: Checker) as Level := level_of(c, beta(motive, [value]))
 # a `match` with every arm's result of its type: on a defined enum, a minor premise for each case of its recursor, on
-# whole numbers a chain of choices (guards and nested patterns give no term)
+# whole numbers a chain of choices. Its motive is the match's type, over the subject where that names it: a proof
+# `match n { … }` of Even(double(n)) proves Even(double(zero)) in the zero arm
 match_term(n: Node, subject: Node, arms: list, x: Entering) as Term? := {
 	type = kernel_value(n) ?? return ø
 	domain = kernel_value(subject) ?? return ø
-	if arms.any(arm => kernel_value(arm_result(arm)) != type) { return ø }
-	if domain == INT_TERM { return literals_term(subject, arms, type, x) }
+	# arms of other types need a motive over the subject, which only a name can be
+	alike = arms.all(arm => kernel_value(arm_result(arm)) == type)
+	if not alike and not unwrapped(subject) is symbol { return ø }
+	major = term_of(subject, x) ?? return ø
+	over = if variable_id(major) == 0 then type else abstracted(type, variable_id(major))
+	if over == type and not alike { return ø }
+	if domain == INT_TERM { return if alike then literals_term(subject, arms, type, x) else ø }
+	cases_read(rows_of(arms), major, domain, lambda("_", domain, over), value => ø, x)
+}
+# the recursor on a value of a defined enum, a minor premise for each of its cases from the rows that reach it
+cases_read(rows: list<MatchRow>, major: Term, domain: Term, motive: Term, riding: (Term) -> Term?, x: Entering) as Term? := {
 	if TYPES.enums.get(word_id(domain)) != ENUM_DEFINED { return ø }
-	taken_apart_into(domain, lambda("_", domain, type), (id, r) => arm_minor(id, arms, r, value => ø, x), term_of(subject, x) ?? return ø, x)
+	taken_apart_into(domain, motive, (id, r) => case_read(id, rows, r, riding, x), major, x)
 }
 # The types a recursor takes motives for, their blocks' facts and the motives: the type taken apart, then each
 # container it nests in (kernel/nested.wap), list(Node) for Node's list<Node>
@@ -410,30 +423,70 @@ taken_apart_into(domain: Term, motive: Term, minor_for: (int, Recursed) -> Term?
 	# a type of a generic function's letters is taken apart in each instance, where they are known
 	if has_letters(domain) or has_unknowns(domain) or #facts.block.types != 1 or facts.block.parameters != 0 and facts.nested is not empty { return ø }
 	r = Recursed([domain] + facts.nested, [facts] + facts.nested.map(container => block_of(TYPES.environment, container, MATCH_RULE)), [motive] + facts.nested.map(container => lambda("_", container, container)))
-	again = (1 to #facts.nested).list().flat_map(place => r.blocks#(place + 1).cases#1.map(id => minor_of(id, ø, r, value => ø, x, (inside, value) => value, place + 1)))
+	again = (1 to #facts.nested).list().flat_map(place => r.blocks#(place + 1).cases#1.map(id => minor_of(id, ø, r, value => ø, x, (inside, value, fields) => value, place + 1)))
 	minors = facts.block.types#1.cases.map(case => minor_for(named_id(TYPES.environment, case.name)!, r)) + again
-	if minors.any(minor => minor == ø) then ø else recursor_through(domain, facts, r.motives#1, r.motives.drop(1) + minors.map(minor => minor!) + [major])
+	if minors.any(minor => minor == ø) then ø else recursor_through(domain, facts, r.motives#1, r.motives.drop(1) + minors.map(minor => minor!) + [major], x.c)
 }
 arm_pattern(arm: Arm) as Node := match arm { Arm(pattern, result) => pattern }
 # the constructor a pattern names, ø for a name or `_`
 pattern_constructor(pattern: Node) as int? := TYPES.constructors.get(place_key(fact_of(case_name(pattern), DEFINED_AT) ?? return ø))
-# a case's minor premise from the arm that names the case or fits any value, a name there holding the case's value
-arm_minor(id: int, arms: list, r: Recursed, riding: (Term) -> Term?, x: Entering) as Term? := {
+# a case's minor premise from the arms that name the case or fit any value
+arm_minor(id: int, arms: list, r: Recursed, riding: (Term) -> Term?, x: Entering) as Term? := case_read(id, rows_of(arms), r, riding, x)
+# A match as rows of patterns, one per value still to take apart, the first row that fits giving the result: an arm is
+# a row of its pattern, a case's fields add their patterns in its place, `node(leaf, r)` the rows leaf and r. The names
+# a row binds on the way are let-bound around its result
+class MatchRow { patterns: list<Node>; result: Node; names: list<Node> = []; values: list<Term> = []; types: list<Term> = [] }
+# a match's arms as its rows, each of its one pattern
+rows_of(arms: list) as list<MatchRow> := arms.map(arm => MatchRow([arm_pattern(arm)], arm_result(arm)))
+# a case's minor premise from the rows whose first pattern names it or fits any value: its fields named as the first
+# such row names them, plain names, so a call on a field is the field's hypothesis; the rows read on over its fields
+case_read(id: int, rows: list<MatchRow>, r: Recursed, riding: (Term) -> Term?, x: Entering) as Term? := {
 	# a case that finds letters is a case of a family, whose match needs a motive over the indices: the match is no
 	# kernel term, so its function is held as an assumption
 	if found_names(id) is not empty { return ø }
-	arm = arms.find(arm => [id, ø].contains(pattern_constructor(arm_pattern(arm)))) ?? return ø
-	pattern = arm_pattern(arm)
-	named = pattern_constructor(pattern) == id
-	minor_of(id, if named then case_fields(pattern) else ø, r, riding, x, (inside, value) => if named or pattern == symbol(WILDCARD) then term_of(arm_result(arm), inside) else let_read(inside, pattern, r.types#1, value, bound_in => term_of(arm_result(arm), bound_in)))
+	taken = rows.filter(row => [id, ø].contains(pattern_constructor(row.patterns#1)))
+	if taken is empty { return ø }
+	first = taken#1.patterns#1
+	fields = case_fields(first)
+	named = if pattern_constructor(first) == id and fields.all(field => pattern_constructor(field) == ø) then fields else ø
+	minor_of(id, named, r, riding, x, (inside, value, types) => rows_read(taken.map(row => opened(row, id, value, r.types#1, #types)), case_fields(value, #types), types, beta(r.motives#1, [value]), inside))
+}
+# a row past its first value, a case: the case's fields in its place, or as many `_` where a name fits any, the name
+# bound to the case's value
+opened(row: MatchRow, id: int, value: Term, domain: Term, count: int) as MatchRow := {
+	pattern = row.patterns#1
+	if pattern_constructor(pattern) == id { return repatterned(row, case_fields(pattern) + row.patterns.drop(1)) }
+	named_row(repatterned(row, (1 to count).list().map(at => symbol(WILDCARD)) + row.patterns.drop(1)), pattern, value, domain)
+}
+# the rows read on the values left, each giving the type expected, the motive at the case taken apart: the first row's
+# result where none is left; a value every row fits with a name or `_` bound and dropped; else the recursor on it, its
+# motive the expected type over that value. A literal inside a case gives no term
+rows_read(rows: list<MatchRow>, values: list<Term>, types: list<Term>, expected: Term, x: Entering) as Term? := {
+	if rows is empty { return ø }
+	if rows.any(row => row.patterns.any(pattern => not pattern is symbol and pattern_constructor(pattern) == ø)) { return ø }
+	if values is empty { return lets_read(rows#1, 1, x) }
+	if rows.all(row => pattern_constructor(row.patterns#1) == ø) { return rows_read(rows.map(row => named_row(repatterned(row, row.patterns.drop(1)), row.patterns#1, values#1, types#1)), values.drop(1), types.drop(1), expected, x) }
+	cases_read(rows, values#1, types#1, lambda("_", types#1, abstracted(expected, variable_id(values#1))), value => ø, x)
+}
+# a row with other patterns left, the names it bound kept
+repatterned(row: MatchRow, patterns: list<Node>) as MatchRow := MatchRow(patterns, row.result, row.names, row.values, row.types)
+# a row with a name bound to a value, unless the name is `_` or a name no pattern defines
+named_row(row: MatchRow, name: Node, value: Term, type: Term) as MatchRow := if name == symbol(WILDCARD) or fact_of(name, DEFINER) == ø then row else MatchRow(row.patterns, row.result, row.names + [name], row.values + [value], row.types + [type])
+# a row's result under the names it bound, from the one at this place on; a name a binder around holds already reads as
+# that binder
+lets_read(row: MatchRow, at: int, x: Entering) as Term? := {
+	if at > #row.names { return term_of(row.result, x) }
+	held = x.binders.index_of(place_key(row.names#at))
+	if held > 0 and x.variables#held == row.values#at { return lets_read(row, at + 1, x) }
+	let_read(x, row.names#at, row.types#at, row.values#at, inside => lets_read(row, at + 1, inside))
 }
 # a case's minor premise: the fields (named by the pattern, else unnamed), then a hypothesis for each field of the enum
 # itself, the motive at it, then what riding gives for the case's value (a course's values below); what body reads is
-# the minor's result, given the case's value
+# the minor's result, given the case's value and its fields' types
 NO_BINDER = "·unnamed"
 # the types a function type takes, its result left out: a constructor's fields
 field_types(constructor_type: Term) as list<Term> := arrow_parts(constructor_type).take(#arrow_parts(constructor_type) - 1)
-minor_of(id: int, given_names: list<Node>?, r: Recursed, riding: (Term) -> Term?, x: Entering, body: (Entering, Term) -> Term?, of: int = 1) as Term? := {
+minor_of(id: int, given_names: list<Node>?, r: Recursed, riding: (Term) -> Term?, x: Entering, body: (Entering, Term, list<Term>) -> Term?, of: int = 1) as Term? := {
 	case = case_of(id, r.types#of, r.blocks#of)
 	fields = case.fields
 	names = given_names ?? fields.map(field => symbol(NO_BINDER))
@@ -448,7 +501,7 @@ minor_of(id: int, given_names: list<Node>?, r: Recursed, riding: (Term) -> Term?
 	locals = field_locals + hypothesis_locals + below_locals
 	keys = names.map(name => if fact_of(name, DEFINER) == ø then NO_BINDER else place_key(name)) + recursive.map(at => NO_BINDER) + (if below == ø then [] else [BELOW_BINDER])
 	subjects = if x.recursion == ø or x.recursion!.of == ø then [] else recursive.filter(at => same(fields#at, r.types#1)).map(at => replaced_by(x.recursion!.held!, variable_id(x.recursion!.of!), (field_locals#at).variable))
-	result = body(x.under(locals, keys, subjects), value) ?? return ø
+	result = body(x.under(locals, keys, subjects), value, fields) ?? return ø
 	lambdas(locals, result)
 }
 # the place of a type among the block's, by the kernel's equality, 0 for none
@@ -469,7 +522,7 @@ literals_term(subject: Node, arms: list, type: Term, x: Entering) as Term? := {
 	literal = term_of(pattern, x) ?? return ø
 	rest = literals_term(subject, arms.drop(1), type, x) ?? return ø
 	given = term_of(subject, x) ?? return ø
-	recursor_applied(BOOL_TERM, lambda("_", BOOL_TERM, type), [rest, result, apply_all(row_constant(EQUAL_ROW, INTS_COMPARED, INTS_COMPARED), [given, literal])])
+	recursor_applied(BOOL_TERM, lambda("_", BOOL_TERM, type), [rest, result, apply_all(row_constant(EQUAL_ROW, INTS_COMPARED, INTS_COMPARED), [given, literal])], x.c)
 }
 # A choice on a bool whose type is a proposition is a proof by the bool's cases:
 # ·bool_cases(c, y => type, (e: c == no) => the no arm, (e: c == yes) => the yes arm)
@@ -519,6 +572,8 @@ class Condition { type: Term; typed: TypedFunction }
 conditions_typed(s: TypingState) as list<Condition> := {
 	conditions: list<Condition> = []
 	for type in TYPES.subsets {
+		# a condition reading parameters of generic types is typed where it is called, at their types there
+		if dependency_of(subset_condition(type)!).any(each => has_letters(written_type(declared_type(each)))) { continue }
 		written = written_bound(subset_condition(type)!, s)
 		match written {
 			Fn(parameters, body) => {

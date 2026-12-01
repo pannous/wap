@@ -97,7 +97,8 @@ for it to land, or build a different card.
     scripts/compiler-growth.sh (the three-uses rule, Layers).
   - **normal**: express plus the test_<area> files the change touches.
   - **careful**, for a change that may break the compiler for everyone (reader, emitter, value layout, self build,
-    seed): normal plus test_self.sh and the census ratchet.
+    seed): normal plus test_self.sh. The census ratchet never holds a landing: it runs after the push as a report,
+    and a red becomes a test/reds.txt line or a fix-forward card.
 - Results the user can try get a try line (`/Users/me/dev/bin/wap <full path>`) to warp-interviewer.
 - After the push remove your worktree and branches (local and remote). Deleting merged or stale things needs no
   confirmation, except files the user touched.
