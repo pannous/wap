@@ -11,12 +11,11 @@
 # variable it captures or a global. A machine word's step is the host's wrapped sum, which the provers cannot show falls:
 # such a loop is Div.
 
-# the provers' step a measure's two facts are proved by: linear arithmetic over the round's values
-MEASURE_STEP = "arithmetic"
-
 use folder
 use "../stage.wap"
 use "../bindings.wap"
+use "../type_notation.wap"
+use "../../types/effects.wap"
 use "../rules/lowering.wap"
 use "../../kernel/forms.wap"
 use "../../kernel/terms.wap"
@@ -48,7 +47,7 @@ loop_ends(loop: Node, joining: Joining) as bool := match loop {
 		e = TYPES.environment
 		holding = entered(x.c, ROUND_FACT, truth_stated(e, held))
 		round = round_read(statements_of(unwrapped(body)), x.under([holding], [ROUND_FACT])) ?? return no
-		[apply_all(named_constant(NOT_ABOVE), [int_numeral(e, 0), measure]), apply_all(named_constant(BELOW), [now_of(measure, round), measure])].all(goal => proof_by(truth_stated(e, goal), [Symbol(MEASURE_STEP)], round.x, yes) != ø)
+		[apply_all(named_constant(NOT_ABOVE), [int_numeral(e, 0), measure]), apply_all(named_constant(BELOW), [now_of(measure, round), measure])].all(goal => measure_proved(truth_stated(e, goal), round.x) != ø)
 	}
 	_ => no
 }
@@ -58,10 +57,10 @@ loop_reading(loop: Node, by_key: map<text, TypedFunction>, s: TypingState) as En
 	c = checker(TYPES.environment, [])
 	named: map<text, Node> = {}
 	for n in nodes_in(loop) {
-		if unwrapped(n) is Symbol and LOOP_VARIABLES.any(kind => is_bound(n, kind)) and definer_of(n) != ø and not has_unknowns(value_type(n)) { named[place_key(definer_of(n)!)] = n }
+		if unwrapped(n) is Symbol and LOOP_VARIABLES.any(kind => is_bound(n, kind)) and definer_of(n) != ø and value_type(n) != ø and not has_unknowns(value_type(n)) { named[place_key(definer_of(n)!)] = n }
 	}
 	keys = named.keys()
-	locals = keys.map(key => entered(c, text(named[key]), kernel_headed(kernel_domain(settled_type(value_type(named[key]), s)), c)))
+	locals = keys.map(key => entered(c, text(named[key]), kernel_headed(kernel_domain(settled_type(value_type(named[key])!, s)), c)))
 	fresh_reading(c, by_key, s).under(locals, keys)
 }
 # the loop's variables of the types no call changes in place
@@ -69,13 +68,26 @@ values_named(loop: Node, x: Entering) as list<Term> := nodes_in(loop).filter(n =
 # whether a loop calls a function value, or a function setting a variable it captures or a global (State), or calling
 # one that does, so a variable or what a call reads may change with no assignment in the loop
 sets_from_outside(loop: Node, x: Joining) as bool := nodes_in(loop).any(n => match unwrapped(n) {
-	Call(called, arguments) => LOOP_VARIABLES.any(kind => is_bound(called, kind)) or (fact_of(called, DEFINED_AT) != ø and instances_named(place_key(fact_of(called, DEFINED_AT)!), x).any(key => sets_captured(key, x, [])))
+	Call(called, arguments) => LOOP_VARIABLES.any(kind => is_bound(called, kind)) or (fact_of(called, DEFINED_AT) != ø and instances_named(place_key(fact_of(called, DEFINED_AT)!), x).any(key => sets_captured(key, x)))
 	_ => no
 })
-sets_captured(key: text, x: Joining, seen: list<text>) as bool := {
-	if seen.contains(key) or not x.by_key.has(key) { return no }
-	own_of(key, x).effects.contains(Effect.State) or nodes_in(body_of(x.by_key[key])).any(n => set_place(n) != ø and is_bound(place_root(set_place(n)!), DefinitionKind.Capture)) or own_of(key, x).calls.any(call => sets_captured(call.key, x, seen + [key]))
+# whether a function or one it calls, each looked at once, sets a variable it captures or a global
+sets_captured(key: text, x: Joining) as bool := {
+	seen: list<text> = []
+	waiting = [key]
+	while waiting is not empty {
+		next = waiting.last
+		waiting = waiting.take(#waiting - 1)
+		if not seen.contains(next) and x.by_key.has(next) {
+			if sets_itself(next, x) { return yes }
+			seen.add(next)
+			waiting = waiting + own_of(next, x).calls.map(call => call.key)
+		}
+	}
+	no
 }
+# whether a function's own body has the effect State or assigns a variable it captures
+sets_itself(key: text, x: Joining) as bool := own_of(key, x).effects.contains(Effect.State) or nodes_in(body_of(x.by_key[key])).any(n => set_place(n) != ø and is_bound(place_root(set_place(n)!), DefinitionKind.Capture))
 # the measure of a comparison: the greater side less the smaller, one more where they may be equal, whichever side
 # moves, `b - i` of `i < b` counting up, `k - 0` of `k > 0` counting down; ø for any other condition
 counted_measure(c: Checker, held: Term) as Term? := {
