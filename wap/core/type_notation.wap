@@ -41,6 +41,9 @@ STATEMENT_WORD = "statement"
 FUNCTION_ARROW = "->"
 PARAMETERS_WORD = "and"
 NO_PARAMETERS_WORD = "none"
+# a function type's parameters as written, named `(n: int) -> text` or not: their names its Π's binder holds, apart
+UNNAMED_PARAMETER = "_"
+PARAMETER_NAMES_APART = ", "
 # A subtype by condition, `int where it > 0` (wiki/subtype.md), as sugar/data.wap writes it: where(int, it => it > 0),
 # the values of its parent that meet the condition, the function of `it`
 WHERE_WORD = "where"
@@ -111,6 +114,8 @@ class CoreWord { word: text; parts: int = 0 }
 CORE_WORDS = [CoreWord(ANY_TYPE), CoreWord(EMPTY_TYPE), CoreWord(NEVER_TYPE), CoreWord(NODE_TYPE), CoreWord(LIST_TYPE, 1), CoreWord(RANGE_TYPE), CoreWord(INT_TYPE), CoreWord(FLOAT_TYPE), CoreWord(TEXT_TYPE), CoreWord(CODEPOINT_TYPE), CoreWord(NUMBER_TYPE), CoreWord(BOOL_TYPE), CoreWord(MAP_TYPE, 2), CoreWord(ENUM_TYPE), CoreWord(FUNCTION_WORD), CoreWord(BLOCK_WORD), CoreWord(OPTIONAL_MARK, 1), CoreWord(UNION_WORD, 2), CoreWord(FUNCTION_ARROW), CoreWord(PARAMETERS_WORD, 2), CoreWord(NO_PARAMETERS_WORD), CoreWord(STATEMENT_WORD)]
 core_word(word: text) as Term := constant(core_place(word) ?? raise("${word} is no word core builds types of"), word, [])
 core_place(word: text) as int? := (1 to #CORE_WORDS).find(at => CORE_WORDS#at.word == word)
+# the core words whose layout is the types module's record of their name, Node's enum and Range's class
+RECORD_WORDS = [NODE_TYPE, RANGE_TYPE]
 ANY_TERM = core_word(ANY_TYPE)
 EMPTY_TERM = core_word(EMPTY_TYPE)
 NODE_TERM = core_word(NODE_TYPE)
@@ -252,10 +257,10 @@ word_named(n: Node) as Term := {
 	if narrows == ø then word else narrowing(word, type_term(narrows!))
 }
 # a record's word: its own, named by its declaration's place, so it means that record wherever the name is declared
-# again; a core word's is the core word. A bare word, written without a declaration, has none: the typing state
+# again; a record word's is the core word, and a record named as another core word is refused. A bare word, written without a declaration, has none: the typing state
 # finds the record it means (core/stage.wap record_named)
 declared_word(name: text, declared: Node) as Term := {
-	if core_place(name) != ø { return word_term(name) }
+	if core_place(name) != ø { return if RECORD_WORDS.contains(name) then word_term(name) else refused(declared, "${name} is a type of the language's own: give yours another name") }
 	own = word_keyed(name, "${name} ${declaration_place(declared)}", kernel_header(record_header(declared, record_sort(declared) ?? DATA_TERM)))
 	if not TYPES.declared.has(word_id(own)) { if TYPES.names.has(name) { TYPES.shared[TYPES.names[name]] = yes; TYPES.shared[word_id(own)] = yes } else { TYPES.names[name] = word_id(own) } }
 	TYPES.declared[word_id(own)] = declared
@@ -419,7 +424,7 @@ type_text(type: Term?, whole: bool = no) as text := {
 	family = family_header(type!)
 	if family != ø { return family_text(type!, family!, whole) }
 	function = function_parts(type)
-	if function != ø { return "(${types_text(function.parameters, whole)}) ${FUNCTION_ARROW} ${type_text(function.result, whole)}" }
+	if function != ø { return "(${parameters_text(type!, function.parameters, whole)}) ${FUNCTION_ARROW} ${type_text(function.result, whole)}" }
 	# a kernel term no word applied heads, `1` in `Two(1)`, as the kernel shows it
 	head = head_of(type!)
 	if same(head, type!) then shown(type!, TYPES.environment) else "${type_text(head, whole)}<${types_text(parts_of(type!), whole)}>"
@@ -505,12 +510,28 @@ type_term(n: Node) as Term := {
 	family = if is_family_call(n) then call_written(n) else ø
 	if family != ø { return family_typed(family!) }
 	parts = written_parts(n)
-	if parts != ø { return type_built(word_named(parts#1), parts.drop(1).map(part => held_where_trait(type_term(part)))) }
+	if parts != ø { return parameters_named(type_built(word_named(parts#1), parts.drop(1).map(part => held_where_trait(type_term(part)))), parts.drop(1)) }
 	match n {
 		Call(times, items) => if text(times) == ARRAY_TIMES and #items == 2 and items#1 is number then list_type(type_term(items#2)) else refused(n, "${n} is no type")
 		Empty => EMPTY_TERM
+		# a named part of a function type is its type, `b: Equatable` of `(Equatable, b: Equatable) -> bool`
+		Key(name, Op.Colon, type) => type_term(type)
 		_ => any_instance(word_named(n))
 	}
+}
+# a function type keeps its parameters' names as written in its Π's binder, `n` of `(n: int) -> text`: only its text
+# reads them, as two function types of one signature are one type whatever their parameters are named
+parameters_named(type: Term, written: list<Node>) as Term := match type.shape {
+	Pi(binder, domain, body) => {
+		names = written.take(#written - 1).map(part => match part { Key(name, Op.Colon, type) => text(name); _ => UNNAMED_PARAMETER })
+		pi(if names.all(name => name == UNNAMED_PARAMETER) then UNNAMED_PARAMETER else names.join(PARAMETER_NAMES_APART), domain, body)
+	}
+	_ => type
+}
+# a function type's parameters as its text shows them, each by its name where the type was written with names
+parameters_text(type: Term, parameters: list<Term>, whole: bool) as text := {
+	names = match type.shape { Pi(binder, domain, body) => binder.split(PARAMETER_NAMES_APART); _ => [] }
+	(1 to #parameters).map(at => (if #names == #parameters and names#at != UNNAMED_PARAMETER then "${names#at}: " else "") + type_text(parameters#at, whole)).join(PARAMETER_NAMES_APART)
 }
 # a trait in a value's place, a type's part, `list<shape>`, is the class holding its values with their words,
 # `@held(held_shape)` on its name (wap/sugar/records.wap); a parameter of the trait itself stays it, typed per type
