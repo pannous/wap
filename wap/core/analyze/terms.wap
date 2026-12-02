@@ -232,7 +232,7 @@ frame_reading(frame: TypeFrame, s: TypingState) as Entering := if frame.typed_fu
 # binders and in its arguments too, is headed at the levels its arguments give (family_head), a function named at a
 # value place that function (place_function), a bool relation where a proposition is wanted its truths
 # (relations_stated); a term holding no level parameter, typing's bare levels, is as it is
-kernel_headed(t: Term, c: Checker, s: TypingState) as Term := if not t.holds_parameter then t else match t.shape {
+kernel_headed(t: Term, c: Checker, s: TypingState) as Term := if not t.holds_parameter and not constants_in(t).any(lists_parameters) then t else match t.shape {
 	Apply(function, argument) => {
 		family = declared_at(TYPES.environment, constant_id(head_of(t)))
 		given: list<Term> = []
@@ -245,7 +245,8 @@ kernel_headed(t: Term, c: Checker, s: TypingState) as Term := if not t.holds_par
 		stated = relations_stated(family!.type, given, c)
 		if family!.levels is empty then apply_all(kernel_headed(head_of(t), c, s), stated) else apply_all(family_head(family!, stated, c), stated)
 	}
-	Pi(binder, domain, body) => binder_headed(c, s, binder, domain, body, pi)
+	# a function type over a parameter list, `(A, B) -> C`, is a Π for each, `A -> B -> C`; over none its result
+	Pi(binder, domain, body) => if lists_parameters(domain) then parameters_listed(domain).reverse().fold(kernel_headed(instantiated(body, domain), c, s), (rest, parameter) => pi(binder, kernel_headed(parameter, c, s), rest)) else binder_headed(c, s, binder, domain, body, pi)
 	Lambda(binder, domain, body) => binder_headed(c, s, binder, domain, body, lambda)
 	Projection(structure, field, of) => projection(structure, field, kernel_headed(of, c, s))
 	_ => t
@@ -328,15 +329,35 @@ term_of(n: Node, x: Entering) as Term? := match n {
 	List(items, Bracket.Square, separator) => list_term(n, items, x)
 	True => TYPES.environment.literals!.yes_case
 	False => TYPES.environment.literals!.no_case
-	Symbol(name) => binder_term(n, x) ?? refl_term(n) ?? case_term(n, constructor_called(n), [], x)
+	Symbol(name) => binder_term(n, x) ?? refl_term(n) ?? case_term(n, constructor_called(n), [], x) ?? function_named(n, x)
 	Get(receiver, field) => field_term(receiver, field, x)
 	Key(head, Op.None, List(items, Bracket.Curly, separator)) => instance_term(n, items, x)
-	Call(called, arguments) => settled_term(n, x) ?? chain_term(called, arguments, x) ?? by_term(n, called, arguments, x) ?? recursive_called(called, arguments, x) ?? kernel_called(n, called, arguments, x) ?? called_term(n, called, arguments, x) ?? case_term(n, constructor_called(called), arguments, x)
+	Call(called, arguments) => settled_term(n, x) ?? chain_term(called, arguments, x) ?? by_term(n, called, arguments, x) ?? recursive_called(called, arguments, x) ?? kernel_called(n, called, arguments, x) ?? binder_called(called, arguments, x) ?? called_term(n, called, arguments, x) ?? case_term(n, constructor_called(called), arguments, x)
 	Prim(operation, arguments) => row_term(n, text(operation), arguments, x)
 	If(condition, then_part, else_part) => choice_term(n, condition, then_part, else_part, x)
 	Case(subject, arms) => choice_term(n, subject, truth_arm(arms, yes), truth_arm(arms, no), x) ?? match_term(n, subject, arms, x)
 	Block(statements) => lets_term(statements, x)
+	Fn(parameters, body) => lambda_term(n, x)
 	_ => ø
+}
+# a call of a function a binder holds, `f(x)` of `twice(f: (int) -> int, x: int)`: the binder applied to the arguments
+binder_called(called: Node, arguments: list, x: Entering) as Term? := terms_applied(binder_term(called, x) ?? return ø, arguments, x)
+# a function value, `n => n + 1`: a lambda over its parameters, the body of its one typed function read with them at
+# their types after the function's own value, the captures it reads the binders around it
+lambda_term(n: Node, x: Entering) as Term? := {
+	typed_ones = lambda_keys(n, x.s).flat_map(key => instances_of(key, x.s))
+	if #typed_ones != 1 { return ø }
+	typed = typed_ones#1
+	names = parameter_nodes(typed).drop(1)
+	locals = (1 to #names).list().map(at => entered(x.c, text(names#at), kernel_headed(settled_type(typed.arguments#(at + 1), x.s), x.c, x.s)))
+	match typed.define { Define(name, parameters, body) => lambdas(locals, term_of(body, x.under(locals, names.map(place_key))) ?? return ø); _ => ø }
+}
+# a function named as a value, `inc` of `twice(inc, 0)`: the function the kernel took in
+function_named(n: Node, x: Entering) as Term? := entered_function(x.by_key.get(place_key(fact_of(n, DEFINED_AT) ?? return ø)) ?? return ø, x)
+# a typed function as the kernel took it in; ø for one it only assumes that computes a value
+entered_function(typed: TypedFunction, x: Entering) as Term? := {
+	function = instance_entered(typed, x.by_key, x.s) ?? return ø
+	if computes_unknown(function) and not x.s.stated.has(typed.function.key) then ø else function
 }
 # a call whose obligations the kernel computes yes, as the call it settles as (types.wap settled_value); a statement
 # typed anew makes its obligations anew, so they are decided here
@@ -431,17 +452,19 @@ called_term(n: Node, called: Node, arguments: list, x: Entering) as Term? := {
 	definer = fact_of(called, DEFINED_AT) ?? return ø
 	typed = x.by_key.get(place_key(definer)) ?? return ø
 	if #arguments != #typed.arguments { return ø }
-	function = instance_entered(typed, x.by_key, x.s) ?? return ø
-	if computes_unknown(function) and not x.s.stated.has(typed.function.key) { return ø }
+	function = entered_function(typed, x) ?? return ø
 	# GUESS: each argument against its domain and the call against the result, both under the arguments before them (kernel/recursors.wap with_parameters peels the same way)
 	callee = type_of(x.c, function)
 	found = arguments.map(argument => term_of(argument, x))
 	if found.any(term => term == ø) { return ø }
 	given = found.map(term => term!)
-	for at in 1 to #arguments { if not equal(x.c, value_headed(arguments#at, x) ?? return ø, taken(after_arguments(callee, given.take(at - 1)))) { return ø } }
+	for at in 1 to #arguments { if not equal(x.c, argument_headed(arguments#at, given#at, x) ?? return ø, taken(after_arguments(callee, given.take(at - 1)))) { return ø } }
 	if not equal(x.c, value_headed(n, x) ?? return ø, after_arguments(callee, given)) { return ø }
 	terms_applied(function, arguments, x)
 }
+# an argument's type as the kernel reads it; a function value's, which typing names by its function, the type of the
+# lambda read
+argument_headed(argument: Node, read: Term, x: Entering) as Term? := if function_value_key(value_type(argument)) != ø then type_of(x.c, read) else value_headed(argument, x)
 # whether a function is one the kernel only assumes and that computes a value: what it does is unknown (it may write,
 # raise or never end), so a call of it is no term and its caller is assumed too; an assumed proof states a proposition
 # (its declared type is closed, so a checker of its own reads it, the caller's step budget untouched)
