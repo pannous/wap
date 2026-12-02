@@ -1,7 +1,7 @@
 # T6a, propositions in analyze: how it is built
 
 The plan for Prop, indexed families (Even, Equal), Exists and False in analyze, the only typer once unify-typers
-lands (user 2026-11-27). Every law that needs one of these is red until
+lands. Every law that needs one of these is red until
 analyze reads it. The order below is by how many of those laws each piece turns green, with
 the dependencies first. Counts are statements of data/unify/laws.md (main ccf63462 plus the unify-laws rewrites),
 not measured reds: one statement may back several checks, and a check may hold several statements. Line counts are

@@ -3,7 +3,7 @@
 # (test/wap/compile.sh), with the types module and kernel it reads beside it. Stage A is the seed compiling
 # wap/compiler.wap beside the seed's own types module, so a rule form the tree's types module is the first to write is
 # known; B is A compiling it beside the tree's types module, C is B compiling it again. The last stage built is the new
-# seed once it compiles and runs hello: no identical bytes asked (user 2026-11-20), a fixpoint is only reported. A
+# seed once it compiles and runs hello: no identical bytes asked, a fixpoint is only reported. A
 # compiler source word new in the tree's types module reaches the source a seed later: such a change lands after a
 # refresh. The native wap is rebuilt from the tree's driver by the new seed. The new seed is
 # published as the pre-release wap-seed-<date>-<sha8> on pannous/wap, built from the tree's HEAD, and wap-seed.lock

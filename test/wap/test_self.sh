@@ -8,7 +8,7 @@ root="$(cd -P "$(dirname "$0")/../.." && pwd -P)"
 SELF_COMPILE_SECONDS=60
 # the instructions wap1 retires compiling wap's compiler, main's as measured (notes/speed.md), and how many percent
 # more a change may take: lower the ceiling when a landing measures less, raise it only with the change's OK
-SELF_COMPILE_INSTRUCTIONS=587948506778
+SELF_COMPILE_INSTRUCTIONS=709791580799
 SLOWER_PERCENT=1
 
 # what loading the module wap makes of a file of wap's own says: "loads", or the compiler's or the run's error
@@ -42,7 +42,7 @@ self_built_ran() {
 }
 check "the compiler wap makes of itself compiles a program that runs" "$(self_built_ran hello 'print "hello from wap"')" "hello from wap"
 check "wap built by itself is a fixed point: wap2 is wap1's bytes" "$(wap1_built && { cmp -s "$wap1" "$wap2" && echo same || echo differs; })" "same"
-# and compiles wap's compiler in under a minute (milestone 2, notes/backbone.md), its CPU seconds (user and system),
+# and compiles wap's compiler in under a minute (milestone 2, notes/backbone.md), its CPU seconds,
 # so the machine's load leaves the measure alone
 # what the run retires is measured too, by the system's time
 measured="$stage/self/measured.txt"

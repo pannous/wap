@@ -7,13 +7,13 @@
 
 # DEBT: its constants are read at the top of the files beside it, so it names its uses: `use folder` would run those first.
 #   Fix: top-level statements run in the order their values need, or constants are read lazily.
-use "wasm.wap"
-use "../../kernel/opcodes.wap"
-use "../../kernel/primitives.wap"
-use "../../kernel/terms.wap"
-use "../stage.wap"
-use "../type_notation.wap"
-use "../errors.wap"
+use core.emit.wasm
+use kernel.opcodes
+use kernel.primitives
+use kernel.terms
+use core.stage
+use core.type_notation
+use core.errors
 
 # Code that leaves one value of `type` on the stack; a form that leaves none has the type []
 class Code {
@@ -55,19 +55,21 @@ constant(n: Node, m: WasmModule) as Code? := match n {
 
 # the wasm type of a declared type, `int` in `x: int`, or ø for one without a layout yet; a record's among these
 # records (core/stage.wap record_named)
-# a shape, `Record`, laid out as the type it narrows (core/analyze/shapes.wap); a list or a class's instance in the
+# a shape, `Record`, laid out as the type it narrows (core/analyze/shapes.wap), but a word of its own layout, i64 or
+# i32, as itself, so a machine word keeps its bits where int changes its layout; a list or a class's instance in the
 # memory its address
 layout_of(written: Term, m: WasmModule, records: Records, at: Node? = ø) as list<int>? := {
 	type_name = unrefined(written)
 	# a type held as one of its arguments is laid out as that argument (core/type_notation.wap held_part)
 	if held_part(type_name) != ø { return layout_of(held_part(type_name)!, m, records, at) }
-	memory_layout(m, type_word(type_name)) ?? memory_kept(type_name, at, m, if (is_word(type_name) or WORD_LAYOUTS.has(type_word(type_name)) or universe_level(type_name) != ø) and function_value_key(type_name) == ø then word_layout(narrowed_type(type_name) ?? subtype_base(type_name, records) ?? type_name, m, records) else compound_layout(type_name, at, m, records))
+	memory_layout(m, type_word(type_name)) ?? memory_kept(type_name, at, m, if (is_word(type_name) or WORD_LAYOUTS.has(type_word(type_name)) or universe_level(type_name) != ø) and function_value_key(type_name) == ø then word_layout(if WORD_LAYOUTS.has(type_word(type_name)) then type_name else narrowed_type(type_name) ?? subtype_base(type_name, records) ?? type_name, m, records) else compound_layout(type_name, at, m, records))
 }
 # a type without its conditions: a refinement is laid out as its parent, `list<int where it > 0>` as `list<int>`; a
-# condition exists for typing and proofs only, so every layout and every key built from a type reads it through this
+# condition exists for typing and proofs only, so every layout and every key built from a type reads it through this.
+# A word of its own layout, i64, is no refinement to a layout: it stays itself
 unrefined(type: Term) as Term := {
 	parent = narrowed_type(type)
-	if parent != ø and subset_condition(type) != ø { return unrefined(parent!) }
+	if parent != ø and subset_condition(type) != ø and not WORD_LAYOUTS.has(type_word(type)) { return unrefined(parent!) }
 	parts = parts_of(type)
 	if parts is empty then type else applied(head_of(type), parts.map(part => unrefined(part)))
 }

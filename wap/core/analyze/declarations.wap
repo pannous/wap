@@ -15,22 +15,22 @@
 # Only the top level declares: names inside a function belong to its scopes, which the binding analysis resolves
 # (core/analyze/scope.wap). A statement that defines nothing declares nothing.
 
-use "../errors.wap"
-use "../rules/lowering.wap"
-use "../stage.wap"
-use "../type_notation.wap"
-use "../bindings.wap"
-use "definers.wap"
-use "../../kernel/forms.wap"
-use "../../kernel/surface.wap"
-use "../parse/cascade.wap"
+use core.errors
+use core.rules.lowering
+use core.stage
+use core.type_notation
+use core.bindings
+use core.analyze.definers
+use kernel.forms
+use kernel.surface
+use core.parse.cascade
 
-use "../paths.wap"
-use "../type_notation.wap"
-use "../../kernel/levels.wap"
-use "../../kernel/environment.wap"
-use "../../kernel/show.wap"
-use "../../kernel/terms.wap"
+use core.paths
+use core.type_notation
+use kernel.levels
+use kernel.environment
+use kernel.show
+use kernel.terms
 
 USE_WORD = "use"
 INCLUDE_WORD = "include"
@@ -70,14 +70,15 @@ exported_names(program: Node) as list<Node> := top_level_statements(program).map
 # the files a program's `use` lines name, each once however often named, resolved against its own folder: plain
 # notation, readable before any stage
 used_files(program: Node) as list := files_named(program, USE_WORD).unique
-# the files a program's statements `word "path"` name, in order, each resolved against the folder of its statement
+# the files a program's statements `word "path"` name, in order, each resolved against the folder of its statement;
+# a name too stands for the file a build reads in its place (paths.wap in_place), as a path does
 files_named(program: Node, word: text) as list<text> := {
 	files = []
 	for statement in top_level_statements(program) {
 		file = file_of(statement) ?? file_of(program) ?? "."
 		named = phrase_part(statement, word)
 		if named is text { files += [used_path(file, text(named))] }
-		if named != ø and not named is text { files += words_named(dotted_words(named!)!, statement, file) }
+		if named != ø and not named is text { files += words_named(dotted_words(named!)!, statement, file).map(in_place) }
 	}
 	files
 }
@@ -101,17 +102,18 @@ module_named(name: text, statement: Node, file: text) as text := {
 	found#1
 }
 # the module a dotted name names: its words a path of folders ending in the module's name, the first word found in the
-# nearest folder holding it, the using file's own or one above it (wiki/use.md)
+# nearest folder holding it, the using file's own or one above it (wiki/use.md); a name no source answers is the
+# path it spells, as a path is (paths.wap used_path), so a compiled seed's warm state holding the file reads it
 dotted_module(words: list<text>, statement: Node, file: text) as text := {
 	root = holding_above(file, words#1) ?? refused(statement, "no ${words#1} beside ${file} or above it")
 	folder = root + "/" + words.take(#words - 1).join("/")
 	found = sources_named(words.last, folder)
-	if found is empty { refused(statement, "no module ${words.last}: neither ${words.last}.wap nor ${words.last}.warp in ${folder}") }
-	found#1
+	if found is empty then normalized_path("${folder}/${words.last}${SOURCE_ENDINGS#1}") else found#1
 }
-# the words of a name written with dots, wap, kernel and terms of `wap.kernel.terms`, read as written and as lowered
-# to field reads; a plain name's one word; ø for other code
+# the words of a name written with dots, wap, kernel and terms of `wap.kernel.terms`, read as the reader writes it, a
+# phrase of words and dots, and as lowered to field reads; a plain name's one word; ø for other code
 dotted_words(n: Node) as list<text>? := match n {
+	List(items, Bracket.None, separator) => if #items % 2 == 1 and (1 to #items).all(at => items#at is symbol and (text(items#at) == text(Op.Dot)) == (at % 2 == 0)) then (1 to #items).filter(at => at % 2 == 1).map(at => text(items#at)) else ø
 	Call(called, items) => if text(called) == text(Op.Dot) and #items == 2 then (dotted_words(items#1) ?? return ø) + (dotted_words(items#2) ?? return ø) else ø
 	Get(subject, key) => if key is text then (dotted_words(subject) ?? return ø) + [text(key)] else ø
 	_ => if n is symbol then [text(n)] else ø
