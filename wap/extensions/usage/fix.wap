@@ -153,30 +153,31 @@ alias_fixes(code: Node): list<Fix> := nodes_in(code).filter(n => n is symbol and
 	if canonical == written then [] else [Fix(at.line, at.column, at.line, at.column + #written, canonical)]
 })
 # the default rules' use: a module named by its path, `use "../../kernel/terms.wap"`, named by its dotted name from
-# the top folder that names it from the using file (declarations.wap words_named), `use kernel.terms` inside wap's own
-# folder, whose copies (a seed's) hold no folder wap, `use wap.kernel.terms` outside it; a path no dotted name reaches
+# the top folder that names it from the using file (declarations.wap words_named), `use kernel.terms` inside the wap folder
+# that holds the module, `use wap.kernel.terms` outside it; a path no dotted name reaches
 # stays
-use_fixes(notation: Node, file: text, wap_folder: text): list<Fix> := top_level_statements(notation).flat_map(statement => {
+use_fixes(notation: Node, file: text): list<Fix> := top_level_statements(notation).flat_map(statement => {
 	path = phrase_part(statement, USE_WORD)
 	at = if path is text then position_of(path!) else ø
-	dotted = if at == ø then ø else dotted_name(used_path(file, text(path!)), statement, file, wap_folder)
+	dotted = if at == ø then ø else dotted_name(used_path(file, text(path!)), statement, file)
 	if dotted == ø then [] else [Fix((at!).line, (at!).column, (at!).line, token_end(read(file).split("\n")#((at!).line), (at!).column), dotted!)]
 })
 # the dotted name of a module file from a using file: its folders and its name from the topmost folder that names it,
-# never the wap folder itself for a file inside it
-dotted_name(module: text, statement: Node, file: text, wap_folder: text): text? := {
+# never the wap folder itself for a file inside that folder
+dotted_name(module: text, statement: Node, file: text): text? := {
 	# a name never climbs above the folder wap fix runs in
 	if normalized_path(module).starts_with("/") { return ø }
 	parts = normalized_path(module).split("/")
 	words = parts.take(#parts - 1) + [parts.last.split(".")#1]
-	inside = normalized_path(file).starts_with(normalized_path(wap_folder) + "/")
 	for count in (1 to #words).reversed() {
 		tried = words.drop(#words - count)
-		named = if tried.all(is_plain_name) and not (inside and tried#1 == WAP_IN_TREE) then try { words_named(tried, statement, file) } catch (e: text) { [] } else []
+		named = if tried.all(is_plain_name) and not (tried#1 == WAP_IN_TREE and holds(parts.take(#parts - count + 1), file)) then try { words_named(tried, statement, file) } catch (e: text) { [] } else []
 		if #named == 1 and normalized_path(named#1) == normalized_path(module) { return tried.join(".") }
 	}
 	ø
 }
+# whether the folder of these path parts holds the file
+holds(folder: list<text>, file: text): bool := normalized_path(file).starts_with(folder.join("/") + "/")
 # a word a dotted name may hold: letters, digits and `_`, no digit first
 is_plain_name(word: text): bool := word is not empty and not "0123456789".contains(sign_at(word, 1)) and (1 to #word).all(at => WORD_CHARACTERS.contains(sign_at(word, at)))
 # the built-in canonical rules a rule file names, `canonical words`, `canonical uses`; another name is refused, naming
@@ -221,7 +222,7 @@ try {
 		code = program_operated(language, file)
 		made = made_by_rules(rewritten_by(language, rules, code).code).map(made => fix_of(lines, made, language))
 		notation = read_notation(language, file)
-		fixes = made + ((if canonical.contains(CANONICAL_WORDS) then alias_fixes(notation) else []) + (if canonical.contains(CANONICAL_USES) then use_fixes(notation, file, wap_folder) else [])).filter(alias => not made.any(fix => fix.line <= alias.line and alias.line <= fix.end_line))
+		fixes = made + ((if canonical.contains(CANONICAL_WORDS) then alias_fixes(notation) else []) + (if canonical.contains(CANONICAL_USES) then use_fixes(notation, file) else [])).filter(alias => not made.any(fix => fix.line <= alias.line and alias.line <= fix.end_line))
 		if fixes is not empty {
 			changed = yes
 			fixed = fixed_text(lines, fixes).split("\n")
