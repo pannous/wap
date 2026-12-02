@@ -117,3 +117,13 @@ f(a: [int]): int := 1 # one"
 printf 'x  =  1 // one\n' >"$project/slashed.wap"
 check "fix turns a // comment into a # comment, as the layout does" "$(run_in_project fix slashed.wap; cat "$project/slashed.wap")" "exit 0
 x = 1 # one"
+mkdir -p "$project/wap/kernel" "$project/wap/core"
+echo 'one(): int := 1' >"$project/wap/kernel/units.wap"
+printf 'use "../kernel/units.wap"\nprint(one())\n' >"$project/wap/core/counts.wap"
+check "apply of canonical uses inside a wap folder names a module of it without wap first" "$(run_in_project apply uses.wap wap/core/counts.wap; head -1 "$project/wap/core/counts.wap")" "exit 0
+use kernel.units"
+mkdir -p "$project/mixed"
+printf 'use "gone.wap"\n' >"$project/mixed/a_refused.wap"
+printf 'use "../shapes/round/circle.wap"\nprint(area(1))\n' >"$project/mixed/b_kept.wap"
+check "apply says why the compiler refuses a file, still fixes the others and fails" "$(run_in_project apply uses.wap mixed | grep -c -e '^cannot read mixed/gone.wap$' -e '^exit 1$'; head -1 "$project/mixed/b_kept.wap")" "2
+use shapes.round.circle"
