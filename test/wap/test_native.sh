@@ -471,4 +471,9 @@ check "the console replaces a function a later line defines again" "$(printf '%s
 # a console line defining a word for other parameter types keeps the earlier one: both overloads answer
 check "the console keeps an overload of other parameter types" "$(printf '%s\n' 'f(x: int) as int := x * 2' 'f(x: text) as text := x + x' 'f(21)' 'f("a")' | "$native_wap" 2>&1)" '42
 "aa"'
+# `wap format check --since <ref> <file>` lists only the lines git diff shows changed since the ref (wiki/cli.md
+# "Formatting"): a branch's check carries no old lines
+mkdir -p "$stage/since" && printf '%s\n' 'x=1+2' >"$stage/since/old.wap" && (cd "$stage/since" && git init -q && git add old.wap && git -c user.name=t -c user.email=t@t commit -qm old) && printf '%s\n' 'y=3+4' >>"$stage/since/old.wap"
+check "wap format check --since lists only the lines changed since the ref" "$(cd "$stage/since" && "$native_wap" format check --since HEAD old.wap 2>&1; echo $?)" "old.wap:2: layout: y = 3 + 4
+1"
 exit $((failures > 0))
