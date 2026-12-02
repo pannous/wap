@@ -18,7 +18,7 @@ WAP_LIBRARY=lib
 WAP_LIBRARY_VERIFIED=(classical.wap logic.wap)
 # the tools the native wap runs beside its compiler, each a program of wap/ compiled once wherever a seed folder is made:
 # its module's name there, then its source (`wap verify`, wap/extensions/native/driver.wap)
-WAP_TOOLS=(verify.wasm:wap/extensions/prove/verify.wap check.wasm:wap/extensions/prove/check.wap usage.wasm:wap/extensions/usage/usage.wap)
+WAP_TOOLS=(verify.wasm:wap/extensions/prove/verify.wap check.wasm:wap/extensions/prove/check.wap usage.wasm:wap/extensions/usage/usage.wap fix.wasm:wap/extensions/usage/fix.wap)
 # the library module a compiler writes beside itself, named by its hash, which the tools link (extensions/wasm/library.wap)
 WAP_LIBRARY_LINKED='types-*.wasm'
 # a seed folder's parts, by name: the compiler, what it reads beside itself, the tools (its machine code *.cwasm is none)
