@@ -51,6 +51,6 @@ Steps 1-4: about 400-700 lines, at most 30 of them kernel.
 ## The decision it needs
 
 coc-plan.md section 1 says "Lean's practices are adopted, Lean is not: no Lean install, no proof found by Lean, no
-library taken from it" (user 2026-11-24). This plan takes Lean's library and its proofs as terms, checked by wap's
+library taken from it". This plan takes Lean's library and its proofs as terms, checked by wap's
 kernel, with a Lean install only where dumps are made. The user decides before step 1; until then the plan is a
 proposal and section 1 stands.

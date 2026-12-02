@@ -39,7 +39,7 @@ others look things up here when a task needs them.
   test_hello and the seed stay green.
 - Wait only for the smoke build (test_hello, about half a minute). Census, test_self and area runs go in the
   background while you keep implementing the next thing; a branch is taken up again only when one of them reports a
-  red (user 2026-11-30).
+  red.
 - Start from the clean baseline: don't rebuild or retest main before your change. Whoever pushes keeps main green (a
   red main: fix it at once or revert your push).
 - One heavy job of yours at a time (a compiler build, a census, a whole run), through scripts/job-slot.sh. A compiler
@@ -65,7 +65,7 @@ others look things up here when a task needs them.
 - Quick cards first: those that touch no wap/ source (scripts, tests, notes, wiki). A change in wap/ needs a compiler
   build: never quick.
 - A TODO in the code names an existing card: `# TODO (card <name>) <text>`; without one it stays a plain TODO.
-- No card for what the wiki or a test already says: the page or the red test is the to-do (user 2026-11-23). An edge
+- No card for what the wiki or a test already says: the page or the red test is the to-do. An edge
   case gets no card: wap's board has no Edge column.
 - A new card's title is one plain sentence the user understands without context (what goes wrong or is wanted); keys,
   names and paths go in the body.

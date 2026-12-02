@@ -55,20 +55,19 @@ wap <module.wasm> <program.wap> <out.wasm>   # a compiler module run by the nati
   only behavior we want, never a known flaw or a refusal. No tests of intermediates: parse trees, pass outputs, facts,
   wasm bytes, internal APIs. Never modify a test to fix a problem without consulting; whoever meets an edge-case test
   may remove it.
-- Tests are spec only when backed: a test file's header names its source (a wiki page or a decision key); add cases
-  only for forms a wiki page or decision shows. Tests are deduped without losing a distinct assertion.
-- The wiki is the specification: a rewrite of what a wiki page says (a rule, an example's result, a dropped or new
-  form; not typos, links or layout) goes to the user via the interviewer first, with the old and the new text; the
-  user approves it. A worker's wiki-only change otherwise lands as usual.
-- The wiki specification shows an ideal state in simple English for users, without internals.
-- Comments, notes and the wiki say how things are now, never how they came to be: no "was renamed", "used to",
-  *not yet*, planned, dates, cards, commits, decisions or stories. History is in git.
+- Tests are spec only when backed by wiki
+- Tests are deduped without losing a distinct assertion.
+- The wiki is the holy specification: a rewrite of a wiki goes to the interviewer first, with the old and the new text for approval.
+- The wiki specification shows an ideal state in simple English, without internals.
+- Comments, notes and the wiki give ideal specification, never how they came to be: no "was renamed", "used to",
+  *not yet*, planned, dates, cards, commits, (user 2026-...) decisions or stories. History is in git.
+- When refactoring names, tell the whole fleet to `wap rename` for easy merges
+- When refactoring syntax via rules, tell the whole fleet to `wap apply` 
 
 ## Folders
 - `test/` 
 - `data/<topic>/` = kept but ignored: logs, builds, dumps 
-- `notes/` = the design: backbone.md (stages, milestones), debts.md, theory.md, coc-plan.md; owners and layout in
-  notes/agents/wap-owner.md.
+- `notes/` = the design: theory.md, coc-plan.md; owners and layout in notes/agents/wap-owner.md.
 
 # Rules for every wap session
 
@@ -77,7 +76,7 @@ Never wait for user input: work until your task is done, then report. Talk to th
 sessions it names via SendMessage, not to the user, unless the user talks to you directly. A Supervisor message that
 relays an explicit user decision counts as the user's decision. Every question for the user, offers ("should I…?")
 included, goes to the interviewer via SendMessage with your recommendation, and you keep working: never an
-AskUserQuestion popup, never a question to the user in your own output.
+AskUserQuestion popup, never a question to the user in your own output. Minimize communication, output is rarely read.
 
 The fleet's role files in notes/agents/<role>.md). At night (until the user is back, usually 10:00) wap's notes/agents/night.md applies too: decide yourself, log, never wait.
 

@@ -2,12 +2,7 @@
 
 The design of wap, from the user's decisions (2026-11-17). Read first: warp's notes/first_principles.md. Inputs: wap/kernel/forms.wap (the kernel forms), warp's notes/layers.md, wiki/Philosophy.md, wiki/guiding-principles.md, warp's notes/taste.md.
 
-**Names (user 2026-11-17):** **warp** is the old compiler (core/, frozen), **wap** the new one built here.
-
 ## Preamble: rules for every agent on this work
-
-- **The old compiler is frozen.** Nothing new goes into it: no features, no cleanups. It only keeps building, so it
-  can compile the new one. Everything moves to the new backbone.
 - **The backbone is rewritten, not migrated.** Write each part the way first principles say it should be. Never copy
   an old pass and trim it: read it for the cases it handles, then close it.
 - **Tests are a gauge, not the goal.** The pass rate tells us roughly how well the engine works. A red test means a
@@ -32,7 +27,7 @@ aliases), the language and compiler principles, and how agents work by them. Eve
 
 ## Layers
 
-kernel, core, types, library, as wap/ is laid out: warp's notes/first_principles.md "Layers" (user 2026-11-17). Kernel
+kernel, core, types, library, as wap/ is laid out: warp's notes/first_principles.md "Layers". Kernel
 forms are named patterns of Node with `$` holes: warp's notes/first_principles.md, wiki/pattern.md.
 
 ## Stage languages: the contract between the workers
@@ -180,7 +175,7 @@ checked) and a line here when its language changed. The lead reviews it against 
   - lib/, as far as it is plain warp.
 - **The reader** comes first and gets special care: wap/core/parse/reader.wap, a data reader inspired by wasp's node parsing
   (not a copy). Three strictly separate steps: (1) the data reader parses any data into Node and knows no language;
-  (2) then structural language matching (spelling rules); (3) then the analyzer (user 2026-11-17).
+  (2) then structural language matching (spelling rules); (3) then the analyzer.
 - **The reader, settled:** wap has its own pure notation reader (core/parse/), knowing no keyword; keywords are
   spelling rules (sugar/).
 - **The old compiler** is a frozen fallback: wap builds itself from its seed.
@@ -191,7 +186,7 @@ checked) and a line here when its language changed. The lead reviews it against 
    layout, runtime words) behind a clean interface that knows no surface forms: met.
 1. **Hello:** `print "Hello"` through the new stages, with the emitter accepting only the kernel: met.
 2. **The new compiler builds itself.**
-   Done when all of these hold, each measured by a script, never by eye (user 2026-11-18):
+   Done when all of these hold, each measured by a script, never by eye:
    1. the gauge, `warp scripts/wap-census.warp`, says every function of every wap file typed and emitted
       ("typed n of n functions" on each line, the total likewise); test/wap/ratchet_census.sh holds that count and
       only lets it rise;
@@ -199,7 +194,7 @@ checked) and a line here when its language changed. The lead reviews it against 
       all green; the types module is no program of its own but part of every program, so every test compiles it, and
       the gauge types its functions with the types module as their library;
    3. wap, run by the old compiler, compiles wap/compiler.wap to wap1.wasm; wap1 compiles it to wap2.wasm, and wap2
-      compiles a hello that runs; the stages need not be the same bytes (user 2026-11-20);
+      compiles a hello that runs; the stages need not be the same bytes;
    4. test/wap/run.sh passes with wap2 as the compiler;
    5. wap1 compiling wap/compiler.wap takes under a minute on the Mac;
    6. wap's source uses no word only the old compiler knows: compiled with no old-compiler library, it still builds;
@@ -210,7 +205,7 @@ checked) and a line here when its language changed. The lead reviews it against 
       **met:** test/wap/guardrails_allowed.txt has no boxed-any line.
    Until then nothing lands that turns no function of wap green, unless it fixes a wrong value.
 
-## Architecture changes, in order (user 2026-11-20)
+## Architecture changes, in order
 
 From data/review/architecture-review.md. wap work comes from these
 steps and the open milestone-2 points. A step starts when the one before it has landed; work in files the steps before
@@ -285,7 +280,7 @@ A kernel addition, a debt or a rise in core lines shows up there the day it happ
 - **Methods, the rest of wiki/class.md:** a getter without parentheses (`double := v * 2`), and a method a class
   extending another writes again, called on a value typed by the base: the base's runs, the call is not dispatched by
   the value's class (wiki/function.md, `speak` of a Dog).
-- **Module scoping** (user 2026-11-19): a name is looked up local > parameter > program > used module > types, the
+- **Module scoping**: a name is looked up local > parameter > program > used module > types, the
   nearest scope that defines it wins and shadows the rest; two used modules defining the same name are a loud clash
   naming both places, called or not, never overloads of one name; `m.f` picks one module's word explicitly. Not
   built yet.
@@ -300,7 +295,7 @@ A kernel addition, a debt or a rise in core lines shows up there the day it happ
 open debts are `# DEBT:` comments at their code, `grep -rn 'DEBT:' wap/`
 
 - **`use "m.wasm"` is not read yet** (card wasm-module-import, wiki/wasm-representation.md): a compiled module can't
-  be used as its source is. Paused (user 2026-11-19) until architecture step 4. Branch wasm-module-import has
+  be used as its source is. Paused until architecture step 4. Branch wasm-module-import has
   the exports and the `wap` section of header lines; the reader, the body-less `export` declaration and the import
   are left (card note).
 - **Stage 3 serves only the rules programs write** (decision hole-types): no rewrite of wap's own moves into it. The

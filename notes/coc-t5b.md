@@ -2,7 +2,7 @@
 
 notes/coc-t5.md row T5b, after T5a. An enum becomes a kernel inductive block, its cases its constructors; `match` on
 an enum becomes the case split of its recursor; the recursor is a value a program may call (wiki/enum.md "The
-recursor"). Effects become facts in this step too (user 2026-11-27, notes/audit/2026-11-27.md R3): each typed
+recursor"). Effects become facts in this step too: each typed
 function carries the effects wiki/effects.md names, and `effects of f` prints them. Structural recursion is T5c's,
 statements T5d's, classes T5e's. Line counts are `grep -vc '^\s*#'` on main f749f499.
 
@@ -217,7 +217,7 @@ T5b is done when:
 
 - T5b1's core half lands first; its deletion in elaborate/effects.wap lands with A2, the door reading analyze's nodes.
 - elaborate/match.wap goes in three parts: the plain arms here, the course with T5c, the dependent motive with T6.
-- The numbers (user 2026-11-27, through wap-supervisor): `int`, unbounded and exact (wiki/number.md), is the type of
+- The numbers: `int`, unbounded and exact (wiki/number.md), is the type of
   the numerals in both worlds, the program's and the prover's. `nat` is `int where it >= 0`, a subtype by condition
   (T4); `i32` and `i64` are refinements of int too, whose T1 rows compute int's functions inside their range. nat's
   induction runs through that refinement. wiki/enum.md's `enum nat { zero, successor }` is a teaching example, not

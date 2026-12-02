@@ -29,7 +29,7 @@ bodies included) is the layout this note replaces.
 ## When a program adds cases to a library word
 
 A program may extend a library's overloads, for example `==(a: Side, b: Grouping)`. The precompiled dispatcher
-does not know that case. The general mechanism (user 2026-11-21) adds cases to dispatch at compile time or at run
+does not know that case. The general mechanism adds cases to dispatch at compile time or at run
 time. Signatures are enough for the compile-time way: the compiler writes the program's own dispatcher for that word
 from all its cases (the library's from their export names, the program's own). The dispatcher calls the precompiled
 bodies and the program's new ones. Bodies stay compiled once; only the small dispatcher is per program. A word no

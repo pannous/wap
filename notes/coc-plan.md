@@ -13,7 +13,7 @@ cut and what is open.
   *elaborator*, which turns everything a program writes into complete terms, and builds them only through a small
   *kernel*, the only maker of checked facts. Only the kernel is trusted. The types module holds the vocabulary
   (`nat`, `list`, `Equal`) in plain wap; the provers are an extension that only `wap check` and proofs load.
-- **The theory covers what a proof can talk about** (user 2026-11-30): wap/kernel and the vocabulary proofs mention
+- **The theory covers what a proof can talk about**: wap/kernel and the vocabulary proofs mention
   (`nat`, `list`, `Equal`, int's laws and the like in wap/types) are typed as kernel terms and their laws proven.
   wap/core (reader, rules, analyze, emit) stays plainly typed, no `any` and self-build green, but is not elaborated into
   kernel terms: one typer, not required to make kernel terms of every compiler function. T is finished when (1) the
@@ -379,7 +379,7 @@ options.wap: 441 lines) stays in the extension and uses wap/kernel.
 ### 5.3 Size
 
 The whole compiler (wap/core, wap/kernel, wap/types, sugar, compiler.wap and nodes.wap) is guided by a ballpark of
-17,000 lines (user 2026-11-25), not a gate: a step that needs more lines gets them without a question. Today, counted with `wc -l` over the .wap files, and the target the steps of 11 add
+17,000 lines, not a gate: a step that needs more lines gets them without a question. Today, counted with `wc -l` over the .wap files, and the target the steps of 11 add
 up to:
 
 | part | today | target | trusted |
@@ -877,7 +877,7 @@ turns a loop into "gave up".
 Every soundness bug published for a kernel of this family joins the table as one more line.
 
 A test of this table pins that the program is refused and by which rule, `refused by strict positivity`, never the
-message after it (user 2026-11-24: the theory's rules are exempt from "no refusal tests" in this form). Five rows
+message after it. Five rows
 no program can write: two terms taken for one, variables that escape, an axiom nobody sees, compiled code as
 evidence, a mistake of the elaborator. They are properties of how the kernel is made (6.8), kept by its review and
 by the second opinion, not by a test.
@@ -1200,7 +1200,7 @@ The provers then rewrite at the case level without unfolding sum. types +4.
   by crossed counts (`difference(ups(a) + ups(b), downs(a) + downs(b))`). The two agree on natural+natural and
   negative+negative by computing, but on a mixed pair only up to a proof (·add recurses on its second count, so
   `add(zero, successor(n))` is stuck for a variable n).
-- Decided (user 2026-11-27, Lean's exact shape so that imported Int theorems bind with no bridge): Lean's definitions in
+- Decided: Lean's definitions in
   the kernel. SUM, TIMES and NOT_ABOVE by cases, with DIFFERENCE as subNatNat (37ffb139 already gives it Lean's
   argument order). Lean's constants then bind to wap's by checked shape. int_bridge_declared and integer_laws.wap's
   proofs are re-read on the new definitions; the product laws (cb5b24ae, on q1) are written over the crossed form.
@@ -1686,14 +1686,14 @@ Decided by the user (2026-11-25), the basis of track T:
 - **`i64` is the integers modulo 2^64** (prelude/checked.wap: `quotient(int, wrapped_alike)`), as Lean's `Int64`.
   Laws that hold modulo 2^64 (commutativity, associativity) prove on `i64`; laws that assume no overflow
   (`a + 1 > a`) are refused there. The compiler builds with `wap fast` (every int a wrapping i64, no checks), so its
-  build holds no big numbers; 0 source lines (user 2026-11-27).
+  build holds no big numbers; 0 source lines.
 - **T8** stays in the plan and is decided at its turn, once the sizes of T1 to T7 are measured.
 
 Decided by the user (2026-11-25), after the extensions audit (data/extensions-audit/report.md) and R1:
 - **One environment per module** is step TM, between T2 and T3, measured like T1b. A declaration in a file applies
   from its declaration on, not to the whole file.
-- **Conditions lifted out of recursive types (E8)** are cut (cut 7): the refusal names the fix (user 2026-11-26).
-- **The run door** is gone (user 2026-11-26): erase.wap stays without a door as T5's reference, theory/run/terms.wap
+- **Conditions lifted out of recursive types (E8)** are cut (cut 7): the refusal names the fix.
+- **The run door** is gone: erase.wap stays without a door as T5's reference, theory/run/terms.wap
   its vocabulary.
 - **The arithmetic provers stay** (P3, P4: linear, induction, apart). They import the elaborator's state, unify and
   match, which T3 to T6 delete: the step that deletes a file a prover imports ports that prover onto analyze and
@@ -1740,7 +1740,7 @@ neither.
 - A track T step lands with no OK for its core lines, census rise or speed: its card and merge message report the
   measured numbers, and the integrator raises the ceilings at landing. The self-build's memory and speed are
   reported as soundness checks, never as limits. Core counts and the standing OKs bound only sugar and syntax forms
-  (user 2026-11-27).
+ .
 
 ## 15 Modules without source
 
