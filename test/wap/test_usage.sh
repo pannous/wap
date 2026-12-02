@@ -125,5 +125,5 @@ use kernel.units"
 mkdir -p "$project/mixed"
 printf 'use "gone.wap"\n' >"$project/mixed/a_refused.wap"
 printf 'use "../shapes/round/circle.wap"\nprint(area(1))\n' >"$project/mixed/b_kept.wap"
-check "apply names a file the compiler refuses, still fixes the others and fails" "$(run_in_project apply uses.wap mixed | grep -c -e '^mixed/a_refused.wap' -e '^exit 1$'; head -1 "$project/mixed/b_kept.wap")" "2
+check "apply says why the compiler refuses a file, still fixes the others and fails" "$(run_in_project apply uses.wap mixed | grep -c -e '^cannot read mixed/gone.wap$' -e '^exit 1$'; head -1 "$project/mixed/b_kept.wap")" "2
 use shapes.round.circle"
