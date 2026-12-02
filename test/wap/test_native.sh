@@ -461,4 +461,14 @@ check "a seed folder holding no wap source builds a native executable" "$(cd "$t
 check "wap build works from a folder outside the tree" "$(rm -f "$stage/sourceless_hello" && cd "$stage" && "$stage/sourceless/wap" build sourceless_hello.wap >/dev/null 2>&1 && "$stage/sourceless_hello" 2>&1)" "Hello"
 # a native build keeps its values in the memory, where no any is: it raises texts only (wiki/Error.md)
 check "a native build refuses raising a number, naming the fix" "$(native_ran raised_number 'raise 42' | grep -c 'raise(text(x))')" "1"
+# a console line setting an earlier line's value sets that one value, every later line reading the new one
+check "the console sets a value an earlier line gave" "$(printf '%s\n' 's = 1' 's = 2' 's' | "$native_wap" 2>&1)" "1
+2
+2"
+# a console line defining a word again replaces the earlier line's: the lines after it call the new one
+check "the console replaces a function a later line defines again" "$(printf '%s\n' 'f(x: int) as int := x * 2' 'f(21)' 'f(x: int) as int := x * 3' 'f(14)' | "$native_wap" 2>&1)" "42
+42"
+# a console line defining a word for other parameter types keeps the earlier one: both overloads answer
+check "the console keeps an overload of other parameter types" "$(printf '%s\n' 'f(x: int) as int := x * 2' 'f(x: text) as text := x + x' 'f(21)' 'f("a")' | "$native_wap" 2>&1)" '42
+"aa"'
 exit $((failures > 0))
