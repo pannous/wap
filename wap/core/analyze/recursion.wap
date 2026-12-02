@@ -11,6 +11,7 @@ use kernel.forms
 use kernel.terms
 use kernel.environment
 use kernel.inductive
+use kernel.nested
 use kernel.typing
 use kernel.compute
 use kernel.equal
@@ -171,9 +172,9 @@ recursive_called(called: Node, arguments: list, x: Entering) as Term? := {
 # below, given that the call's measure is below the bound, from the provers' proof that it is below the function's.
 # Inside it is the measure as a function of the parameters, the parameters, the recursion below, the bound and the
 # premise that the function's measure is below the bound's successor; ø where a call's proof is not found
-class Measured { measure: Term; parameters: list<Term>; below: Term; bound: Term; premise: Term }
+class Measured { measure: Term; parameters: list<Term>; below: Term; bound: Term; premise: Term; result: Term }
 measured_defined(typed: TypedFunction, body: Node, x: Entering) as Term? := {
-	if x.recursion != ø or not calls_itself(body, instance_key(typed)) { return ø }
+	if x.recursion != ø or not calls_itself(body, instance_key(typed), x.s) { return ø }
 	result = kernel_result(typed, x.by_key, x.s) ?? return ø
 	locals = typed.locals
 	sizes = sizes_known(TYPES.environment, locals)
@@ -189,7 +190,7 @@ measured_defined(typed: TypedFunction, body: Node, x: Entering) as Term? := {
 	bound = entered(x.c, "k", count)
 	below = entered(x.c, "below", bounded(bound.variable))
 	premise = entered(x.c, MEASURE_PREMISE, at_most_yes(start, successor_of(TYPES.environment, bound.variable)))
-	inside = reread(x, x.binders, x.variables, Recursion(instance_key(typed), 0, measured: Measured(measure, variables(locals), below.variable, bound.variable, premise.variable)))
+	inside = reread(x, x.binders, x.variables, Recursion(instance_key(typed), 0, measured: Measured(measure, variables(locals), below.variable, bound.variable, premise.variable, result)))
 	at_step = lambdas([bound, below] + locals + [premise], term_of(body, inside) ?? return ø)
 	# the levels the result and the recursion's motive live at, so a proof or a function of types is read too
 	recursion = apply_all(named_constant(recursor_name(COUNT), [level_of(x.c, bounded(k.variable))]), [lambdas([k], bounded(k.variable)), at_zero, at_step, start])
@@ -210,8 +211,77 @@ measured_called(arguments: list, m: Measured, x: Entering) as Term? := {
 }
 # `at_most(m, n) == yes`
 at_most_yes(m: Term, n: Term) as Term := truths_equal(TYPES.environment, apply_all(named_constant(AT_MOST), [m, n]), TYPES.environment.literals!.yes_case)
-# whether a body calls the function of this key
-calls_itself(body: Node, key: text) as bool := nodes_in(body).any(n => match n {
-	Call(called, arguments) => fact_of(called, DEFINED_AT) != ø and place_key(fact_of(called, DEFINED_AT)!) == key
-	_ => no
+# whether a body names the function of this key: calls it, or gives it as a value
+calls_itself(body: Node, key: text, s: TypingState) as bool := nodes_in(body).any(n => names_itself(n, key, s))
+# a name of the function of this key: a call's, typed as that instance, or a value's, naming its definition's place
+names_itself(n: Node, key: text, s: TypingState) as bool := {
+	if not n is Symbol { return no }
+	place = place_key(fact_of(n, DEFINED_AT) ?? return no)
+	place == key or instances_of(place, s).any(typed => instance_key(typed) == key)
+}
+
+# A call of a word annotated `@on_items(xs)` (core/stage.wap ITEMS_ANNOTATION), which calls the functions it is given only
+# on the items of its list xs, inside a measured recursion of one parameter whose match took a case apart with xs one
+# of its fields: the function given as itself is at each item y `if size(y) + 1 <= the measure then the recursion
+# below at y else a value of its result`. The other arm is never taken, as the items of a field count in the size of
+# the value holding them, so the call ends as a call on the field does; ø for any other call
+items_called(n: Node, called: Node, arguments: list, x: Entering) as Term? := {
+	r = x.recursion ?? return ø
+	m = r.measured ?? return ø
+	typed = x.by_key.get(place_key(fact_of(called, DEFINED_AT) ?? return ø)) ?? return ø
+	at = parameter_names(typed).index_of(text(annotated(typed.define!, ITEMS_ANNOTATION) ?? return ø))
+	if at <= 0 or #arguments != #typed.arguments or #m.parameters != 1 or not arguments.any(argument => names_itself(argument, r.key, x.s)) { return ø }
+	items = arguments#at
+	if not fields_matched(body_of(x.by_key[r.key])).contains(place_key(definer_of(items) ?? return ø)) { return ø }
+	itself = itemwise(item_type(value_headed(items, x) ?? return ø) ?? return ø, m, x) ?? return ø
+	called_term(n, called, arguments, x, argument => if names_itself(argument, r.key, x.s) then itself else argument_term(argument, x))
+}
+# the type of a list's items, T of list(T)
+item_type(list_type: Term) as Term? := if #arguments(list_type) == 1 then arguments(list_type)#1 else ø
+# the function at each item: the recursion below where the item's measure is below the function's, else a value of
+# its result
+itemwise(item: Term, m: Measured, x: Entering) as Term? := {
+	e = TYPES.environment
+	y = entered(x.c, "y", item)
+	smaller = successor_of(e, beta(m.measure, [y.variable]))
+	whole = beta(m.measure, m.parameters)
+	condition = apply_all(named_constant(AT_MOST), [smaller, whole])
+	falls = entered(x.c, CASE_PREMISE, at_most_yes(smaller, whole))
+	not_falls = entered(x.c, CASE_PREMISE, truths_equal(e, condition, e.literals!.no_case))
+	at_yes = lambdas([falls], apply_all(m.below, [y.variable, apply_all(named_constant(AT_MOST_TRANS), [smaller, whole, m.bound, falls.variable, m.premise])]))
+	at_no = lambdas([not_falls], some_value(m.result, x.c, VALUE_DEPTH) ?? return ø)
+	lambdas([y], premised_choice(m.result, PremisedArms(condition, at_no, at_yes, x.c)))
+}
+# the keys of the fields a body's matches on the function's parameters take apart, `children` of `node(children)`
+fields_matched(body: Node) as list<text> := nodes_in(body).flat_map(n => match n {
+	Case(subject, arms) => if is_bound(subject, DefinitionKind.Parameter) then arms.flat_map(arm => match arm_pattern(arm) { Call(case, fields) => fields.filter(field => field is Symbol).map(place_key); _ => [] }) else []
+	_ => []
 })
+# how many cases deep a value of a type is looked for
+VALUE_DEPTH = 4
+# a value of a type the kernel can name: a function's result at any argument, an enum's first case whose fields each
+# have one; ø for a type of none, a proposition or one the kernel only assumes
+some_value(type: Term, c: Checker, depth: int) as Term? := {
+	if depth == 0 { return ø }
+	at = computed(c, type)
+	match at.shape {
+		Pi(binder, domain, body) => {
+			inside = entered(c, binder, domain)
+			return lambdas([inside], some_value(instantiated(body, inside.variable), c, depth) ?? return ø)
+		}
+		_ => ø
+	}
+	facts = inductive_facts(c, head(at)) ?? return ø
+	written = type_place(facts, head(at))
+	if written == 0 { return ø }
+	for place in 1 to #facts.block.types#written.cases {
+		made = fields_filled(apply_all(block_case(facts, head(at), place), arguments(at)), c, depth - 1)
+		if made != ø { return made }
+	}
+	ø
+}
+# a case applied to a value of each of its fields' types, ø where one has none
+fields_filled(applied: Term, c: Checker, depth: int) as Term? := match computed(c, type_of(c, applied)).shape {
+	Pi(binder, domain, body) => fields_filled(apply(applied, some_value(domain, c, depth) ?? return ø), c, depth)
+	_ => applied
+}
