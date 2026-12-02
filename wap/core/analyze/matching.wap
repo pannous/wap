@@ -46,10 +46,13 @@ shape_offered(arms: list) as text := {
 # `Record(name, fields, variants) => n`
 arm_typed(arm: Arm, subject: Node, type: Term, s: TypingState, f: TypeFrame, expected: Term?) as Node := match arm {
 	Arm(pattern, result) => {
+		f.casts = []
 		tested = pattern_typed(pattern, type, s, f)
+		casts = f.casts
 		shape = shape_named(pattern, s)
 		known = if shape != ø and is_variable(subject) and narrowed_type(shape) != ø then [Finding(place_key(defined_at(subject)), 1, shape)] else []
-		given = present_typed(result, known, s, f, expected)
+		typed = present_typed(result, known, s, f, expected)
+		given = if casts is empty then typed else typed_like(refitted(Block(casts + [typed]), result), typed)
 		typed_like(refitted(Arm(tested, given), arm), given)
 	}
 }
@@ -212,5 +215,17 @@ case_pattern_typed(pattern: Call, type: Term, s: TypingState, f: TypeFrame) as N
 	fields = case_fields(case_declaring(s.records, called))
 	if #parts != #fields { refused(pattern, "${called} names each of its fields: ${field_names(fields)}") }
 	enum = enum_declaring(s.records, called)
-	case_typed_as(pattern, called, (1 to #parts).map(at => pattern_typed(parts#at, field_type_in(fields#at, type, enum) ?? field_type(fields#at), s, f)), s, subject_holder(called, type, s))
+	case_typed_as(pattern, called, (1 to #parts).map(at => part_typed(parts#at, fields#at, type, enum, s, f)), s, subject_holder(called, type, s))
 } }
+# a case pattern's part, of its field's type on the subject; a name for a field of the enum's letter, `first` of
+# `item(first: T, …)` on a Stack<int>, holds the any the field is laid out as and gives the name its value through the
+# cast typing writes, where the arm starts
+part_typed(part: Node, field: Node, type: Term, enum: Node, s: TypingState, f: TypeFrame) as Node := {
+	wanted = field_type_in(field, type, enum) ?? field_type(field)
+	if not fits_any(part) or part == symbol(WILDCARD) or wanted == ø or has_letters(wanted) or not is_parameter_of(written_type(declared_type(field)), enum) { return pattern_typed(part, wanted, s, f) }
+	held = held_name(part, s)
+	remembered(held, ANY_TERM, s, f)
+	remembered(part, wanted!, s, f)
+	f.casts += [with_type_of(placed_like(Set(with_name_fact(part, TYPE, type_fact(wanted!)), checked_cast(with_type_of(held, ANY_TERM), wanted!)), part), wanted!)]
+	held
+}
