@@ -199,15 +199,36 @@ measured_defined(typed: TypedFunction, body: Node, x: Entering) as Term? := {
 # the binder of the premise that a measure is below a bound
 MEASURE_PREMISE = "·measured"
 # a call of the function inside its measured recursion: the recursion below the bound at the call's arguments, given
-# that the call's measure is below the bound, chained from the provers' proof that it is below the function's
+# that the call's measure is below the bound, chained from the provers' proof that it is below the function's, its
+# parameters as the place reads them (`s(m)` for a in the arm `s(m) => …`) and the premise the match there carries
 measured_called(arguments: list, m: Measured, x: Entering) as Term? := {
 	read = arguments.map(argument => term_of(argument, x))
 	if read.any(term => term == ø) { return ø }
 	given = read.map(term => term!)
 	smaller = successor_of(TYPES.environment, beta(m.measure, given))
-	whole = beta(m.measure, m.parameters)
+	whole = beta(m.measure, x.variables.take(#m.parameters))
 	falls = measure_proved(at_most_yes(smaller, whole), x) ?? return ø
-	apply_all(m.below, given + [apply_all(named_constant(AT_MOST_TRANS), [smaller, whole, m.bound, falls, m.premise])])
+	apply_all(m.below, given + [apply_all(named_constant(AT_MOST_TRANS), [smaller, whole, m.bound, falls, riding_premise(m, x)])])
+}
+# A match inside a measured recursion on a parameter its premise reads, `match a { z => b; s(m) => … }` of
+# interleave(a, b): the premise rides the match (the convoy pattern), so in each arm it is the premise at the case's
+# value and a call there proves its measure below that; ø where the premise reads no subject, or a row takes a field
+# apart again
+class Convoy { motive: Term; riding: (Term) -> Term?; premise: Term }
+measure_convoy(arms: list, major: Term, domain: Term, type: Term, x: Entering) as Convoy? := {
+	m = (x.recursion ?? return ø).measured ?? return ø
+	premise = riding_premise(m, x)
+	stated = hypothesis_of(x.c, variable_id(premise)).type
+	if variable_id(major) == 0 or not free_variables(stated).contains(variable_id(major)) { return ø }
+	if arms.any(arm => case_fields(arm_pattern(arm)).any(field => pattern_constructor(field) != ø)) { return ø }
+	at = (value: Term) => replaced_by(stated, variable_id(major), value)
+	y = entered(x.c, "y", domain)
+	Convoy(lambdas([y], pis([entered(x.c, MEASURE_PREMISE, at(y.variable))], replaced_by(type, variable_id(major), y.variable))), at, premise)
+}
+# the premise a call's measure falls under: the one the innermost match carries, else the recursion's own
+riding_premise(m: Measured, x: Entering) as Term := {
+	carried = (1 to #x.binders).list().filter(at => x.binders#at == BELOW_BINDER)
+	if carried is empty then m.premise else x.variables#(carried.last)
 }
 # `at_most(m, n) == yes`
 at_most_yes(m: Term, n: Term) as Term := truths_equal(TYPES.environment, apply_all(named_constant(AT_MOST), [m, n]), TYPES.environment.literals!.yes_case)
