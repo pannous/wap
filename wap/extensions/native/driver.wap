@@ -75,11 +75,18 @@ KERNEL_FOLDER := "kernel"
 # with its body (`@kernel(list.count)`)
 TYPES_FOLDER := "types"
 # `wap usage <word> [<file|folder>]`, `wap rename <word> <new> [<file|folder>]`: the usage tool beside it, run the same way
-# on the files of the place (the current folder by default), `--at <place>` told to it; its words, then the word
+# on the files of the place (the current folder by default), `--at <file:line:col>` told to it; its words, then the word
 # arguments each takes before the place, and the option naming the new word
 USAGE_PART := "usage.wasm"
+FIX_PART := "fix.wasm"
 AT_OPTION := "--at"
 RENAME_OPTION := "--rename"
+RULES_OPTION := "--rules"
+# `wap fix rules <file>`: the rule file it applies, alone, instead of the default rules
+RULES_WORD := "rules"
+APPLY_COMMAND := "apply"
+FIX_COMMAND := "fix"
+CHECK_OPTION := "--check"
 DEFAULT_PLACE := "."
 KERNEL_CLAIM := "@kernel("
 TESTED_VERDICT := "Tested"
@@ -181,7 +188,7 @@ command_listed(command: text): list<text> := {
 # the program files of a place, the file itself or the .wap files in a folder, the folders' own order kept
 place_files(place: text): list<text> := if system("test -d '${place}'") == 0 then command_listed("find '${place}' -name '*${WAP_SUFFIX}' | sed 's#^[.]/##' | sort") else [place]
 # `wap usage` and `wap rename`: the words they take (a word, and the new word for a rename) then the place, `--at
-# <place>` before them, refused with the command's usage when they are not given
+# <file:line:col>` before them, refused with the command's usage when they are not given
 usage_ran(action: Action, words: list<text>) := {
 	given = words.drop(1)
 	told: list<text> = []
@@ -197,7 +204,62 @@ usage_ran(action: Action, words: list<text>) := {
 	if files is empty { eprint("wap: no ${WAP_SUFFIX} file in ${given#(taken + 1)}"); exit(2) }
 	renamed = if action == Action.Rename then [RENAME_OPTION, given#2] else []
 	command = [executable_path, seed_part(USAGE_PART), SEED_OPTION, seed_part("")] + told + renamed + [given#1] + files
-	exit(if system(command.map(word => "'${word}'").join(" ")) == 0 then 0 else 1)
+	tool_ran(command)
+}
+# a tool's command run, each word quoted; wap exits as it did, 1 on any failure
+tool_ran(command: list<text>) := exit(if succeeded(command) then 0 else 1)
+# whether a command, each word quoted, exits 0
+succeeded(command: list<text>): bool := system(command.map(word => "'${word}'").join(" ")) == 0
+# `wap fix [check] [--rules <file>] [<file|folder>]`: fix.wasm over the place's files, `check` listing what it would
+# change (extensions/usage/fix.wap)
+fix_ran(words: list<text>) := {
+	checking = #words > 1 and words#2 == CHECK_COMMAND
+	given = words.drop(if checking then 2 else 1)
+	if given is not empty and given#1 == RULES_WORD { rules_aliased(FIX_COMMAND, words, checking) }
+	if #given > 1 or given.any(word => word.starts_with(OPTION_START)) {
+		eprint("wap: it is ${row_doing(Action.Fix).written}")
+		exit(2)
+	}
+	files = place_files(if given is empty then DEFAULT_PLACE else given#1)
+	if files is empty { eprint("wap: no ${WAP_SUFFIX} file in ${given#1}"); exit(2) }
+	# the default rules, then the whole layout, as wap format writes it
+	fixed = succeeded(fix_command([], checking, files))
+	laid = files.map(file => if checking then not layout_listed(file) else layout_written(file))
+	exit(if fixed and laid.all(ok => ok) then 0 else 1)
+}
+# fix.wasm's command line: the rule file's option, check's, then the files
+fix_command(rules: list<text>, checking: bool, files: list<text>): list<text> := [executable_path, seed_part(FIX_PART), SEED_OPTION, seed_part("")] + rules + (if checking then [CHECK_OPTION] else []) + files
+# `wap fix rules …` is `wap apply …`, said with a got-it note; `wap format rules …` is apply and then the layout
+rules_aliased(command: text, words: list<text>, checking: bool) := {
+	laid = command == FORMAT_COMMAND
+	if not laid { eprint("got it: wap ${command} ${RULES_WORD} is wap ${APPLY_COMMAND}") }
+	applied([words#1] + (if checking then [CHECK_COMMAND] else []) + words.drop(if checking then 3 else 2), laid)
+}
+# `wap apply [check] <rule file> [<file|folder>]`: only the rule file's rules, in place, comments and layout kept, or
+# then the whole layout as well (wap format rules); without a place nothing is written: the project's changes are
+# listed, and how to write them (name `.`)
+applied(words: list<text>, laid: bool = no) := {
+	checking = #words > 1 and words#2 == CHECK_COMMAND
+	given = words.drop(if checking then 2 else 1)
+	if given is empty or #given > 2 or given.any(word => word.starts_with(OPTION_START)) {
+		eprint("wap: it is ${row_doing(Action.Apply).written}")
+		exit(2)
+	}
+	listing = checking or #given == 1
+	files = place_files(if #given == 1 then DEFAULT_PLACE else given#2)
+	if files is empty { eprint("wap: no ${WAP_SUFFIX} file in ${given#2}"); exit(2) }
+	ruled = succeeded(fix_command([RULES_OPTION, given#1], listing, files))
+	layout = if not laid then [] else files.map(file => if listing then not layout_listed(file) else layout_written(file))
+	clean = ruled and layout.all(ok => ok)
+	if #given == 1 and not clean { eprint("wap: nothing written; to write these, name the place: wap ${if laid then "${FORMAT_COMMAND} ${RULES_WORD}" else APPLY_COMMAND} ${given#1} .") }
+	exit(if clean then 0 else 1)
+}
+# a file written in wap's canonical layout, left as it is where that is its layout already; whether the format took it
+layout_written(file: text): bool := {
+	canonical = temporary_made(FORMATTED_TEMPLATE, WAP_SUFFIX)
+	took = system("${formatted_into(file, canonical)} && { cmp -s '${canonical}' '${file}' || cat '${canonical}' >'${file}'; }") == 0
+	unlink(canonical)
+	took
 }
 # the axioms a verdict rests on: an axiom itself, or those its law names (`uses_given: Proved, rests on given`)
 rested_on(verdict: text): list<text> := {
@@ -268,18 +330,27 @@ compiler_ran(command: text, words: list<text>) := module_file_ran([words#1, comp
 # `wap format check <file.wap>` lists the lines the format would change, the file formatted into a temporary file of
 # this template
 FORMATTED_TEMPLATE := "/wap-formatted-XXXXXX.wap"
-formatted(words: list<text>) := if words#2 == CHECK_COMMAND then format_checked(words#3) else compiler_ran(FORMAT_COMMAND, words)
+formatted(words: list<text>) := if words#2 == RULES_WORD or #words > 2 and words#2 == CHECK_COMMAND and words#3 == RULES_WORD then rules_aliased(FORMAT_COMMAND, words, words#2 == CHECK_COMMAND) else if words#2 == CHECK_COMMAND then format_checked(words#3) else compiler_ran(FORMAT_COMMAND, words)
 # each line of the file the format would change, `app.wap:3: layout: <the line formatted>`; the run exits 1 if any
 # would, else 0
-format_checked(file: text) := {
+format_checked(file: text) := exit(if layout_listed(file) then 1 else 0)
+# the shell command writing a file in wap's canonical layout into another
+formatted_into(file: text, canonical: text): text := "'${executable_path}' '${compiler_path}' ${FORMAT_COMMAND} '${file}' >'${canonical}'"
+# the file in wap's canonical layout, as wap format prints it; ø where the format refuses it
+layout_of(file: text): text? := {
 	canonical = temporary_made(FORMATTED_TEMPLATE, WAP_SUFFIX)
-	if system("'${executable_path}' '${compiler_path}' ${FORMAT_COMMAND} '${file}' >'${canonical}'") != 0 { exit(1) }
-	written = file_text(file).split("\n")
-	wanted = file_text(canonical).split("\n")
+	refused = system(formatted_into(file, canonical)) != 0
+	laid = file_text(canonical)
 	unlink(canonical)
+	if refused then ø else laid
+}
+# each line of the file the layout would change, printed; whether any would, or the format refused the file
+layout_listed(file: text): bool := {
+	wanted = (layout_of(file) ?? return yes).split("\n")
+	written = file_text(file).split("\n")
 	changed = (0 upto max(#written, #wanted)).filter(at => line_at(written, at) != line_at(wanted, at))
 	for at in changed { print "${file}:${at + 1}: layout: ${line_at(wanted, at)}" }
-	exit(if changed is empty then 0 else 1)
+	changed is not empty
 }
 # the line at the place, "" past the last
 line_at(lines: list<text>, at: int): text := if at < #lines then lines[at] else ""
@@ -365,6 +436,8 @@ ran(action: Action, words: list<text>) := match action {
 	Action.Format => formatted(words)
 	Action.Uses => usage_ran(action, words)
 	Action.Rename => usage_ran(action, words)
+	Action.Fix => fix_ran(words)
+	Action.Apply => applied(words)
 	Action.Proved => proved_ran(words)
 	Action.Module => module_file_ran(words)
 	Action.Program => program_ran(words)
@@ -396,6 +469,11 @@ wap_library_folder_set(seed_part(LIBRARY_PART))
 words = options_taken(command_line())
 # `wap` alone is the console
 command = if #words < 2 then row_doing(Action.Console) else command_of(words#2)
+# a command followed by --help or -h shows its own usage and runs nothing: `wap rename --help`
+if command.words is not empty and words.drop(2).any(word => HELP_OPTIONS.contains(word)) {
+	print(listed(commands().filter(usage => usage.action == command.action)))
+	ended(0)
+}
 ran(command.action, if command.words is empty then words else followed(words#1, words, 3))
 # (an exit, not a value: the program shows none, so its module holds no text)
 ended(0)

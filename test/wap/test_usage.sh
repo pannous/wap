@@ -57,10 +57,63 @@ area(r: int): int := r * r
 area(w: text): int := #w
 	whole = 3
 	whole + 1"
-check "rename needs the word and the new word" "$(run_in_project rename area)" "wap: it is wap rename [--at <place>] <word> <new> [<file|folder>]
+check "rename needs the word and the new word" "$(run_in_project rename area)" "wap: it is wap rename [--at <file:line:col>] <word> <new> [<file|folder>]
 exit 2"
-check "usage refuses an option it has not" "$(run_in_project usage --nope area a.wap)" "wap: --nope is no option of this command; it is wap usage [--at <place>] <word> [<file|folder>]
+check "usage refuses an option it has not" "$(run_in_project usage --nope area a.wap)" "wap: --nope is no option of this command; it is wap usage [--at <file:line:col>] <word> [<file|folder>]
 exit 2"
-check "usage without arguments says how it is called" "$(run_in_project usage)" "wap: it is wap usage [--at <place>] <word> [<file|folder>]
+check "usage without arguments says how it is called" "$(run_in_project usage)" "wap: it is wap usage [--at <file:line:col>] <word> [<file|folder>]
 exit 2"
 check "usage and rename are in the help" "$("$native_wap" help | grep -c -e '^  wap usage ' -e '^  wap rename ')" "2"
+# `wap apply [check] <rules.wap> [<file|folder>]` and `wap fix [check] [<file|folder>]` (wiki/cli.md "Formatting"): a rule
+# file's rules alone written in place, comments and layout kept; wap fix, format's canonical words and dotted uses, then
+# the layout
+cat >"$project/c.wap" <<'WAP'
+import math   # a comment stays
+x = 2 × 3
+print(twice  x)
+WAP
+cat >"$project/preferred.wap" <<'WAP'
+canonical words
+rule twice $x => $x + $x
+WAP
+check "apply check lists each line a rule file would change and fails" "$(run_in_project apply check preferred.wap c.wap)" "c.wap:1: fix: use math   # a comment stays
+c.wap:2: fix: x = 2 * 3
+c.wap:3: fix: print(x + x)
+exit 1"
+check "apply writes a rule file's rules alone, the comments and layout kept" "$(run_in_project apply preferred.wap c.wap; cat "$project/c.wap")" "exit 0
+use math   # a comment stays
+x = 2 * 3
+print(x + x)"
+check "apply check of a file its rules changed finds nothing" "$(run_in_project apply check preferred.wap c.wap)" "exit 0"
+check "fix and apply are in the help" "$("$native_wap" help | grep -c -e '^  wap fix ' -e '^  wap apply ' -e '^  wap format rules ')" "5"
+mkdir -p "$project/shapes/round"
+echo 'area(r: int): int := 3 * r * r' >"$project/shapes/round/circle.wap"
+printf 'use "../shapes/round/circle.wap"   # the circle\nprint(area(2))\n' >"$project/shapes/uses_circle.wap"
+printf 'canonical uses\n' >"$project/uses.wap"
+check "apply of canonical uses names a module used by its path by its dotted name from the top folder, the comment kept" "$(run_in_project apply uses.wap shapes/uses_circle.wap; head -1 "$project/shapes/uses_circle.wap")" "exit 0
+use shapes.round.circle   # the circle"
+printf 'x  =  2 × 3\n' >"$project/plain.wap"
+check "fix without rules writes the canonical words, then the layout" "$(run_in_project fix plain.wap; cat "$project/plain.wap")" "exit 0
+x = 2 * 3"
+check "a command followed by --help shows its own usage and runs nothing" "$(run_in_project rename --help | grep -c -e '^  wap rename \[--at <file:line:col>\] <word> <new> ' -e '^exit 0$')" "2"
+cp "$tree/style.wap" "$project/style.wap"
+printf 'f(a: list<int?>): list<text> := []   # kept\n' >"$project/styled.wap"
+check "apply of the tree's example style.wap writes list types in brackets, the comment kept" "$(run_in_project apply style.wap styled.wap; cat "$project/styled.wap")" "exit 0
+f(a: [int?]): [text] := []   # kept"
+printf 'f(a: list<int>): int := 1\n' >"$project/listed.wap"
+check "apply without a place writes nothing, lists the changes and says how to write them" "$(cd "$project" && "$native_wap" apply style.wap 2>&1 | grep -c -e '^listed.wap:1: fix: f(a: \[int\]): int := 1$' -e 'name the place: wap apply style.wap \.$'; head -1 "$project/listed.wap")" "2
+f(a: list<int>): int := 1"
+printf 'f(a: list<int>): int := 1\n' >"$project/aliased.wap"
+check "fix rules is apply, said with a got-it note" "$(run_in_project fix rules style.wap aliased.wap; cat "$project/aliased.wap")" "got it: wap fix rules is wap apply
+exit 0
+f(a: [int]): int := 1"
+printf 'x = 2\nif x > 1 { print x }   # small\n' >"$project/flat.wap"
+check "apply of style.wap flattens a one-statement if block, the comment kept" "$(run_in_project apply style.wap flat.wap; cat "$project/flat.wap")" "exit 0
+x = 2
+if x > 1: print x   # small"
+printf 'f(a: list<int>):int:=1 // one\n' >"$project/laid.wap"
+check "format rules applies the rule file, then lays the whole file out" "$(run_in_project format rules style.wap laid.wap; cat "$project/laid.wap")" "exit 0
+f(a: [int]): int := 1 # one"
+printf 'x  =  1 // one\n' >"$project/slashed.wap"
+check "fix turns a // comment into a # comment, as the layout does" "$(run_in_project fix slashed.wap; cat "$project/slashed.wap")" "exit 0
+x = 1 # one"

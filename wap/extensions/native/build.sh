@@ -27,6 +27,8 @@ WABT_HEADERS=include
 STANDALONE_OPTION=--standalone
 # the seed's name: the first digits of its parts' contents hashed, so a seed built again unchanged finds its unpacked folder
 SEED_NAME_DIGITS=12
+# the main thread's stack, 256 MB (lib/native/wasi.c PROGRAM_STACK_BYTES, the thread it gives elsewhere)
+MAIN_STACK_BYTES=0x10000000
 
 # spelled the same in wap/extensions/native/driver.wap WAP_OPTION, which passes it
 WAP_OPTION=--wap
@@ -50,10 +52,13 @@ whole_archive() {
 }
 # the linker's arguments each system spells its own way: the executable's own C functions (main.c native_call,
 # wap_host_callback) exported, found by name as libc's are; on Windows its threads (winpthreads, linked in, so no
-# DLL of the compiler's goes with it) and a main thread's stack as deep as the others give it (Windows gives 1 MB)
+# DLL of the compiler's goes with it) and a main thread's stack as deep as the others give it (Windows gives 1 MB,
+# macOS 8 MB; lib/native/wasi.c runs the program on macOS's main thread): deeper than the wasm stack a run may take
+# (run.wap WASM_STACK_BYTES), so a recursion too deep traps in wasm, never overflows the host
 system_linked() {
 	case $(uname -s) in
-		MINGW* | MSYS*) echo "-Wl,--export-all-symbols -Wl,-Bstatic -lpthread -Wl,-Bdynamic -Wl,--stack,0x10000000" ;;
+		MINGW* | MSYS*) echo "-Wl,--export-all-symbols -Wl,-Bstatic -lpthread -Wl,-Bdynamic -Wl,--stack,$MAIN_STACK_BYTES" ;;
+		Darwin) echo "-rdynamic -Wl,-stack_size,$MAIN_STACK_BYTES" ;;
 		*) echo "-rdynamic" ;;
 	esac
 }
