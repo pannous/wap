@@ -28,6 +28,8 @@ the two kernels.
      rule. About 30 kernel lines, the user's OK first.
    - projections out of a structure that holds itself, which wap's kernel refuses (coc-plan section 6): measured on
      Mathlib before anything is changed.
+   - Lean's built-in arithmetic beyond wap's seven shortcuts (gcd, pow, log2, the bit operations): each a shortcut of
+     6.7, switched on by its proved equations, so nothing new is trusted.
    - Lean's axioms (propext, Classical.choice, Quot.sound): each bound to wap's own statement or brought in as an
      axiom that `axioms of` lists.
 3. **Names.** Lean's names (`Nat.add_comm`) shown as wap's (`nat.add_commutes` or a generated canonical form), by a
