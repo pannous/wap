@@ -48,9 +48,6 @@ Steps 1-4: about 400-700 lines, at most 30 of them kernel.
 - Takes over much of notes/metaprogramming.md step 6: proofs Lean's automation found come in as terms.
 - Starts after T5 (kernel declarations in a compile) and, for speed, compile-checks.
 
-## The decision it needs
+## When
 
-coc-plan.md section 1 says "Lean's practices are adopted, Lean is not: no Lean install, no proof found by Lean, no
-library taken from it". This plan takes Lean's library and its proofs as terms, checked by wap's
-kernel, with a Lean install only where dumps are made. The user decides before step 1; until then the plan is a
-proposal and section 1 stands.
+After track T, as coc-plan.md section 1 allows: a Lean install only where the dumps are made, never in wap's build.

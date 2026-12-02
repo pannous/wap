@@ -47,8 +47,9 @@ A version of the Calculus of Constructions with
 Four conditions frame the plan:
 - The theory is wap's own type system, not a second language beside it. The measure is the user's example: a
   character is a text of length 1, so `char` is a subtype of `text`, by a general rule.
-- Lean's practices are adopted, Lean is not: wap builds and runs with no Lean install, no proof found by Lean, no library
-  taken from it; Lean's kernel checks the exported environment only in a test, the second opinion.
+- Lean's practices are adopted, its front end is not: wap builds and runs with no Lean install. Lean's kernel checks the
+  exported environment in a test, the second opinion; after track T, Lean's library and the proofs its automation finds
+  come in as kernel terms that wap's kernel checks again (notes/lean-import.md).
 - Architecture and syntax may be overhauled; anything wap does today may be given up where the theory needs it.
 - Everything needed can be built. The plan describes the target and names the parts workers can start now.
 
