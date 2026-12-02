@@ -183,7 +183,19 @@ type_test_typed(n: Node, arguments: list, s: TypingState, f: TypeFrame) as Node 
 	if held != written and tested_when_run(held, type, s.records) and type != held { return boxed_tested(typed, union_type([held] + conformers(written, s)), n) }
 	if protocol_named(s.records, written) != ø { return known_tested(typed, conforms(type, written, s), n, s, f) }
 	if tested_when_run(written, type, s.records) and type != written { return boxed_tested(typed, written, n) }
+	# a value a declared read makes a T, `float(n: int)`: one that reads back as itself, `3 is float`, never 2^53 + 1
+	read = new_reads(written, s.records.reads).find(read => conversion(type, read.given, s) == Conversion.Same)
+	if read != ø { return read_back(typed, read!.word, read!.given, n, s, f) }
 	known_tested(typed, conversion(type, written, s) in [Conversion.Same, Conversion.Read, Conversion.Boxed, Conversion.Subtyped], n, s, f)
+}
+# whether a value made another type's by a word is itself again, read back by its own type's word, `int(float(x)) == x`;
+# no where the read back raises, `int(float(2^63 - 1))` (wiki/subtype.md), the value tested computed once, outside the catch
+read_back(typed: Node, word: text, given: Term, at: Node, s: TypingState, f: TypeFrame) as Node := {
+	kept = held_value(typed, s)
+	back = word_called(at, EQUALITY_WORD, [word_called(at, type_word(given), [word_called(at, word, [kept#2], ø, s)], ø, s), kept#2], ø, s)
+	ignored = identified(with_binding(placed_like(symbol(WILDCARD), at), DefinitionKind.Parameter), s.ids)
+	tested = typed_form(placed_like(Try(with_fact(back, TYPED_HOLE, True), placed_like(Fn(List([with_fact(ignored, DEFINED_AT, ignored)], Bracket.Round, Separator.Comma), False), at)), at), s, f, BOOL_TERM)
+	typed_like(placed_like(Block([kept#1, tested]), at), tested)
 }
 # the program's types doing a trait's words, every record known once typing runs
 conformers(trait: Term, s: TypingState) as list<Term> := s.records.items.filter(record => annotation(record, PROTOCOL_ANNOTATION) == ø).map(record_term).filter(type => conforms(type, trait, s))
