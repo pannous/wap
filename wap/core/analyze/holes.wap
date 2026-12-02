@@ -8,11 +8,11 @@
 # LEVEL_HOLE and a number, a name no program writes. Nothing here is trusted: a term is filled and handed to the
 # kernel, which judges it whole.
 
-use "../type_notation.wap"
-use "../../kernel/terms.wap"
-use "../../kernel/levels.wap"
-use "../../kernel/environment.wap"
-use "../../kernel/compute.wap"
+use core.type_notation
+use kernel.terms
+use kernel.levels
+use kernel.environment
+use kernel.compute
 
 LEVEL_HOLE := "?"
 
@@ -47,7 +47,7 @@ elaboration_over(c: Checker): Elaboration := {
 elaborated_over(c: Checker, work: (Elaboration) -> Term?): Term? := {
 	levels = copy(c.levels)
 	filling = c.filled_in
-	result = try work(elaboration_over(c)) catch e { c.levels = levels; c.filled_in = filling; raise e.message }
+	result = try work(elaboration_over(c)) catch (e: text) { c.levels = levels; c.filled_in = filling; raise e.message }
 	c.levels = levels
 	c.filled_in = filling
 	result
@@ -60,7 +60,9 @@ scoped(el: Elaboration, binder: text, type: Term): Term := {
 	variable
 }
 # A term closed over binders, it and each binder's type filled first, so no answered hole stays in it
-closed_filled(el: Elaboration, t: Term, variables: list<Term>, function: bool): Term := closed_typed(el.c, filled(el, t), variables, function, variable => filled(el, hypothesis_of(el.c, variable_id(variable)).type))
+closed_filled(el: Elaboration, t: Term, variables: list<Term>, function: bool): Term := closed_typed(el.c, filled(el, t), variables, function, variable => filled(el, variable_type_in(el, variable)))
+# the type a hole or binder variable holds a value of
+variable_type_in(el: Elaboration, variable: Term): Term := hypothesis_of(el.c, variable_id(variable)).type
 # the innermost binder in scope of a name
 named(el: Elaboration, name: text): Term? := el.scope.reverse().find(variable => hypothesis_of(el.c, variable_id(variable)).binder == name)
 
@@ -189,4 +191,23 @@ back_to(el: Elaboration, kept: Found) := {
 	el.level_problems = own.level_problems
 	el.scope = own.scope
 }
-
+# A declaration at fresh level holes applied to a value for each of its parameters, the one `given` finds for its
+# binder, else a hole: its proof, the constant applied, the values, and what it then concludes; a premise written by a
+# definition (`a implies b`) is a parameter too (extensions/prove/goals.wap's laws, core/analyze/terms.wap kernel_called)
+class LawInstance { proof: Term; holes: list<Term>; conclusion: Term }
+instance_at(el: Elaboration, law: Declaration, given: (text, Term) -> Term?): LawInstance := {
+	levels = law.levels.map(level => level_hole(el))
+	instance = LawInstance(constant_of(el.c.environment, law.name, levels), [], with_levels(law.type, law.levels, levels))
+	while yes {
+		match computed(el.c, instance.conclusion).shape {
+			Pi(binder, domain, body) => {
+				found = given(binder, domain) ?? hole(el, binder, domain)
+				instance.holes += [found]
+				instance.proof = apply(instance.proof, found)
+				instance.conclusion = instantiated(body, found)
+			}
+			_ => return instance
+		}
+	}
+	instance
+}

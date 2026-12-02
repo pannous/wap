@@ -61,6 +61,8 @@ exit 3"
 check "wap build makes a program a native executable named as it" "$(cd "$tree" && "$native_wap" build "$stage/hello.wap" >/dev/null 2>&1 && "$stage/hello" 2>&1)" "Hello"
 # an argument that names no program file is code, run as a program is (core/native/warp.warp is_warp_file)
 check "wap runs code given in place of a file" "$("$native_wap" '1+1' 2>&1)" "2"
+# wiki/Footguns.md "Index out of range": the native list's read and write check the place
+check "a native list read and write past the end raise, and try catches them" "$("$native_wap" 'xs = [1, 2, 3]; (try xs#4 else 7) + (try { xs#4 = 0; 0 } else 1)' 2>&1)" "8"
 # code given runs without a TMPDIR too, as under cron: its files go to the user's temporary folder
 # no window under --no-window: a program calling a C function annotated `@Device` (wiki/c.md) stops at the call
 check "wap --no-window refuses a program that opens a window" "$(cd "$stage" && printf '%s\n' "@Device InitWindow(width: i64, height: i64, title: text): ø from 'no_such_library'" 'InitWindow(8, 8, "shown")' >window.wap && "$native_wap" --no-window window.wap 2>&1; echo $?)" "wap: InitWindow from no_such_library opens a window or a sound device: refused under --no-window
@@ -309,16 +311,19 @@ check "wap --no-window runs the program windowless" "$(cd "$stage" && "$native_w
 no"
 # `wap verify <file>` runs the verify program beside its compiler on the file, from any folder
 printf '%s\n' 'axiom choice: Prop' >"$stage/axiom_only.wap"
-check "wap verify gives each axiom and law its verdict, from any folder" "$(cd "$stage" && "$native_wap" verify axiom_only.wap 2>&1)" "choice: Axiom"
-# `wap trust` lists what a verdict rests on (wiki/cli.md "Proofs"): the kernel's files, and a program's axioms its laws rest on
-check "wap trust lists the kernel's files" "$("$native_wap" trust | grep -c '^kernel/terms.wap$')" "1"
+check "wap verify gives each axiom and law its verdict, from any folder" "$(cd "$stage" && "$native_wap" verify axiom_only.wap 2>&1 | grep -v '^rests on: ')" "choice: Axiom"
+# `wap verify` ends with the line of what the verdicts rest on (wiki/cli.md "Proofs"): a program's axioms its laws rest
+# on, the kernel's claims and its files; wap check and wap trust are wap verify
+check "wap verify lists the kernel's files on its rests-on line" "$("$native_wap" verify | grep -c '^rests on: .*kernel/terms.wap')" "1"
+check "wap check and wap trust are wap verify, with a note" "$(cd "$stage" && "$native_wap" trust axiom_only.wap 2>&1 | head -2 && "$native_wap" check axiom_only.wap 2>&1 | head -1)" "got it: wap trust is wap verify
+choice: Axiom
+got it: wap check is wap verify"
 printf '%s\n' 'axiom fact: Prop' 'axiom given: fact' 'law uses_given: fact := given' >"$stage/resting.wap"
-check "wap trust of a program lists the axioms its laws rest on" "$(cd "$stage" && "$native_wap" trust resting.wap | grep -v -e '^kernel/' -e ' (types/')" "fact
-given"
+check "wap verify of a program names the axioms its laws rest on first" "$(cd "$stage" && "$native_wap" verify resting.wap | grep -c '^rests on: fact, given, ')" "1"
 # a native wap built standalone holds its seed (build.sh --standalone): it runs with no seed folder beside it, its seed
 # unpacked into the cache folder of the user's home once
 native_wap_built "$stage/standalone" --standalone >/dev/null && rm -rf "$stage/standalone/wap-seed"
-check "a standalone wap runs a program and verifies a file with no seed folder beside it" "$(cd "$stage" && HOME="$stage/home" "$stage/standalone/wap" hello.wap 2>&1 && HOME="$stage/home" "$stage/standalone/wap" verify axiom_only.wap 2>&1)" "Hello
+check "a standalone wap runs a program and verifies a file with no seed folder beside it" "$(cd "$stage" && HOME="$stage/home" "$stage/standalone/wap" hello.wap 2>&1 && HOME="$stage/home" "$stage/standalone/wap" verify axiom_only.wap 2>&1 | grep -v '^rests on: ')" "Hello
 choice: Axiom"
 # and wasmtime's static library beside the shared one (warp's scripts/wasmtime-c-api.sh) is linked into it whole
 # the libraries an executable loads beyond the system's own
@@ -456,4 +461,14 @@ check "a seed folder holding no wap source builds a native executable" "$(cd "$t
 check "wap build works from a folder outside the tree" "$(rm -f "$stage/sourceless_hello" && cd "$stage" && "$stage/sourceless/wap" build sourceless_hello.wap >/dev/null 2>&1 && "$stage/sourceless_hello" 2>&1)" "Hello"
 # a native build keeps its values in the memory, where no any is: it raises texts only (wiki/Error.md)
 check "a native build refuses raising a number, naming the fix" "$(native_ran raised_number 'raise 42' | grep -c 'raise(text(x))')" "1"
+# a console line setting an earlier line's value sets that one value, every later line reading the new one
+check "the console sets a value an earlier line gave" "$(printf '%s\n' 's = 1' 's = 2' 's' | "$native_wap" 2>&1)" "1
+2
+2"
+# a console line defining a word again replaces the earlier line's: the lines after it call the new one
+check "the console replaces a function a later line defines again" "$(printf '%s\n' 'f(x: int) as int := x * 2' 'f(21)' 'f(x: int) as int := x * 3' 'f(14)' | "$native_wap" 2>&1)" "42
+42"
+# a console line defining a word for other parameter types keeps the earlier one: both overloads answer
+check "the console keeps an overload of other parameter types" "$(printf '%s\n' 'f(x: int) as int := x * 2' 'f(x: text) as text := x + x' 'f(21)' 'f("a")' | "$native_wap" 2>&1)" '42
+"aa"'
 exit $((failures > 0))

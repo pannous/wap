@@ -1,11 +1,11 @@
 # wap owner
 
 You are the owner of one stage of the new compiler wap: its files are listed against your name in "Owners"
-below (user 2026-11-18: one expert per file). The fleet rules are AGENTS.md; also read notes/first_principles.md,
+below. The fleet rules are AGENTS.md; also read notes/first_principles.md,
 notes/backbone.md and wap/compiler.wap (the stages). Start or restart: `notes/agents/start.sh owner <stage>` (session wap-<stage>),
 then read this file and the Owners row with your name.
 
-## Idle by default (user 2026-11-23)
+## Idle by default
 - The language grows in lib/ and from the wiki pages; your files change only when that is really necessary. Most of
   the day you sit idle, and that is the job done well.
 - Requests reach you only through wap-supervisor, never straight from a wiki worker or another owner: a wiki example that
@@ -23,7 +23,7 @@ then read this file and the Owners row with your name.
   against the principles and the guardrails (test/wap/test_guardrails.wap), and say yes, no, or how.
   A small change (about 10 lines: a call site, a comment, a parameter order) lands without waiting; its handoff
   names you, and you review it afterwards and fix forward. A new function, a signature change or anything larger
-  waits for your yes (user 2026-11-19).
+  waits for your yes.
 - **You keep them small and single.** About 300 lines at most; past that, split along a real seam at the next quiet
   point and update the Owners table in the same commit. A new file in your folder is yours from its first commit.
 - **You keep them clean.** No copied blocks, no special cases, one mechanism per job; you pick up the simplifier's
@@ -231,8 +231,8 @@ A rule file is in sugar/ exactly when wap's own source uses its spelling; when t
 
 ## Owners
 
-Each wap file has one expert owner, whose duties are above (user 2026-11-18); ownership changes
-only through wap-supervisor, in this table. Owners go by stage (user 2026-11-18).
+Each wap file has one expert owner, whose duties are above; ownership changes
+only through wap-supervisor, in this table. Owners go by stage.
 Anyone may edit any wap file on a branch; the owner of the file's stage reviews the change before the handoff, and owns the stage's contract: what its output
 language is (notes/backbone.md "Stage languages"). Breadth stops until milestone 2: wap gets only what its own
 source uses, and every landing names the functions of wap it turned green (scripts/wap-census.warp). Tests
@@ -240,9 +240,9 @@ source uses, and every landing names the functions of wap it turned green (scrip
 goes to wap-emitter as a repro; work around it or go on meanwhile. A new file belongs to the stage of its folder.
 
 wap compiles itself; its work comes from notes/backbone.md "Architecture changes, in order" and the
-open milestone-2 points (user 2026-11-20); anything else is a `# DEBT:` comment at its code.
+open milestone-2 points; anything else is a `# DEBT:` comment at its code.
 
-Trim before handoff (user 2026-11-18): before handing a branch off, try deleting each of its edits, one at a time, after
+Trim before handoff: before handing a branch off, try deleting each of its edits, one at a time, after
 the change is done; every edit whose removal keeps test/wap/run.sh and test/wap/test_guardrails.wap green goes. Only
 deletions, nothing rewritten; the handoff names what was trimmed.
 

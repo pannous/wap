@@ -8,11 +8,11 @@
 #   field, in the order they are declared, each reading its field, else a raise.
 
 use folder
-use "../errors.wap"
-use "../stage.wap"
-use "../bindings.wap"
-use "../type_notation.wap"
-use "../../kernel/forms.wap"
+use core.errors
+use core.stage
+use core.bindings
+use core.type_notation
+use kernel.forms
 
 # the name of a dispatching function's parameters, numbered: x1, x2 …
 PARAMETER_WORD = "x"
@@ -22,26 +22,43 @@ FIELD_MARK = "."
 # the function that narrows a value to a shape is named after it, `narrowed(Record)`
 NARROWING_WORD = "narrowed"
 UNFAILED_WORD = "unfailed"
-# the fact on a narrowed call naming its obligation's line, which a yes decided while compiling lets the placing drop
-NARROWED = "narrowed-line"
+# the facts on a call's function naming its obligations' lines and the node it is once they are decided yes while
+# compiling, which the placing puts in its place (types.wap settled_value); on the function, so code built from the
+# call keeps neither
+NARROWED = "narrowed-lines"
+SETTLED_AS = "settled-as"
+LINES_JOINED = "\n"
 # the obligations left to the run, as `wap check` lists them (wiki/type.md "Proved or checked"): the warning line, the
 # argument and the type it must fit, and the key of the function it sits in, ø at the top level. An obligation is a law of
 # that function: for every value of its parameters the condition holds of the argument. Its statement, `function_type`
 # and `value` (the function of the parameters giving the condition at the argument), is entered with the functions
 # (core/analyze/terms.wap obligations_entered); ø where the argument or the type has no kernel term
-class Obligation { line: text; argument: Node; type: Term; within: text?; function_type: Term? = ø; value: Term? = ø; before: list<Node> = [] }
+class Obligation { line: text; argument: Node; type: Term; within: TypedFunction?; function_type: Term? = ø; value: Term? = ø; before: list<Node> = [] }
 obligations: list<Obligation> = []
+# the lines of the obligations the check door proved (`wap check app.wap out.wasm`): a module built so leaves out their
+# run checks
+proved_lines: list<text> = []
+# those this compile met, each where its check is left out
+proved_met: list<text> = []
 OBLIGATION_LEFT = "is checked when the program runs"
 
 # The dispatching function a call of these definitions with arguments of these types means; ø when no argument is an
 # any or a number that some definition wants of a type it may hold
 dispatching(called: Node, candidates: list<Signature>, arguments: list<Node>, types: list, s: TypingState) as Signature? := {
-	counted = candidates.filter(definition => takes_count(definition, #types, s))
+	counted = counted_for(candidates, types, s)
 	if not counted.any(definition => tested_places(definition, types, s) != [] or generic_place(definition, types, s) != ø) { return ø }
 	for at in 1 to #types { untaken_part(called, counted, types#at, at, s) }
 	# a value of a parent given where a definition wants its narrowing is tested when the program runs
 	for definition in counted { for at in tested_places(definition, types, s) { if conversion(types#at, definition.parameters#at!, s) == Conversion.Narrowed { obliged(called, arguments#at, definition.parameters#at!, s, earlier(definition.parameters#at!, arguments)) } } }
 	dispatching_named(dispatcher_name(called, counted, types, s), called, counted, types, s)
+}
+# the definitions taking as many arguments as given; where one takes them without a test when the program runs, none
+# wanting a refinement of an argument's type is tested then: two ints, or two nats, take int's `-`, never i64's, whose
+# wrapping is another function (wiki/function.md)
+counted_for(candidates: list<Signature>, types: list, s: TypingState) as list<Signature> := {
+	counted = candidates.filter(definition => takes_count(definition, #types, s))
+	if not counted.any(definition => (1 to #types).all(at => type_converts(types#at, definition.parameters#at, s))) { return counted }
+	counted.filter(definition => not tested_places(definition, types, s).any(at => subset_condition(definition.parameters#at!) != ø))
 }
 # a union given where no definition takes one of its parts is refused when compiling, naming the part (wiki/type.md
 # "Optional values and unions")
@@ -67,12 +84,10 @@ dispatching_named(name: Node, called: Node, counted: list<Signature>, types: lis
 # "Export names"): for a word's overloads of one count of parameters, the dispatcher of as many any values, typed as a
 # call would type it though only the host calls it, its name EXPORTED_AS the word; none for a word taking a shape of
 # Node, `kind(d: Duo)`, which no value a host gives is, and none in a build keeping values in the memory, which has no any
-# DEBT: A word with a generic list or map overload exports no dispatcher: its choice for each boxed type is typed even
-#   where the instance refuses, `≈(list<T>)` for a list of a type without ≈. Paid off when generic_choices leaves
-#   out the boxed types whose instance refuses.
-# DEBT: A dispatcher links the types module (its refusal of a type no overload takes, a char read as a text), so a
-#   host calling a module's export without the types module beside it traps at instantiation. Paid off when a
-#   dispatcher's refusal and reads are the module's own code.
+# DEBT: a word with a generic list or map overload exports no dispatcher, so its choice for each boxed type is typed
+#   even where the instance refuses (`≈(list<T>)` for a list of a type without ≈). Fix: generic_choices leaves those out.
+# DEBT: a dispatcher links the types module (for its refusal and its char-to-text reads), so a host calling a module's
+#   export without the types module beside it traps at instantiation. Fix: the dispatcher's refusal and reads are the module's own code.
 exported_dispatchers(defined: list<Signature>, s: TypingState) := {
 	own = defined.filter(definition => is_function(definition))
 	for word in own.map(definition => definition.name).unique {
@@ -126,20 +141,15 @@ generic_choices(definition: Signature, dispatch: Dispatch, s: TypingState) as li
 	taking = taken(definition, at, boxed_known(s), s).filter(type => takes_fitting(definition, read_as(type), s))
 	taking.map(type => Choice(places.map(place => test_of(dispatch.reads#place, type, dispatch.name, s)), named_call(definition.name, [definition], read_as(type), dispatch.name, s)))
 }
-# what each choice gives: a definition's written result, a generic one's for each boxed type it takes, `list<text>`
-# of keys(m: map<K, V>) for a map<text, int>; ø where its letters stay open
+# what each choice gives: a definition's written result, ø where its letters are open. Where the dispatch has a generic
+# choice, every result is written with its letters as any, `list<any>` of keys(m: map<K, V>): it never changes with the
+# types boxed later, so no caller is typed again for a round (notes/coc-c4.md: `keys(any_map)` is a list<any>); a choice
+# that gives nothing gives ø
 dispatch_results(dispatch: Dispatch, s: TypingState) as list<Term?> := {
+	generic = dispatch.order.filter(definition => generic_place(definition, dispatch.types, s) != ø)
 	plain = taking_of(dispatch, s).filter(definition => generic_place(definition, dispatch.types, s) == ø)
-	plain.map(definition => if has_letters(definition.result) then ø else definition.result) + dispatch.order.flat_map(definition => generic_results(definition, dispatch, s))
-}
-generic_results(definition: Signature, dispatch: Dispatch, s: TypingState) as list<Term?> := {
-	at = generic_place(definition, dispatch.types, s) ?? return []
-	taken(definition, at, boxed_known(s), s).map(type => generic_result(definition, at, type, s))
-}
-generic_result(definition: Signature, at: int, type: Term, s: TypingState) as Term? := {
-	bound = unified(parameters_holed(definition, s)#at ?? return ø, type, [], s) ?? return ø
-	result = answered(substituted(definition.result, letter_holes(definition, s)) ?? return ø, bound)
-	if has_letter_holes(result, s) then ø else result
+	if generic is empty { return plain.map(definition => if has_letters(definition.result) then ø else definition.result) }
+	(plain + generic).map(definition => if definition.result == ø then ø else substituted(definition.result, letters_in(definition.result).map(letter => Binding(letter, ANY_TERM))))
 }
 # the boxed types a definition's generic parameter takes
 taken(definition: Signature, at: int, boxed: list<Term>, s: TypingState) as list<Term> := {
@@ -149,25 +159,25 @@ taken(definition: Signature, at: int, boxed: list<Term>, s: TypingState) as list
 # Each generic dispatch given the choices of the types boxed after it was written, round by round, until no new type
 # is boxed: a later statement may box a type an earlier dispatch meets. A round looks only at the types boxed since
 # the one before, and types a dispatcher again only when one of them fits a generic definition of its word; a round
-# that boxes a type holding one the round before boxed nests without end, and is refused
-# DEBT: A dispatcher compiled once into a module (types.wasm, a library compiled once) knows only the types boxed when
-#   it was compiled: a program's list<Foo> in an any, handed to such a module's function that calls text(x), raises
-#   "no definition takes these values' types" when it runs. Paid off when a program's boxed types reach the dispatchers
-#   of the modules it uses, or such a call is refused at compile time naming the module's function.
-dispatches_completed(s: TypingState) as bool := {
+# that boxes a type holding one the round before boxed nests without end, and is refused. The unknowns are settled
+# before the first round and after each, whose deferred functions may box more
+# DEBT: a dispatcher compiled once into a module (types.wasm) knows only the types boxed at that compile, so a program's
+#   list<Foo> handed to its text(x) raises "no definition takes these values' types" at run time.
+#   Fix: a program's boxed types reach the dispatchers of the modules it uses, or such a call is refused at compile time.
+dispatches_completed(s: TypingState) := {
 	before: list<Term> = []
-	grown = no
+	all_settled(s)
 	while s.dispatches.any(dispatch => dispatch.covered < #boxed_known(s)) {
 		known = boxed_known(s)
 		retyped = s.dispatches.filter(dispatch => dispatch.covered < #known and known[dispatch.covered ..].any(type => fits_generic(dispatch, type, s)))
 		for dispatch in s.dispatches { if not retyped.contains(dispatch) { dispatch.covered = #known } }
-		for dispatch in retyped { grown = dispatcher_retyped(dispatch, s) or grown }
+		for dispatch in retyped { dispatcher_retyped(dispatch, s) }
 		fresh = boxed_known(s)[#known ..]
 		deeper = deeper_type(fresh, before)
 		if deeper != ø { refused(retyped#1.name, "${retyped#1.called} with an any boxes ever deeper types, ${type_text(deeper!)}: say the type the any holds where it is used") }
 		before = fresh
+		all_settled(s)
 	}
-	grown
 }
 # a type of these that holds one of those, ø for none
 deeper_type(fresh: list<Term>, before: list<Term>) as Term? := fresh.find(type => before.any(old => holds_type(type, old)))
@@ -182,8 +192,8 @@ boxed_known(s: TypingState) as list<Term> := {
 	for type in s.boxed.map(each => settled_type(each, s)) { if not has_unknowns(type) and not known.any(other => other == type) { known.add(type) } }
 	known
 }
-# whether its result changed: the callers typed before took the old one
-dispatcher_retyped(dispatch: Dispatch, s: TypingState) as bool := {
+# a dispatcher typed again with the choices of the types boxed since (its result is written, so its callers stay as typed)
+dispatcher_retyped(dispatch: Dispatch, s: TypingState) := {
 	key = place_key(dispatch.name)
 	define = define_of(definition_keyed(key, s) ?? refused(dispatch.name, "a dispatcher is held"), s)
 	retyped: Define = match define { Define(name, parameters, body) => refitted(Define(name, parameters, dispatch_body(dispatch, s)), define) }
@@ -192,8 +202,7 @@ dispatcher_retyped(dispatch: Dispatch, s: TypingState) as bool := {
 	typed = instances_of(key, s)
 	s.functions = s.functions.filter(each => each.function.key != key)
 	s.instances[key] = []
-	# each instance retyped, so map, not any
-	typed.map(instance => (function_typed(instance.function, instance.arguments, s, dispatch.name).result ?? ANY_TERM) != (instance.result ?? ANY_TERM)).contains(yes)
+	for instance in typed { function_typed(instance.function, instance.arguments, s, dispatch.name) }
 }
 # The dispatching function a read of this field on an any means, `.name(any)`; ø when no record has the field
 field_dispatching(key: Node, s: TypingState) as Signature? := {
@@ -270,16 +279,33 @@ raising(raised: Node, at: Node, s: TypingState) as Node := named_call(RAISE_WORD
 # A value where a narrowing of its type is wanted, `Record` where a Node is given (core/analyze/shapes.wap) or a
 # subtype where its parent is, as a call of the function the typing stage writes once for it: the value when it is of
 # the narrowing, else a raise naming the place that wanted it
-narrowed_call(n: Node, wanted: Term, at: Node, s: TypingState) as Node := {
-	name = name_once("${NARROWING_WORD}(${type_text(wanted, yes)})", n, s)
-	# one for each shape, wherever it is wanted
+narrowed_call(n: Node, wanted: Term, at: Node, s: TypingState, before: list<Node> = []) as Node := {
+	name = name_once("${NARROWING_WORD}(${type_text(wanted, yes)}${before.map(read => ", " + type_text(value_type(read), yes)).join("")})", n, s)
+	# one for each shape and the types of the values its condition reads before it, wherever it is wanted
 	if definitions_named(text(name), s) is empty {
-		reads = parameters_of(name, [narrowed_type(wanted) ?? NODE_TERM, TEXT_TERM])
-		body = placed_like(If(narrowing_test(reads#1, wanted, name, s), reads#1, raising(reads#2, name, s)), name)
+		reads = parameters_of(name, [narrowed_type(wanted) ?? NODE_TERM, TEXT_TERM] + before.map(read => value_type(read)!))
+		body = placed_like(If(narrowing_test(reads#1, wanted, name, s, reads.drop(2)), reads#1, raising(reads#2, name, s)), name)
 		dispatcher_made(name, reads, body, [wanted], s)
 	}
-	line = obliged(at, n, wanted, s)
-	with_fact(word_called(n, text(name), [n, with_type(placed_like(Text(other_shape(wanted, at, s)), at), TEXT_TYPE)], wanted, s), NARROWED, Text(line))
+	line = obliged(at, n, wanted, s, before) ?? return with_type_of(n, wanted)
+	settling(word_called(n, text(name), [n, with_type(placed_like(Text(other_shape(wanted, at, s)), at), TEXT_TYPE)] + before, wanted, s), [line], n)
+}
+# a call that is another node once the obligations of these lines are decided yes
+settling(call: Node, lines: list<text>, settled: Node) as Node := match call {
+	Call(function, arguments) => refitted(Call(with_fact(with_fact(function, NARROWED, Text(lines.join(LINES_JOINED))), SETTLED_AS, settled), arguments), call)
+	_ => call
+}
+# the lines a call's settling waits on, ø for a call that settles as nothing else, and the node it settles as
+settling_lines(n: Node) as list<text>? := match n { Call(function, arguments) => (text_of(fact_of(function, NARROWED)) ?? return ø).split(LINES_JOINED); _ => ø }
+settled_node(n: Node) as Node? := match n { Call(function, arguments) => fact_of(function, SETTLED_AS); _ => ø }
+# the one definition a dispatcher chooses among where each place it tests wants a subtype of the argument's type,
+# `g(n: nat)` given an int: its call is that definition's once the obligations are decided yes (calls.wap settled_directly)
+lone_narrowing(candidates: list<Signature>, types: list, s: TypingState) as Signature? := {
+	counted = counted_for(candidates, types, s)
+	if #counted != 1 or generic_place(counted#1, types, s) != ø { return ø }
+	lone = counted#1
+	places = tested_places(lone, types, s)
+	if places is not empty and places.all(at => subset_condition(lone.parameters#at!) != ø and conversion(types#at, lone.parameters#at!, s) == Conversion.Narrowed) then lone else ø
 }
 # A value of a union holding an Error where a type is wanted that holds none: the Error raised, any other value checked
 # as an any's is (wiki/Error.md: no other variable holds an Error), one function for each pair of types
@@ -296,10 +322,14 @@ unfailed_call(n: Node, given: Term, wanted: Term, s: TypingState) as Node := {
 error_part(type: Term) as Term? := union_parts(type).find(is_error)
 is_error(type: Term) as bool := narrowed_type(type) == NODE_TERM and type_text(type) == ERROR_CASE
 # a narrowing left to the run at a place, its warning in the obligations once: a subtype's condition as written, a shape
-# by its name. Gives the line
-obliged(at: Node, argument: Node, type: Term, s: TypingState, before: list<Node> = []) as text := {
+# by its name. Gives the line; ø, and left out, where the check door proved it
+obliged(at: Node, argument: Node, type: Term, s: TypingState, before: list<Node> = []) as text? := {
 	condition = subset_condition(type)
 	line = warning_of(at, "${if condition == ø then type_text(type) else condition_shown(condition!)} ${OBLIGATION_LEFT}")
+	if line in proved_lines {
+		proved_met.add(line)
+		return ø
+	}
 	if not obligations.any(kept => kept.line == line and kept.argument == argument) { obligations.add(Obligation(line, argument, type, s.within, before: before)) }
 	line
 }

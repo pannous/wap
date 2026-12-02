@@ -5,17 +5,16 @@
 # where the shape is wanted is narrowed (Narrowed), its shape tested where a match takes it apart; and a match that
 # names the shape fits every value of it (core/analyze/matching.wap missing).
 
-# DEBT: This file reaches rules/ (typed.wap) through a `use`, because a subtype's condition is read with its type, by
-#   declare, before the lower stage, so its check lowers it where it is written. Paid off when a type's condition is
-#   lowered with the program: the lower stage then hands its function to the type it belongs to.
+# DEBT: this file reaches rules/typed.wap through a `use`, because a subtype's condition is read with its type, before
+#   the lower stage, so its check lowers it where it is written. Fix: the lower stage lowers a type's condition with the program.
 use folder
-use "../stage.wap"
-use "../bindings.wap"
-use "../type_notation.wap"
-use "../errors.wap"
-use "../../kernel/forms.wap"
-use "../parse/operator_table.wap"
-use "../rules/typed.wap"
+use core.stage
+use core.bindings
+use core.type_notation
+use core.errors
+use kernel.forms
+use core.parse.operator_table
+use core.rules.typed
 
 # the raise where a value is not of the shape a place wants, and where it does not meet the condition of its subtype
 OTHER_SHAPE = "this value is of another shape than the"
@@ -41,6 +40,8 @@ shaped(type: Term, s: TypingState) as Term := {
 	# a block parameter takes a function of its own type, as a bare `function` does
 	if word == BLOCK_WORD { return FUNCTION_TERM }
 	if form_named(word, s) != ø { return narrowing(type, NODE_TERM) }
+	# core's own word is no case's shape: a case word of the program's own is read so where it binds (scope.wap NARROWS)
+	if word_id(type) == core_place(word) { return type }
 	holders = s.records.items.filter(record => cases_of(record).any(case => text(case_name(case)) == word and case_fields(case) is not empty))
 	if #holders == 1 then case_term_of(word, holders#1) else type
 }
@@ -157,18 +158,20 @@ kind_named(word: Node, type: Term?, s: TypingState) as Term? := {
 # subtype its condition's function called on it
 narrowing_test(read: Node, type: Term, at: Node, s: TypingState, before: list<Node> = []) as Node := with_fact(placed_like(narrowing_tested(read, type, s, before), at), TESTED, type_fact(type))
 narrowing_tested(read: Node, type: Term, s: TypingState, before: list<Node> = []) as Node := {
+	# a boxed value, an any's or a union's, is of the narrowing where it holds the type the narrowing narrows and passes
+	# the test as that type: `x is char` of an any holding 1 never counts the 1
+	parent = narrowed_type(type)
+	if parent != ø and held_boxed(value_type(read)) { return If(boxed_tested(read, parent!, read), narrowing_tested(with_type_of(placed_like(Prim(symbol(CHECKED_CAST), [read]), read), parent!), type, s, before), False) }
 	condition = subset_condition(type)
 	if condition != ø { return Call(written_bound(condition!, s), before + [read]) }
-	arms = [Arm(shape_pattern(type, s), True), Arm(symbol(WILDCARD), False)]
-	# a union's value is of the shape where it holds the type the shape narrows and fits the shape's pattern
-	parent = narrowed_type(type)
-	if parent == ø or not is_union(value_type(read)) { return Case(read, arms) }
-	If(boxed_tested(read, parent!, read), Case(with_type_of(placed_like(Prim(symbol(CHECKED_CAST), [read]), read), parent!), arms), False)
+	Case(read, [Arm(shape_pattern(type, s), True), Arm(symbol(WILDCARD), False)])
 }
 # the raise where a value is not of the narrowing wanted, naming the place that wanted it: of a shape, or the condition
-# a subtype's value does not meet
+# a subtype's value does not meet, led by the failure its type names
 other_shape(type: Term, at: Node, s: TypingState) as text := {
 	place = "wanted at ${file_of(at)}:${line_of(at)}:${column_of(at)}"
 	condition = subset_condition(type)
-	if condition == ø then "${OTHER_SHAPE} ${type_text(type)} ${place}" else "${REFUSED_BY_CONDITION} ${condition_shown(condition!)}, ${place}"
+	if condition == ø { return "${OTHER_SHAPE} ${type_text(type)} ${place}" }
+	failure = TYPES.failures.get(word_id(type))
+	if failure == ø then "${REFUSED_BY_CONDITION} ${condition_shown(condition!)}, ${place}" else "${failure!}: ${condition_shown(condition!)} fails, ${place}"
 }

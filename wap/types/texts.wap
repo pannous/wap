@@ -2,7 +2,7 @@
 # (core/runtime/text_words.warp, characters.warp). Positions count characters from 1; byte offsets count from 0.
 # Its primitives are the array operations on a text's bytes: its length, a byte, a new text of some of them.
 
-use "host.wap"
+use types.host
 
 # a character is a text of one, its length counted in code points (wiki/char.md, wiki/subtype.md)
 type char = text where #it == 1
@@ -19,6 +19,15 @@ DIGITS := "0123456789"
 LONG_TEXT_BYTES := 64
 # the blanks trim takes off: space, tab, line feed, carriage return
 BLANK_BYTES := [32, 9, 10, 13]
+# what ends a line a write gives one
+LINE_END := "\n"
+# the exit status of a program stopped by a write that failed or took nothing
+WRITE_FAILED_STATUS := 1
+# WASI's error of a write to a pipe whose reader is gone, `prog | head`, and the status a shell gives a program it
+# ended so (128 + SIGPIPE's 13): such a program ends quietly
+CLOSED_PIPE_ERROR := 64
+CLOSED_PIPE_STATUS := 141
+WRITE_FAILED_MESSAGE := "a write failed or took nothing: the program stops\n"
 # what a character's lead byte keeps of its code, by the character's byte count: all of 0xxxxxxx, five bits of
 # 110xxxxx, four of 1110xxxx, three of 11110xxx; each continuation byte keeps six
 LEAD_BITS := [128, 32, 16, 8]
@@ -37,6 +46,11 @@ REGIONAL_INDICATORS := [0x1F1E6, 0x1F1FF]
 CARRIAGE_RETURN := 13
 LINE_FEED := 10
 
+# what the host's byte words and texts' + give: a joined text holds both sides' bytes, a made text the count of bytes
+# asked, each byte one of 256
+law joined_bytes(a: text, b: text): byte_count(a + b) == byte_count(a) + byte_count(b) := assume
+law made_bytes(count: int, held: count >= 0): byte_count(text_made(count)) == count := assume
+law byte_held(t: text, at: int): byte_at(t, at) <= 255 := assume
 # texts: equal when their bytes are (at once when they are one text), joined by +; a new text of the bytes from `start` up to `stop`
 ==(a: text, b: text): bool := prim text.equal(a, b)
 # the comparison's bytes, the emitter's call for =='s row (kernel/primitives.wap TEXT_EQUALITY)
@@ -67,25 +81,40 @@ place(t: text) := {
 	memory_holding(byte_count(t))
 	memory_placed(BYTES_AT, t)
 }
-# a text written to a file, a line end after it when `line` says so: again from where a write stopped until every byte
-# is taken; a write that fails or takes none stops the program
-# DEBT: A failed write stops without naming itself: a write that fails or takes none (closed stdout, `| head`) stops
-#   with wasm's bare "unreachable", not a raise, as a raise would write through this word again
+# a text written to a file, a line end after it when `line` says so; a write that fails or takes none ends the program, as the host's own work does, never an Error a `try` catches:
+# quietly with CLOSED_PIPE_STATUS where the reader is gone, else saying so
 write(t: text, file: int, line: bool) := {
-	at = bytes_placed(t)
+	bytes_written(bytes_placed(t), byte_count(t), file)
+	if line { bytes_written(bytes_placed(LINE_END), byte_count(LINE_END), file) }
+}
+# count bytes from an address written to the file: again from where a write stopped until every byte is taken
+bytes_written(at: int, count: int, file: int) := {
 	done = 0
-	while done < byte_count(t) {
-		set_memory_word(IOVEC_AT, at + done)
-		set_memory_word(IOVEC_AT + 4, byte_count(t) - done)
-		if fd_write(file, IOVEC_AT, 1, MOVED_AT) != 0 or memory_word(MOVED_AT) == 0 { trapped() }
-		done += memory_word(MOVED_AT)
+	while done < count {
+		iovec_named(at + done, count - done)
+		error = fd_write(file, IOVEC_AT, 1, MOVED_AT)
+		moved = memory_word(MOVED_AT)
+		if error == CLOSED_PIPE_ERROR { exit(CLOSED_PIPE_STATUS) }
+		if error != 0 { write_failed() }
+		# a write that took no byte failed too, so each round moves the write on
+		if moved <= 0 { write_failed() }
+		done += moved
 	}
-	if line { write("\n", file, no) }
+}
+# the one iovec at IOVEC_AT naming count bytes from an address
+iovec_named(at: int, count: int) := {
+	set_memory_word(IOVEC_AT, at)
+	set_memory_word(IOVEC_AT + 4, count)
+}
+# the program ended by a write that failed or took nothing (closed stdout, `| head`): said once on stderr by the host's
+# write itself, never through write, which fails again where stderr is the file, then exit with WRITE_FAILED_STATUS
+write_failed(): never := {
+	iovec_named(bytes_placed(WRITE_FAILED_MESSAGE), byte_count(WRITE_FAILED_MESSAGE))
+	said = fd_write(STANDARD_ERROR, IOVEC_AT, 1, MOVED_AT)
+	exit(WRITE_FAILED_STATUS)
 }
 # WASI's write of the bytes the iovecs at an address name, the count written put at `moved_at`
 fd_write(file: int, iovecs_at: int, count: int, moved_at: int): int := prim fd_write(file, iovecs_at, count, moved_at)
-# the program stopped where it cannot go on
-trapped() := prim unreachable()
 # a text of one byte
 byte_text(b: int): text := {
 	t = text_made(1)
@@ -211,6 +240,8 @@ codepoints(t: text): list<codepoint> := {
 chars(t: text): list<char> := t.codepoints.map(c => char(text(c)))
 # a character's code point: `'é' as codepoint` is 233
 codepoint(c: char): codepoint := c.codepoints#1
+# a character's number, `ord("a")` is 97
+ord(c: char): int := ord(codepoint(c))
 # the code of the character whose bytes lie between two offsets
 decoded(t: text, start: int, end: int): int := {
 	code = byte_at(t, start) % LEAD_BITS#(end - start)

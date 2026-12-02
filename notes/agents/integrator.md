@@ -46,6 +46,8 @@ measured on the merge with main, named in the merge message: the change's approv
   (hello) on main is urgent, and revert first, bisect after (user, standing): when the suspect push is known,
   `git revert` it at once, name the decision revert-first in the commit, push, tell the owner and the Supervisor; the
   owner hands the fix back (notes/agents/procedure.md "Handoff").
+- No landing ever waits for a census (test/wap/ratchet_census.sh): it runs after the push, in the background, as a
+  report on main, and its red becomes a test/reds.txt line or a fix-forward card.
 - Landings never wait for an investigation; only a red hello on main stops them. A slowdown, a suite drop or a census
   failure with no suspect is a card, and you spawn its investigator: `CLAUDE_TIER=light claude-remote.sh
   investigate-<case>`, a worktree from origin/main, the card, the commit range and the probe; tell the Supervisor its
@@ -145,14 +147,18 @@ measured on the merge with main, named in the merge message: the change's approv
 - Proofs never hold up a landing : the proof mechanism is core, a proof's verdict is not. A red
   verdict line (Proved, Untested in theory_verify, law_runs, proof_*) goes into test/reds.txt and never refuses a
   landing; only a crash of the mechanism and the compiler's own build count.
+- A theory batch's areas include theory_elaborate.
 - Fast lane : a landing whose diff touches only test/, the wiki or notes runs test_hello and the test
   files it touches, never the batch areas, and lands at once, between batches if need be. A compiler change never
   takes it.
+- Push on Mac green; the cloud suite reports after the push, and its reds are fixed forward.
 - Cloud landings : beside the Mac's batch a second batch runs in the cloud. Split the queue: the cards
   with the most tests go to the Mac, the others to the cloud. Push the merged batch as `land-cloud-<name>` and fire
-  the routine "wap landing suite (cloud)" (trig_011cmHALEcetTyXhmnbBcZjW); its report compares against the Linux
-  results on main. A cloud-green batch lands like a Mac-green one: push its tip to main and delete the land-cloud
-  branch. Delete it after a red report too: while any land-cloud-* branch exists, the hourly suite skips, and it skips
+  the routine "wap landing suite (cloud)" (trig_011cmHALEcetTyXhmnbBcZjW); its report compares against branch cloud-baseline,
+  and it saves its own results as `cloud-results/<name>`. A cloud-green batch lands like a Mac-green one: push its tip
+  to main, make its results the baseline (`git push origin --delete cloud-baseline`, then `git push origin
+  origin/cloud-results/<name>:refs/heads/cloud-baseline`: the hooks refuse a forced push) and delete the land-cloud and
+  cloud-results branches. Delete it after a red report too: while any land-cloud-* branch exists, the hourly suite skips, and it skips
   too when main has not moved since its last run; under the usage limit the landing routine comes first. Speed and size (test_self, census) are measured on the Mac only, for the batches that change compiler code.
 - Express (the default, notes/agents/procedure.md "Done"): a handoff lands on the sweep's smoke (`merge.sh --smoke-only`); a normal
   or careful handoff says so and has passed its checks. Reds found after the push go to the branch owner to fix

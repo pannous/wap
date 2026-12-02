@@ -108,6 +108,7 @@ wanted_ran() {
 	cp "$1" "$(dirname "$1")/check.wap" "$stage/"
 	while true; do
 		if ! said=$($wap "$compiler" "$program" "$stage/test.wasm" 2>&1); then
+			said=$(echo "$said" | grep -v '^hint: ')
 			start=$(statement_at "$program" "$(echo "$said" | sed -n "s|^$program line \([0-9]*\):.*|\1|p" | head -1)")
 			said=$(echo "$said" | head -1 | sed "s|^$program ||")
 			wanted="it compiles"
@@ -231,6 +232,8 @@ for test in "$@"; do
 			[ ${#tests[@]} -gt "$found" ] || { echo "no test of $test" >&2; exit 2; } ;;
 	esac
 done
+# each test once, though two areas name it, `subtype_lists subtype_lists_wanted`: two runs would write one output
+[ ${#tests[@]} -gt 0 ] && mapfile -t tests < <(printf '%s\n' "${tests[@]}" | awk '!seen[$0]++')
 if [ $# -gt 0 ]; then all=no; set -- "${tests[@]}"; else all=yes; set -- "$programs"/test_*.wap "$here"/test_*.wap "$here"/test_*.sh; fi
 for test in "$@"; do [ -f "$test" ] || { echo "no test $test" >&2; exit 2; }; done
 mapfile -t ordered < <(longest_first "$@") && set -- "${ordered[@]}"

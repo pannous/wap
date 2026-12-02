@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/install.sh: the native wap on PATH in step with main (user 2026-11-30). Every push to main starts it, through
+# scripts/install.sh: the native wap on PATH in step with main. Every push to main starts it, through
 # the pre-push hook once the main checkout is fast-forwarded. In a tree of its own at main's tip: the tree's compiler and
 # its native wap, taken from the build store where the pusher's tests left them for the same inputs (test/wap/compile.sh;
 # built once on a miss), built into one standalone native wap (wap/extensions/native/build.sh --standalone), so the

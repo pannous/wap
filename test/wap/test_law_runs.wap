@@ -1,16 +1,18 @@
 # wap verify runs each law as the program runs: a closed law, laws with written binders and their `for` lines, each
 # with its own verdict, Tested or FAILED with every binder's value, a law the theory refuses beside the others.
 # Source: wiki/law.md "Checking a law", wiki/proof.md "Checking proofs", wiki/proposition.md
-use "../check.wap"
-use "scripted.wap"
+use test.check
+use test.wap.scripted
 use process
 
 # what the tree's wap verify prints of a program, its verdicts (a refusal it says goes to standard error)
-verdicts(name: text, program: text): text := run([script.wap, "verify", written(name, program)], folder: script.tree).out.trim()
+verdicts(name: text, program: text): text := verdicts_said(run([script.wap, "verify", written(name, program)], folder: script.tree).out).trim()
 POSITIVE := "law positive(x: int): x > 0\n"
 check("a law without binders that holds is Proved by computing it", verdicts("closed", "law both: 1 < 2 and 2 < 3"), "both: Proved")
 check("a law without binders that breaks is FAILED", verdicts("closed_broken", "law two: 2 + 2 == 5"), "two: FAILED")
 check("a law over whole numbers is tried on them", verdicts("twice", "twice(x) := x + x\nlaw twice_doubles:\n  for x: int\n  twice(x) == 2 * x"), "twice_doubles: Tested")
+# a law the kernel proves of ints holds when run: a run computes exact ints as the kernel does (wiki/law.md "Checking a law")
+check("a law the kernel proves of ints holds when run past 64 bits", verdicts("square_positive", "law square_positive(x: int): x * x + 1 > 0"), "square_positive: Proved")
 check("a law over whole numbers shows the number that breaks it", verdicts("positive", POSITIVE), "positive: FAILED, counterexample x = 0")
 check("a law over truths shows the truth that breaks it by its word", verdicts("truth_broken", "law affirmed(b: bool): b == yes"), "affirmed: FAILED, counterexample b = no")
 check("a law the theory refuses leaves the other laws their verdicts", verdicts("beside_float", "law tested(x: float): x * 1.0 == x\n" + POSITIVE), "tested: Tested\npositive: FAILED, counterexample x = 0")
@@ -27,6 +29,10 @@ check("a module compiled without its laws checked shows them Untested", user_ver
 # theorem; what wap verify shows of the user stays the verdict
 run([script.wap, "build", "--wasm", written("proved_stamped", "double(n: int): int := n + n\nlaw zero_added(n: int): n + 0 == n\n")], folder: script.stage)
 check("a module's proved law shows its verdict alone in a program that uses it", user_verdicts("proved_stamped"), "zero_added: Proved")
+# a compiled module carries its functions as the kernel accepted them, so a program using it computes with their bodies,
+# which its wasm erases, and proves a law over them by computing (notes/coc-t5.md row 18, wiki/law.md "Checking a law")
+compiled("carried", "double(n: int): int := n + n\n")
+check("a law over a compiled module's function is proved by computing its body", verdicts("carried_user", "use \"carried.wasm\"\nlaw four: double(2) == 4"), "four: Proved\ncarried.wasm: Untested")
 # a law of a recursive function of a program's enum is proved by computing (wiki/law.md "Checking a law", wiki/proof.md "Ways to prove")
 TREE := "enum Tree { leaf, node(left: Tree, right: Tree) }\nleaves(t: Tree): int := match t { leaf => 1; node(l, r) => leaves(l) + leaves(r) }\n"
 check("a law of a recursive function of an enum is proved by computing", verdicts("four_leaves", TREE + "law four_leaves: leaves(node(node(leaf, leaf), node(leaf, leaf))) == 4\n"), "four_leaves: Proved")
@@ -53,3 +59,8 @@ STOPPING := "stop(n: int) as int := { raise \"no\" }\nspin(n: int) as int := { w
 alone = run([script.wap, "--seconds", "1", "verify", written("alone", STOPPING + "law boom: stop(1) == 1\nlaw fine: 1 < 2\nlaw forever: spin(1) == 1\n")], folder: script.tree).out
 check("a law that raises is FAILED beside a law that holds", alone.contains("fine: Proved") and alone.contains("boom: FAILED"), yes)
 check("a law that never ends is FAILED within the time cap", alone.contains("forever: FAILED"), yes)
+check("a law after a law that raised keeps its one verdict", lines_with(alone, "fine: "), 1)
+# a recursion deeper than the stack is a trap of its law, FAILED, never a crash of wap verify: the laws beside it keep their verdicts
+DEEP := "deep(n: int): int := if n <= 0 then 0 else 1 + deep(n - 1)\n"
+check("a law whose recursion runs out of stack is FAILED, and wap verify ends", verdicts("deep_recursion", DEEP + "law deep_holds: deep(100000000) == 100000000\nlaw beside: 1 < 2\n").contains("beside: Proved"), yes)
+check("a law typing refuses leaves the other laws to run", lines_with(verdicts("refused_beside", "f(n: int): int := n + \"a\"\nlaw t1(a: int): 1 <= a * a + 1 := by nothing_here\nlaw t4(x: float): x * 1.0 == x"), "t4: Tested"), 1)

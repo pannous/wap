@@ -20,28 +20,31 @@
 #   emit      kernel → module       core/emit/emitter.wap, one case per kernel form
 #   encode    module → bytes        core/emit/wasm.wap, the wasm binary format (its codes: kernel/opcodes.wap)
 # Every stage runs through one walker, core/stage.wap: a node a stage builds takes the position of the node it rewrote.
-use "core/pipeline.wap"
-use "core/parse/cascade.wap"
-use "core/parse/atoms.wap"
-use "core/analyze/declarations.wap"
-use "core/analyze/variables.wap"
-use "core/parse/operators.wap"
-use "core/rules/stages.wap"
-use "core/format.wap"
-use "core/emit/wasm.wap"
-use "core/emit/emitter.wap"
-use "core/emit/functions.wap"
-use "core/language.wap"
-use "extensions/wasm/modules.wap"
-use "extensions/c/functions.wap"
-use "extensions/wasm/library.wap"
-use "core/stage.wap"
-use "core/analyze/types.wap"
-use "core/analyze/dispatch.wap"
-use "core/bindings.wap"
-use "core/paths.wap"
-use "extensions/warm.wap"
-use "extensions/native/memory.wap"
+use core.pipeline
+use core.parse.cascade
+use core.parse.atoms
+use core.analyze.declarations
+use core.analyze.variables
+use core.analyze.dispatch
+use core.parse.operators
+use core.rules.stages
+use core.format
+use core.emit.wasm
+use core.emit.emitter
+use core.emit.functions
+use core.language
+use extensions.wasm.modules
+use extensions.c.functions
+use extensions.wasm.library
+use core.stage
+use core.analyze.types
+use core.analyze.dispatch
+use core.bindings
+use core.paths
+use extensions.warm
+use extensions.native.memory
+use extensions.prove.measures
+use core.type_notation
 
 # the warm state this compiler was built with (extensions/warm.wap): every file it reads before a program, operated
 # already, so it reads no source; `--sources` reads them instead, as a compiler built without one does (empty)
@@ -49,13 +52,18 @@ WARM_STATE := embedded("warm.packed")
 # the library compiled once this compiler was built with (extensions/wasm/library.wap), held so no file can drift from it
 LIBRARY := embedded("types.wasm")
 SOURCES_OPTION = "--sources"
+# `--proved <file>`: the obligations the check door proved, a line each, whose run checks the module leaves out
+PROVED_OPTION = "--proved"
 WARM_COMMAND = "warm"
 FORMAT_COMMAND = "format"
 OPTIMIZE_COMMAND = "optimize"
 NATIVE_COMMAND = "native"
 WAP_EXTENSION = ".wap"
 from_sources = #args > 0 and args#1 == SOURCES_OPTION
-given = if from_sources then args[1 ..] else args
+sourced = if from_sources then args[1 ..] else args
+proved_at = sourced.index_of(PROVED_OPTION)
+if proved_at > 0 { for line in read(sourced#(proved_at + 1)).split("\n").filter(line => line != "") { proved_lines.add(line) } }
+given = if proved_at > 0 then sourced.take(proved_at - 1) + sourced.drop(proved_at + 1) else sourced
 
 language = base_language()
 # the extensions this compiler is built with: a compiled module brought in as its code; C functions as lib writes them
@@ -66,6 +74,8 @@ if given#1 == NATIVE_COMMAND {
 	placed_files.update(NATIVE_MEMORY.files)
 }
 if #given < 2 { raise "usage: wap <compiler.wasm> [--sources] <program> <module.wasm>, format <program>, optimize <program>, warm <state file>, or native <program> <module.wasm>" }
+# a loop's or a measured recursion's measure is proved while compiling (extensions/prove/measures.wap)
+TYPES.prove = measure_answer
 # the library a compile reads: the module held where the compiler holds one; the warm state, written for the compiler
 # built next, holds the module beside it, the one that compiler holds; from sources, as the compilers bootstrap, and in
 # a native build (whose texts are not the GC ones the module holds), the types module's files, operated in the warm state
@@ -82,7 +92,7 @@ compiled(file: text) as list := {
 # `format <program>`: the program in canonical warp, each reading typing decided spelled out (core/format.wap); code
 # typing refuses, a fragment or data, as it reads, in its own grammar. Without the definitions of the signatures gone
 formatted(file: text, gone: list<Signature> = []) as text := {
-	try { typed_modules(language, declared_modules(language, file), types, file) } else ø
+	try { typed_modules(language, declared_modules(language, file), types, file) } catch (e: text) { ø }
 	code = read_notation(language, file)
 	read_in(language, file, () => {
 		words_known(language, code)
@@ -126,6 +136,10 @@ else if given#1 == WARM_COMMAND {
 }
 else if given#1 == NATIVE_COMMAND { write_bytes(given#3, compiled(given#2)) }
 else {
-	write_bytes(given#2, compiled(given#1))
+	module = compiled(given#1)
+	# an obligation the check proved that this compile does not meet is a check it cannot leave out: refused
+	missed = proved_lines.filter(line => not (line in proved_met))
+	if missed is not empty { raise "the check proved an obligation this compile does not meet: ${missed#1}" }
+	write_bytes(given#2, module)
 	held_written()
 }

@@ -8,9 +8,9 @@ Size: `seed=$(dirname "$(readlink -f "$(command -v wap)")")/wap-seed/wap.wasm; m
 through 271c4f0a: op-spelled-once, c-callback-overwrite, any-layout-missing, ini-review-nits (SIZE_NODES 134830; careful green, only test_modules alias red)
 
 ## Queue (handed, not held)
-- module-alias-preload 903c3c53 (user OK on card; census line conflicts: remeasure). Fixes test_modules' alias red.
+- module-alias-preload 903c3c53. Fixes test_modules' alias red.
 - simplify-43 dc07aa2a (pure shrink, reviewer sound; census line conflicts: remeasure)
-- unclosed-text ebd95ed7 (user OK + wiki line pushed; +1 WAP_SUFFIX moved to driver.wap)
+- unclosed-text ebd95ed7
 - truthiness-absent 82e36688 (test variable rename, own commit)
 - library-port-pga 898998c3 (lib only; check glyph operators are plain definitions, no rewrite rules)
 - format-fidelity 3d477367 (types/texts.wap escaped \r + one test_reader line)

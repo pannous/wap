@@ -4,14 +4,14 @@
 # A function value's own function, its λ, takes the value as its first parameter, a struct of what it captures.
 
 use folder
-use "../errors.wap"
-use "../stage.wap"
-use "../bindings.wap"
-use "../type_notation.wap"
-use "../../kernel/forms.wap"
-use "../rules/typed.wap"
-use "../rules/stages.wap"
-use "../../kernel/terms.wap"
+use core.errors
+use core.stage
+use core.bindings
+use core.type_notation
+use kernel.forms
+use core.rules.typed
+use core.rules.stages
+use kernel.terms
 
 # the names of a function value's own function and of its first parameter, the value itself
 LAMBDA_NAME = "λ"
@@ -21,22 +21,30 @@ CLOSURE_NAME = "closure"
 # parameter is the value itself, holding the captures: the variables of the functions around it that it reads. Its
 # type is its own, naming that function and the captures' types here, so a call of the value is a call of it; where
 # it meets other function values it is a value of their signature (functions_joined).
-# DEBT: Function values that meet settle their signature only by a call through them in the same function or a written
-#   function type: given to a function without a written result first, `apply(fs[0], 3)`, they are refused as
-#   unsettled. Captures are copied when a value is made, so a later change of one is refused. Paid off when a
-#   deferred call settles an unknown holding function values by typing them for its argument types.
+# DEBT: a function value given where no result is written is refused as unsettled unless a call through it in the same
+#   function settles it (`apply(fs[0], 3)` is refused). Captures are copied when made, so a later change is refused.
+#   Fix: a deferred call settles unknown function values by typing them for its argument types.
 function_value_typed(n: Node, parameters: Node, body: Node, s: TypingState, f: TypeFrame) as Node := {
-	lambda = lambda_of(n, parameters, body, s)
+	lambda = lambda_of(n, parameters, body, s, f.letters)
 	captures = captures_of(n).map(definer => type_keyed(place_key(definer), f.variables + s.globals) ?? refused(definer, "a function value reads this before any value is given to it"))
 	s.captured += captures_of(n).map(place_key)
 	s.found_in[lambda.key] = f.present.filter(known => captures_of(n).any(definer => within(known.key, place_key(definer))))
 	with_type_of(n, function_value_type(lambda.key, captures))
 }
-# the function of a function value, made once: named and placed where the value is written
-lambda_of(n: Node, parameters: Node, body: Node, s: TypingState) as Signature := {
+# the function of a function value, made once for each binding of the letters around it, whose body reads them as its
+# own: `x => x as U` is one function where U is a float and another where it is a text
+lambda_of(n: Node, parameters: Node, body: Node, s: TypingState, letters: list<Binding> = []) as Signature := {
 	name = name_for(LAMBDA_NAME, n)
-	definition_keyed(place_key(name), s) ?? lambda_made(name, n, parameters, body, s)
+	made = lambda_keys(n, s).filter(key => letters_shown(s.letters_in[key]) == letters_shown(letters))
+	if made is not empty { return definition_keyed(made#1, s)! }
+	lambda = lambda_made(if s.lambdas_at.has(place_key(name)) then name_once(LAMBDA_NAME, n, s) else name, n, parameters, body, s)
+	s.lambdas_at[place_key(name)] = lambda_keys(n, s) + [lambda.key]
+	s.letters_in[lambda.key] = letters
+	lambda
 }
+# the keys of the functions made of a function value, one for each binding of the letters around it
+lambda_keys(n: Node, s: TypingState) as list<text> := s.lambdas_at.get(place_key(name_for(LAMBDA_NAME, n))) ?? []
+letters_shown(letters: list<Binding>) as text := letters.map(letter => "${letter.key} ${type_text(letter.type)}").join(", ")
 lambda_made(name: Node, n: Node, parameters: Node, body: Node, s: TypingState) as Signature := {
 	lambda = refitted(Define(name, with_items(parameters, [name_for(CLOSURE_NAME, n)] + items_of(parameters)), body), n)
 	s.lambdas[place_key(name)] = lambda
@@ -73,6 +81,9 @@ value_call_typed(n: Node, called: Node, arguments: list, s: TypingState, f: Type
 word_call_offered(n: Node, called: Node, arguments: list, s: TypingState, f: TypeFrame, expected: Term?) as Node? := match called {
 	Get(subject, key) => if not key is text or fact_of(subject, TYPED_HOLE) != ø or not definitions_named(text(key), s) is empty then ø else {
 		held = ([subject] + arguments).map(part => marked_typed(typed_form(part, s, f, ø)))
+		# a letter the frame binds calls its type's word, `x as U` at U = float float(x)
+		bound = type_keyed(text(key), f.letters)
+		if bound != ø { return call_chosen(n, refitted(symbol(type_word(bound!)), called), word_scopes(type_word(bound!), s), held, expected, s, f) }
 		offered = refitted(Call(refitted(symbol(text(key)), called), held), n)
 		fired = kind_rewritten(offered, s, f, expected)
 		if fired != offered then fired else value_call_typed(n, refitted(Get(held#1, key), called), held.drop(1), s, f, expected)
@@ -150,9 +161,9 @@ members_called(n: Node, called: Node, arguments: list, member: Term, s: TypingSt
 # giving a value the type's result holds converted, `x => 1` where `(any) -> any` is: a function the typing stage
 # writes once, taking the function value's closure if it has one and those types, calling it and giving the type's
 # result, so each shape is checked where the value is called, as a direct call checks it
-# DEBT: An overloaded function is not a value yet: `parts.map(text)` types only as `parts.map(each => text(each))`,
-#   since a value of a name with several definitions is refused until a written function type picks one. Paid off when
-#   the expected `(Node) -> text` picks the overload: this goes back to `.map(text)`.
+# DEBT: an overloaded function is not a value, so `parts.map(text)` types only as `parts.map(each => text(each))`;
+#   a name with several definitions is refused until a written function type picks one.
+#   Fix: the expected `(Node) -> text` picks the overload, and `.map(text)` types again.
 shape_taking(typed: TypedFunction, parts: FunctionType, s: TypingState) as TypedFunction := {
 	definition = typed.function
 	word = definition.name

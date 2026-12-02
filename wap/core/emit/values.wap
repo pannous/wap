@@ -5,15 +5,15 @@
 # an f64, yes/no and a code point an i32, a text a GC array of its UTF-8 bytes, ø a null reference. Boxing into a
 # $Node, where a kind is known only at run time, joins with the first form that needs it.
 
-# DEBT: its constants are read at the top of the files beside it, so it names its uses: `use folder` would run those
-#   first. Paid off when top-level statements run in the order their values need, or constants are read lazily.
-use "wasm.wap"
-use "../../kernel/opcodes.wap"
-use "../../kernel/primitives.wap"
-use "../../kernel/terms.wap"
-use "../stage.wap"
-use "../type_notation.wap"
-use "../errors.wap"
+# DEBT: its constants are read at the top of the files beside it, so it names its uses: `use folder` would run those first.
+#   Fix: top-level statements run in the order their values need, or constants are read lazily.
+use core.emit.wasm
+use kernel.opcodes
+use kernel.primitives
+use kernel.terms
+use core.stage
+use core.type_notation
+use core.errors
 
 # Code that leaves one value of `type` on the stack; a form that leaves none has the type []
 class Code {
@@ -55,17 +55,21 @@ constant(n: Node, m: WasmModule) as Code? := match n {
 
 # the wasm type of a declared type, `int` in `x: int`, or ø for one without a layout yet; a record's among these
 # records (core/stage.wap record_named)
-# a shape, `Record`, laid out as the type it narrows (core/analyze/shapes.wap); a list or a class's instance in the
+# a shape, `Record`, laid out as the type it narrows (core/analyze/shapes.wap), but a word of its own layout, i64 or
+# i32, as itself, so a machine word keeps its bits where int changes its layout; a list or a class's instance in the
 # memory its address
 layout_of(written: Term, m: WasmModule, records: Records, at: Node? = ø) as list<int>? := {
 	type_name = unrefined(written)
-	memory_layout(m, type_word(type_name)) ?? memory_kept(type_name, at, m, if (is_word(type_name) or WORD_LAYOUTS.has(type_word(type_name)) or universe_level(type_name) != ø) and function_value_key(type_name) == ø then word_layout(narrowed_type(type_name) ?? subtype_base(type_name, records) ?? type_name, m, records) else compound_layout(type_name, at, m, records))
+	# a type held as one of its arguments is laid out as that argument (core/type_notation.wap held_part)
+	if held_part(type_name) != ø { return layout_of(held_part(type_name)!, m, records, at) }
+	memory_layout(m, type_word(type_name)) ?? memory_kept(type_name, at, m, if (is_word(type_name) or WORD_LAYOUTS.has(type_word(type_name)) or universe_level(type_name) != ø) and function_value_key(type_name) == ø then word_layout(if WORD_LAYOUTS.has(type_word(type_name)) then type_name else narrowed_type(type_name) ?? subtype_base(type_name, records) ?? type_name, m, records) else compound_layout(type_name, at, m, records))
 }
 # a type without its conditions: a refinement is laid out as its parent, `list<int where it > 0>` as `list<int>`; a
-# condition exists for typing and proofs only, so every layout and every key built from a type reads it through this
+# condition exists for typing and proofs only, so every layout and every key built from a type reads it through this.
+# A word of its own layout, i64, is no refinement to a layout: it stays itself
 unrefined(type: Term) as Term := {
 	parent = narrowed_type(type)
-	if parent != ø and subset_condition(type) != ø { return unrefined(parent!) }
+	if parent != ø and subset_condition(type) != ø and not WORD_LAYOUTS.has(type_word(type)) { return unrefined(parent!) }
 	parts = parts_of(type)
 	if parts is empty then type else applied(head_of(type), parts.map(part => unrefined(part)))
 }
@@ -114,8 +118,6 @@ optional_layout(type: Term, m: WasmModule, records: Records) as list<int>? := {
 missing_value(m: WasmModule) as Code := if m.memory != ø then Code(I32, i32_const(0)) else Code(ANYREF, null_of(ANY_HEAP))
 # the test of an optional on the stack for its ø
 missing_tested(m: WasmModule) as list<int> := if m.memory != ø then I32_EQZ else REF_IS_NULL
-# the type a plain value is held as: a subtype by condition its parent, `int` of nat, as the kernel reads it
-plain_type(type: Term) as Term := if subset_condition(type) != ø then plain_type(narrowed_type(type)!) else type
 # The box of a plain value of a type, `int`: a struct of the value, one type for each type word, so a value in an `any`
 # is told apart by its box at run time
 box_index(m: WasmModule, word: text) as int := plain_typed(m, word, layout => struct_type([field_type(layout, IMMUTABLE)]))
@@ -130,7 +132,7 @@ type_of(n: Node) as Term := valued_type(n) ?? refused(n, "this reached the emitt
 # the type word of a plain value's box, from its type: a subtype's value is boxed as its parent's, a nat as an int; ø
 # for a type whose values are no plain values, whatever layout a build gives them, or for no type
 boxed_word(type: Term?) as text? := {
-	plain = plain_type(type ?? return ø)
+	plain = kernel_type(type ?? return ø)!
 	if is_word(plain) and type_text(plain) in BOXED_WORDS then type_text(plain) else ø
 }
 # the type word of a plain value, from the type the typing stage gave its form

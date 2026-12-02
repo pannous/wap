@@ -19,19 +19,18 @@
 # (core/emit/primitives.wap). Functions and calls are core/emit/functions.wap's, matching patterns.wap's, and where
 # values live places.wap's.
 
-# DEBT: The emitter learns a value's type by emitting it, though the typing stage gives each one: an `if` still joins
-#   its arms' types and a primitive takes its operands' emitted layouts (bends "meaning is typed"). Paid off when the
-#   emitter reads each form's `type` fact.
+# DEBT: the emitter learns a value's type by emitting it, though typing gives each form one: an `if` joins its arms'
+#   types and a primitive takes its operands' emitted layouts. Fix: the emitter reads each form's `type` fact.
 
 use folder
-use "../../kernel/opcodes.wap"
-use "../errors.wap"
-use "../stage.wap"
-use "../bindings.wap"
-use "../type_notation.wap"
-use "erasure.wap"
-use "../../kernel/forms.wap"
-use "../../kernel/primitives.wap"
+use kernel.opcodes
+use core.errors
+use core.stage
+use core.bindings
+use core.type_notation
+use core.emit.erasure
+use kernel.forms
+use kernel.primitives
 
 # the layout of never (core/type_notation.wap NEVER_TYPE), a byte no wasm value type has, so a layout list holds it
 # as it holds the others
@@ -47,10 +46,9 @@ FRAME_BINDINGS = [DefinitionKind.Local, DefinitionKind.Parameter, DefinitionKind
 # module a program uses, and `main`, which the host runs for the program, runs it, then shows the value: the script
 # rule made the program print it, `prim shown(print(show(it)))` (sugar/calls.wap), so main gives nothing back. The
 # functions the program's file defines at the top level are exported (core/emit/functions.wap).
-# DEBT: A program's value is shown only when it is an int (bends "refuse, never guess" mildly: any other value is
-#   dropped). An int is the one value the host shows as warp does (main's i64 result); a float would show the host's
-#   digits (0.1 as 0.10000000000000001), a char or yes/no as a number. Paid off when values show through the runtime's
-#   show words, boxed into a $Node.
+# DEBT: a program's value is shown only when it is an int; any other value is dropped, which bends "refuse, never guess".
+#   An int is shown as warp shows it (main's i64 result), while a float would show host digits (0.1 as 0.10000000000000001).
+#   Fix: values show through the runtime's show words, boxed into a $Node.
 # (tag_shared: the module defines and exports its raise tag though it may raise nothing, as the library does, whose
 # users share it, library.wap raise_module)
 emitted(program: Block, file: text, exports: list<text> = [], memory: MemoryLayout? = ø, tag_module: text = "", tag_shared: bool = no) as WasmModule := {
@@ -178,6 +176,7 @@ code(form: Node, p: Emission, f: Frame) as Code := {
 		Prim(operation, arguments) => if text(operation) == FOREIGN then foreign_code(form, p, f) else if text(operation) == DATA_ADDRESS_PRIM then data_code(form, p) else primitive_code(form, operation, arguments.map(argument => code(argument, p, f)), p)
 		Fn(parameters, body) => function_value_code(form, p, f)
 		Symbol(name) => name_code(form, p, f)
+		Empty => missing_code(form, p)
 		_ => literal(form, p.m) ?? refused(form, "not a kernel form")
 	}
 }
@@ -205,13 +204,29 @@ if_code(form: Node, condition: Code, then_part: Code, else_part: Code, p: Emissi
 try_code(form: Node, body: Node, handler: Node, p: Emission, f: Frame) as Code := match handler {
 	Fn(parameters, handling) => {
 		tried = choice_fitted(form, labelled(f, [Other, Other, Caught], () => code(body, p, f)), body, p)
-		error = slotted(f, place_key(declared_name(items_of(parameters)#1)), raised_values(p).last)
+		name = declared_name(items_of(parameters)#1)
+		wanted = known_layout(type_of(name), p, form)
+		error = slotted(f, place_key(name), wanted)
 		instead = arm_code(form, handling, p, f)
 		type = typed_layout(form, p)
 		caught = BLOCK + raised_block(p) + try_table(block_type(type), raised_tag(p), 0, kept(tried, type)) + instruction(BRANCH, [1]) + END
-		Code(type, BLOCK + block_type(type) + caught + local_set(error.index) + extra_dropped(p) + kept(instead, type) + END)
+		Code(type, BLOCK + block_type(type) + caught + raised_taken(name, wanted, error.index, p, f) + kept(instead, type) + END)
 	}
 	_ => refused(handler, "a Try's handler is a function written in place, `error => …`")
+}
+# the value raised put in the catch's variable, the text beside it dropped; a catch of a type, `catch (e: text)`, takes
+# only a value of that type and raises any other on to the next catch, as a build keeping values in the memory raises
+# every value but a text on (wiki/Error.md)
+RAISED_VALUE_SLOT = " raised"
+RAISED_TEXT_SLOT = " raised text"
+raised_taken(name: Node, wanted: list<int>, error: int, p: Emission, f: Frame) as list<int> := {
+	if wanted == raised_values(p).last { return local_set(error) + extra_dropped(p) }
+	if p.m.memory != ø { return instruction(THROW, [raised_tag(p)]) }
+	value = slotted(f, place_key(name) + RAISED_VALUE_SLOT, ANYREF).index
+	said = slotted(f, place_key(name) + RAISED_TEXT_SLOT, text_layout(p.m)).index
+	held = any_held(wanted, name, p)
+	raised_on = local_get(said) + local_get(value) + instruction(THROW, [raised_tag(p)])
+	local_set(value) + local_set(said) + local_get(value) + held.test + I32_EQZ + if_block(raised_on) + local_get(value) + held.taken + local_set(error)
 }
 # the program's code, a raise no Try caught written and the program ended
 uncaught_ended(body: list<int>, p: Emission) as list<int> := BLOCK + raised_block(p) + try_table(VOID_BLOCK, raised_tag(p), 0, body) + RETURN + END + extra_dropped(p) + uncaught(p)
@@ -233,6 +248,11 @@ code_at(last: bool, form: Node, p: Emission, f: Frame) as Code := {
 choice_fitted(choice: Node, given: Code, part: Node, p: Emission) as Code := {
 	wanted = typed_layout(choice, p)
 	if valued(wanted) then fitted(given, wanted, part, p) else given
+}
+# an ø typing gave an optional reference's type is that reference's null, so no cast makes it one
+missing_code(form: Node, p: Emission) as Code := {
+	type = typed_layout(form, p)
+	if is_reference(type) then Code(type, null_of(heap_of(type))) else missing_value(p.m)
 }
 valued(type: list<int>) as bool := not type is empty and type != NEVER
 checked_condition(form: Node, condition: Code) := if condition.type != I32 { refused(form, "a condition is yes or no") }
@@ -268,8 +288,8 @@ return_code(form: Node, value: Node, p: Emission, f: Frame) as Code := {
 }
 
 # the code of items made to fit the type a list or a map holds
-# DEBT: a second answer to "does it fit", on wasm layouts, beside typing's conversion (core/analyze/fits.wap). Paid off
-#   when typing writes every conversion into the kernel and the emitter only emits the one it is handed: this goes.
+# DEBT: a second answer to "does it fit", on wasm layouts, beside typing's conversion in core/analyze/fits.wap.
+#   Fix: typing writes every conversion into the kernel, and the emitter only emits the one it is handed.
 # DONE: the boxing, typing's `prim box` (wap-box-kernel).
 # A value given where a type is wanted, made to fit it: any reference taken as itself where `any` is wanted, an `any`
 # cast to the wanted type, a plain value taken out of its box (checked_cast); a reference where another is wanted as
@@ -288,13 +308,18 @@ fitted(given: Code, wanted: list<int>, form: Node, p: Emission) as Code := {
 # wanting it, whose type names a plain value's box; `name` the type's name. Its locals: 0 the value, 1 the place.
 ANY_OF_ANOTHER_TYPE = "this any holds a value of another type than the"
 checked_cast(p: Emission, wanted: list<int>, name: text, form: Node) as int := {
-	word = boxed_word(valued_type(form))
-	plain = word != ø
-	box = if plain then box_index(p.m, word!) else 0
-	test = if plain then heap_instruction(REF_TEST, box) else REF_TEST_NULL + heap_of(wanted)
-	taken = if plain then heap_instruction(REF_CAST, box) + instruction(STRUCT_GET, [box, 0]) else REF_CAST_NULL + heap_of(wanted)
-	fits = local_get(0) + test + if_block(local_get(0) + taken + RETURN)
+	held = any_held(wanted, form, p)
+	fits = local_get(0) + held.test + if_block(local_get(0) + held.taken + RETURN)
 	added_function(p.m, [ANYREF, text_layout(p.m)], [wanted], [], fits + raised_with("${ANY_OF_ANOTHER_TYPE} ${name} wanted at ", local_get(1), p))
+}
+# whether an any holds a value of a type, and the code taking it out: a plain value out of its box, a reference type
+# taking ø too; `form` is code whose type names a plain value's box
+class AnyHeld { test: list<int>; taken: list<int> }
+any_held(wanted: list<int>, form: Node, p: Emission) as AnyHeld := {
+	word = boxed_word(valued_type(form))
+	if word == ø { return AnyHeld(REF_TEST_NULL + heap_of(wanted), REF_CAST_NULL + heap_of(wanted)) }
+	box = box_index(p.m, word!)
+	AnyHeld(heap_instruction(REF_TEST, box), heap_instruction(REF_CAST, box) + instruction(STRUCT_GET, [box, 0]))
 }
 # a casting helper's call given the place, one helper for each type, the type's name for the raise
 cast_called(wanted: list<int>, name: text, form: Node, p: Emission) as list<int> := text_literal(place_of_code(form), p.m).instructions + helper_call(p, "cast to ${wanted} ${name}", q => checked_cast(q, wanted, name, form))

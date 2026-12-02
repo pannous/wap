@@ -1,13 +1,14 @@
 # The console of the native wap, `wap` alone (driver.wap): each line read is code, given the compiler on its standard
-# input with a use of the modules of the lines before it, <session>/1.wasm to <n-1>.wasm, compiled to <session>/<n>.wasm
-# and run once in the session's store, linked to their kept instances: a definition stays, an effect happens once, a
-# value is shown. A line that fails or defines nothing leaves nothing; the next line is <n> again.
+# input with a use of the modules of the lines before it, <session>/1.wasm to <n-1>.wasm, but those whose words a later
+# line defined again (a dropped line takes all its words with it), compiled to <session>/<n>.wasm and run once in the
+# session's store, linked to their kept instances: a definition stays, an effect happens once, a value is shown. A
+# line that fails or defines nothing leaves nothing; the next line is <n> again.
 use foreign
-use "c.wap"
-use "../../types/host.wap"
-use "run.wap"
-use "compiler.wap"
-use "editing.wap"
+use extensions.native.c
+use types.host
+use extensions.native.run
+use extensions.native.compiler
+use extensions.native.editing
 
 PROMPT := "› "
 
@@ -18,16 +19,26 @@ console(compiler: int, command: text) := {
 	linker = linker_made()
 	context = context_made([command])
 	lines = 0
+	# the lines whose modules the next line uses; the words each line defines
+	kept: list<int> = []
+	words_of: list<list<text>> = []
 	history: list<text> = if on_terminal() then history_read() else []
 	line = line_read(history)
 	while line != "" {
 		global module_file = line_path(session, lines + 1, MODULE_SUFFIX)
-		if compiled(compiler, STANDARD_INPUT_PATH, module_file, line_code(line, session, lines)) and instance_defined(linker, context, module_file, module_file, yes) { lines += 1 }
+		defined: list<text> = if compiled(compiler, STANDARD_INPUT_PATH, module_file, line_code(line, session, kept)) then instance_words(linker, context, module_file, module_file, yes) else []
+		if defined is not empty {
+			lines += 1
+			kept = still_kept(kept, words_of, defined) + [lines]
+			words_of += [defined]
+		}
 		line = line_read(history)
 	}
 	for n in 1 upto lines + 2 { unlink(line_path(session, n, MODULE_SUFFIX)) }
 	rmdir(session)
 }
+# the kept lines but those defining a word a new line defines again
+still_kept(kept: list<int>, words_of: list<list<text>>, defined: list<text>): list<int> := kept.filter(n => not words_of#n.any(word => defined.contains(word)))
 # a line of standard input ended by a newline, edited after the prompt on a terminal (editing.wap); "" at the input's end
 line_read(history: list<text>): text := {
 	if on_terminal() { return edited_line(PROMPT, history) }
@@ -43,10 +54,10 @@ line_read(history: list<text>): text := {
 on_terminal(): bool := isatty(STANDARD_INPUT) % BOOL_BYTE != 0
 # <session>/<n><suffix>
 line_path(session: text, n: int, suffix: text): text := "${session}/${n}${suffix}"
-# the line's code: the line, then a use of each earlier line's module (after it, so what the compiler says of the line is
-# of its line 1)
-line_code(line: text, session: text, lines: int): text := {
+# the line's code: the line, then a use of each kept earlier line's module (after it, so what the compiler says of the
+# line is of its line 1)
+line_code(line: text, session: text, kept: list<int>): text := {
 	code = line
-	for n in 1 upto lines + 1 { code += "use \"${line_path(session, n, MODULE_SUFFIX)}\"\n" }
+	for n in kept { code += "use \"${line_path(session, n, MODULE_SUFFIX)}\"\n" }
 	code
 }

@@ -26,7 +26,7 @@ Role: notes/agents/reviewer.md rules, applied to pannous/wap. Log: /Users/me/dev
 - map-print fbce670: text(m) looks up m#key per key (quadratic for non-text keys).
 - lib-coverage: cumulative_sum lost scan() for a hand loop.
 
-## Architecture (user 11-22)
+## Architecture
 Libraries should not write their own extensions: 126 rules in lib/ stand in for missing features (block
 parameters, lazy parameters, labelled phrase calls, call-site names, names from the expected type, overloadable
 as/in/juxtaposition, observable places, member hook, definition annotations, tasks as a compiler mechanism).

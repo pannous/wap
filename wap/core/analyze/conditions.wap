@@ -2,16 +2,16 @@
 # typed_form): a condition is yes or no, and what a condition finds, a variable present or of a type, its arms read.
 
 use folder
-use "../errors.wap"
-use "../stage.wap"
-use "../bindings.wap"
-use "../type_notation.wap"
-use "../../kernel/forms.wap"
-use "../../kernel/levels.wap"
-use "../../kernel/terms.wap"
-use "flow.wap"
-use "../rules/typed.wap"
-use "../rules/lowering.wap"
+use core.errors
+use core.stage
+use core.bindings
+use core.type_notation
+use kernel.forms
+use kernel.levels
+use kernel.terms
+use core.analyze.flow
+use core.rules.typed
+use core.rules.lowering
 
 # a proposition decides nothing when the program runs: an if, a while or an until on one is refused
 UNDECIDABLE = "refused by undecidable condition: whether this holds is a proposition, which wap cannot compute; prove it, or test a bool"
@@ -162,6 +162,13 @@ type_test_typed(n: Node, arguments: list, s: TypingState, f: TypeFrame) as Node 
 	tested = arguments#2
 	# a shape, `n is Record`, by its pattern (core/analyze/shapes.wap)
 	written = shaped(type_term(tested), s)
+	# a subtype's condition tests only a value its parent takes: `65 is char` is no, an int never being a text
+	if subset_condition(written) != ø {
+		given = typed_form(subject, s, f, ø)
+		if conversion(value_type(given), narrowed_type(written), s) == ø { return known_tested(given, no, n, s, f) }
+		# tested as typed, so a boxed value's test knows it is boxed (core/analyze/shapes.wap narrowing_tested)
+		subject = with_fact(given, TYPED_HOLE, True)
+	}
 	if narrowed_type(written) != ø { return typed_form(narrowing_test(subject, written, n, s), s, f, ø) }
 	if is_bound(tested, DefinitionKind.Case) { return typed_form(placed_like(Case(subject, [Arm(tested, True), Arm(symbol(WILDCARD), False)]), n), s, f, ø) }
 	typed = typed_form(subject, s, f, result_chosen(subject, written, s))
@@ -170,11 +177,16 @@ type_test_typed(n: Node, arguments: list, s: TypingState, f: TypeFrame) as Node 
 	kind = kind_named(tested, type, s)
 	if kind != ø { return typed_form(narrowing_test(subject, kind, n, s), s, f, ø) }
 	if not names_type(tested, s) { refused(tested, "is: ${tested} names no type and no test: define a type ${tested}, or ${tested}(x): bool") }
-	# a trait, `x is Comparable`, by whether x's type does its words (core/analyze/calls.wap conforms)
+	# a trait, `x is Comparable`: an any or a union by whether it holds, when the program runs, the trait's held value or
+	# a value of a type doing the trait's words; any other value by whether its type does them (core/analyze/calls.wap conforms)
+	held = held_where_trait(written)
+	if held != written and tested_when_run(held, type, s.records) and type != held { return boxed_tested(typed, union_type([held] + conformers(written, s)), n) }
 	if protocol_named(s.records, written) != ø { return known_tested(typed, conforms(type, written, s), n, s, f) }
 	if tested_when_run(written, type, s.records) and type != written { return boxed_tested(typed, written, n) }
 	known_tested(typed, conversion(type, written, s) in [Conversion.Same, Conversion.Read, Conversion.Boxed, Conversion.Subtyped], n, s, f)
 }
+# the program's types doing a trait's words, every record known once typing runs
+conformers(trait: Term, s: TypingState) as list<Term> := s.records.items.filter(record => annotation(record, PROTOCOL_ANNOTATION) == ø).map(record_term).filter(type => conforms(type, trait, s))
 # a test answered when compiling, the value tested still run for what it does
 known_tested(typed: Node, holds: bool, n: Node, s: TypingState, f: TypeFrame) as Node := {
 	known = typed_form(if holds then True else False, s, f, ø)

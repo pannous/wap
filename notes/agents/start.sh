@@ -8,7 +8,7 @@
 # The prompt of a role is notes/agents/<role>.md, read from origin/main by the session itself.
 REPO=/Users/me/dev/angles/wap
 SPAWN="$HOME/dev/bin/claude-remote.sh"
-SERVICES=(integrator interviewer fixer)  # simplifier and owners on demand: at most three workers (user 2026-11-24)  # the lead and the reviewer are the Supervisor (user 2026-11-24)
+SERVICES=(integrator interviewer fixer)  # simplifier and owners on demand: at most three workers  # the lead and the reviewer are the Supervisor
 
 supervisor_name() { echo "${WARP_SUPERVISOR:-the session that started you (see ListAgents)}"; }
 

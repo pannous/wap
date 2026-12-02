@@ -8,24 +8,25 @@
 # brought to one order, the hypotheses' sides cancelled, and `t + gap == u` with `0 <= gap` carried to `t <= u`. A goal
 # outside these forms, or rows no sum refutes, finds nothing; a goal choosing by a truth value is proved at yes once
 # the truth value is
-use "../../kernel/terms.wap"
-use "../../kernel/inductive.wap"
-use "../../kernel/environment.wap"
-use "../../kernel/typing.wap"
-use "../../kernel/compute.wap"
-use "../../kernel/numbers.wap"
-use "../../kernel/recursors.wap"
-use "../../kernel/equality.wap"
-use "../../kernel/show.wap"
-use "integers/difference.wap"
-use "integers/monoid.wap"
-use "integers/proofs.wap"
-use "../../core/type_notation.wap"
-use "../../core/analyze/holes.wap"
-use "../../core/analyze/unify.wap"
-use "goals.wap"
-use "rewriting.wap"
-use "introduction.wap"
+use kernel.terms
+use kernel.inductive
+use kernel.environment
+use kernel.typing
+use kernel.compute
+use kernel.numbers
+use kernel.recursors
+use kernel.equality
+use kernel.logic
+use kernel.show
+use extensions.prove.integers.difference
+use extensions.prove.integers.monoid
+use extensions.prove.integers.proofs
+use core.type_notation
+use core.analyze.holes
+use core.analyze.unify
+use extensions.prove.goals
+use extensions.prove.rewriting
+use extensions.prove.introduction
 
 # how many rows the elimination holds before it gives up
 ROW_LIMIT := 400
@@ -152,10 +153,11 @@ chosen_proof(s: Sums, bounds: list<Bound>, t: Term): Term? := {
 
 # --- the hypotheses
 
-# what a hypothesis bounds: `a == b` of ints both ways, and what a truth value made yes bounds
+# what a hypothesis bounds: `a == b` of ints both ways, and what a truth value made yes bounds (`t == no` as `not t`)
 bounds_of(s: Sums, type: Term, proof: Term): list<Bound> := {
 	equation = equation_of(s.c, type) ?? return []
 	if of_integers(s, equation) { return equal_bounds(s, Identity(s.i.type, equation.left, equation.right, proof)) }
+	if made(s, equation, s.truths.no_case) { return truth_bounds(s, denied(s, equation.left), mapped(s.c, s.truths.truth, t => denied(s, t), Identity(s.truths.truth, equation.left, equation.right, proof)).proof) }
 	if not made_yes(s, equation) { return [] }
 	truth_bounds(s, equation.left, proof)
 }
@@ -221,7 +223,9 @@ unnegated(s: Sums, t: Term): Term := unnegated(s, negated_of(s, t) ?? return t)
 # hypotheses: the proofs, closed over them, are given each unknown and each hypothesis's proofs once, however often
 # they use them
 generalized(s: Sums, bounds: list<Bound>, t: Term, u: Term): Gap? := {
-	atoms = ([t, u] + bounds.flat_map(bound_sides)).flat_map(side => atoms_of(s, side)).fold(NO_TERMS, with_new)
+	# the unknowns as skeleton meets them, each once, so each it stands in for has its variable
+	atoms: list<Term> = []
+	for side in [t, u] + bounds.flat_map(bound_sides) { skeleton(s, side, atom => { if not atoms.any(found => same(found, atom)) { atoms.add(atom) }; atom }) }
 	unknowns = atoms.map(atom => hypothesis(s.c, ATOM, s.i.type))
 	standing = (side: Term) => skeleton(s, side, atom => unknowns#(atoms.index_where(found => same(found, atom))))
 	facts = bounds.map(bound => standing_bound(s, standing(bound.left), standing(bound.difference), standing(bound.right)))
@@ -329,10 +333,10 @@ skeleton(s: Sums, t: Term, replaced: (Term) -> Term): Term := {
 	if integer_value(s, found) is not ø { return found }
 	apply_all(head(found), arguments(found).map(part => skeleton(s, part, replaced)))
 }
-# t as one unknown, computed with its arguments, so one unknown written two ways, `#xs` of a value and of its
-# subset's, is one
+# t as one unknown, computed with its arguments to their named functions, so one unknown written two ways, `#xs` of a
+# value and of its subset's, is one, and a law about its function meets it (law_instance)
 spine_computed(c: Checker, t: Term): Term := {
-	found = computed(c, t)
+	found = named_computed(c, t)
 	match found.shape {
 		Projection(structure, field, of) => projection(structure, field, spine_computed(c, of))
 		_ => apply_all(head(found), arguments(found).map(argument => spine_computed(c, argument)))
@@ -424,7 +428,10 @@ truth_computed(s: Sums): Term := reflexive(s.c.environment, TYPE_LEVEL, s.truths
 is_named(s: Sums, t: Term, constant: Term): bool := same(computed(s.c, t), constant)
 # an equation of two ints; one saying a truth value is yes, `a <= b == yes`
 of_integers(s: Sums, equation: Equation): bool := is_named(s, equation.type, s.i.type)
-made_yes(s: Sums, equation: Equation): bool := is_named(s, equation.type, s.truths.truth) and is_named(s, equation.right, s.truths.yes_case)
+made_yes(s: Sums, equation: Equation): bool := made(s, equation, s.truths.yes_case)
+made(s: Sums, equation: Equation, truth: Term): bool := is_named(s, equation.type, s.truths.truth) and is_named(s, equation.right, truth)
+# `not t`, which a hypothesis `t == no` makes yes
+denied(s: Sums, t: Term): Term := apply(constant_of(s.c.environment, NEGATED, []), t)
 # the arguments of the two-argument call of a function that t unfolds to, ø where it unfolds to none
 called(s: Sums, t: Term, function: Term): list<Term>? := arguments(unfolded_until(s.c, t, found => calls(found, function)) ?? return ø)
 calls(t: Term, function: Term): bool := #arguments(t) == 2 and same(head(t), function)

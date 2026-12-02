@@ -5,7 +5,7 @@
 # Usage: notes/agents/restart.sh <session>[=<start.sh arguments>|=retire]...
 #   notes/agents/restart.sh wap-lead=lead wap-reader="owner reader" wap-host-port-gpu=retire
 START="$(dirname "$0")/start.sh"
-SAVE_PROMPT='The fleet is restarted with fresh sessions now (user order). At a safe point (your background jobs finished, or stopped when a rerun is cheap): commit and push your WIP, put your state on your card with todo note (branch, tip, next step); if this message says RETIRE, also todo release your card with that note. Then stop and answer only with the word RESTART followed by -OK.'
+SAVE_PROMPT='The fleet is restarted with fresh sessions now. At a safe point (your background jobs finished, or stopped when a rerun is cheap): commit and push your WIP, put your state on your card with todo note (branch, tip, next step); if this message says RETIRE, also todo release your card with that note. Then stop and answer only with the word RESTART followed by -OK.'
 DONE_TEXT='RESTART-OK'
 EXIT_DIALOG='will stop when you exit' # Claude's "Background work is running" question
 STAMP=$(date +%H%M)

@@ -3,7 +3,7 @@
 Role: notes/agents/supervisor.md (plus lead.md, wap-owner.md). Read those first; this file only holds the live state.
 
 ## Who works on what (2026-11-24 08:00, after the fleet's idle night)
-- wap-simplifier: op-spelled-once (user OK 2026-11-23), then simplify-43. template-shape (wap-enum-index-constant-time) waits on it.
+- wap-simplifier: op-spelled-once, then simplify-43. template-shape (wap-enum-index-constant-time) waits on it.
 - wap-fixer: any-truth-crash, then char-show; unclosed-text 62e35a5b waits for the core OK.
 - wap-enum-index-constant-time: list-pattern-seed.
 - wap-reader: indexing-method, then postfix-chain-brackets; three branches wait for core OKs.

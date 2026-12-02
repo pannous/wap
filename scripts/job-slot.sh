@@ -5,6 +5,8 @@
 # (scripts/lib/platform.sh), and waits for one when all are taken, saying so once
 set -uo pipefail
 RETRY_SECONDS=1
+# an --alone run that found no idle machine within this time gives up loudly, freeing the slots it held meanwhile
+ALONE_WAIT_SECONDS=1800
 # the integrator's landing trees, warp's and wap's: their runs may take one more slot, which no other run takes, so a
 # landing never starves (a tree whose name only starts the same, integrate2, is no landing tree)
 INTEGRATION_TREES=(/Volumes/Worktrees/integrate /Volumes/Worktrees/wap-land)
@@ -55,11 +57,14 @@ slot_above() {
 case $1 in
 	--alone) shift; exec lockf -s "$slot_store/job-slots/alone" "$0" --holding "$@" ;;
 	--holding) shift
+		started=$SECONDS
 		while :; do
 			slot_tried "$slot_store/job-slots" "$slots" "$0" --holding "$@"
 			status=$?
 			[ $slot_held = no ] || exit $status
 			[ "$(slots_busy)" -gt 0 ] || exec nice -n 19 "$guarded" "$@"
+			[ $((SECONDS - started)) -lt $ALONE_WAIT_SECONDS ] || {
+				echo "job-slot.sh: --alone gave up after $((ALONE_WAIT_SECONDS / 60)) min: the machine never went idle ($*)" >&2; exit 75; }
 			sleep $RETRY_SECONDS
 		done ;;
 esac

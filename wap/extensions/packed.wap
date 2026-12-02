@@ -3,7 +3,10 @@
 # subtree written once: every later copy of it is a back reference to the node completed at that place. Numbers are
 # LEB128, a float its bits as one; each text (a Text's value, a Symbol's name, a case's spelling) is written once and
 # referred to by its place after that. Data holds a runtime value no bytes can say: packing one is refused.
-use "../core/emit/wasm.wap"
+use core.emit.wasm
+use kernel.terms
+use core.stage
+use kernel.magnitude
 
 EMPTY_TAG = 0
 TRUE_TAG = 1
@@ -16,7 +19,7 @@ ERROR_TAG = 7
 KEY_TAG = 8
 LIST_TAG = 9
 META_TAG = 10
-TYPE_TAG = 11
+ALIAS_TAG = 11
 COPY_TAG = 12
 # a subtree not written yet
 NOT_DONE = -1
@@ -107,8 +110,8 @@ tag_of(n: Node) as int := match n {
 	Error(node) => ERROR_TAG
 	Key(left, op, right) => KEY_TAG
 	List(items, bracket, separator) => LIST_TAG
-	Type(name, body) => TYPE_TAG
-	# a Data node, and Alias until the seed holds it (nodes.wap)
+	Alias(name, body) => ALIAS_TAG
+	# a Data node
 	_ => raise "packed: a Data node holds a runtime value, which bytes cannot say"
 }
 
@@ -118,7 +121,7 @@ parts_of(n: Node) as list<Node> := match n {
 	Error(node) => [node]
 	Key(left, op, right) => [left, right]
 	List(items, bracket, separator) => items
-	Type(name, body) => [name, body]
+	Alias(name, body) => [name, body]
 	_ => []
 }
 
@@ -167,7 +170,7 @@ node_of(u: Unpacker, tag: int) as Node := {
 		return List((0 ..< count).map(i => node_unpacked(u)), bracket, separator)
 	}
 	if tag == META_TAG { node = node_unpacked(u); return Meta(node, node_unpacked(u)) }
-	if tag == TYPE_TAG { name = node_unpacked(u); return Type(name, node_unpacked(u)) }
+	if tag == ALIAS_TAG { name = node_unpacked(u); return Alias(name, node_unpacked(u)) }
 	raise "packed: no node has the tag ${tag} at byte ${u.at - 1}"
 }
 
@@ -195,3 +198,66 @@ text_unpacked(u: Unpacker) as text := {
 	u.texts.add(t)
 	t
 }
+
+# ── kernel terms ──
+
+# A kernel term as a Node that packs (extensions/wasm/modules.wap carries a module's definitions so), each shape a list
+# of its word and its parts: `[apply, f, a]`. A constant is written by its name, a Text, so packing writes it as
+# `written` gives it, and read back as `resolved` finds that name's constant where it is read. A term with a free
+# variable is no declaration's and is refused
+# TODO (card enum-values-as-lists) packing reads any enum value by its case and fields, so this pair goes
+term_node(t: Term) as Node := match t.shape {
+	Bound(index) => shaped_node("bound", [Number(index)])
+	Free(id) => raise "packed: a term with a free variable is no declaration's"
+	Sort(level) => shaped_node("sort", [level_node(level)])
+	Constant(name, levels, id) => shaped_node("constant", [Text(name)] + levels.map(level_node))
+	Apply(function, argument) => shaped_node("apply", [term_node(function), term_node(argument)])
+	Lambda(binder, domain, body) => shaped_node("lambda", binder_nodes(binder, domain, body))
+	Pi(binder, domain, body) => shaped_node("pi", binder_nodes(binder, domain, body))
+	LetIn(binder, type, value, body) => shaped_node("let", [Symbol(binder), term_node(type), term_node(value), term_node(body)])
+	Numeral(value) => shaped_node("numeral", [Number(value)])
+	Large(value) => shaped_node("large", value.limbs.map(limb => Number(limb)))
+	Quoted(value) => shaped_node("quoted", [Symbol(value)])
+	Projection(structure, field, of) => shaped_node("projection", [term_node(structure), Number(field), term_node(of)])
+}
+binder_nodes(binder: text, domain: Term, body: Term) as list<Node> := [Symbol(binder), term_node(domain), term_node(body)]
+level_node(level: Level) as Node := match level {
+	Zero => Symbol("zero")
+	Successor(of) => shaped_node("successor", [level_node(of)])
+	Max(left, right) => shaped_node("max", [level_node(left), level_node(right)])
+	Imax(left, right) => shaped_node("imax", [level_node(left), level_node(right)])
+	Parameter(name) => shaped_node("parameter", [Symbol(name)])
+}
+shaped_node(word: text, parts: list<Node>) as Node := List([Symbol(word)] + parts, Bracket.Square, Separator.Comma)
+# a term_node read back, each constant the one `resolved` gives for its name
+node_term(n: Node, resolved: (text) -> Term) as Term := {
+	parts = items_of(n).drop(1)
+	term = (at: int) => node_term(parts#at, resolved)
+	match node_word(n) {
+		"bound" => bound(int_in(parts#1)!)
+		"sort" => universe(node_level(parts#1))
+		"constant" => at_levels(resolved(text(parts#1)), parts.drop(1).map(node_level))
+		"apply" => apply(term(1), term(2))
+		"lambda" => lambda(text(parts#1), term(2), term(3))
+		"pi" => pi(text(parts#1), term(2), term(3))
+		"let" => let_in(text(parts#1), term(2), term(3), term(4))
+		"numeral" => numeral(int_in(parts#1)!)
+		"large" => large(Magnitude(parts.map(limb => int_in(limb)!)))
+		"quoted" => quoted(text(parts#1))
+		"projection" => projection(term(1), int_in(parts#2)!, term(3))
+		_ => raise "packed: no term is written ${n}"
+	}
+}
+node_level(n: Node) as Level := {
+	parts = items_of(n).drop(1)
+	match node_word(n) {
+		"zero" => Zero
+		"successor" => Successor(node_level(parts#1))
+		"max" => Max(node_level(parts#1), node_level(parts#2))
+		"imax" => Imax(node_level(parts#1), node_level(parts#2))
+		"parameter" => Parameter(text(parts#1))
+		_ => raise "packed: no level is written ${n}"
+	}
+}
+# the word a shaped node is written by: a list's first item, a lone word itself
+node_word(n: Node) as text := match n { List(items, bracket, separator) => text(items#1); _ => text(n) }

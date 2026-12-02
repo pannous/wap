@@ -9,16 +9,17 @@
 # again until none fits, then its parts. Each node a rule builds is placed where the rewritten code was and carries
 # the rule (fact RULE, core/stage.wap). Rules terminate by construction, checked when they are loaded.
 use folder
-use "../parse/reader.wap"
-use "../parse/operators.wap"
-use "../format.wap"
-use "../errors.wap"
-use "../stage.wap"
-use "../../kernel/forms.wap"
-use "../parse/atoms.wap"
-use "../analyze/declarations.wap"
-use "../language.wap"
-use "../bindings.wap"
+use core.parse.reader
+use core.parse.operators
+use core.format
+use core.errors
+use core.stage
+use kernel.forms
+use core.parse.atoms
+use core.parse.cascade
+use core.analyze.declarations
+use core.language
+use core.bindings
 
 RULE_WORD = "rule"
 PATTERN_WORD = "pattern"
@@ -149,9 +150,48 @@ shaped_rest(language: Language, program: Node, rest: Node) as Node := {
 	for stage in RULE_STAGES { terminating(language, rules_of_stage(language, stage)) }
 	# the rewritten program stands for the program: it keeps its facts, the file it was read from among them; a
 	# program of rules only is an empty block, as Empty carries no facts
-	shaped = rewritten_by(language, language.grammar.shape_rules, rest).code ?? Block([])
+	shaped = rewritten_by(language, language.grammar.shape_rules, proofs_attached(language, rest)).code ?? Block([])
 	with_facts_of(if shaped is Empty then Block([]) else shaped, program)
 }
+# A proof apart from its law (wiki/law.md), `proof k: refl`, in the program or in a module it uses, is the proof of the
+# law the program states under that name: the law takes it as its value, `law k: … := refl`, before any rule reads
+# either, so it is that law's proof in every build. A proof naming no law of the program or of its own module, or a
+# law's second proof, is refused; a module's own proofs wait for the program using it
+PROOF_WORD = "proof"
+LAW_WORD = "law"
+REFUSED_PROOF = "refused by proof"
+proofs_attached(language: Language, program: Node) as Node := {
+	statements = top_level_statements(program)
+	used = used_files(program).filter(file => language.operated.has(file)).map(file => top_level_statements(language.operated[file].rest ?? Empty))
+	proofs: map<text, Node> = {}
+	for proof in (statements + used.flat_map(module => module)).filter(statement => proved_name(statement) != ø) {
+		name = proved_name(proof)!
+		if proofs.has(name) { refused(proof, "${REFUSED_PROOF}: ${name} has a proof already; a law has one proof") }
+		proofs[name] = proof
+	}
+	if proofs is empty { return program }
+	stated = stated_names(statements)
+	unstated = used.flat_map(module => unproved(module, stated + stated_names(module))) + (if language.grammar.module then [] else unproved(statements, stated))
+	for proof in unstated { refused(proof, "${REFUSED_PROOF}: no law ${proved_name(proof)!} in the program, which this proof names") }
+	rebuilt_statements(program, statements.filter(statement => proved_name(statement) == ø).map(statement => law_proved(statement, proofs)))
+}
+stated_names(statements: list<Node>) as list<text> := compact(statements.map(stated_name))
+# the proofs among statements that name none of these laws
+unproved(statements: list<Node>, stated: list<text>) as list<Node> := statements.filter(statement => proved_name(statement) != ø and not stated.contains(proved_name(statement)!))
+# a law with the proof written apart for it, `law k: … := refl`; any other statement as it is
+law_proved(statement: Node, proofs: map<text, Node>) as Node := {
+	proof = proofs.get(stated_name(statement) ?? return statement) ?? return statement
+	refitted(Call(symbol(DEFINE_SPELLING), [statement, proof_body(proof)]), statement)
+}
+# the law a statement proves, `k` of `proof k: refl`, and its proof; ø for any other statement
+proved_name(statement: Node) as text? := match phrase_after(statement, PROOF_WORD) { Key(name, Op.Colon, body) => text(name); _ => ø }
+proof_body(statement: Node) as Node := match phrase_after(statement, PROOF_WORD) { Key(name, Op.Colon, body) => alone(body); _ => statement }
+# a proof written on its own lines, `proof j:⏎ refl`, is the statement there
+alone(body: Node) as Node := match body { List(items, Bracket.Curly, separator) => if #items == 1 then items#1 else body; _ => body }
+# the law a statement states without a proof, `k` of `law k: 2 + 2 == 4` and of `law k(n: nat): n + 0 == n`
+stated_name(statement: Node) as text? := match phrase_after(statement, LAW_WORD) { Key(head, Op.Colon, claim) => match head { Key(name, applied, parameters) => text(name); _ => text(head) }; _ => ø }
+# what follows a statement's first word, `k: refl` of `proof k: refl`; ø where the statement starts with another
+phrase_after(statement: Node, word: text) as Node := match statement { List(items, Bracket.None, Separator.Space) => if #items == 2 and items#1 == symbol(word) then items#2 else Empty; _ => Empty }
 
 # Code with a stage's rules applied top-down: a node rewritten by the most specific rule that fits, again until none
 # does, then its parts. Says whether any rule fired, so typing can run again after stage 3. A node no rule changed and

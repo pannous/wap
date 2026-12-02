@@ -15,21 +15,22 @@
 # Only the top level declares: names inside a function belong to its scopes, which the binding analysis resolves
 # (core/analyze/scope.wap). A statement that defines nothing declares nothing.
 
-use "../errors.wap"
-use "../rules/lowering.wap"
-use "../stage.wap"
-use "../bindings.wap"
-use "definers.wap"
-use "../../kernel/forms.wap"
-use "../../kernel/surface.wap"
-use "../parse/cascade.wap"
+use core.errors
+use core.rules.lowering
+use core.stage
+use core.type_notation
+use core.bindings
+use core.analyze.definers
+use kernel.forms
+use kernel.surface
+use core.parse.cascade
 
-use "../paths.wap"
-use "../type_notation.wap"
-use "../../kernel/levels.wap"
-use "../../kernel/environment.wap"
-use "../../kernel/show.wap"
-use "../../kernel/terms.wap"
+use core.paths
+use core.type_notation
+use kernel.levels
+use kernel.environment
+use kernel.show
+use kernel.terms
 
 USE_WORD = "use"
 INCLUDE_WORD = "include"
@@ -69,19 +70,23 @@ exported_names(program: Node) as list<Node> := top_level_statements(program).map
 # the files a program's `use` lines name, each once however often named, resolved against its own folder: plain
 # notation, readable before any stage
 used_files(program: Node) as list := files_named(program, USE_WORD).unique
-# the files a program's statements `word "path"` name, in order, each resolved against the folder of its statement
+# the files a program's statements `word "path"` name, in order, each resolved against the folder of its statement;
+# a name too stands for the file a build reads in its place (paths.wap in_place), as a path does
 files_named(program: Node, word: text) as list<text> := {
 	files = []
 	for statement in top_level_statements(program) {
 		file = file_of(statement) ?? file_of(program) ?? "."
 		named = phrase_part(statement, word)
 		if named is text { files += [used_path(file, text(named))] }
-		if named is symbol { files += words_named(text(named), statement, file) }
+		if named != ø and not named is text { files += words_named(dotted_words(named!)!, statement, file).map(in_place) }
 	}
 	files
 }
-# the files a word after `use` names: `use folder` every source file beside the using one, `use os` the module os
-words_named(word: text, statement: Node, file: text) as list<text> := {
+# the files the words after `use` name: `use folder` every source file beside the using one, `use os` the module os,
+# `use wap.kernel.terms` the module terms in the folder wap/kernel
+words_named(words: list<text>, statement: Node, file: text) as list<text> := {
+	if #words > 1 { return [dotted_module(words, statement, file)] }
+	word = words#1
 	if UNBUILT_SCOPES.contains(word) { refused(statement, "use ${word} is not built yet: write use folder, or use \"path\"") }
 	if word == FOLDER_WORD then folder_sources(file) else [module_named(word, statement, file)]
 }
@@ -95,6 +100,23 @@ module_named(name: text, statement: Node, file: text) as text := {
 	library = library_of(program.folder)
 	if #found != 1 { refused(statement, if not exists(library) then "no standard library: no folder ${LIBRARY_FOLDER} beside ${program.folder} or above it" else if found is empty then "no module ${name}: neither ${name}.wap nor ${name}.warp beside the program or in ${library} and its folders" else "two modules ${name}: ${found.join(" and ")}; use one by its path") }
 	found#1
+}
+# the module a dotted name names: its words a path of folders ending in the module's name, the first word found in the
+# nearest folder holding it, the using file's own or one above it (wiki/use.md); a name no source answers is the
+# path it spells, as a path is (paths.wap used_path), so a compiled seed's warm state holding the file reads it
+dotted_module(words: list<text>, statement: Node, file: text) as text := {
+	root = holding_above(file, words#1) ?? refused(statement, "no ${words#1} beside ${file} or above it")
+	folder = root + "/" + words.take(#words - 1).join("/")
+	found = sources_named(words.last, folder)
+	if found is empty then normalized_path("${folder}/${words.last}${SOURCE_ENDINGS#1}") else found#1
+}
+# the words of a name written with dots, wap, kernel and terms of `wap.kernel.terms`, read as the reader writes it, a
+# phrase of words and dots, and as lowered to field reads; a plain name's one word; ø for other code
+dotted_words(n: Node) as list<text>? := match n {
+	List(items, Bracket.None, separator) => if #items % 2 == 1 and (1 to #items).all(at => items#at is symbol and (text(items#at) == text(Op.Dot)) == (at % 2 == 0)) then (1 to #items).filter(at => at % 2 == 1).map(at => text(items#at)) else ø
+	Call(called, items) => if text(called) == text(Op.Dot) and #items == 2 then (dotted_words(items#1) ?? return ø) + (dotted_words(items#2) ?? return ø) else ø
+	Get(subject, key) => if key is text then (dotted_words(subject) ?? return ø) + [text(key)] else ø
+	_ => if n is symbol then [text(n)] else ø
 }
 # the modules `use name` could mean from a file, the nearest place holding one
 modules_found(name: text, file: text) as list<text> := {
@@ -117,7 +139,7 @@ runs_statements(code: Node) as bool := top_level_statements(code).any(statement 
 # what follows the word of a phrase `word "text"` or `word name`: a use's path or name, an include's path, a rule's
 # refusal; ø for any other code
 phrase_part(phrase: Node, word: text) as Node? := match phrase {
-	List(items, Bracket.None, Separator.Space) => if #items == 2 and items#1 == symbol(word) and (items#2 is text or items#2 is symbol) then items#2 else ø
+	List(items, Bracket.None, Separator.Space) => if #items == 2 and items#1 == symbol(word) and (items#2 is text or dotted_words(items#2) != ø) then items#2 else ø
 	_ => ø
 }
 phrase_text(phrase: Node, word: text) as text? := if phrase_part(phrase, word) is text then text(phrase_part(phrase, word)!) else ø
@@ -194,7 +216,7 @@ declaration_of(statement: Node) as Node? := match statement {
 type_named(signature: Node, body: Node) as Node := match signature {
 	Key(name, op, parts) => {
 		declared = universe_written(fact_of(signature, WRITTEN_RESULT) ?? return signature) ?? return signature
-		with_facts_of(Key(type_named_by(name, held_in(body, declared)), op, parts), signature)
+		with_facts_of(Key(type_named_by(name, type_held(parts, held_in(body, declared))), op, parts), signature)
 	}
 	_ => signature
 }
@@ -204,6 +226,9 @@ held_in(body: Node, declared: Level) as Node := {
 	above = level_above(universe_written(body) ?? return body, 1)
 	if level_at_most(above, declared) then body else rule_refused(body, VALUE_TYPE, "this gives ${sort_shown(above)}, the type name says it gives ${sort_shown(declared)}")
 }
+# what a type's name holds: the type, or for a name with parameters, `vector(T, n: nat)`, the function of them each use
+# writes its arguments into (analyze/scope.wap applied_type)
+type_held(parameters: Node, body: Node) as Node := if items_of(parameters) is empty then body else Fn(parameters, body)
 # a type's name holding the type it names; one that names itself is refused, as it never ends
 type_named_by(name: Node, body: Node) as Node := if names_used(body).contains(text(name)) then refused(name, "a type name names itself: an enum or a class declares a recursive type") else with_fact(name, TYPE_NAMED, body)
 # a Record's cases as lowering writes them, each case's fields as written, `Run(f: (int) -> int)` a function type
@@ -243,6 +268,8 @@ value_named(place: Node) as Node? := match place {
 
 # the program put back from its statements (kernel/forms.wap top_level_statements)
 rebuilt_statements(program: Node, statements: list) as Node := match program {
-	List(items, Bracket.None, separator) => if is_run(separator) then List(statements, Bracket.None, separator) else statements#1
-	_ => statements#1
+	List(items, Bracket.None, separator) => if is_run(separator) then List(statements, Bracket.None, separator) else alone_statement(statements)
+	_ => alone_statement(statements)
 }
+# the one statement a program of one statement keeps; none, Empty
+alone_statement(statements: list) as Node := if statements is empty then Empty else statements#1

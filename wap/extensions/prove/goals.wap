@@ -1,20 +1,28 @@
 # A goal of the provers (prove.wap): a statement gone into, and the equations they read
-use "../../kernel/terms.wap"
-use "../../kernel/environment.wap"
-use "../../kernel/compute.wap"
-use "../../kernel/typing.wap"
-use "../../kernel/inductive.wap"
-use "../../kernel/recursors.wap"
-use "../../kernel/equality.wap"
-use "integer_laws.wap"
-use "../../core/analyze/holes.wap"
-use "../../core/analyze/unify.wap"
+use kernel.terms
+use kernel.environment
+use kernel.compute
+use kernel.typing
+use kernel.inductive
+use kernel.recursors
+use kernel.equality
+use extensions.prove.integer_laws
+use core.analyze.holes
+use core.analyze.unify
+use core.type_notation
+use types.questions
 
 # what a prover is asked: the statement under its parameters, each a binder in scope of the elaboration whose holes
 # the provers answer, the laws its `by` names, which the provers try first, how many premises deep it lies, and, for
 # a goal of a `by`'s steps (steps.wap), the hole its proof answers
 class Goal { el: Elaboration; parameters: list<Term>; statement: Term; named: list<Declaration>; depth: int = 0; proof: Term? = ø }
 
+# the goal a `by` proves (core/analyze/terms.wap by_term): the binders around it in scope, so a law over them is
+# applied at holes that may take them, its proof a hole of its own
+by_goal(el: Elaboration, by: ByHole): Goal := {
+	el.scope += by.context
+	Goal(el, by.context, by.type, [], proof: hole(el, BY_WORD, by.type))
+}
 # a statement gone into: each parameter of its function type a binder in scope, the rest the goal
 goal_of(el: Elaboration, statement: Term, named: list<Declaration>): Goal := {
 	goal = Goal(el, [], statement, named)
@@ -63,25 +71,9 @@ case_recursor(c: Checker, type: Term): Declaration? := match head(type).shape {
 	_ => ø
 }
 
-# An earlier law at holes: its proof applied to a hole for each parameter and its levels, and what it then concludes;
-# a premise written by a definition (`a implies b`) is a parameter too
-class LawInstance { proof: Term; holes: list<Term>; conclusion: Term }
-instance_of(el: Elaboration, law: Declaration): LawInstance := {
-	levels = law.levels.map(level => level_hole(el))
-	instance = LawInstance(constant_of(el.c.environment, law.name, levels), [], with_levels(law.type, law.levels, levels))
-	while yes {
-		match computed(el.c, instance.conclusion).shape {
-			Pi(binder, domain, body) => {
-				found = hole(el, binder, domain)
-				instance.holes += [found]
-				instance.proof = apply(instance.proof, found)
-				instance.conclusion = instantiated(body, found)
-			}
-			_ => return instance
-		}
-	}
-	instance
-}
+# An earlier law at holes: its proof applied to a hole for each parameter and its levels, and what it then concludes
+# (core/analyze/holes.wap instance_at)
+instance_of(el: Elaboration, law: Declaration): LawInstance := instance_at(el, law, (binder, domain) => ø)
 # A truth equation `(a == b) == yes` of a type whose == has a bridge, as `Equal(T, a, b)`: its sides and the bridge
 class BridgedEquation { left: Term; right: Term; bridge: Bridge }
 bridged_equation(el: Elaboration, statement: Term): BridgedEquation? := {
@@ -99,6 +91,13 @@ unfolded_until(c: Checker, t: Term, fits: (Term) -> bool): Term? := {
 	found = computed_folded(c, t)
 	while not fits(found) { found = computed_folded(c, unfolded(c, found) ?? return ø) }
 	found
+}
+# t computed and unfolded down to its last definition before a recursor stuck on an unknown: `a * b` as the kernel's
+# product, never the int cases that define it, so a law about the product meets it by its head
+named_computed(c: Checker, t: Term): Term := {
+	found = computed_folded(c, t)
+	next = computed_folded(c, unfolded(c, found) ?? return found)
+	if recursor_facts(c.environment, constant_name(head(next))) is not ø then found else named_computed(c, next)
 }
 # `Equal(T, a, b)` of a bridged equation
 equal_stated(el: Elaboration, equation: BridgedEquation): Term := equated(el.c.environment, TYPE_LEVEL, equation.bridge.type, equation.left, equation.right)
@@ -140,8 +139,12 @@ first_proof(goal: Goal, provers: list<(Goal) -> Term?>): Term? := {
 	ø
 }
 # the provers' facts: the laws proved so far, and those taken as true, an axiom or an `assume` stating a proposition
-# (wiki/proof.md: an assumed theorem counts as proved for the ones after it)
-proved_laws(c: Checker): list<Declaration> := declared_names(c.environment).map(name => declaration(c.environment, name)!).filter(d => d.kind is Theorem or (d.kind is Axiom and states_proposition(c, d)))
+# (wiki/proof.md: an assumed theorem counts as proved for the ones after it); a law whose proof typing refused is none
+proved_laws(c: Checker): list<Declaration> := declared_names(c.environment).map(name => declaration(c.environment, name)!).filter(d => d.kind is Theorem or (d.kind is Axiom and states_proposition(c, d) and not REFUSED_PROOFS.names.has(d.name)))
+# what typing refused of the program wap verify checks, by key (laws.wap program_typed): a law among them stays assumed
+# only so a law naming it is refused for it
+class RefusedProofs { names: map<text, text> = {} }
+REFUSED_PROOFS: RefusedProofs = RefusedProofs()
 # whether a declaration's type is a proposition at its lowest levels, as it is at every level: a type ending in a
 # proposition is one at any level
 states_proposition(c: Checker, d: Declaration): bool := is_proposition(c, with_levels(d.type, d.levels, d.levels.map(level => Zero)))

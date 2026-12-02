@@ -4,7 +4,7 @@
 # scripts/vitals.py). A library module counts when a program of `use <module>` and a print runs; a sample when it runs to
 # its end. The installed wap and its own library are what is measured, named by the commit its compiler was built of
 # (`wap version`), whatever this checkout holds. Each run is capped, windowless (--no-window) and goes through a job
-# slot, niced; run hourly by cron (user 2026-11-23)
+# slot, niced; run hourly by cron
 set -uo pipefail
 # ✓, ✗ and the runs' messages are UTF-8: counted and cut by characters, whatever locale cron gives (none)
 export LC_ALL=C.UTF-8
@@ -12,7 +12,7 @@ RUN_SECONDS=60
 RUN_MEMORY_GB=4
 RUNS_AT_ONCE=4
 COVERED_MARK=covered
-# samples that bring in one of these C libraries open a window even under --no-window, so coverage leaves them out (user 2026-11-26)
+# samples that bring in one of these C libraries open a window even under --no-window, so coverage leaves them out
 WINDOW_LIBRARIES='raylib'
 tree="$(cd -P "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 wap=$(command -v wap) || { echo "coverage.sh: no native wap on PATH: scripts/refresh-seed.sh installs it" >&2; exit 2; }

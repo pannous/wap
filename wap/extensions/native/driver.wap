@@ -6,17 +6,17 @@
 # below); an argument naming no program file is code (program_of); `wap` alone is the console (console.wap). The
 # commands and options are one table, commands.wap, which `wap help` lists
 use foreign
-use "c.wap"
-use "../../types/host.wap"
-use "run.wap"
-use "linking.wap"
-use "../../core/sections.wap"
-use "compiler.wap"
-use "console.wap"
-use "programs.wap"
-use "host_words.wap"
-use "commands.wap"
-use "../prove/verdicts.wap"
+use extensions.native.c
+use types.host
+use extensions.native.run
+use extensions.native.linking
+use core.sections
+use extensions.native.compiler
+use extensions.native.console
+use extensions.native.programs
+use extensions.native.host_words
+use extensions.native.commands
+use extensions.prove.verdicts
 
 # a C function a module the command runs imports, called through wasmtime (host_words.wap); exported here, as only
 # the program's own functions are exports
@@ -37,9 +37,20 @@ WAP_OPTION := "--wap"
 # `wap verify <program.wap>`: the verify tool in the seed folder, run by this wap on the program, told the seed folder,
 # whose wap folder it reads (wap/extensions/prove/options.wap)
 VERIFY_PART := "verify.wasm"
-# `wap check [--strict] <program.wap>`: the check tool beside it, run the same way, its lines and exit status the run's
+# the check tool beside it, run the same way, listing the conditions left to the run
 CHECK_PART := "check.wasm"
+# the line of what the verdicts rest on: the axioms, the kernel claims and the kernel files, each after the one before
+REST_HEADING := "rests on:"
+REST_SEPARATOR := ", "
 SEED_OPTION := "--seed"
+# the check tool's option refusing a condition left to the run (wap/extensions/prove/options.wap STRICT_OPTION)
+STRICT_OPTION := "--strict"
+# the check tool's option naming where it writes the obligations it proved, and the compiler's reading them
+# (wap/extensions/prove/options.wap PROVED_LINES_OPTION, wap/compiler.wap PROVED_OPTION); their file's template
+PROVED_LINES_OPTION := "--proved-lines"
+PROVED_OPTION := "--proved"
+PROVED_TEMPLATE := "/wap-proved-XXXXXX.txt"
+PROVED_SUFFIX := ".txt"
 # the verdicts of the kernel and of the run each written to a temporary file of this template, and how a verdict line
 # reads; the verify program's option naming where it writes the program compiled, its laws' trial callers exported
 VERDICTS_TEMPLATE := "/wap-verdicts-XXXXXX.txt"
@@ -48,11 +59,11 @@ VERDICTS_SUFFIX := ".txt"
 # run (spelled the same in verify/options.wap)
 MODULE_OPTION := "--module"
 # the verify program's option naming where it writes each proved law's statement, `law <name>: <statement>`, which a
-# module's stamp carries after the verdicts (both spelled the same in verify/options.wap and verify.wap)
+# module's stamp carries after the verdicts (both spelled the same in prove/options.wap and prove/verify.wap)
 STATEMENTS_OPTION := "--statements"
 STATEMENT_START := "law "
 # `wap verify --lean <file.lean> <program.wap>`: the verify program's option naming where it writes what the kernel
-# accepted as a Lean file (spelled the same in verify/options.wap)
+# accepted as a Lean file (spelled the same in prove/options.wap)
 LEAN_OPTION := "--lean"
 PROVED_VERDICT := "Proved"
 VERDICT_SEPARATOR := ": "
@@ -64,11 +75,18 @@ KERNEL_FOLDER := "kernel"
 # with its body (`@kernel(list.count)`)
 TYPES_FOLDER := "types"
 # `wap usage <word> [<file|folder>]`, `wap rename <word> <new> [<file|folder>]`: the usage tool beside it, run the same way
-# on the files of the place (the current folder by default), `--at <place>` told to it; its words, then the word
+# on the files of the place (the current folder by default), `--at <file:line:col>` told to it; its words, then the word
 # arguments each takes before the place, and the option naming the new word
 USAGE_PART := "usage.wasm"
+FIX_PART := "fix.wasm"
 AT_OPTION := "--at"
 RENAME_OPTION := "--rename"
+RULES_OPTION := "--rules"
+# `wap fix rules <file>`: the rule file it applies, alone, instead of the default rules
+RULES_WORD := "rules"
+APPLY_COMMAND := "apply"
+FIX_COMMAND := "fix"
+CHECK_OPTION := "--check"
 DEFAULT_PLACE := "."
 KERNEL_CLAIM := "@kernel("
 TESTED_VERDICT := "Tested"
@@ -122,28 +140,41 @@ tested(words: list<text>) := {
 }
 # the folder, or the nearest one above it, that holds the tests' script; "" where none does
 tree_above(folder: text): text := if folder == "" then "" else if access(folder + "/" + TESTS_SCRIPT, EXISTS) == 0 then folder else tree_above(folder_of(folder))
-# the program's obligations left to the run, listed by the check tool (wap/extensions/prove/check.wap)
-check_ran(words: list<text>) := exit(if system("'${executable_path}' '${seed_part(CHECK_PART)}' ${SEED_OPTION} '${seed_part("")}' ${words.drop(1).map(word => "'${word}'").join(" ")}") == 0 then 0 else 1)
-# the program's laws verified (laws_checked), each verdict a line, what was said beside them on standard error; the run
-# exits 1 when a law fails
+# the check tool run on these arguments, its lines and refusal the run's: its exit status
+check_status(arguments: list<text>): int := system("'${executable_path}' '${seed_part(CHECK_PART)}' ${SEED_OPTION} '${seed_part("")}' ${arguments.map(word => "'${word}'").join(" ")}")
+# `wap proved <program> [arguments…]` (wiki/cli.md "Build modes"): the program run only once every condition its types
+# leave is proved, else refused by the check, naming the first one left
+proved_ran(words: list<text>) := {
+	if check_status([STRICT_OPTION, words#2]) != 0 { exit(1) }
+	program_ran(words)
+}
+# `wap verify [--strict] [--lean <file.lean>] [<file.wap>]` (wiki/cli.md "Proofs"): each law's verdict (laws_checked),
+# what was said beside them on standard error; then the conditions the program's types leave to the run, a line each
+# (the check tool, wap/extensions/prove/check.wap); then what the verdicts rest on, the axioms they name, the library's
+# kernel claims (each a function whose body the kernel's definition must agree with) and the kernel's files, which
+# check every proof. The run exits 1 where a law fails, and with --strict where anything is left unproved
 verified(words: list<text>) := {
+	strict = words.contains(STRICT_OPTION)
 	at = words.index_of(LEAN_OPTION)
-	given = if at > 0 then words.take(at - 1) + words.drop(at + 1) else words
-	checked = laws_checked(given#2, if at > 0 then "${LEAN_OPTION} '${words#(at + 1)}'" else "")
+	given = (if at > 0 then words.take(at - 1) + words.drop(at + 1) else words).filter(word => word != STRICT_OPTION)
+	checked = if #given < 2 then LawsChecked([], [], no) else laws_checked(given#2, if at > 0 then "${LEAN_OPTION} '${words#(at + 1)}'" else "")
 	for line in checked.said { eprint(line) }
 	for line in checked.verdicts { print line }
-	exit(if checked.refused or checked.verdicts.map(verdict_read).compact().any(verdict => verdict.said.starts_with(FAILED_VERDICT)) then 1 else 0)
-}
-# `wap trust [<file.wap>]` (wiki/cli.md "Proofs"): what a verdict rests on, the kernel's files, which check every
-# proof, the library's kernel claims (each a function whose body the kernel's definition must agree with), then the
-# axioms the program's verdicts rest on, each once, read off them: an axiom's own, and those a law names
-trust_listed(words: list<text>) := {
+	verdicts = checked.verdicts.map(verdict_read).compact()
+	# a module path after the program, `wap verify app.wap out.wasm`: the program compiled there with the checks of the
+	# conditions the check proved left out, their lines handed from the check to the compiler in a temporary file
+	module = if #given > 2 and given.last.ends_with(MODULE_SUFFIX) then given.last else ""
+	proved = if module == "" then "" else temporary_made(PROVED_TEMPLATE, PROVED_SUFFIX)
+	# a program typing refused has no run to leave conditions to, and its refusals are said once, above
+	left = #given >= 2 and not checked.refused and check_status((if strict then [STRICT_OPTION] else []) + (if module == "" then [] else [PROVED_LINES_OPTION, proved]) + [given#2]) != 0
+	claims = seed_listed("grep -o '${KERNEL_CLAIM}[^)]*)' ${TYPES_FOLDER}/*${WAP_SUFFIX}").map(claim => "${claim.split(KERNEL_CLAIM).last.split(")")#1} (${claim.split(":")#1})")
 	kernel = seed_listed("ls ${KERNEL_FOLDER}/*${WAP_SUFFIX}")
-	if kernel is empty { eprint("wap trust: ${seed_part("")} holds no kernel sources to list") }
-	for file in kernel { print file }
-	for claim in seed_listed("grep -o '${KERNEL_CLAIM}[^)]*)' ${TYPES_FOLDER}/*${WAP_SUFFIX}") { print "${claim.split(KERNEL_CLAIM).last.split(")")#1} (${claim.split(":")#1})" }
-	if #words < 2 { return }
-	for axiom in laws_checked(words#2).verdicts.flat_map(rested_on).unique() { print axiom }
+	if kernel is empty { eprint("wap verify: ${seed_part("")} holds no kernel sources to list") }
+	print "${REST_HEADING} ${(checked.verdicts.flat_map(rested_on).unique() + claims + kernel).join(REST_SEPARATOR)}"
+	failed = checked.refused or verdicts.any(verdict => verdict.said.starts_with(FAILED_VERDICT))
+	unproved = left or verdicts.any(verdict => not (verdict.said.starts_with(PROVED_VERDICT) or verdict.said == AXIOM_VERDICT))
+	if failed or strict and unproved { exit(1) }
+	if module != "" { module_file_ran([words#1, compiler_path, PROVED_OPTION, proved, given#2, module]) }
 }
 # the lines a shell command prints run in the seed folder (the native code has no folder listing of its own)
 seed_listed(command: text): list<text> := command_listed("cd '${seed_part("")}' && ${command}")
@@ -157,7 +188,7 @@ command_listed(command: text): list<text> := {
 # the program files of a place, the file itself or the .wap files in a folder, the folders' own order kept
 place_files(place: text): list<text> := if system("test -d '${place}'") == 0 then command_listed("find '${place}' -name '*${WAP_SUFFIX}' | sed 's#^[.]/##' | sort") else [place]
 # `wap usage` and `wap rename`: the words they take (a word, and the new word for a rename) then the place, `--at
-# <place>` before them, refused with the command's usage when they are not given
+# <file:line:col>` before them, refused with the command's usage when they are not given
 usage_ran(action: Action, words: list<text>) := {
 	given = words.drop(1)
 	told: list<text> = []
@@ -173,7 +204,62 @@ usage_ran(action: Action, words: list<text>) := {
 	if files is empty { eprint("wap: no ${WAP_SUFFIX} file in ${given#(taken + 1)}"); exit(2) }
 	renamed = if action == Action.Rename then [RENAME_OPTION, given#2] else []
 	command = [executable_path, seed_part(USAGE_PART), SEED_OPTION, seed_part("")] + told + renamed + [given#1] + files
-	exit(if system(command.map(word => "'${word}'").join(" ")) == 0 then 0 else 1)
+	tool_ran(command)
+}
+# a tool's command run, each word quoted; wap exits as it did, 1 on any failure
+tool_ran(command: list<text>) := exit(if succeeded(command) then 0 else 1)
+# whether a command, each word quoted, exits 0
+succeeded(command: list<text>): bool := system(command.map(word => "'${word}'").join(" ")) == 0
+# `wap fix [check] [--rules <file>] [<file|folder>]`: fix.wasm over the place's files, `check` listing what it would
+# change (extensions/usage/fix.wap)
+fix_ran(words: list<text>) := {
+	checking = #words > 1 and words#2 == CHECK_COMMAND
+	given = words.drop(if checking then 2 else 1)
+	if given is not empty and given#1 == RULES_WORD { rules_aliased(FIX_COMMAND, words, checking) }
+	if #given > 1 or given.any(word => word.starts_with(OPTION_START)) {
+		eprint("wap: it is ${row_doing(Action.Fix).written}")
+		exit(2)
+	}
+	files = place_files(if given is empty then DEFAULT_PLACE else given#1)
+	if files is empty { eprint("wap: no ${WAP_SUFFIX} file in ${given#1}"); exit(2) }
+	# the default rules, then the whole layout, as wap format writes it
+	fixed = succeeded(fix_command([], checking, files))
+	laid = files.map(file => if checking then not layout_listed(file) else layout_written(file))
+	exit(if fixed and laid.all(ok => ok) then 0 else 1)
+}
+# fix.wasm's command line: the rule file's option, check's, then the files
+fix_command(rules: list<text>, checking: bool, files: list<text>): list<text> := [executable_path, seed_part(FIX_PART), SEED_OPTION, seed_part("")] + rules + (if checking then [CHECK_OPTION] else []) + files
+# `wap fix rules …` is `wap apply …`, said with a got-it note; `wap format rules …` is apply and then the layout
+rules_aliased(command: text, words: list<text>, checking: bool) := {
+	laid = command == FORMAT_COMMAND
+	if not laid { eprint("got it: wap ${command} ${RULES_WORD} is wap ${APPLY_COMMAND}") }
+	applied([words#1] + (if checking then [CHECK_COMMAND] else []) + words.drop(if checking then 3 else 2), laid)
+}
+# `wap apply [check] <rule file> [<file|folder>]`: only the rule file's rules, in place, comments and layout kept, or
+# then the whole layout as well (wap format rules); without a place nothing is written: the project's changes are
+# listed, and how to write them (name `.`)
+applied(words: list<text>, laid: bool = no) := {
+	checking = #words > 1 and words#2 == CHECK_COMMAND
+	given = words.drop(if checking then 2 else 1)
+	if given is empty or #given > 2 or given.any(word => word.starts_with(OPTION_START)) {
+		eprint("wap: it is ${row_doing(Action.Apply).written}")
+		exit(2)
+	}
+	listing = checking or #given == 1
+	files = place_files(if #given == 1 then DEFAULT_PLACE else given#2)
+	if files is empty { eprint("wap: no ${WAP_SUFFIX} file in ${given#2}"); exit(2) }
+	ruled = succeeded(fix_command([RULES_OPTION, given#1], listing, files))
+	layout = if not laid then [] else files.map(file => if listing then not layout_listed(file) else layout_written(file))
+	clean = ruled and layout.all(ok => ok)
+	if #given == 1 and not clean { eprint("wap: nothing written; to write these, name the place: wap ${if laid then "${FORMAT_COMMAND} ${RULES_WORD}" else APPLY_COMMAND} ${given#1} .") }
+	exit(if clean then 0 else 1)
+}
+# a file written in wap's canonical layout, left as it is where that is its layout already; whether the format took it
+layout_written(file: text): bool := {
+	canonical = temporary_made(FORMATTED_TEMPLATE, WAP_SUFFIX)
+	took = system("${formatted_into(file, canonical)} && { cmp -s '${canonical}' '${file}' || cat '${canonical}' >'${file}'; }") == 0
+	unlink(canonical)
+	took
 }
 # the axioms a verdict rests on: an axiom itself, or those its law names (`uses_given: Proved, rests on given`)
 rested_on(verdict: text): list<text> := {
@@ -244,18 +330,27 @@ compiler_ran(command: text, words: list<text>) := module_file_ran([words#1, comp
 # `wap format check <file.wap>` lists the lines the format would change, the file formatted into a temporary file of
 # this template
 FORMATTED_TEMPLATE := "/wap-formatted-XXXXXX.wap"
-formatted(words: list<text>) := if words#2 == CHECK_COMMAND then format_checked(words#3) else compiler_ran(FORMAT_COMMAND, words)
+formatted(words: list<text>) := if words#2 == RULES_WORD or #words > 2 and words#2 == CHECK_COMMAND and words#3 == RULES_WORD then rules_aliased(FORMAT_COMMAND, words, words#2 == CHECK_COMMAND) else if words#2 == CHECK_COMMAND then format_checked(words#3) else compiler_ran(FORMAT_COMMAND, words)
 # each line of the file the format would change, `app.wap:3: layout: <the line formatted>`; the run exits 1 if any
 # would, else 0
-format_checked(file: text) := {
+format_checked(file: text) := exit(if layout_listed(file) then 1 else 0)
+# the shell command writing a file in wap's canonical layout into another
+formatted_into(file: text, canonical: text): text := "'${executable_path}' '${compiler_path}' ${FORMAT_COMMAND} '${file}' >'${canonical}'"
+# the file in wap's canonical layout, as wap format prints it; ø where the format refuses it
+layout_of(file: text): text? := {
 	canonical = temporary_made(FORMATTED_TEMPLATE, WAP_SUFFIX)
-	if system("'${executable_path}' '${compiler_path}' ${FORMAT_COMMAND} '${file}' >'${canonical}'") != 0 { exit(1) }
-	written = file_text(file).split("\n")
-	wanted = file_text(canonical).split("\n")
+	refused = system(formatted_into(file, canonical)) != 0
+	laid = file_text(canonical)
 	unlink(canonical)
+	if refused then ø else laid
+}
+# each line of the file the layout would change, printed; whether any would, or the format refused the file
+layout_listed(file: text): bool := {
+	wanted = (layout_of(file) ?? return yes).split("\n")
+	written = file_text(file).split("\n")
 	changed = (0 upto max(#written, #wanted)).filter(at => line_at(written, at) != line_at(wanted, at))
 	for at in changed { print "${file}:${at + 1}: layout: ${line_at(wanted, at)}" }
-	exit(if changed is empty then 0 else 1)
+	changed is not empty
 }
 # the line at the place, "" past the last
 line_at(lines: list<text>, at: int): text := if at < #lines then lines[at] else ""
@@ -339,10 +434,11 @@ ran(action: Action, words: list<text>) := match action {
 	Action.Test => tested(words)
 	Action.Verify => verified(words)
 	Action.Format => formatted(words)
-	Action.Check => check_ran(words)
-	Action.Trust => trust_listed(words)
 	Action.Uses => usage_ran(action, words)
 	Action.Rename => usage_ran(action, words)
+	Action.Fix => fix_ran(words)
+	Action.Apply => applied(words)
+	Action.Proved => proved_ran(words)
 	Action.Module => module_file_ran(words)
 	Action.Program => program_ran(words)
 }
@@ -373,6 +469,11 @@ wap_library_folder_set(seed_part(LIBRARY_PART))
 words = options_taken(command_line())
 # `wap` alone is the console
 command = if #words < 2 then row_doing(Action.Console) else command_of(words#2)
+# a command followed by --help or -h shows its own usage and runs nothing: `wap rename --help`
+if command.words is not empty and words.drop(2).any(word => HELP_OPTIONS.contains(word)) {
+	print(listed(commands().filter(usage => usage.action == command.action)))
+	ended(0)
+}
 ran(command.action, if command.words is empty then words else followed(words#1, words, 3))
 # (an exit, not a value: the program shows none, so its module holds no text)
 ended(0)
