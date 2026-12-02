@@ -330,10 +330,31 @@ compiler_ran(command: text, words: list<text>) := module_file_ran([words#1, comp
 # `wap format check <file.wap>` lists the lines the format would change, the file formatted into a temporary file of
 # this template
 FORMATTED_TEMPLATE := "/wap-formatted-XXXXXX.wap"
-formatted(words: list<text>) := if words#2 == RULES_WORD or #words > 2 and words#2 == CHECK_COMMAND and words#3 == RULES_WORD then rules_aliased(FORMAT_COMMAND, words, words#2 == CHECK_COMMAND) else if words#2 == CHECK_COMMAND then format_checked(words#3) else compiler_ran(FORMAT_COMMAND, words)
+formatted(words: list<text>) := if words#2 == RULES_WORD or #words > 2 and words#2 == CHECK_COMMAND and words#3 == RULES_WORD then rules_aliased(FORMAT_COMMAND, words, words#2 == CHECK_COMMAND) else if words#2 == CHECK_COMMAND then format_checked(words.drop(2)) else compiler_ran(FORMAT_COMMAND, words)
 # each line of the file the format would change, `app.wap:3: layout: <the line formatted>`; the run exits 1 if any
-# would, else 0
-format_checked(file: text) := exit(if layout_listed(file) then 1 else 0)
+# would, else 0. `--since <ref>` checks only the lines git diff shows changed since that ref, `--since origin/main`
+# a branch's own lines
+SINCE_OPTION := "--since"
+format_checked(given: list<text>) := {
+	since = #given == 3 and given#1 == SINCE_OPTION
+	exit(if layout_listed(given.last, if since then changed_lines(given.last, given#2) else ø) then 1 else 0)
+}
+# git diff's unified diff without context, its hunks `@@ -a,b +c,d @@` naming the lines c to c + d - 1 of the file now
+DIFF_TEMPLATE := "/wap-diff-XXXXXX.txt"
+HUNK_START := "@@ "
+# the lines of the file, counted from 1, that git diff shows changed since a ref; git's refusal the run's
+changed_lines(file: text, ref: text): list<int> := {
+	diff = temporary_made(DIFF_TEMPLATE, ".txt")
+	refused = system("git diff -U0 '${ref}' -- '${file}' >'${diff}'") != 0
+	hunks = lines_of(file_text(diff)).filter(line => line.starts_with(HUNK_START))
+	unlink(diff)
+	if refused { exit(2) }
+	hunks.flat_map(hunk => {
+		span = hunk.split(" ")#3.replace("+", "").split(",")
+		start = int(span#1)
+		(start upto start + (if #span > 1 then int(span#2) else 1)).list()
+	})
+}
 # the shell command writing a file in wap's canonical layout into another
 formatted_into(file: text, canonical: text): text := "'${executable_path}' '${compiler_path}' ${FORMAT_COMMAND} '${file}' >'${canonical}'"
 # the file in wap's canonical layout, as wap format prints it; ø where the format refuses it
@@ -344,11 +365,12 @@ layout_of(file: text): text? := {
 	unlink(canonical)
 	if refused then ø else laid
 }
-# each line of the file the layout would change, printed; whether any would, or the format refused the file
-layout_listed(file: text): bool := {
+# each line of the file the layout would change, of the given lines (counted from 1) where some are, printed; whether
+# any would, or the format refused the file
+layout_listed(file: text, only: list<int>? = ø): bool := {
 	wanted = (layout_of(file) ?? return yes).split("\n")
 	written = file_text(file).split("\n")
-	changed = (0 upto max(#written, #wanted)).filter(at => line_at(written, at) != line_at(wanted, at))
+	changed = (0 upto max(#written, #wanted)).filter(at => line_at(written, at) != line_at(wanted, at) and (only == ø or only!.contains(at + 1)))
 	for at in changed { print "${file}:${at + 1}: layout: ${line_at(wanted, at)}" }
 	changed is not empty
 }
