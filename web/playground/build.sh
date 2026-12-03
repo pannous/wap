@@ -168,7 +168,7 @@ open(module, "wb").write(out)' "$1" "${COMPILER_EXPORTS[@]}"
 # trapped 'illegal cast' (card sugar-packed-page-cast)
 write_sources() {
 	(cd "$1" && python3 -c 'import glob, json, sys
-names = sorted(name for pattern in sys.argv[1:] for name in glob.glob(pattern))
+names = sorted(name for pattern in sys.argv[1:] for name in glob.glob(pattern, recursive=True))
 json.dump({name: open(name, encoding="utf-8", newline="").read() for name in names}, open("sources.json", "w"), ensure_ascii=False)' "${PRELOADED_SOURCES[@]}")
 }
 
