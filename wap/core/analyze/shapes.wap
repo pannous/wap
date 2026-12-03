@@ -13,8 +13,6 @@ use core.bindings
 use core.type_notation
 use core.errors
 use kernel.forms
-use kernel.environment
-use kernel.primitives
 use core.parse.operator_table
 use core.rules.typed
 
@@ -27,11 +25,10 @@ shape_narrows(type: Term, s: TypingState) as Term := narrowed_type(type) ?? rais
 # A written type with its shape known: a declared pattern's name narrows Node, the name of a case with fields of one
 # enum that enum (`Define` is a pattern, though Op has a case of that name; a case without fields is a value, no type,
 # so LexemeKind's Key leaves `Key` Node's); a record's name its record's own word; any other type as written
-# a type a place declares as the program wrote it, at its place, refuses a word nothing names; a test's word may name a test instead
-shaped(type: Term, s: TypingState, declared: Node? = ø) as Term := {
+shaped(type: Term, s: TypingState) as Term := {
 	# a compound type's parts known alike: the Triple of a map<text, Triple> narrows Node too
 	parts = type_parts(type)
-	if parts != ø { return type_built(parts#1, parts.drop(1).map(part => shaped(part, s, declared))) }
+	if parts != ø { return type_built(parts#1, parts.drop(1).map(part => shaped(part, s))) }
 	if not is_word(type) or narrowed_type(type) != ø or is_letter(type) { return type }
 	# a record's name is its record's own word, the one the typing state means where it was written without its declaration
 	record = record_named(s.records, type)
@@ -42,22 +39,15 @@ shaped(type: Term, s: TypingState, declared: Node? = ø) as Term := {
 	if subset != ø { return subset! }
 	# a type word nothing defines is its word alias's, `raw` a text
 	aliased = word_aliased(word)
-	if aliased != word { return shaped(word_term(aliased), s, declared) }
+	if aliased != word { return shaped(word_term(aliased), s) }
 	# a block parameter takes a function of its own type, as a bare `function` does
 	if word == BLOCK_WORD { return FUNCTION_TERM }
 	if form_named(word, s) != ø { return narrowing(type, NODE_TERM) }
 	# core's own word is no case's shape: a case word of the program's own is read so where it binds (scope.wap NARROWS)
 	if word_id(type) == core_place(word) { return type }
 	holders = s.records.items.filter(record => cases_of(record).any(case => text(case_name(case)) == word and case_fields(case) is not empty))
-	if declared != ø and name_written(declared!) == word and fact_of(declared!, TYPE) == ø and holders is empty and names_nothing(word, s) { rule_refused(declared!, UNKNOWN_NAME, NOTHING_DEFINES) }
 	if #holders == 1 then case_term_of(word, holders#1) else type
 }
-# whether a declared type word names nothing, `foo` of `k: foo := 3`: no definition of the program's, `fact` of
-# `axiom fact: Prop`, no case and no layout the kernel gives a word
-names_nothing(word: text, s: TypingState) as bool := definitions_named(word, s) is empty and not WORD_LAYOUTS.has(word) and not s.records.items.any(record => cases_of(record).any(case => text(case_name(case)) == word))
-# the word a type is written with as a name, `foo` of `k: foo`, or as the head of a call in brackets, `optional` of
-# `optional(int)`; "" for a type an operator writes, `(p) -> T`, `a implies a`, which builds it of other types
-name_written(type: Node) as text := match type { Symbol(name) => name; Key(head, Op.None, List(items, Bracket.Round, separator)) => text(head); _ => "" }
 # a case's word as a shape of its enum: its own word, named by the enum's declaration, so two enums' cases of one
 # name narrow each its own enum
 case_term_of(name: text, enum: Record) as Term := narrowing(word_keyed(name, "${name} ${declaration_place(record_declared(enum))}"), record_term(enum))
@@ -78,7 +68,7 @@ shaped_definition(definition: Node, s: TypingState) as Define := match definitio
 shaped_key(n: Node, s: TypingState) as Node := match n {
 	# a statement in a type's place stays code, which typing reads as the truth it holds (calls.wap statement_held), and so
 	# does a family applied to values, which typing reads under the parameters (terms.wap kernel_result)
-	Key(name, Op.Colon, type) => if is_statement_written(type) or is_family_call(type) then n else refitted(Key(name, Op.Colon, written_of(shaped(type_term(type), s, type))), n)
+	Key(name, Op.Colon, type) => if is_statement_written(type) or is_family_call(type) then n else refitted(Key(name, Op.Colon, written_of(shaped(type_term(type), s))), n)
 	Call(called, arguments) => if is_default_given(n) then refitted(Call(called, [shaped_key(arguments#1, s), arguments#2]), n) else n
 	Set(place, value) => refitted(Set(shaped_key(default_typed(place, value, s), s), value), n)
 	_ => n
