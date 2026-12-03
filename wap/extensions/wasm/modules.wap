@@ -85,6 +85,7 @@ module_brought(language: Language, path: text) as bool := {
 		_ => raise "${path}: its wap section holds no files: compile it again"
 	}
 	language.build.laws += laws_proved(module_read(path), path)
+	shared_brought(module_read(path), path)
 	yes
 }
 # The kernel's declarations a module carries, each made where the program's kernel first asks for its key
@@ -164,7 +165,7 @@ defined_by(statement: Node, ids: list<text>) as bool := declaration_of(statement
 module_section(language: Language, file: text, module: Module, exports: list<ModuleExport>, carried: list<text>, typed: list) as text := {
 	claims = claims_by_header(typed)
 	placed = (statement: Node) => line_place(statement_place(statement))
-	values = exports.filter(item => item.kind == GLOBAL_KIND)
+	values = exports.filter(item => item.kind == GLOBAL_KIND and not item.header.starts_with(SHARED_MARK))
 	defines = typed.filter(statement => statement is Define)
 	items = exports.filter(item => item.kind != GLOBAL_KIND)
 	compiled = items.map(item => defines.find(define => header_line(define) == item.header) ?? raise "${item.header}: a module exports no typed function of this header")
@@ -282,16 +283,29 @@ foreign_definition(path: text, header: text, claim: text) as text := {
 }
 
 # the text of a module's custom section of that name, "" when it has none
-custom_text(bytes: text, name: text) as text := {
+custom_text(bytes: text, name: text) as text := (section_reader(bytes, CUSTOM_SECTION, name) ?? return "").bytes
+# a reader of a module's section of that id, a custom one's of that name past its name; ø where it has none
+section_reader(bytes: text, id: int, name: text = "") as WasmReader? := {
 	r = WasmReader(bytes)
 	while r.at < byte_count(bytes) {
-		id = next_byte(r)
+		at = next_byte(r)
 		size = unsigned_read(r)
 		end = r.at + size
-		if id == CUSTOM_SECTION and name_read(r) == name { return bytes_between(bytes, r.at, end) }
+		if at == id and (id != CUSTOM_SECTION or name_read(r) == name) { return WasmReader(bytes_between(bytes, r.at, end), 0) }
 		r.at = end
 	}
-	""
+	ø
+}
+# the globals a module shares of the files it read beside its own, each taken from it by a program reading the file
+# too (core/emit/host.wap shared_values)
+shared_brought(bytes: text, path: text) := {
+	r = section_reader(bytes, EXPORT_SECTION) ?? return
+	for at in 1 to unsigned_read(r) {
+		name = name_read(r)
+		kind = next_byte(r)
+		unsigned_read(r)
+		if kind == GLOBAL_KIND and name.starts_with(SHARED_MARK) { shared_values[name[#SHARED_MARK ..]] = [linked_name(path), name] }
+	}
 }
 # a module's bytes read from a place, and a function or value it exports: its header line and its kind
 class WasmReader { bytes: text; at: int = PREAMBLE_BYTES }
