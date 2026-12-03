@@ -31,9 +31,10 @@ NOT_FOR_THE_BROWSER=(--exclude='*.cwasm' --exclude='*.cwasm.key' --exclude='*.dy
 SITE_FILES=(index.html playground.css playground.js deploy.js assistant.js completion.js shortcuts.js entities.tsv guide.js
 	guide.md guide-expert.md primer.md markup.js markup-transitions.js markup-forms.js canvas.js worker.js task-worker.js
 	task-workers.js js-members.js coi-serviceworker.js host.js "host-*.js" values.js wasi.js driver.js components.js foreign_python.py python_capi.py
-	imports.js std.js examples.js codemirror-warp-mode.js codemirror lib samples.js keywords.js
+	imports.js std.js examples.js codemirror-wap-mode.js codemirror lib samples.js keywords.js
 	keywords.txt assistant.json version.js apple-touch-icon.png)
-DOMAIN=warp.pannous.com
+# the site's custom domain, its CNAME; none: GitHub Pages serves it at pannous.github.io/wap
+DOMAIN=
 # the digits of a file's content hash its deployed URL carries (stamp_assets)
 STAMP_DIGITS=10
 # the library sources a first compile reads, sent to the page in one file, wap-lib/sources.json (wasi.js preloadSources)
@@ -254,7 +255,7 @@ collect_site() {
 		shipped_tracked "$site" "$named" "$named.*"
 	done
 	package_files | while IFS= read -r file; do mkdir -p "$site/$(dirname "$file")" && cp -L "$file" "$site/$file"; done
-	echo "$DOMAIN" > "$site/CNAME"
+	[ -z "$DOMAIN" ] || echo "$DOMAIN" > "$site/CNAME"
 	# the files the site serves, so the compiler asks only for those (host-files.js): no 404 in the console
 	write_site_served_files "$site"
 	stamp_assets "$site"

@@ -66,7 +66,7 @@ const STDERR = 2;
 const PAINTING_MARGIN = 10, PAINTING_BORDERS = 2; // playground.css .painting: its margin above, its border on both sides
 const MIN_VIEW_HEIGHT = 160; // the view's height when the pane's text reaches the window's bottom
 const STDOUT = 1;
-const NOTIFICATION_TITLE = "warp";
+const NOTIFICATION_TITLE = "wap";
 // card report-button: ?report turns the report button on in this browser, ?report=off off; only for who knows it
 const REPORT_PARAMETER = "report";
 const REPORT_KEY = "warp-playground-report";
@@ -1461,7 +1461,7 @@ function reportAddress() {
 	const { code, output, version, page } = reportedRun();
 	const fenced = (text, limit, language = "") => "```" + language + "\n" + text.slice(0, limit) + (text.length > limit ? "\n…" : "") + "\n```";
 	const title = `playground: ${code.split("\n").find(line => line.trim()) ?? "empty program"}`;
-	const body = [fenced(code, REPORT_LIMITS.code, "warp"), "Output:", fenced(output, REPORT_LIMITS.output), `${version} · ${page}`].join("\n\n");
+	const body = [fenced(code, REPORT_LIMITS.code, "wap"), "Output:", fenced(output, REPORT_LIMITS.output), `${version} · ${page}`].join("\n\n");
 	return `${ISSUE_URL}?${new URLSearchParams({ title, body })}`;
 }
 
@@ -1674,7 +1674,7 @@ function fillExamples() {
 function initialize() {
 	editor = CodeMirror.fromTextArea($("code"), {
 		// fixedGutter moves the gutter on every scroll, which Firefox warns about; wrapped lines never scroll sideways
-		lineNumbers: true, lineWrapping: true, fixedGutter: false, mode: "warp", indentWithTabs: true, tabSize: 4,
+		lineNumbers: true, lineWrapping: true, fixedGutter: false, mode: "wap", indentWithTabs: true, tabSize: 4,
 		extraKeys: SHORTCUTS, // shortcuts.js
 	});
 	editor.on("change", () => {

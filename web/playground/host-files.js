@@ -190,7 +190,7 @@ function hostBytes(program, action, what) {
 // each change written back where the host keeps values (self.keepStored; the browser test suite keeps them in memory)
 const DATABASE_STORE = "database.json";
 // the IndexedDB database, its object store of values and that of the files a program wrote (card files-written)
-const DATABASE = { name: "warp", version: 2, objects: "values", files: "files" };
+const DATABASE = { name: "wap", version: 2, objects: "values", files: "files" };
 const databaseValues = {};
 // `glob("src/*.rs")` as natively (src/modules/std_adapters.rs globbed): the written and served files whose name matches,
 // the wildcards * and ? in its last part, a hidden file only for a name starting with `.`

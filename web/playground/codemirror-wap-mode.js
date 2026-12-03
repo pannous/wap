@@ -29,7 +29,7 @@ function quoted(open, close, escapes) {
 	};
 }
 
-CodeMirror.defineSimpleMode("warp", {
+CodeMirror.defineSimpleMode("wap", {
 	start: [
 		{ regex: /\/\*/, token: "comment", next: "comment" },
 		{ regex: /\/\/.*/, token: "comment" },

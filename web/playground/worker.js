@@ -33,7 +33,7 @@ const post = (message, transfer) => warming || self.postMessage(message, transfe
 // the compiler's first compile pays for its tiering and the prelude: ~0.8 s in Chrome, seconds in Safari. It warms up on
 // a tiny program while the page loads, before it is ready, so the first run shown is as quick as the next (card
 // compiler-download-warmup)
-const LOADING_WARM_UP_CODE = '"warp"';
+const LOADING_WARM_UP_CODE = '"wap"';
 // the first markup program compiles the markup renderer (lib/markup.warp's to_html) once: ~0.5 s in Chrome, seconds in
 // Safari. The page asks for it while idle after its first run (card guide-warmup), so a guide's first ▶ is quick too
 const WARM_UP_CODE = 'html{ p{ "" } }';
