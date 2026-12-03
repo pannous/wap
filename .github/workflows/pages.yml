@@ -1,21 +1,16 @@
 # .github/workflows/pages.yml
 name: Playground
 
-# The browser playground (web/playground, notes/web_playground.md) on GitHub Pages, custom domain warp.pannous.com:
-# the self-hosted compiler warp.wasm with its lib/ (warp-lib/: this checkout's, built by scripts/ci-compilers.sh,
-# web/playground/build.sh), the page and samples/<chapter>/*.warp. scripts/browser-dry-run.sh runs the same tours on
-# pannous.com.
-# Stage 2 of 2 : the Integrator pushes main after the native gate (stage 1) and never waits for this.
-# Every push to main that changes the compiler, the page or the samples is built and deployed at once (
-# GitHub's hourly cron ran only every few hours, the site lagged main by half a day); the hourly schedule stays as a
-# fallback; by hand (`gh workflow run Playground -R pannous/warp`) for a branch check. A failure keeps the last good
-# site up and is fixed forward.
+# The browser playground (web/playground) on GitHub Pages, custom domain wap.pannous.com: this checkout's compiler
+# wap.wasm with the sources it reads (wap-lib/: built from the seed by test/wap/compile.sh, web/playground/build.sh),
+# the page and samples/<chapter>/*.wap.
+# The Integrator pushes main after its tests and never waits for this. Every push to main that changes the compiler,
+# the library or the page is built and deployed at once; by hand (`gh workflow run Playground -R pannous/wap`) for a
+# branch check. A failure keeps the last good site up and is fixed forward.
 on:
   push:
     branches: [main]
-    paths: [core/**, lib/**, web/playground/**, scripts/ci-compilers.sh, .github/workflows/pages.yml, .github/actions/samples/**]
-  schedule:
-    - cron: "17 * * * *"
+    paths: [wap/**, lib/**, web/playground/**, test/wap/compile.sh, scripts/lib/**, wap-seed.lock, .github/workflows/pages.yml, .github/actions/samples/**]
   workflow_dispatch:
     inputs:
       runner:
@@ -31,8 +26,6 @@ on:
 
 permissions:
   contents: read
-  # the hourly run reads the last green run's commit (job changed)
-  actions: read
   pages: write
   id-token: write
 
@@ -40,54 +33,34 @@ env:
   # the runner has no GPU: headless Chrome gets SwiftShader's software WebGPU adapter, else samples/graphics/webgpu logs
   # "No available adapters." and the tour refuses the deploy
   AGENT_BROWSER_ARGS: --enable-unsafe-webgpu,--enable-unsafe-swiftshader,--use-webgpu-adapter=swiftshader,--enable-features=Vulkan
+  # the wasmtime command, which runs the seed and the compilers built from it (scripts/lib/wap-host.sh wasmtime_ran),
+  # as .github/workflows/windows.yml takes it; the Linux runner builds no native wap (no wasm2c)
+  WASMTIME: v49.0.2
 
 jobs:
-  # the hourly run builds only when main changed what the site is made of since the last green run, or the samples'
-  # repository (github.com/pannous/samples) has a commit since; a dispatch always
-  changed:
-    runs-on: ubuntu-latest
-    outputs:
-      run: ${{ steps.since.outputs.run }}
-    steps:
-    - uses: actions/checkout@v7
-      with:
-        fetch-depth: 0
-    - id: since
-      env:
-        GH_TOKEN: ${{ github.token }}
-        SITE_PATHS: core lib web/playground scripts/ci-compilers.sh .github/workflows/pages.yml .github/actions/samples
-      run: |
-        if [ "${{ github.event_name }}" != schedule ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
-        read -r green since < <(gh run list -R "$GITHUB_REPOSITORY" -w Playground -b main -s success -L 1 \
-          --json headSha,createdAt -q '.[0] | "\(.headSha) \(.createdAt)"')
-        samples_since=$(gh api "repos/pannous/samples/commits?since=$since&per_page=1" -q length 2>/dev/null || echo 1)
-        echo "last green run: ${green:-none} at ${since:-never}, now: $GITHUB_SHA; samples commits since: $samples_since"
-        if [ -n "$green" ] && git cat-file -e "$green" 2>/dev/null && git diff --quiet "$green" HEAD -- $SITE_PATHS &&
-          [ "$samples_since" = 0 ]; then
-          echo "run=false"; else echo "run=true"; fi >> "$GITHUB_OUTPUT"
-
   build:
-    needs: changed
-    if: needs.changed.outputs.run == 'true'
     runs-on: ${{ inputs.runner || 'ubuntu-latest' }}
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
     - uses: actions/checkout@v7
-    # the compiler the page runs is this checkout's (scripts/ci-compilers.sh, as the Release workflow builds it): the
-    # last release's warp.wasm dropped the rules of a newer lib/ it serves (card safari-painting-checks)
+    # the compiler the page runs is this checkout's: the seed wap-seed.lock names builds it (test/wap/compile.sh)
     - uses: ./.github/actions/samples
-    - name: This checkout's compilers
-      env:
-        GH_TOKEN: ${{ github.token }}
+    - name: wasmtime, the seed and a wap that runs modules on wasmtime
+      # the seed where the wap on PATH finds it, wap-seed/ beside it (test/wap/compile.sh), as windows.yml has it
       run: |
-        scripts/ci-compilers.sh . "$RUNNER_TEMP/bootstrap"
-    # the registry's packages, which samples use by path (scripts/link-packages.sh locally)
-    - name: The packages
-      run: git clone -q --depth 1 https://github.com/pannous/warp-packages.git packages
+        native="$RUNNER_TEMP/native" && mkdir -p "$native/wap-seed" && cd "$RUNNER_TEMP"
+        gh release download "$WASMTIME" --repo bytecodealliance/wasmtime --pattern "wasmtime-$WASMTIME-x86_64-linux.tar.xz"
+        tar -xJf "wasmtime-$WASMTIME-x86_64-linux.tar.xz" && echo "$RUNNER_TEMP/wasmtime-$WASMTIME-x86_64-linux" >>"$GITHUB_PATH"
+        cd "$native/wap-seed"
+        gh release download "$(cut -d' ' -f1 "$GITHUB_WORKSPACE/wap-seed.lock")" --repo pannous/wap --pattern wap.wasm --pattern wap-seed-beside.tar.gz
+        tar -xzf wap-seed-beside.tar.gz && rm wap-seed-beside.tar.gz
+        printf '#!/bin/bash\nsource "%s/scripts/lib/wap-host.sh" && wasmtime_ran "$@"\n' "$GITHUB_WORKSPACE" >"$native/wap" && chmod +x "$native/wap"
+        echo "$native" >>"$GITHUB_PATH"
     - name: Build the compiler folder and samples.js
-      run: web/playground/build.sh --lib "$PWD/lib"
-    # the same collection as scripts/browser-dry-run.sh's (build.sh collect_site)
+      run: web/playground/build.sh
     - name: Collect the site
-      run: web/playground/build.sh --lib "$PWD/lib" site _site
+      run: web/playground/build.sh site _site
     - uses: actions/upload-pages-artifact@v5
       with:
         path: _site
@@ -228,7 +201,7 @@ jobs:
     - name: The live playground shows the tour (a push its hello) and its console stays clean
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      run: python3 web/playground/test_in_browser.py --examples ${{ github.event_name == 'push' && 'hello' || '' }} --url https://warp.pannous.com/ --site _site
+      run: python3 web/playground/test_in_browser.py --examples ${{ github.event_name == 'push' && 'hello' || '' }} --url https://wap.pannous.com/ --site _site
     # the page is deployed by now: a Firefox failure here (the intermittent worker-start hang, card firefox-hello) is a
     # warning annotation on the run, not a failed run mailing the user
     - name: The same in headless Firefox (a warning, not a failure)
@@ -237,5 +210,5 @@ jobs:
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       run: |
-        python3 web/playground/test_in_browser.py --examples --firefox --url https://warp.pannous.com/ --site _site ||
+        python3 web/playground/test_in_browser.py --examples --firefox --url https://wap.pannous.com/ --site _site ||
           echo "::warning title=Firefox check of the live playground failed::see this step's log (card firefox-hello)"
