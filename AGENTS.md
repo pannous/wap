@@ -28,7 +28,7 @@ The compiler has four layers under wap/ :
 
 - **wap/core/**: the machinery only, one folder per stage, the pipeline and the errors. core knows no library word by name 
 core and kernel are semi-frozen: every change there goes to the interviewer (currently supervisor/boss)
-   <!-- a new feature goes into wap/extensions/ (first case: the native binary). -->
+<!-- a new feature goes into wap/extensions/ (first case: the native binary). -->
 - Standing OK: a core, kernel or sugar bug fix of at most 3 net lines, or any pure shrink, that adds no form and makes the compiler do what the wiki or a test already says; a measured speedup of at least 1% that adds no net lines, form or mechanism. Anything bigger, or a new form, goes to the user.
 - A library feature starts as idiomatic wap (functions, classes, enums, block parameters, operator overloads). A
   compiler change it asks for (core, kernel, sugar/, extensions/, or a rewrite rule in a library file) goes to
