@@ -603,8 +603,9 @@ motive_level(motive: Term, value: Term, c: Checker) as Level := level_of(c, beta
 match_term(n: Node, subject: Node, arms: list, x: Entering) as Term? := {
 	type = kernel_value(n) ?? return ø
 	domain = kernel_value(subject) ?? return ø
-	# arms of other types need a motive over the subject, which only a name can be
-	alike = arms.all(arm => kernel_value(arm_result(arm)) == type)
+	# arms of other types need a motive over the subject, which only a name can be; an arm that jumps, the
+	# `_ => raise` typing adds where no pattern fits, gives no value of another type
+	alike = arms.all(arm => kernel_value(arm_result(arm)) == type or jumps(arm_result(arm)))
 	if not alike and not unwrapped(subject) is symbol { return ø }
 	major = term_of(subject, x) ?? return ø
 	over = if variable_id(major) == 0 then type else abstracted(type, variable_id(major))
@@ -740,16 +741,16 @@ literals_term(subject: Node, arms: list, type: Term, x: Entering) as Term? := {
 inverses_term(arms: list, major: Term, type: Term, x: Entering) as Term? := {
 	arm = arms#1
 	inverse = inverse_at(arm_pattern(arm), major, x) ?? return ø
-	taken = (inside: Entering) => field_taken(arm, inverse.value, inside)
+	taken = (inside: Entering) => field_taken(arm, inverse, inside)
 	if proof_by(truth_stated(TYPES.environment, inverse.condition), [symbol(OBLIGATION_STEP)], x, quiet: yes) != ø { return taken(x) }
 	if #arms == 1 { return ø }
 	truths = TYPES.environment.literals!
 	at_no = premised_read(inverse.condition, truths.no_case, x, inside => inverses_term(arms.drop(1), major, type, inside)) ?? return ø
 	premised_choice(type, PremisedArms(inverse.condition, at_no, premised_read(inverse.condition, truths.yes_case, x, taken) ?? return ø, x.c))
 }
-# an inverse's condition and the value it gives at a subject, `n > 0` and `n - 1` of
+# an inverse's condition and the value it gives at a subject, of the type given, `n > 0` and `n - 1` of
 # `successor⁻¹(n: nat): nat? := if n > 0 then n - 1`; ø for an inverse of another body
-class Inverse { condition: Term; value: Term }
+class Inverse { condition: Term; value: Term; type: Term }
 inverse_at(pattern: Node, major: Term, x: Entering) as Inverse? := {
 	called = match unboxed(fact_of(pattern, INVERSE) ?? return ø) { Prim(name, given) => given#1; other => other }
 	function = match called { Call(function, arguments) => function; _ => return ø }
@@ -757,13 +758,13 @@ inverse_at(pattern: Node, major: Term, x: Entering) as Inverse? := {
 	inside = parameters_reading(typed, x.by_key, x.s)
 	at = (t: Term) => replaced_by(t, variable_id(inside.variables#1), major)
 	match body_of(typed) {
-		If(condition, value, otherwise) => Inverse(at(term_of(condition, inside) ?? return ø), at(term_of(unboxed(value), inside) ?? return ø))
+		If(condition, value, otherwise) => Inverse(at(term_of(condition, inside) ?? return ø), at(term_of(unboxed(value), inside) ?? return ø), kernel_value(unboxed(value)) ?? return ø)
 		_ => ø
 	}
 }
 # an arm by inverse read with its field, `k` of `successor(k)`, given the inverse's value
-field_taken(arm: Node, value: Term, x: Entering) as Term? := match arm_pattern(arm) {
-	Call(called, parts) => if parts#1 is Symbol and parts#1 != symbol(WILDCARD) then let_read(x, parts#1, kernel_value(parts#1) ?? return ø, value, inside => term_of(arm_result(arm), inside)) else term_of(arm_result(arm), x)
+field_taken(arm: Node, inverse: Inverse, x: Entering) as Term? := match arm_pattern(arm) {
+	Call(called, parts) => if #parts > 0 and parts#1 is Symbol and parts#1 != symbol(WILDCARD) then let_read(x, parts#1, inverse.type, inverse.value, inside => term_of(arm_result(arm), inside)) else term_of(arm_result(arm), x)
 	_ => term_of(arm_result(arm), x)
 }
 # A choice on a bool whose type is a proposition is a proof by the bool's cases:
