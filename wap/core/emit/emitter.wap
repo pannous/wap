@@ -51,8 +51,9 @@ FRAME_BINDINGS = [DefinitionKind.Local, DefinitionKind.Parameter, DefinitionKind
 #   Fix: values show through the runtime's show words, boxed into a $Node.
 # (tag_shared: the module defines and exports its raise tag though it may raise nothing, as the library does, whose
 # users share it, library.wap raise_module)
-emitted(program: Block, file: text, exports: list<text> = [], memory: MemoryLayout? = ø, tag_module: text = "", tag_shared: bool = no) as WasmModule := {
+emitted(program: Block, file: text, exports: list<text> = [], memory: MemoryLayout? = ø, tag_module: text = "", tag_shared: bool = no, debug: bool = no) as WasmModule := {
 	m = WasmModule()
+	m.places = if debug then [] else ø
 	m.memory = memory
 	m.tag_module = tag_module
 	p = Emission(m, file)
@@ -185,10 +186,13 @@ code(form: Node, p: Emission, f: Frame) as Code := {
 # placed at its start, so a call before a definition's line finds it; a definition emits its body and leaves no value.
 block_code(statements: list<Node>, p: Emission, f: Frame, last: bool = no) as Code := {
 	for definition in statements.filter(s => s is Define) { if is_in_place(definition) and file_of(defined_name(definition)) != p.source then p.in_place[function_key(definition)] = definition else function_placed(definition, p) }
-	codes = (1 to #statements).map(at => code_at(at == #statements and last, statements#at, p, f))
+	codes = (1 to #statements).map(at => line_marked(statements#at, code_at(at == #statements and last, statements#at, p, f), p))
 	if codes is empty { return Code() }
 	Code(codes.last.type, codes[.. #codes - 1].flat_map(dropped) + codes.last.instructions)
 }
+
+# a statement's code led by its place's mark in a debug build (core/emit/wasm.wap places)
+line_marked(statement: Node, c: Code, p: Emission) as Code := if p.m.places == ø or c.instructions is empty or line_of(statement) == ø then c else { p.m.places = p.m.places! + [SourcePlace(file_of(statement) ?? p.source, line_of(statement)!)]; Code(c.type, [0 - #p.m.places!] + c.instructions) }
 
 # A choice by a condition, yes or no (an i32), of the type typing gives it: with none, each part's value is dropped, as
 # a missing else part's ø is.
