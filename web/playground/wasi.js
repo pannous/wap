@@ -15,7 +15,7 @@ const TEMPORARY_FD = 5; // "/tmp": a directory of the overlay only, for scratch 
 const TEMPORARY_DIRECTORY = "/tmp";
 // the served repository again at an absolute path, as natively a path names warp's lib/ from anywhere (driver.js)
 const REPOSITORY_FD = 6;
-const REPOSITORY_DIRECTORY = "/warp";
+const REPOSITORY_DIRECTORY = "/wap";
 // "~", $HOME: the page's own files, a directory of the overlay, which the page keeps (IndexedDB) as the files it wrote
 const HOME_FD = 7;
 const HOME_DIRECTORY = "/home";

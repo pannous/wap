@@ -54,7 +54,7 @@ MEASURED_TIME = re.compile(r"\b\d+(\.\d+)? ?(ms|µs|ns|s)\b")
 # --tests (scripts/tests-web.sh): every case of test/ in the page, its verdict against the native baseline's
 TESTS_WEB_RESULTS = "test/tests-web.txt"  # tracked: status and case, one a line
 TESTS_WEB_DATA = "data/tests-web"  # work/ (the native test work folder, its runs' results written by the page), report.txt
-PAGE_COMPILER = "web/playground/warp-lib/warp.wasm"  # the page's compiler lists and judges the cases natively too
+PAGE_COMPILER = "web/playground/wap-lib/warp.wasm"  # the page's compiler lists and judges the cases natively too
 # the words of both test-list and test-verdicts: every case, slow ones too, a verdict line each; the two must list the
 # same cases, else test-verdicts refuses the run (extensions/commands/tests.warp test_files_of)
 EACH_CASE = "--each"
@@ -1579,8 +1579,8 @@ def check_examples(names, page_url=None, site=None):
 		server = serve(os.path.abspath(site))
 		page_url = f"http://127.0.0.1:{PORT}/"
 	elif not page_url:
-		if not os.path.isfile(os.path.join(REPOSITORY, "web", "playground", "warp-lib", "warp.wasm")):
-			sys.exit("error: web/playground/warp-lib/warp.wasm is missing; build it with web/playground/build.sh")
+		if not os.path.isfile(os.path.join(REPOSITORY, "web", "playground", "wap-lib", "warp.wasm")):
+			sys.exit("error: web/playground/wap-lib/warp.wasm is missing; build it with web/playground/build.sh")
 		server = serve()
 		page_url = f"http://127.0.0.1:{PORT}/web/playground/"
 	open_page("about:blank")

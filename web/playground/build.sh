@@ -1,24 +1,26 @@
 #!/bin/bash
 # Builds web/playground: the self-hosted compiler for the browser (warp.wasm with the lib/ it compiles with, copied from
-# the installed warp beside ~/dev/bin/warp into warp-lib/, driver.js runs it), samples.js (samples/<chapter>/*.wap for
+# the installed warp beside ~/dev/bin/warp into wap-lib/, driver.js runs it), samples.js (samples/<chapter>/*.wap for
 # the example menu), keywords.js (the editor's hard and soft keywords) and version.js (the commit built, shown in the ⋯
 # menu). Serve the repository root and open the page:
 #   web/playground/build.sh && python3 -m http.server 8000   →   http://localhost:8000/web/playground/
 # Usage: build.sh [--lib <folder>] [compiler|served [<site>]|site <site>]   (all when omitted)
-#   compiler  → warp-lib/: the installed lib/ (its warp.wasm, runtime.wasm, modules/ and sources), no machine code
+#   compiler  → wap-lib/: the installed lib/ (its warp.wasm, runtime.wasm, modules/ and sources), no machine code
 #   site <site> → collects the built page into a fresh <site> folder, as deployed (pages.yml, scripts/browser-dry-run.sh)
 #   served <site> → <site>/served-files.js for a collected site; every build writes the repository's
-#   served → the repository's served-files.js alone, for a warp-lib/ linked in from elsewhere (after-push.sh)
+#   served → the repository's served-files.js alone, for a wap-lib/ linked in from elsewhere (after-push.sh)
 set -euo pipefail
 
 page="$(cd "$(dirname "$0")" && pwd)"
 repository="$(cd "$page/../.." && pwd)"
-source "$repository/scripts/lib/packages.sh"
+# wap has no package registry: scripts/lib/packages.sh is warp's (pack_package_libraries, package_files)
+[ -f "$repository/scripts/lib/packages.sh" ] && source "$repository/scripts/lib/packages.sh"
 # the compilers: --lib <folder>, else this checkout's own (scripts/rebuild.sh pure <tree> writes them into lib/), else
 # the installed ones beside the warp on $PATH (~/dev/bin/lib links to the current build)
-INSTALLED_LIBRARY="$repository/lib"
-[ -f "$INSTALLED_LIBRARY/warp.wasm.inputs" ] || INSTALLED_LIBRARY="$(dirname "$(command -v warp)")/lib"
-if [ "${1:-}" = --lib ]; then INSTALLED_LIBRARY=$2; shift 2; fi
+# wap's compiler: this checkout's, built from its source by the tests' helper (test/wap/compile.sh), in its folder
+# with the sources and the types module it reads beside it; --lib <folder> another such folder
+if [ "${1:-}" = --lib ]; then INSTALLED_LIBRARY=$2; shift 2
+else INSTALLED_LIBRARY=$(set +u --; source "$repository/test/wap/compile.sh" >/dev/null && dirname "$compiler"); fi
 # the sources a compiler bakes in (scripts/compiler-inputs.sh: core/ and extensions/ but not core/native/, the native
 # warp's own, and lib/'s modules): one built from a commit where they differ ships its lag to the page
 COMPILER_SOURCES=(core extensions ':(exclude)core/native' 'lib/*.warp')
@@ -34,14 +36,11 @@ SITE_FILES=(index.html playground.css playground.js deploy.js assistant.js compl
 DOMAIN=warp.pannous.com
 # the digits of a file's content hash its deployed URL carries (stamp_assets)
 STAMP_DIGITS=10
-# the library sources a first compile reads, sent to the page in one file, warp-lib/sources.json (wasi.js preloadSources)
-PRELOADED_SOURCES=('*.warp' 'extensions/sugar/*.warp' 'modules/index.tsv' 'modules/sugar_rules.packed')
+# the library sources a first compile reads, sent to the page in one file, wap-lib/sources.json (wasi.js preloadSources)
+PRELOADED_SOURCES=('nodes.wap' 'kernel/*.wap' 'types/*.wap' 'sugar/*.wap' 'extensions/**/*.wap' 'lib/**/*.wap')
 # the exports of warp.wasm the page calls (driver.js, values.js): the browser's copy keeps only these, and Binaryen drops
 # what they never reach and the name section (1.35 → 1.26 MB gzipped); an export missing here fails the tour loudly
-COMPILER_EXPORTS=(main _start memory text_heap trap_detail trap_position trap_name show trap_message shown_at shown_from returned_error
-	error_of new_empty new_int new_bool new_float new_codepoint new_text new_symbol new_key new_list new_type new_bytes new_ints
-	new_floats new_spelled_key new_spelled_list item_count item_at int_item_at float_item_at gpu_list_place gpu_list_cell
-	is_textual node_encoding asked_rule_word)
+COMPILER_EXPORTS=(main memory)
 # core/commands/commands.warp WASM_OPT's features: Binaryen's -all would add exact references Firefox refuses
 WASM_OPT_FEATURES=(--enable-gc --enable-reference-types --enable-bulk-memory --enable-multivalue --enable-sign-ext
 	--enable-nontrapping-float-to-int --enable-mutable-globals --enable-tail-call --enable-simd --enable-extended-const
@@ -72,16 +71,15 @@ built_of_changed() {
 }
 
 build_compiler() {
-	[ -f "$INSTALLED_LIBRARY/warp.wasm" ] || { echo "error: no warp.wasm in $INSTALLED_LIBRARY (warp rebuild, or build.sh --lib <lib>)" >&2; exit 1; }
-	refuse_lagging_compiler
-	rm -rf "$page/warp-lib"
-	rsync -aL "${NOT_FOR_THE_BROWSER[@]}" "$INSTALLED_LIBRARY/" "$page/warp-lib/"
+	[ -f "$INSTALLED_LIBRARY/wap.wasm" ] || { echo "error: no wap.wasm in $INSTALLED_LIBRARY (test/wap/compile.sh, or build.sh --lib <folder>)" >&2; exit 1; }
+	rm -rf "$page/wap-lib"
+	rsync -aL "${NOT_FOR_THE_BROWSER[@]}" "$INSTALLED_LIBRARY/" "$page/wap-lib/"
 	# the tree's library over it, so the page runs this checkout's lib/ before an install: a module whose source or
 	# the source of a module it uses (transitively, as core/passes/library.warp built_of_texts) changed is compiled
 	# from its source (its prebuilt modules/<name>.wasm dropped)
-	rsync -aL "${NOT_FOR_THE_BROWSER[@]}" --exclude=compiler/ --exclude=modules/ --exclude="*.wasm" "$repository/lib/" "$page/warp-lib/"
+	rsync -aL "${NOT_FOR_THE_BROWSER[@]}" --exclude=compiler/ --exclude=modules/ --exclude="*.wasm" "$repository/lib/" "$page/wap-lib/lib/"
 	local module name
-	for module in "$page/warp-lib/modules/"*.wasm; do
+	for module in "$page/wap-lib/modules/"*.wasm; do
 		[ -f "$module" ] || continue
 		name=$(basename "$module" .wasm)
 		# (an image of no lib/ source, a module's .splice.wasm, the page never reads)
@@ -90,16 +88,17 @@ build_compiler() {
 		rm "$module"
 		echo "lib/$name.warp or a module it uses changed: compiled from its source"
 	done
-	write_sources "$page/warp-lib"
-	slim_compiler "$page/warp-lib/warp.wasm"
+	write_sources "$page/wap-lib"
+	slim_compiler "$page/wap-lib/wap.wasm"
 	pack_package_libraries
-	echo "built $page/warp-lib from $INSTALLED_LIBRARY and lib/ ($(du -sh "$page/warp-lib" | cut -f1))"
+	echo "built $page/wap-lib from $INSTALLED_LIBRARY and lib/ ($(du -sh "$page/wap-lib" | cut -f1))"
 }
 
 # each package's C library as the page has it, lib/<name>.wasm (host-foreign.js packedLibraryImports): a proxy's
 # `library: "dir/name"` prebuilt as <clone>/dir/name.wasm; natively scripts/link-packages.sh builds it beside warp
 pack_package_libraries() {
 	local manifest clone library
+	declare -F package_clone >/dev/null || return 0
 	# a fresh worktree has no packages/ (git ignores it): linked first, else the page lacks uniscript_c.wasm and
 	# samples/text/uniscript_text.wap fails "uniscript_c.uniscript_error is not available in the browser"; the served
 	# list, written after, then holds the packages samples use by path (samples/modules/packages.wap)
@@ -185,13 +184,14 @@ print("// made by build.sh: the files the server has (host-files.js isUnserved)\
 # the samples' generated assets, which git ignores, fetched where missing (scripts/sample-assets.sh: ez_forest's tree
 # meshes), one path a line; a page built without them says so, its tree samples then fail
 sample_assets() {
+	[ -x scripts/sample-assets.sh ] || return 0 # (warp's: wap fetches no sample assets)
 	scripts/sample-assets.sh fetch >/dev/null || echo "build.sh: the samples' assets were not fetched: ez_forest and tree_study fail in the page" >&2
 	scripts/sample-assets.sh list
 }
 # the repository's files, as the dev server and test_in_browser.py serve them from the repository root
 write_repository_served_files() {
 	# plus the compiler's lib/ and the packages, which git ignores
-	{ git -c core.quotepath=off ls-files --cached --others --exclude-standard; linked_folder_files; find -L web/playground/warp-lib -type f -not -name .DS_Store 2>/dev/null || true; package_files; sample_assets; find web/playground/lib -name '*.wasm'; } | write_served_files "$page/served-files.js"
+	{ git -c core.quotepath=off ls-files --cached --others --exclude-standard; linked_folder_files; find -L web/playground/wap-lib -type f -not -name .DS_Store 2>/dev/null || true; package_files; sample_assets; find web/playground/lib -name '*.wasm'; } | write_served_files "$page/served-files.js"
 }
 
 # the files under each tracked link to a folder, by the link's path: lib/compiler -> ../core serves
@@ -199,7 +199,7 @@ write_repository_served_files() {
 linked_folder_files() {
 	local link
 	git -c core.quotepath=off ls-files -s | awk '$1 == "120000" { print $4 }' | while IFS= read -r link; do
-		[ -d "$link" ] && find -L "$link" -type f -not -name .DS_Store
+		[ ! -d "$link" ] || find -L "$link" -type f -not -name .DS_Store
 	done
 	return 0
 }
@@ -237,7 +237,7 @@ collect_site() {
 	# the language primer for agents at the conventional path (llmstxt.org)
 	cp "$page/primer.md" "$site/llms.txt"
 	# the compiler at its repository path (driver.js COMPILER_LIBRARY)
-	mkdir -p "$site/web/playground" && cp -r "$page/warp-lib" "$site/web/playground/"
+	mkdir -p "$site/web/playground" && cp -r "$page/wap-lib" "$site/web/playground/"
 	# every host part the worker imports (host.js HOST_PART_FILES) is shipped, else no deploy
 	for part in $(grep -o '"host-[a-z]*\.js"' "$page/host.js" | tr -d '"'); do
 		[ -f "$site/$part" ] || { echo "::error::$part missing from the site" >&2; exit 1; }
@@ -285,12 +285,13 @@ esac
 # the compiled modules of test/fixtures/compiled (samples/wasm/import_compiled.wap links shapes.wasm, a link to it),
 # built behind the page's runtime.wasm, as scripts/samples.sh builds them natively
 for fixture in test/fixtures/compiled/*.warp; do
+	[ -f "$fixture" ] || continue
 	warp --lib "$INSTALLED_LIBRARY" build --module "$fixture" || echo "warning: no ${fixture%.warp}.wasm: the samples and tests importing it fail in the page" >&2
 done
 write_repository_served_files
 
 # a folder per guide chapter (notes/samples.md); golf/ and wit/ hold no menu samples, native/ only natively built ones
-python3 - "$page/samples.js" $(ls samples/*/*.wap samples/*/*.warp 2>/dev/null | grep -v '^samples/\(golf\|wit\|native\)/') <<'PYTHON'
+python3 - "$page/samples.js" $(ls samples/*/*.wap | grep -v '^samples/\(golf\|wit\|native\)/') <<'PYTHON'
 import collections, glob, json, os, re, sys
 # a sample a browser cannot run says so on a line of its own, `# host: native: <why>` (or none), and stays out of the
 # menu (test_in_browser.py HOST_LINE)

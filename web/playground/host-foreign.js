@@ -391,7 +391,7 @@ function exportedParameters(bytes) {
 // run at the first call, with its own imports linked like the program's; a global reads through a getter and is set
 // through `set g`
 // one file however the path is spelled; a path in the compiler's repository folder (a `use cargo` crate in
-// /warp/web/playground/warp-lib/crates) is that file of the served repository
+// /warp/web/playground/wap-lib/crates) is that file of the served repository
 function servedModuleUrl(path) {
 	const served = path.startsWith(REPOSITORY_DIRECTORY + "/") ? path.slice(REPOSITORY_DIRECTORY.length + 1) : withoutProjectMark(path);
 	return new URL(served, FILE_ROOT).href;

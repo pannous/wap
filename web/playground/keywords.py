@@ -5,9 +5,9 @@
 #                              words, part of what the assistant tells Claude about warp (assistant.json "guides")
 # hard: never a name of the program's own; soft: a word with a meaning that a local may still take as its name. The
 # self-hosted compiler keeps no list of them in one place, so they are the editors' own, here (the Rust compiler's
-# soft_keywords.rs lists as they were at its end, 2026-10-29). The modules `use` completes are the compiler's standard
-# modules (core/passes/rewrites.warp std_module_names).
-import json, re, sys
+# soft_keywords.rs lists as they were at its end, 2026-10-29). The modules `use` completes are wap's library, the
+# modules of lib/ a program uses by name (`use math`: lib/math.wap).
+import glob, json, os, re, sys
 
 HARD = ["if", "then", "else", "while", "for", "in", "return", "break", "continue", "def", "fun", "fn", "class", "var",
 	"let", "const", "val", "global", "true", "false", "ø", "null", "nil", "use", "import", "include", "data"]
@@ -18,11 +18,10 @@ SOFT = ["emit", "send", "broadcast", "every", "whenever", "init", "new", "root",
 	"define", "function", "func", "result", "print", "assert", "linear", "shared", "ref", "meta", "raise", "throw",
 	"fail", "panic", "warn", "require", "and", "or", "not", "xor", "fire", "trigger", "signal", "where", "loop", "alias",
 	"finally", "fi", "version"]
-STANDARD_MODULES = "core/passes/rewrites.warp"
-MODULE_NAMES = re.compile(r"^std_module_names = \[(.*?)\]", re.M)
+STANDARD_MODULES = "lib/*.wap"
 
 def keywords():
-	modules = re.findall(r'"([^"]+)"', MODULE_NAMES.search(open(STANDARD_MODULES, encoding="utf-8").read()).group(1))
+	modules = sorted(os.path.basename(path)[:-len(".wap")] for path in glob.glob(STANDARD_MODULES))
 	return {"hard": HARD, "soft": SOFT, "modules": modules}
 
 def in_words(found):

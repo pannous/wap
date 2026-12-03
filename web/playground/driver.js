@@ -6,13 +6,13 @@
 
 // the installed compiler's lib/ (beside ~/dev/bin/warp), which build.sh copies into the page; the compiler gets its
 // absolute path (wasi.js REPOSITORY_DIRECTORY), as natively, so it is found from any program's folder
-const COMPILER_FOLDER = "web/playground/warp-lib";
+const COMPILER_FOLDER = "web/playground/wap-lib";
 const COMPILER_LIBRARY = `${REPOSITORY_DIRECTORY}/${COMPILER_FOLDER}`;
-const COMPILER_URL = `../../${COMPILER_FOLDER}/warp.wasm`;
+const COMPILER_URL = `../../${COMPILER_FOLDER}/wap.wasm`;
 const SOURCES_URL = `../../${COMPILER_FOLDER}/sources.json`; // its library sources in one file (build.sh write_sources)
-const COMPILED_PATH = "/tmp/warp-program.wasm";
+const COMPILED_PATH = "/tmp/wap-program.wasm";
 // the program typed in the page when it is no sample's file: at the repository root, as `warp playground.warp` there
-const TYPED_FILE = "playground.warp";
+const TYPED_FILE = "playground.wap";
 // the run options (core/host_io.warp run_option, host-files.js warp.option), as the native warp gives them: the
 // compiler reads the standard modules of this lib/ (core/passes/library.warp warp_lib)
 const COMPILER_OPTIONS = { lib: COMPILER_LIBRARY };
@@ -187,7 +187,7 @@ function encodedCall(caller, called, word, argumentList) {
 // typed program; it runs with its value printed as data after the value mark, what it printed before that goes on to
 // the run's output, and the value is built again in the program as parse_code builds a tree. A text that fails to
 // compile or run gives an Error saying why
-const EVAL_FILE = "playground.eval.warp";
+const EVAL_FILE = "playground.eval.wap";
 const VALUE_MARK = "§warp value§\n"; // core/emitter/emitter.warp VALUE_MARK, on a line of its own
 function codeEvaluated(program, code, hooks) {
 	const { failure, printed, data } = ranAsData(guestText(program, code));
@@ -335,7 +335,7 @@ function ranSaying(exports, print, exitCode, valued = false, awaits = false) {
 function compilerRan(words, print) {
 	let exports;
 	const linked = new Map(); // the lib modules its module_word linked, by name
-	const wasi = wasiImports(() => exports.memory, [COMPILER_LIBRARY + "/warp.wasm", ...words], print, programFiles, ENVIRONMENT);
+	const wasi = wasiImports(() => exports.memory, [COMPILER_LIBRARY + "/wap.wasm", ...words], print, programFiles, ENVIRONMENT);
 	const imports = withWasi(compilerHostWords(() => exports, () => imports, linked), wasi);
 	exports = new WebAssembly.Instance(compilerModule, imports).exports;
 	return ranSaying(exports, print);
@@ -343,10 +343,10 @@ function compilerRan(words, print) {
 
 // warp.wasm compiles the file: { module } the bytes it wrote, else { failure } what it said
 function compiledProgram(file, print) {
-	const { status, said } = compilerRan([file, COMPILED_PATH, folderOf(file), COMPILER_LIBRARY, `${COMPILER_LIBRARY}/runtime.wasm`], print);
+	const { status, said } = compilerRan([file, COMPILED_PATH], print);
 	const module = programFiles.written.get(COMPILED_PATH);
 	programFiles.written.delete(COMPILED_PATH);
-	if (status !== 0 || !module?.length) return { failure: said || `warp.wasm wrote no module of ${file} (status ${status})` };
+	if (status !== 0 || !module?.length) return { failure: said || `wap.wasm wrote no module of ${file} (status ${status})` };
 	return { module };
 }
 
