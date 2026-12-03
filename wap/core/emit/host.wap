@@ -59,7 +59,15 @@ foreign_shape(call: Node, p: Emission) as list<list<list<int>>> := [foreign_argu
 foreign_code(call: Node, p: Emission, f: Frame) as Code := Code(typed_layout(call, p), foreign_arguments(call).flat_map(argument => code(argument, p, f).instructions) + instruction(CALL, [p.host[foreign_key(call)]]))
 # A value of another module, `x: int = prim foreign("m.wasm", "x: int")`, is its global, imported mutable before the
 # module's own and shared: a global a foreign primitive gives is that module's
-is_foreign_value(statement: Node) as bool := match statement { Set(place, value) => is_bound(declared_name(place), DefinitionKind.Global) and (match value { Prim(operation, given) => text(operation) == FOREIGN; _ => no }); _ => no }
+is_foreign_value(statement: Node) as bool := match statement { Set(place, value) => is_bound(declared_name(place), DefinitionKind.Global) and (shared_link(statement) != ø or match value { Prim(operation, given) => text(operation) == FOREIGN; _ => no }); _ => no }
+# The globals a used compiled module shares: each of a file the module read beside its own, which a program reading
+# that file too takes from the module, so both read one value, `TYPES` of core/type_notation.wap; by the file and the
+# name (shared_key), the module's path and the name it exports the global under (extensions/wasm/modules.wap)
+shared_values: map<text, list<text>> = {}
+shared_key(file: text, name: Node) as text := "${file} ${name}"
+shared_link(statement: Node) as list<text>? := match statement { Set(place, value) => shared_values.get(shared_key(file_of(declared_name(place)) ?? return ø, declared_name(place))); _ => ø }
+# what a module exports a global of a file it read beside its own under, `shared core/type_notation.wap TYPES`
+SHARED_MARK = "shared "
 # each one code reads or sets imported before any global of the module's own is added, as wasm numbers the imported
 # globals first; so a module imports only the values it uses and runs alone when it uses none
 foreign_values_imported(statements: list<Node>, p: Emission) := {
@@ -73,9 +81,9 @@ imported_once(name: Node, p: Emission) := placed_for(p.globals, name) ?? foreign
 # the value of another module a name refers to; ø where it names none
 foreign_placed(name: Node, p: Emission) as Placed? := {
 	set = p.foreign_values.find(each => defining_key(declared_name(each)) == defining_key(name)) ?? return ø
-	value = match set { Set(place, given) => given; _ => refused(set, "a foreign value is a Set") }
+	linked = shared_link(set) ?? match set { Set(place, given) => [written_text(given, 1), written_text(given, 2)]; _ => refused(set, "a foreign value is a Set") }
 	type = layout(declared_name(set), p)
-	filed(p.globals, Placed(defining_key(name), imported_global(p.m, written_text(value, 1), written_text(value, 2), type), type))
+	filed(p.globals, Placed(defining_key(name), imported_global(p.m, linked#1, linked#2, type), type))
 }
 foreign_key(call: Node) as text := written_text(call, 1) + "." + written_text(call, 2)
 # data_address("Hello"): the address of the text's bytes in the module's data, its text written in place
