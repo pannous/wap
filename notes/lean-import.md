@@ -28,6 +28,8 @@ the two kernels.
      rule. About 30 kernel lines, the user's OK first.
    - projections out of a structure that holds itself, which wap's kernel refuses (coc-plan section 6): measured on
      Mathlib before anything is changed.
+   - Lean's built-in arithmetic beyond wap's seven shortcuts (gcd, pow, log2, the bit operations): each a shortcut of
+     6.7, switched on by its proved equations, so nothing new is trusted.
    - Lean's axioms (propext, Classical.choice, Quot.sound): each bound to wap's own statement or brought in as an
      axiom that `axioms of` lists.
 3. **Names.** Lean's names (`Nat.add_comm`) shown as wap's (`nat.add_commutes` or a generated canonical form), by a
@@ -48,9 +50,6 @@ Steps 1-4: about 400-700 lines, at most 30 of them kernel.
 - Takes over much of notes/metaprogramming.md step 6: proofs Lean's automation found come in as terms.
 - Starts after T5 (kernel declarations in a compile) and, for speed, compile-checks.
 
-## The decision it needs
+## When
 
-coc-plan.md section 1 says "Lean's practices are adopted, Lean is not: no Lean install, no proof found by Lean, no
-library taken from it". This plan takes Lean's library and its proofs as terms, checked by wap's
-kernel, with a Lean install only where dumps are made. The user decides before step 1; until then the plan is a
-proposal and section 1 stands.
+After track T, as coc-plan.md section 1 allows: a Lean install only where the dumps are made, never in wap's build.
