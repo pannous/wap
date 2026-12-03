@@ -333,7 +333,7 @@ term_of(n: Node, x: Entering) as Term? := match n {
 	Symbol(name) => binder_term(n, x) ?? refl_term(n) ?? case_term(n, constructor_called(n), [], x)
 	Get(receiver, field) => field_term(receiver, field, x)
 	Key(head, Op.None, List(items, Bracket.Curly, separator)) => instance_term(n, items, x)
-	Call(called, arguments) => settled_term(n, x) ?? chain_term(called, arguments, x) ?? by_term(n, called, arguments, x) ?? recursive_called(called, arguments, x) ?? kernel_called(n, called, arguments, x) ?? binder_called(called, arguments, x) ?? called_term(n, called, arguments, x) ?? case_term(n, constructor_called(called), arguments, x)
+	Call(called, arguments) => settled_term(n, x) ?? chain_term(called, arguments, x) ?? by_term(n, called, arguments, x) ?? recursive_called(called, arguments, x) ?? kernel_called(n, called, arguments, x, argument => argument_term(argument, x)) ?? items_called(n, called, arguments, x) ?? binder_called(called, arguments, x) ?? called_term(n, called, arguments, x, argument => argument_term(argument, x)) ?? case_term(n, constructor_called(called), arguments, x)
 	Prim(operation, arguments) => row_term(n, text(operation), arguments, x)
 	If(condition, then_part, else_part) => choice_term(n, condition, then_part, else_part, x)
 	Case(subject, arms) => choice_term(n, subject, truth_arm(arms, yes), truth_arm(arms, no), x) ?? match_term(n, subject, arms, x)
@@ -366,7 +366,7 @@ one_typed(keys: list<text>, x: Entering) as TypedFunction? := {
 # a typed function as the kernel took it in; ø for one it only assumes that computes a value
 entered_function(typed: TypedFunction, x: Entering) as Term? := {
 	function = instance_entered(typed, x.by_key, x.s) ?? return ø
-	if computes_unknown(function) and not x.s.stated.has(typed.function.key) then ø else function
+	if computes_unknown(function) and not x.s.stated.has(typed.function.key) and not ends_pure(instance_key(typed), x.s) then ø else function
 }
 # a call whose obligations the kernel computes yes, as the call it settles as (types.wap settled_value); a statement
 # typed anew makes its obligations anew, so they are decided here
@@ -427,11 +427,11 @@ UNPROVED_CONDITION_RULE = "unproved condition"
 # types and the result answer, and a proposition still open the provers' proof, lift's `respects`, the call refused
 # naming it where they find none (wiki/quotient.md "Functions out of a quotient", notes/coc-q1.md steps 4 and 5); ø
 # for a call of any other word
-kernel_called(n: Node, called: Node, arguments: list, x: Entering) as Term? := {
+kernel_called(n: Node, called: Node, arguments: list, x: Entering, read: (Node) -> Term?) as Term? := {
 	function = x.by_key.get(place_key(fact_of(called, DEFINED_AT) ?? return ø)) ?? return ø
 	member = declaration(TYPES.environment, dotted_text(annotated(function.define, KERNEL_ANNOTATION) ?? return ø)) ?? return ø
 	result = value_headed(n, x) ?? return ø
-	given = arguments.map(argument => term_of(argument, x))
+	given = arguments.map(read)
 	if given.any(term => term == ø) { return ø }
 	names = parameter_nodes(function).map(name => text(name))
 	elaborated_over(x.c, el => {
@@ -456,15 +456,16 @@ dotted_text(n: Node) as text := match n {
 	Call(called, items) => if text(called) == text(Op.Dot) then items.map(dotted_text).join(text(Op.Dot)) else text(n)
 	_ => text(n)
 }
-# a call of a typed function the kernel took in, each argument of its parameter's own type, giving its own result
-called_term(n: Node, called: Node, arguments: list, x: Entering) as Term? := {
+# a call of a typed function the kernel took in, each argument read by `read` of its parameter's own type, giving its
+# own result
+called_term(n: Node, called: Node, arguments: list, x: Entering, read: (Node) -> Term?) as Term? := {
 	definer = fact_of(called, DEFINED_AT) ?? return ø
 	typed = x.by_key.get(place_key(definer)) ?? return ø
 	if #arguments != #typed.arguments { return ø }
 	function = entered_function(typed, x) ?? return ø
 	# GUESS: each argument against its domain and the call against the result, both under the arguments before them (kernel/recursors.wap with_parameters peels the same way)
 	callee = type_of(x.c, function)
-	found = arguments.map(argument => argument_term(argument, x))
+	found = arguments.map(read)
 	if found.any(term => term == ø) { return ø }
 	given = found.map(term => term!)
 	for at in 1 to #arguments { if not equal(x.c, argument_headed(arguments#at, given#at, x) ?? return ø, taken(after_arguments(callee, given.take(at - 1)))) { return ø } }
@@ -477,7 +478,8 @@ argument_headed(argument: Node, read: Term, x: Entering) as Term? := if function
 # whether a function is one the kernel only assumes and that computes a value: what it does is unknown (it may write,
 # raise or never end), so a call of it is no term and its caller is assumed too; an assumed proof states a proposition
 # (its declared type is closed, so a checker of its own reads it, the caller's step budget untouched)
-# TODO (card t5b-effects) cut where EFFECTS is not Pure
+# DONE (card t5b-effects) cut where EFFECTS is not Pure
+# (called_term reads a call of one that ends pure, effects.wap ends_pure)
 computes_unknown(function: Term) as bool := {
 	d = declaration_of(TYPES.environment, function)
 	d.kind is Axiom and not is_proposition(environment_checker(), d.type)
