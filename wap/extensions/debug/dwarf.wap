@@ -1,0 +1,104 @@
+# DWARF debug information of a debug build (`-g`, wiki/debug.md): which wap file and line each piece of a module's
+# code comes from, as the custom sections .debug_abbrev, .debug_info and .debug_line, so lldb, gdb, wasmtime and the
+# browser devtools name wap lines and break and step at them. Its input is the module the emitter marked
+# (core/emit/wasm.wap places); an address is a place in the code section's contents, as wasm's DWARF counts it.
+# Format references: https://dwarfstd.org/doc/DWARF4.pdf (6.2 the line program, 7.5 the entries),
+# https://github.com/WebAssembly/tool-conventions/blob/main/Debugging.md
+use core.emit.wasm
+
+DWARF_VERSION = [4, 0]
+ADDRESS_BYTES = 4
+PRODUCER = "wap"
+# DWARF has no code for wap; C99's makes debuggers break and step by line, as they do for any C-like language
+LANGUAGE = 0x000C
+# the entries' kinds: the compile unit, holding the functions, and a function, each its tag, whether it holds others,
+# and its attributes, each a name and its form, then two zeros (the sections' codes: DWARF 4, 7.5)
+UNIT_ABBREVIATION = 1
+FUNCTION_ABBREVIATION = 2
+NAME = 0x03
+LOW_PC = 0x11
+HIGH_PC = 0x12
+ADDRESS_FORM = 0x01
+LENGTH_FORM = 0x06
+STRING_FORM = 0x08
+ABBREVIATIONS = [UNIT_ABBREVIATION, 0x11, 1, 0x25, STRING_FORM, 0x13, 0x05, NAME, STRING_FORM, 0x10, 0x17, LOW_PC, ADDRESS_FORM, HIGH_PC, LENGTH_FORM, 0, 0, FUNCTION_ABBREVIATION, 0x2E, 0, NAME, STRING_FORM, LOW_PC, ADDRESS_FORM, HIGH_PC, LENGTH_FORM, 0, 0, 0]
+# the line program's header past its length: an instruction a byte unit, one operation each, every row a statement;
+# special opcodes (unused) from line -5 over 14 lines past the 12 standard opcodes, whose operand counts follow
+LINE_HEADER = [1, 1, 1, 0xFB, 14, 13, 0, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 1]
+# the line program's opcodes, and the extended ones, which come after a zero and their length
+COPY = 0x01
+ADVANCE_PC = 0x02
+ADVANCE_LINE = 0x03
+SET_FILE = 0x04
+END_SEQUENCE = 0x01
+SET_ADDRESS = 0x02
+
+# the debug sections of a module the emitter marked, the program's file naming its unit; none for an unmarked module
+debug_sections(m: WasmModule, file: text) as list<int> := {
+	if m.places == ø { return [] }
+	places = m.places!
+	files = ([file] + places.map(place => place.file)).unique
+	starts = code_starts(m)
+	custom_section(".debug_abbrev", ABBREVIATIONS) + custom_section(".debug_info", unit_entries(m, file, starts)) + custom_section(".debug_line", line_program(m, places, files, starts))
+}
+
+# where each function's code starts among the code section's contents, past their count, then where they end
+code_starts(m: WasmModule) as list<int> := {
+	starts = []
+	at = #unsigned(#m.functions)
+	for function in m.functions {
+		starts += [at]
+		at += #function.code
+	}
+	starts + [at]
+}
+# where a function's code starting there has its locals and instructions, past its size
+function_start(code: list<int>, start: int) as int := {
+	at = 1
+	while code#at >= 0x80 { at += 1 }
+	start + at
+}
+# a unit as DWARF writes one: its length, then its bytes
+unit(bytes: list<int>) as list<int> := little_endian(#bytes, 4) + bytes
+c_text(t: text) as list<int> := t.bytes + [0]
+
+# the compile unit, all the code, and each function named, from its start to the next one's
+unit_entries(m: WasmModule, file: text, starts: list<int>) as list<int> := {
+	unit_entry = [UNIT_ABBREVIATION] + c_text(PRODUCER) + little_endian(LANGUAGE, 2) + c_text(file) + little_endian(0, 4) + little_endian(0, ADDRESS_BYTES) + little_endian(starts.last, 4)
+	functions = (1 to #m.functions).filter(at => m.functions#at.name is not empty).flat_map(at => {
+		low = function_start(m.functions#at.code, starts#at)
+		[FUNCTION_ABBREVIATION] + c_text(m.functions#at.name) + little_endian(low, ADDRESS_BYTES) + little_endian(starts#(at + 1) - low, 4)
+	})
+	unit(DWARF_VERSION + little_endian(0, 4) + [ADDRESS_BYTES] + unit_entry + functions + [0])
+}
+
+# the line program: its files, then a sequence of rows for each function with marks, a row at each mark's address
+line_program(m: WasmModule, places: list<SourcePlace>, files: list<text>, starts: list<int>) as list<int> := {
+	header = LINE_HEADER + [0] + files.flat_map(file => c_text(file) + [0, 0, 0]) + [0]
+	sequences = (1 to #m.functions).flat_map(at => function_lines(m.functions#at, starts#at, starts#(at + 1), places, files))
+	unit(DWARF_VERSION + little_endian(#header, 4) + header + sequences)
+}
+# a function's rows: each mark's place at the address of the instruction after it; none for a function without marks
+function_lines(function: DefinedFunction, start: int, end: int, places: list<SourcePlace>, files: list<text>) as list<int> := {
+	real = #function.marked.filter(byte => byte >= 0)
+	address = start + #function.code - real - 1
+	marks = []
+	for byte in function.marked { if byte < 0 { marks += [[address, 0 - byte]] } else { address += 1 } }
+	if marks is empty { return [] }
+	low = function_start(function.code, start)
+	program = extended(SET_ADDRESS, little_endian(low, ADDRESS_BYTES))
+	at = low
+	line = 1
+	file = 1
+	for mark in marks {
+		place = places#(mark#2)
+		in_file = files.index_of(place.file)
+		if in_file != file { program += [SET_FILE] + unsigned(in_file) }
+		program += [ADVANCE_LINE] + signed(place.line - line) + [ADVANCE_PC] + unsigned(mark#1 - at) + [COPY]
+		file = in_file
+		line = place.line
+		at = mark#1
+	}
+	program + [ADVANCE_PC] + unsigned(end - at) + extended(END_SEQUENCE, [])
+}
+extended(opcode: int, operands: list<int>) as list<int> := [0] + unsigned(1 + #operands) + [opcode] + operands
