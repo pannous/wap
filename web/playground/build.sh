@@ -283,10 +283,10 @@ case "${1:-all}" in
 esac
 
 # the compiled modules of test/fixtures/compiled (samples/wasm/import_compiled.wap links shapes.wasm, a link to it),
-# built behind the page's runtime.wasm, as scripts/samples.sh builds them natively
-for fixture in test/fixtures/compiled/*.warp; do
+# compiled by the page's wap.wasm on the native wap
+for fixture in test/fixtures/compiled/*.wap; do
 	[ -f "$fixture" ] || continue
-	warp --lib "$INSTALLED_LIBRARY" build --module "$fixture" || echo "warning: no ${fixture%.warp}.wasm: the samples and tests importing it fail in the page" >&2
+	wap "$INSTALLED_LIBRARY/wap.wasm" "$fixture" "${fixture%.wap}.wasm" || echo "warning: no ${fixture%.wap}.wasm: the samples and tests importing it fail in the page" >&2
 done
 write_repository_served_files
 
