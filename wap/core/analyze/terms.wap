@@ -302,7 +302,7 @@ definition_of(typed: TypedFunction, by_key: map<text, TypedFunction>, s: TypingS
 }
 # what a body is read in, locally nameless (kernel/terms.wap): the binders around it by their keys, the innermost last,
 # each the free variable of the checker c it was entered with; a term read under them is closed over them with `lambdas`
-class Entering { binders: list<text>; variables: list<Term>; c: Checker; by_key: map<text, TypedFunction>; s: TypingState; recursion: Recursion? = ø }
+class Entering { binders: list<text>; variables: list<Term>; c: Checker; by_key: map<text, TypedFunction>; s: TypingState; recursion: Recursion? = ø; lets_unfolded: (Term) -> Term = (t: Term) => t }
 # the same reading under more binders, entered as locals under these keys
 # (a course's case names the values of the parameter at the fields its values below hold hypotheses of; a match inside
 # the case takes apart another value, so the course's value taken apart is no longer one it splits)
@@ -310,11 +310,14 @@ under(x: Entering, locals: list<Local>, keys: list<text>, fields: list<Term> = [
 # the same reading with a free variable taken for a value, in every binder's term
 valued(x: Entering, of: Term, value: Term) as Entering := reread(x, x.binders, x.variables.map(variable => replaced_by(variable, variable_id(of), value)), x.recursion)
 # the same reading over other binders, their variables and a recursion, every other part carried
-reread(x: Entering, binders: list<text>, variables: list<Term>, recursion: Recursion?) as Entering := Entering(binders, variables, x.c, x.by_key, x.s, recursion)
-# a let of a name: its body read with the name a free variable of the type, closed over it again
+reread(x: Entering, binders: list<text>, variables: list<Term>, recursion: Recursion?) as Entering := Entering(binders, variables, x.c, x.by_key, x.s, recursion, x.lets_unfolded)
+# a let of a name: its body read with the name a free variable of the type, closed over it again; a statement read
+# inside unfolds the name to its value
 let_read(x: Entering, name: Node, type: Term, given: Term, body: (Entering) -> Term?) as Term? := {
 	local = entered(x.c, text(name), type)
-	read = body(x.under([local], [place_key(name)])) ?? return ø
+	inside = x.under([local], [place_key(name)])
+	inside.lets_unfolded = t => x.lets_unfolded(replaced_by(t, variable_id(local.variable), given))
+	read = body(inside) ?? return ø
 	let_in(text(name), type, given, abstracted(read, variable_id(local.variable)))
 }
 # a typed node's term, ø where it is not pure
@@ -368,7 +371,7 @@ settled_term(n: Node, x: Entering) as Term? := {
 	lines = settling_lines(n) ?? return ø
 	decided = lines.all(line => {
 		left = obligations.filter(kept => kept.line == line)
-		(left is not empty or x.s.settled.contains(line)) and left.all(kept => obligation_entered(kept, x.by_key, x.s))
+		(left is not empty or x.s.settled.contains(line)) and left.all(kept => obligation_entered(kept, x.by_key, x.s, x))
 	})
 	if decided then term_of(settled_node(n)!, x) else ø
 }
@@ -607,7 +610,7 @@ match_term(n: Node, subject: Node, arms: list, x: Entering) as Term? := {
 # the recursor on a value of a defined enum, a minor premise for each of its cases from the rows that reach it
 cases_read(rows: list<MatchRow>, major: Term, domain: Term, motive: Term, riding: (Term) -> Term?, x: Entering) as Term? := {
 	if TYPES.enums.get(word_id(domain)) != ENUM_DEFINED { return ø }
-	taken_apart_into(domain, motive, (id, r) => case_read(id, rows, r, riding, x), major, x)
+	taken_apart_into(domain, motive, (id, r) => case_read(id, rows, r, riding, x, if variable_id(major) == 0 then ø else major), major, x)
 }
 # The types a recursor takes motives for, their blocks' facts and the motives: the type taken apart, then each
 # container it nests in (kernel/nested.wap), list(Node) for Node's list<Node>
@@ -637,8 +640,9 @@ class MatchRow { patterns: list<Node>; result: Node; names: list<Node> = []; val
 # a match's arms as its rows, each of its one pattern
 rows_of(arms: list) as list<MatchRow> := arms.map(arm => MatchRow([arm_pattern(arm)], arm_result(arm)))
 # a case's minor premise from the rows whose first pattern names it or fits any value: its fields named as the first
-# such row names them, plain names, so a call on a field is the field's hypothesis; the rows read on over its fields
-case_read(id: int, rows: list<MatchRow>, r: Recursed, riding: (Term) -> Term?, x: Entering) as Term? := {
+# such row names them, plain names, so a call on a field is the field's hypothesis; the rows read on over its fields,
+# a subject that is a name read as the case's value there, `a` as `s(m)` in the arm `s(m) => …` (the motive is over it)
+case_read(id: int, rows: list<MatchRow>, r: Recursed, riding: (Term) -> Term?, x: Entering, subject: Term? = ø) as Term? := {
 	# a case that finds letters is a case of a family, whose match needs a motive over the indices: the match is no
 	# kernel term, so its function is held as an assumption
 	if found_names(id) is not empty { return ø }
@@ -647,7 +651,7 @@ case_read(id: int, rows: list<MatchRow>, r: Recursed, riding: (Term) -> Term?, x
 	first = taken#1.patterns#1
 	fields = case_fields(first)
 	named = if pattern_constructor(first) == id and fields.all(field => pattern_constructor(field) == ø) then fields else ø
-	minor_of(id, named, r, riding, x, (inside, value, types) => rows_read(taken.map(row => opened(row, id, value, r.types#1, #types)), case_fields(value, #types), types, beta(r.motives#1, [value]), inside))
+	minor_of(id, named, r, riding, x, (inside, value, types) => rows_read(taken.map(row => opened(row, id, value, r.types#1, #types)), case_fields(value, #types), types, beta(r.motives#1, [value]), if subject == ø then inside else valued(inside, subject!, value)))
 }
 # a row past its first value, a case: the case's fields in its place, or as many `_` where a name fits any, the name
 # bound to the case's value
@@ -829,32 +833,46 @@ obligations_entered(by_key: map<text, TypedFunction>, s: TypingState) := {
 	for obligation in kept { obligations.add(obligation) }
 }
 # whether the obligation is settled: a closed one the kernel computes to yes
-obligation_entered(obligation: Obligation, by_key: map<text, TypedFunction>, s: TypingState) as bool := {
+obligation_entered(obligation: Obligation, by_key: map<text, TypedFunction>, s: TypingState, at: Entering? = ø) as bool := {
 	if subset_condition(obligation.type) == ø { return no }
 	typed = obligation.within
-	reading = if typed == ø then fresh_reading(environment_checker(), by_key, s) else parameters_reading(typed!, by_key, s)
+	# read where its call stands where that is known, an arm's names and what it knows of the subject in scope
+	reading = at ?? (if typed == ø then fresh_reading(environment_checker(), by_key, s) else parameters_reading(typed!, by_key, s))
 	locals = if typed == ø then [] else typed!.locals
 	condition = named_id(TYPES.environment, condition_name(TYPES.environment, obligation.type)!) ?? return no
 	held = match declared_at(TYPES.environment, condition)!.kind { Defined(value) => value; _ => return no }
 	argument = term_of(obligation.argument, reading) ?? return no
 	if past_word(argument) { return no }
-	obligation.function_type = pis(locals, BOOL_TERM)
 	before: list<Term> = []
 	for each in obligation.before { before += [term_of(each, reading) ?? return no] }
-	statement = beta(held, before + [argument])
-	obligation.value = lambdas(locals, statement)
+	statement = reading.lets_unfolded(beta(held, before + [argument]))
+	# the law listed is the parameters' alone, a place's reading holding names of its own
+	if at == ø {
+		obligation.function_type = pis(locals, BOOL_TERM)
+		obligation.value = lambdas(locals, statement)
+	}
 	# a statement reading none of the parameters is closed, `3` as a nat result of any parameters; one reading them is
 	# settled where the provers are loaded and prove it at every value of the parameters, `n * 2` as a nat of a nat n
 	if free_variables(statement) is empty { return closed_obligation_holds(obligation, statement) }
-	TYPES.proving and proof_by(truth_stated(TYPES.environment, statement), [symbol(OBLIGATION_STEP)], reading, quiet: yes, given: locals.flat_map(local => condition_hypothesis(local, reading.c))) != ø
+	TYPES.proving and proof_by(truth_stated(TYPES.environment, statement), [symbol(OBLIGATION_STEP)], reading, quiet: yes, given: locals.flat_map(local => condition_hypothesis(local.domain, local.variable, reading.c)) + calls_in(statement).flat_map(call => result_hypothesis(call, reading.c))) != ø
 }
 # a parameter's condition as a hypothesis, `n >= 0` of n: nat; none for a type of no condition or of one reading other
 # values
-condition_hypothesis(local: Local, c: Checker) as list<Term> := {
-	if subset_condition(local.domain) == ø or dependency_of(subset_condition(local.domain)!) is not empty { return [] }
-	name = condition_name(TYPES.environment, local.domain) ?? return []
+condition_hypothesis(domain: Term, value: Term, c: Checker) as list<Term> := {
+	if subset_condition(domain) == ø or dependency_of(subset_condition(domain)!) is not empty { return [] }
+	name = condition_name(TYPES.environment, domain) ?? return []
 	if named_id(TYPES.environment, name) == ø { return [] }
-	[hypothesis(c, name, truth_stated(TYPES.environment, apply(named_constant(name), local.variable)))]
+	[hypothesis(c, name, truth_stated(TYPES.environment, apply(named_constant(name), value)))]
+}
+# a call's result condition as a hypothesis, `fact(k) >= 0` of fact(n: nat): nat; none for a result of no condition
+result_hypothesis(call: Term, c: Checker) as list<Term> := {
+	d = declared_at(TYPES.environment, constant_id(head(call))) ?? return []
+	condition_hypothesis(after_arguments(d.type, arguments(call)), call, c)
+}
+# the calls of constants a term holds, outermost first
+calls_in(t: Term) as list<Term> := match t.shape {
+	Apply(function, argument) => (if constant_id(head(t)) != 0 then [t] else []) + arguments(t).flat_map(calls_in)
+	_ => []
 }
 # a closed obligation computed on a checker of its own with a small budget: yes settles it, no is refused where the
 # argument is written, and a check that gives up (or computes to neither) leaves the condition to the run
