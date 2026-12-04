@@ -11,14 +11,24 @@ wasmtime_ran() {
 	for argument in "$@"; do read+=("$(module_path "$argument")"); done
 	MSYS_NO_PATHCONV=1 wasmtime run -W "$WASMTIME_PROPOSALS" --dir . --dir "$(root_folder)" $(modules_preloaded "$1") --invoke main --argv0 "${read[0]}" "$(host_path "$1")" "${read[@]:1}"
 }
-# the modules a module imports by their absolute path (its types module, extensions/wasm/library.wap), which the
-# native wap links: each preloaded under that name, found by it in the module's bytes; an empty one is none yet (a build
-# step's types module before the compiler writes it, scripts/lib/wap-beside.sh wap_stage_prepared)
+# the modules a module imports, which the native wap links (wap/extensions/native/linking.wap module_path): its types
+# module by its absolute path, the library by its hash's name (extensions/wasm/library.wap), each preloaded under that
+# name, found by it in the module's bytes; an empty one is none yet (a build step's types module before the compiler
+# writes it, scripts/lib/wap-beside.sh wap_stage_prepared)
 modules_preloaded() {
-	local name
-	for name in $(grep -aoE '/[A-Za-z0-9_./-]+\.wasm' "$1" | sort -u); do
-		[ -s "$(guest_file "$name")" ] && echo "--preload $name=$(host_path "$(guest_file "$name")")"
+	local name file
+	for name in $(grep -aoE '/[A-Za-z0-9_./-]+\.wasm|types-[0-9]+\.wasm' "$1" | sort -u); do
+		file=$(import_found "$name" "$1")
+		[ -s "$file" ] && echo "--preload $name=$(host_path "$file")"
 	done
+}
+# the file a module's import names: an absolute path as it stands, else the name beside the module, else in the seed
+# folder beside the wap on PATH
+import_found() {
+	case $1 in
+		/*) guest_file "$1" ;;
+		*) if [ -f "$(dirname "$2")/$1" ]; then echo "$(dirname "$2")/$1"; else echo "$(dirname "$(readlink -f "$(command -v wap)")")/wap-seed/$1"; fi ;;
+	esac
 }
 # a path the module reads, as bash finds the file: on Windows below the drive (root_folder)
 guest_file() { if on_windows; then echo "/$(drive)$1"; else echo "$1"; fi; }
