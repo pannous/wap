@@ -1,27 +1,50 @@
 # DWARF debug information of a debug build (`-g`, wiki/debug.md): which wap file and line each piece of a module's
 # code comes from, as the custom sections .debug_abbrev, .debug_info and .debug_line, so lldb, gdb, wasmtime and the
-# browser devtools name wap lines and break and step at them. Its input is the module the emitter marked
-# (core/emit/wasm.wap places); an address is a place in the code section's contents, as wasm's DWARF counts it.
+# browser devtools name wap lines and break and step at them, and show a function's parameters and variables with
+# their values. Its input is the module the emitter marked (core/emit/wasm.wap places, a function's variables); an
+# address is a place in the code section's contents, as wasm's DWARF counts it.
 # Format references: https://dwarfstd.org/doc/DWARF4.pdf (6.2 the line program, 7.5 the entries),
 # https://github.com/WebAssembly/tool-conventions/blob/main/Debugging.md
 use core.emit.wasm
+use kernel.opcodes
 
 DWARF_VERSION = [4, 0]
 ADDRESS_BYTES = 4
 PRODUCER = "wap"
 # DWARF has no code for wap; C99's makes debuggers break and step by line, as they do for any C-like language
 LANGUAGE = 0x000C
-# the entries' kinds: the compile unit, holding the functions, and a function, each its tag, whether it holds others,
-# and its attributes, each a name and its form, then two zeros (the sections' codes: DWARF 4, 7.5)
+# the entries' kinds: the compile unit, holding the number types and the functions, a function, holding its
+# parameters and variables, and a number type, each its tag, whether it holds others, and its attributes, each a name
+# and its form, then two zeros (the sections' codes: DWARF 4, 7.5)
 UNIT_ABBREVIATION = 1
 FUNCTION_ABBREVIATION = 2
+PARAMETER_ABBREVIATION = 3
+VARIABLE_ABBREVIATION = 4
+NUMBER_ABBREVIATION = 5
 NAME = 0x03
 LOW_PC = 0x11
 HIGH_PC = 0x12
+TYPE_ATTRIBUTE = 0x49
+LOCATION = 0x02
+ENCODING = 0x3E
+BYTE_SIZE = 0x0B
 ADDRESS_FORM = 0x01
 LENGTH_FORM = 0x06
 STRING_FORM = 0x08
-ABBREVIATIONS = [UNIT_ABBREVIATION, 0x11, 1, 0x25, STRING_FORM, 0x13, 0x05, NAME, STRING_FORM, 0x10, 0x17, LOW_PC, ADDRESS_FORM, HIGH_PC, LENGTH_FORM, 0, 0, FUNCTION_ABBREVIATION, 0x2E, 0, NAME, STRING_FORM, LOW_PC, ADDRESS_FORM, HIGH_PC, LENGTH_FORM, 0, 0, 0]
+BYTE_FORM = 0x0B
+REFERENCE_FORM = 0x13
+EXPRESSION_FORM = 0x18
+# a parameter's and a variable's attributes: its name, its type and where its value is
+VARIABLE_ATTRIBUTES = [NAME, STRING_FORM, TYPE_ATTRIBUTE, REFERENCE_FORM, LOCATION, EXPRESSION_FORM, 0, 0]
+ABBREVIATIONS = [UNIT_ABBREVIATION, 0x11, 1, 0x25, STRING_FORM, 0x13, 0x05, NAME, STRING_FORM, 0x10, 0x17, LOW_PC, ADDRESS_FORM, HIGH_PC, LENGTH_FORM, 0, 0, FUNCTION_ABBREVIATION, 0x2E, 1, NAME, STRING_FORM, LOW_PC, ADDRESS_FORM, HIGH_PC, LENGTH_FORM, 0, 0, PARAMETER_ABBREVIATION, 0x05, 0] + VARIABLE_ATTRIBUTES + [VARIABLE_ABBREVIATION, 0x34, 0] + VARIABLE_ATTRIBUTES + [NUMBER_ABBREVIATION, 0x24, 0, NAME, STRING_FORM, ENCODING, BYTE_FORM, BYTE_SIZE, BYTE_FORM, 0, 0, 0]
+# the number types a debugger shows a local of, each its wasm value type, name, DWARF encoding (signed, float) and size
+class NumberType { layout: list<int>, name: text, encoding: int, size: int }
+NUMBER_TYPES = [NumberType(I32, "i32", 0x05, 4), NumberType(I64, "i64", 0x05, 8), NumberType(F32, "f32", 0x04, 4), NumberType(F64, "f64", 0x04, 8)]
+# a unit's header before its entries: its length, version, abbreviations' offset and address size
+UNIT_HEADER_BYTES = 11
+# where a value lies: wasm's location of a function's local, its index after, the value itself
+WASM_LOCAL = [0xED, 0]
+STACK_VALUE = 0x9F
 # the line program's header past its length: an instruction a byte unit, one operation each, every row a statement;
 # special opcodes (unused) from line -5 over 14 lines past the 12 standard opcodes, whose operand counts follow
 LINE_HEADER = [1, 1, 1, 0xFB, 14, 13, 0, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 1]
@@ -62,14 +85,30 @@ function_start(code: list<int>, start: int) as int := {
 unit(bytes: list<int>) as list<int> := little_endian(#bytes, 4) + bytes
 c_text(t: text) as list<int> := t.bytes + [0]
 
-# the compile unit, all the code, and each function named, from its start to the next one's
+# the compile unit, all the code: the number types, then each function named, from its start to the next one's, with
+# its parameters and variables
 unit_entries(m: WasmModule, file: text, starts: list<int>) as list<int> := {
 	unit_entry = [UNIT_ABBREVIATION] + c_text(PRODUCER) + little_endian(LANGUAGE, 2) + c_text(file) + little_endian(0, 4) + little_endian(0, ADDRESS_BYTES) + little_endian(starts.last, 4)
+	numbers = NUMBER_TYPES.map(number => [NUMBER_ABBREVIATION] + c_text(number.name) + [number.encoding, number.size])
+	number_offsets: list<int> = []
+	offset = UNIT_HEADER_BYTES + #unit_entry
+	for number in numbers {
+		number_offsets += [offset]
+		offset += #number
+	}
 	functions = (1 to #m.functions).filter(at => m.functions#at.name is not empty).flat_map(at => {
 		low = function_start(m.functions#at.code, starts#at)
-		[FUNCTION_ABBREVIATION] + c_text(m.functions#at.name) + little_endian(low, ADDRESS_BYTES) + little_endian(starts#(at + 1) - low, 4)
+		[FUNCTION_ABBREVIATION] + c_text(m.functions#at.name) + little_endian(low, ADDRESS_BYTES) + little_endian(starts#(at + 1) - low, 4) + variable_entries(m.functions#at.variables, number_offsets) + [0]
 	})
-	unit(DWARF_VERSION + little_endian(0, 4) + [ADDRESS_BYTES] + unit_entry + functions + [0])
+	unit(DWARF_VERSION + little_endian(0, 4) + [ADDRESS_BYTES] + unit_entry + numbers.flat_map(number => number) + functions + [0])
+}
+# a function's parameters and variables of a number type, each its name, its type's entry and its local
+variable_entries(variables: list<SourceVariable>, number_offsets: list<int>) as list<int> := {
+	layouts = NUMBER_TYPES.map(number => number.layout)
+	variables.filter(variable => variable.type in layouts).flat_map(variable => {
+		location = WASM_LOCAL + unsigned(variable.index) + [STACK_VALUE]
+		[if variable.parameter then PARAMETER_ABBREVIATION else VARIABLE_ABBREVIATION] + c_text(variable.name) + little_endian(number_offsets#(layouts.index_of(variable.type)), 4) + unsigned(#location) + location
+	})
 }
 
 # the line program: its files, then a sequence of rows for each function with marks, a row at each mark's address
