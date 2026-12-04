@@ -61,7 +61,8 @@ reds() {
 		! grep -qE "^✗ $(basename "$test") (compiled and ran|ran to its end)" "$(outputs "$test")" || expected_reds "$test"
 	done | LC_ALL=C sort -u
 }
-# the baseline's lines of the tests run (known_reds in <tests>), or of every other test (known_reds out <tests>)
+# the baseline's lines of the tests run (known_reds in <tests>), sorted, or of every other test (known_reds out <tests>)
+# in the baseline's order, so recording the tests run moves no line of another
 known_reds() {
 	local side=$1
 	shift
@@ -70,7 +71,7 @@ known_reds() {
 	awk -v side="$side" '
 		FILENAME == ARGV[1] { run[$0]; next }
 		{ file = $0; sub(/^\[[^]]*\] /, "", file); sub(/: .*/, "", file) }
-		(file in run) == (side == "in")' <(for test in "$@"; do test_key "$test"; done) "$KNOWN_REDS" | LC_ALL=C sort -u
+		(file in run) == (side == "in")' <(for test in "$@"; do test_key "$test"; done) "$KNOWN_REDS" | if [ "$side" = in ]; then LC_ALL=C sort -u; else cat; fi
 }
 # the checks of the tests run expected red here: those red everywhere and this system's own, without its name
 expected_reds() {
@@ -88,7 +89,8 @@ compared() {
 }
 # the baseline with this system's reds of the tests run in place of what it knew of them here: a check red here and
 # known red on the other system is red everywhere; one red everywhere before and green here now is the other system's;
-# a red only here is this system's; the other system's own lines stay
+# a red only here is this system's; the other system's own lines stay. Every other test's lines stay as they stand,
+# the lines of the tests run follow them, sorted
 known() {
 	{ known_reds out "$@"; awk -v here="$SYSTEM" -v other="$OTHER_SYSTEM" '
 		FILENAME == ARGV[1] { red[$0]; next }
@@ -96,7 +98,7 @@ known() {
 		tag == here { next }
 		check in red { print check; seen[check]; next }
 		{ print (tag == "" ? "[" other "] " check : $0) }
-		END { for (check in red) if (!(check in seen)) print "[" here "] " check }' "$REDS" <(known_reds in "$@"); } | LC_ALL=C sort -u >"$KNOWN_REDS.$$" && mv "$KNOWN_REDS.$$" "$KNOWN_REDS"
+		END { for (check in red) if (!(check in seen)) print "[" here "] " check }' "$REDS" <(known_reds in "$@") | LC_ALL=C sort -u; } >"$KNOWN_REDS.$$" && mv "$KNOWN_REDS.$$" "$KNOWN_REDS"
 	echo "test/reds.txt now holds the $(wc -l <"$REDS" | tr -d ' ') reds of these tests here"
 }
 # a _wanted program run from $stage/test.wasm without each statement the compiler refuses or the run stops at, that
