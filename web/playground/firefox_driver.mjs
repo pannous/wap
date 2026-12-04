@@ -6,7 +6,7 @@
 //   ["messages"] → the console errors and warnings and failed requests since the last ask, workers included
 //   ["close"] → quits
 // A command still unanswered after COMMAND_SECONDS answers {"timeout": what, the page's state and console}; a Firefox that went away ends the driver
-// with exit code 1 and the reason on stderr (test_in_browser.py stops loudly on either, card deploy-firefox-hang).
+// with exit code 1 and the reason on stderr (test_in_browser.py stops loudly on either).
 // FIREFOX names the binary (default `firefox`; on macOS the app, default /Applications/Firefox.app, started by `open`:
 // a terminal's child may not read ~/Library/Application Support/Firefox, which Firefox needs even with --profile).
 // A fresh profile per run, so the user's own Firefox is never touched.
@@ -24,12 +24,12 @@ const START_SECONDS = 60;
 // (FIREFOX_COMMAND_SECONDS: shorter, for a probe of that path)
 const COMMAND_SECONDS = Number(process.env.FIREFOX_COMMAND_SECONDS ?? 120);
 const STATE_SECONDS = 10; // then the page's state, asked after such a timeout
-// Firefox writes its profile until it has quit (card firefox-profile: ENOTEMPTY removing it right after the socket closed)
+// Firefox writes its profile until it has quit (ENOTEMPTY removing it right after the socket closed)
 const QUIT_SECONDS = 30;
 const REPORTED_LEVELS = new Set(["error", "warn", "warning", "assert"]);
 const FAILED_STATUS = 400;
 // api.github.com answers 60 unauthenticated requests an hour per address, which a shared CI runner's address has often
-// used up (samples/web/live_region, card samples-fetches): with GITHUB_TOKEN set, its requests carry the token, added here
+// used up (samples/web/live_region): with GITHUB_TOKEN set, its requests carry the token, added here
 // so the page never sees it
 const GITHUB_API = "api.github.com";
 const GITHUB_TOKEN = process.env.GITHUB_TOKEN;
@@ -161,7 +161,7 @@ const PAGE_STATE = `({ address: location.href, loaded: document.readyState, isol
 const unanswered = seconds => sleep(seconds * 1000).then(() => `no answer in ${seconds} s`);
 
 // the command's answer, or {timeout} naming it, the page's state and its console when none came in COMMAND_SECONDS
-// (card firefox-hello-hang: a cold runner's first example once waited forever)
+// (a cold runner's first example once waited forever)
 const answeredInTime = (answer, line) => Promise.race([answer, sleep(COMMAND_SECONDS * 1000).then(async () => {
 	const state = await Promise.race([commands.eval(PAGE_STATE), unanswered(STATE_SECONDS)]);
 	const logged = messages.splice(0).map(({ level, text, url }) => `${level}: ${text}${url ? ` (${url})` : ""}`);

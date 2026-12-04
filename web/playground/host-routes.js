@@ -45,7 +45,7 @@ function followSiteLinks(goTo) {
 	addEventListener("popstate", () => goTo(location.pathname));
 }
 
-// after going to another route, focus moves to what the route shows (card web-i18n, notes/web_framework.md): its main
+// after going to another route, focus moves to what the route shows (notes/web_framework.md): its main
 // heading, else its main region, else the page's root, so a screen reader reads the new page instead of staying on
 // the link; made focusable without entering the tab order
 const ROUTE_FOCUS_TARGETS = ["main h1", "h1", "main"];

@@ -3,7 +3,7 @@
 // (site-worker.js); needs values.js. What only some programs reach is in the parts (HOST_PART_FILES, below).
 
 // the page's build (playground.js startWorker gives its Worker ?build=…): every file a Worker asks of the site carries it,
-// so a deploy never meets a file the browser cached of the build before (card worker-wasm-fetch: an old warp.wasm beside
+// so a deploy never meets a file the browser cached of the build before (an old warp.wasm beside
 // new modules); a URL with its own query (a ?listing) or of another site stays as it is
 const PAGE_BUILD = new URLSearchParams(self.location.search).get("build");
 function ofThisBuild(url) {
@@ -26,7 +26,7 @@ const DARK_MODE_QUERY = "(prefers-color-scheme: dark)";
 // (crates/warp-runtime/src/system_values.rs NATIVE_VIEW)
 // window_possible: a page paints in its pane, never a window of its own. window_open: no page told it shows the pictures (playground.js tellSystemValues), so `while window_open` never starts
 const VIEW_DEFAULTS = { view_width: 640, view_height: 480, window_open: 0, window_possible: 0, gpu_drawing: 0 };
-// window.width, window.height (card make-width): the frame the paintings show in, in CSS pixels; the view's size until the
+// window.width, window.height: the frame the paintings show in, in CSS pixels; the view's size until the
 // run sets it (set_system_value), which the page then gives its paintings (hooks.resizeWindow, canvas.js)
 const WINDOW_SIDES = { window_width: "view_width", window_height: "view_height" };
 const DISPLAY_READ_ONLY = "a program cannot resize the display: set window.width or canvas.width instead";
@@ -53,7 +53,7 @@ const utf8Decoder = new TextDecoder("utf-8", { fatal: false });
 const readText = (module, pointer, length) => utf8Decoder.decode(new Uint8Array(module.memory.buffer, pointer, length));
 
 // the system values of the pointer the page shares; without shared memory a running program cannot see it move (the
-// run blocks its Worker's messages), so it would wait for a finger forever (card abysmally-slow: the in-app browser
+// run blocks its Worker's messages), so it would wait for a finger forever (the in-app browser
 // view of an iPad app painted nothing). A key held reads none there, as in the test suite's page
 const POINTER_VALUES = ["mouse_x", "mouse_y", "mouse_down", "mouse_down_x", "mouse_down_y", "mouse_wheel"];
 const NO_SHARED_POINTER = "this page has no shared memory (it is not cross-origin isolated, as in an app's built-in browser view), so a running program cannot follow the pointer: open the page in Safari, Chrome or Firefox";
@@ -209,7 +209,7 @@ function programImports(holder, hooks) {
 				if (!hooks.notify) throw new Error(`notify ${JSON.stringify(shown)}: this page shows no notifications`);
 				hooks.notify(typeof shown === "string" ? shown : JSON.stringify(shown));
 			},
-			// an emit no handler of a page's program receives (card page-custom-event): a Worker posts it to its page
+			// an emit no handler of a page's program receives: a Worker posts it to its page
 			// (hooks.dispatch), a page's own thread dispatches it (markup.js dispatchToPage)
 			dispatch_event: (name, detail) => {
 				const dispatch = hooks.dispatch ?? globalThis.dispatchToPage;
@@ -222,7 +222,7 @@ function programImports(holder, hooks) {
 				holder.exitCode = Number(code);
 				throw new Error(`exit(${code})`);
 			},
-			// a text's NFC for text == (decision nfc-slot, driver.warp canonical_text_answered): lib/unicode, its module
+			// a text's NFC for text == (driver.warp canonical_text_answered): lib/unicode, its module
 			// linked on this first call, never at the run's start
 			canonical_text: text => linkedInstance(UNICODE_MODULE, linkedUrl(UNICODE_MODULE), holder.imports, holder.linked).canonical_text(text),
 			...Object.assign({}, ...eachHostPart("words", holder, hooks, access)),

@@ -72,7 +72,7 @@ const POSIX_CLASSES = {
 	xdigit: "0-9A-Fa-f", punct: "!-\\/:-@\\[-`{-~", cntrl: "\\x00-\\x1f\\x7f", print: "\\x20-\\x7e", graph: "\\x21-\\x7e",
 	word: "\\w",
 };
-// a pattern as the native engine reads it, in JavaScript's spelling (card samples-page-apps). Inside a bracket class:
+// a pattern as the native engine reads it, in JavaScript's spelling. Inside a bracket class:
 // a `]` first in it is a literal one (`[^]]`, which JavaScript reads as `[^]` and a stray `]`), a `[` a literal one
 // (`[^[]`), `[:alpha:]` a named class; outside one a `)` no group opened is a literal one (`a)`); the escapes JavaScript
 // and the macOS engine share stay as written
@@ -103,7 +103,7 @@ function posixInJs(pattern) {
 	return out;
 }
 
-// JSON5 as JSON (card json5-parse): 'single quoted' texts, comments, trailing commas, bare keys; src/node/json_xml.rs's
+// JSON5 as JSON: 'single quoted' texts, comments, trailing commas, bare keys; src/node/json_xml.rs's
 // json_of_json5 is the native twin
 const JSON5_PARTS = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\/\/[^\n]*|\/\*[\s\S]*?\*\/|,(?=(?:\s|\/\/[^\n]*|\/\*[\s\S]*?\*\/)*[}\]])|[\p{L}_$][\p{L}\p{N}_$]*(?=\s*:)/gu;
 const jsonPart = part => part[0] === '"' ? part
@@ -113,7 +113,7 @@ const jsonOfJson5 = text => text.replace(JSON5_PARTS, jsonPart);
 // strict JSON by the built-in parser, the JSON5 rewrite only when that fails
 const jsonOrJson5 = text => { try { return JSON.parse(text); } catch { return JSON.parse(jsonOfJson5(text)); } };
 // a value JSON cannot express is an error, never a silent null (as src/modules/std_adapters.rs inexpressible_in_json)
-// a big integer keeps all its digits (decision json-exactness)
+// a big integer keeps all its digits
 const finiteForJson = (key, value) => {
 	if (typeof value === "number" && !Number.isFinite(value)) throw new Error(`JSON has no ${value}: it cannot be written as JSON`);
 	return typeof value === "bigint" ? JSON.rawJSON(String(value)) : value;

@@ -70,7 +70,7 @@ function shadeWord(low, high, paper, ink) {
 // a paint call as the page draws it (canvas.js wholePainting): its pixels shown as words, and when the painting before
 // had the same size only the rectangle that changed since, often empty. A stroke of samples/graphics/finger_paint changes a few
 // hundred of 1280×800 pixels: the whole frame shaded as Numbers, cloned to the page and shaded there again took
-// hundreds of milliseconds each in Safari (card abysmally-slow). {x, y, columns, rows, words}, words row by row
+// hundreds of milliseconds each in Safari. {x, y, columns, rows, words}, words row by row
 const paintFrame = (holder, halves, width, height) => changedFrame(holder, shadedWords(halves, width * height), width, height);
 function shadedWords(halves, count) {
 	const words = new Int32Array(count), [paper, ink] = themeWords();
@@ -101,7 +101,7 @@ function changedFrame(holder, words, width, height) {
 
 addHostPart({
 	words: (holder, hooks, { program }) => ({
-		// text_coverage(words, size, font) (label of use draw, card paint-text): the words set by the browser's canvas;
+		// text_coverage(words, size, font) (label of use draw): the words set by the browser's canvas;
 		// a font file is read natively only
 		text_coverage: (words, size, font) => {
 			const file = String(guestPlain(program(), font));
@@ -129,7 +129,7 @@ addHostPart({
 			holder.paintScale = undefined;
 			hooks.paint(paintFrame(holder, halves ?? halvesOf(painted), width, height), width, height, undefined, undefined, scale);
 		},
-		// save_picture(pixels, width, height, file) (src/host.rs, card save-painting): use draw's canvas, shaded as paint
+		// save_picture(pixels, width, height, file) (src/host.rs): use draw's canvas, shaded as paint
 		// shows it, which the page makes a PNG of and downloads (playground.js savePicture)
 		save_picture: (pixels, width, height, file) => {
 			if (!hooks.savePicture) throw new Error("save: no page here to download the picture to");

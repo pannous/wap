@@ -1,4 +1,4 @@
-// WebGPU (a part of host.js, which says how parts work; card web-apis, notes/web_framework.md "web-apis: WebGPU"):
+// WebGPU (a part of host.js, which says how parts work, notes/web_framework.md "web-apis: WebGPU"):
 // gpu_compute(shader, numbers, workgroups) runs a WGSL compute shader whose entry point `main` reads and writes the
 // numbers as array<f32> at @group(0) @binding(0), dispatched over `workgroups` workgroups, and gives back the numbers it
 // left; given a map of named arrays, it binds each where the shader declares the storage array of that name and gives
@@ -8,7 +8,7 @@
 // asynchronously, so a task Worker (host-tasks.js) does the GPU work while the program's worker waits for its answer in
 // shared memory, as a task's result. In the playground, paint of a shader renders straight into the page's canvas: the
 // page hands the canvas's OffscreenCanvas to the task Worker, which draws through its GPUCanvasContext, and no pixels
-// come back (card web-apis-rest).
+// come back.
 
 const GPU_ENTRY_POINT = "main";
 const GPU_BINDING = 0;
@@ -31,7 +31,7 @@ const FULL_IMAGE_VERTICES = `
 }`;
 const VERTEX_ENTRY_POINT = "warp_full_image";
 const TRIANGLE_CORNERS = 3;
-// a shader with a vertex stage of its own (card gpu-instanced-blend) draws `values.instances` quads, each its 4 corners
+// a shader with a vertex stage of its own draws `values.instances` quads, each its 4 corners
 // (vertex_index 0 to 3) as a triangle strip, blended over what the quads before drew (instance_index 0 first), as
 // lib/host/native_host/gpu.warp draws them
 const OWN_VERTEX_STAGE = /@vertex\s+fn\s+(\w+)/;
@@ -65,13 +65,13 @@ const OPAQUE = 0xFF000000;
 const paperColor = () => { const shade = (darkTheme() ? PAINT_INK : PAINT_PAPER) / 255; return { r: shade, g: shade, b: shade, a: 1 }; };
 const VALUES_NAME = "values"; // gpu_render's values as the shader names them
 const VALUES_BINDING = 0;
-// `$previous(at)` (card shader-read): the color the shader left at pixel `at` in its previous frame of this size, black
+// `$previous(at)`: the color the shader left at pixel `at` in its previous frame of this size, black
 // before the first, kept on the GPU (src/graphics/gpu.rs PREVIOUS_FRAME)
 const PREVIOUS_HOLE = "previous";
 const PREVIOUS_FUNCTION = "warp_previous";
 const PREVIOUS_FRAME_BINDING = 1;
 // paint's lists of more than 4 numbers or of vectors: each a read-only storage array of its own from this binding on, as
-// long as it is (card paint-values-storage), `values.mesh` in the shader the array warp_values_mesh
+// long as it is, `values.mesh` in the shader the array warp_values_mesh
 // (lib/host/native_host/gpu.warp STORAGE_BINDING)
 const STORAGE_BINDING = 2;
 const STORAGE_PREFIX = "warp_values_";
@@ -103,7 +103,7 @@ const UNIFORM_ALIGNMENT = 16; // a uniform struct is a whole number of 16-byte r
 const VALUE_TYPES = [, ["f32", 4], ["vec2f", 8], ["vec3f", 16], ["vec4f", 16]];
 const VECTOR_FLOATS = 4; // the floats of one vector in an array value, `values.<name>[i]` (src/graphics/gpu.rs)
 let gpuDevice;
-// a shader painted every frame compiles once, not each frame (card playground-tour: the tour's page crashed in a
+// a shader painted every frame compiles once, not each frame (the tour's page crashed in a
 // shader animation on a Mac): the task Worker's last MOST_COMPILED modules and pipelines, by their WGSL
 const MOST_COMPILED = 16;
 const compiledModules = new Map();
@@ -112,11 +112,11 @@ const WORDS_STATE = 2; // the shared buffer's state when it holds raw 32-bit wor
 const CANVAS_MISSING = "no canvas of this paint";
 const CANVAS_FAILED = "paint: the page's canvas failed, so shaders paint through pixels"; // said once a run, with why
 let canvasFailure;
-// card uncaught-exception-undefined: Firefox's WebGPU may fail with no error at all (a rejection with undefined), which
+// Firefox's WebGPU may fail with no error at all (a rejection with undefined), which
 // left the program waiting and the console saying "uncaught exception: undefined"; it is said as this instead
 const SILENT_FAILURE = "the browser's WebGPU failed without saying why";
 const NO_CANVAS_CONTEXT = "this browser gives a Worker's canvas no WebGPU context";
-// the task Worker's side: Firefox's WebGPU at times never answers for its adapter or device (card logs-uncaught: the
+// the task Worker's side: Firefox's WebGPU at times never answers for its adapter or device (the
 // tour's shader example then waited until the run's time was up, and the Worker's replacement logged a bare "uncaught
 // exception: undefined"): a failure that says which, well within the run's time
 const GPU_DEVICE_WAIT_MS = 5000;
@@ -332,7 +332,7 @@ async function gpuRendered({ shader, width, height, values, canvas }) {
 	if (canvasImage && image !== canvasImage)
 		encoder.copyTextureToTexture({ texture: image }, { texture: canvasImage }, [Math.min(width, canvasImage.width), Math.min(height, canvasImage.height)]);
 	// a painting into the page's canvas answers once the GPU drew it, as the native window's surface waits for the
-	// display: a program painting each frame no faster than its shader draws (card example-native-mismatch: #ocean queued
+	// display: a program painting each frame no faster than its shader draws (#ocean queued
 	// frames far ahead of its heavy shader and showed two)
 	if (painted) return gpuSubmitted(device, encoder).then(() => answeredWithin(device.queue.onSubmittedWorkDone(), "drawn frame", GPU_WORK_WAIT_MS)).finally(released);
 	const rowBytes = Math.ceil(width * PIXEL_BYTES / ROW_ALIGNMENT) * ROW_ALIGNMENT;
@@ -753,7 +753,7 @@ const GPU_CELL_NAMES = ["f32", "i32", "u32", "f16", "bf16", "vec2", "vec3", "vec
 const plainArrays = arrays => Object.fromEntries(Object.entries(arrays).map(([name, array]) => [name, Array.from(array)]));
 // gpu_compute's {values} as a list; a kernel's floats and an image's pixels as {words}, given back as raw bytes
 // (writeSharedWords), not as JSON
-// gpu_fields / gpu_pass / gpu_show / gpu_picture (card gpu-multipass): ping-pong targets that stay on the GPU.
+// gpu_fields / gpu_pass / gpu_show / gpu_picture: ping-pong targets that stay on the GPU.
 // One command encoder holds every pass of a frame; nothing is read back until gpu_picture. field_<name>(uv), uv in 0..1.
 const MOST_FIELDS = 8;
 const FIELD_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -1228,7 +1228,7 @@ addHostPart({
 		const gpuCellName = value => isGpuList(value) ? GPU_CELL_NAMES[Number(program().gpu_list_cell(value))] : undefined;
 		// why an array cannot bind what it is given (natively gpu.warp cells_unfit): an array<f16> takes only a GPU list
 		// [f16], whose cells it binds as they are, and a GPU list [f16] only one; a GPU list [bf16] has no WGSL array
-		// type yet (card gpu-lists)
+		// type yet
 		const cellsChecked = (code, entries) => {
 			const declared = storageArrays(code);
 			for (const [name, value] of entries) {

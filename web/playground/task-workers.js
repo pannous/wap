@@ -1,6 +1,6 @@
 // The page's side of a program Worker's task pool (host-tasks.js addTaskWorker): the page makes the task Workers, since in
 // Firefox a Worker's own `new Worker` waits for the page's thread and, right after the browser started, that wait
-// sometimes never ends (card tour-firefox-stall: 4 fresh starts in 80 stalled). The
+// sometimes never ends (4 fresh starts in 80 stalled). The
 // program's Worker asks {taskWorker: {id, url}} and gets {taskWorker: id, port}, a MessagePort to the new Worker;
 // {endTaskWorker: id} stops one. The program's Worker, terminated, takes its task Workers with it as before. What a task
 // Worker posts itself (its sounds) reaches the program Worker's listeners, as if that Worker had said it.
@@ -62,7 +62,7 @@ const hiddenError = () => `an error of a script of another origin, its details h
 
 // `clipboard` in a Worker (host-tasks.js askPage): the page's text into the Worker's shared buffer. A browser that reads
 // the clipboard only right after the user acted (Firefox; Chrome when the page has no focus) refuses a run's read: a
-// button then asks for it, and its click reads (card dir-clipboard)
+// button then asks for it, and its click reads
 const pasteInto = shared => answerInto(shared, async () => ({ text: await withPermission(CLIPBOARD_ASK, () => navigator.clipboard.readText()) }));
 // a sound file decoded for a waiting Worker, which has no decodeAudioData (host-sound.js pageDecoded, spectrum of a
 // file): its first channel at the file's own rate as natively (an MP3's), else DECODED_RATE, whole amplitudes; `bytes`
@@ -86,11 +86,11 @@ function mp3Rate(bytes) {
 	for (const end = tagged ? bytes.length - 2 : 1; at < end; at++)
 		if (bytes[at] === 0xff && (bytes[at + 1] & 0xe0) === 0xe0) return MP3_RATES[(bytes[at + 1] >> 3) & 3]?.[(bytes[at + 2] >> 2) & 3];
 }
-// a Worker's call of a global only the page has (host-foreign.js callOnPage, card browser-interaction): its value when
+// a Worker's call of a global only the page has (host-foreign.js callOnPage): its value when
 // plain, else the object kept here as {$page: id, type, text}, which the Worker's later calls name; the same object keeps
 // its id, so reading `$who` again and again keeps one entry. Each Worker holding it counts how often it got the
 // id; the object goes when every holder released it (its PageObjects collected, {releasePageObject: {id, received}})
-// or was terminated (card page-pageobjects)
+// or was terminated
 const pageObjects = new Map(); // id → {object, holders: Map(Worker → times given)}
 const pageObjectIds = new Map(); // object → id
 let lastPageObjectId = 0;

@@ -11,7 +11,7 @@ const SITE_MODULE = "app.wasm";
 const SITE_WORKER = "web/playground/site-worker.js";
 
 // resolves once no reload for isolation is coming: a Worker started before would have its request aborted (Firefox:
-// NS_BINDING_ABORTED, card firefox-worker)
+// NS_BINDING_ABORTED)
 const siteStarts = new Promise(start => {
 	if (self.crossOriginIsolated || !("serviceWorker" in navigator) || sessionStorage.getItem("isolating")) return start();
 	navigator.serviceWorker.register("coi-serviceworker.js").then(() => {

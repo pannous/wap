@@ -26,7 +26,7 @@ const compilerOptions = () => self.valueAsData ? { ...COMPILER_OPTIONS, ...TEST_
 // test run (valueAsData) serves none, as core/native/tests.warp's `warp run <code>` does not: a program with routes
 // gives its value
 // sound-nopace when the page has not been clicked: sounds stay silent (playground.js heard), so lib/sound.warp
-// waited_till must not sleep on a silent clock (card samples-page-sound-pipes). Not no-window: that forces the
+// waited_till must not sleep on a silent clock. Not no-window: that forces the
 // WAV / getpid path the page lacks.
 const programOptions = () => ({ ...(self.valueAsData ? {} : { serve: "page" }), ...(self.pageSystemValues?.heard ? {} : { "sound-nopace": "" }) });
 const FAILURE_STATUS = 1;
@@ -95,7 +95,7 @@ const shownValue = (exports, value) => value === null ? "" : textOfArray(exports
 
 // a $text (type 0 of every module the compiler writes, `(sub (array (mut i8)))` in no rec group, open for its
 // $AsciiText subtype) read from JavaScript by a module of that one type, which wasm GC takes for the same type as the
-// program's (a final `(array (mut i8))` is another type: card page-hello-ref-type):
+// program's (a final `(array (mut i8))` is another type):
 //   (module (type $text (sub (array (mut i8))))
 //     (func (export "length") (param (ref null $text)) (result i32) local.get 0 array.len)
 //     (func (export "byte") (param (ref null $text) i32) (result i32) local.get 0 local.get 1 array.get_u $text))
@@ -145,7 +145,7 @@ function codeParsedFrom(program, code) {
 	if (status !== 0 || !encoding) return newGuestError(program, said.trim() || `parse-code wrote nothing (status ${status})`);
 	return codeBuilt(program, typeof encoding === "string" ? utf8.encode(encoding) : encoding, { at: 0 });
 }
-// warp.module_word(module, word, arguments) (card module-rule-words, driver.warp module_word_answered): the compiler's call
+// warp.module_word(module, word, arguments) (driver.warp module_word_answered): the compiler's call
 // of a rule word the lib module defines. The module is linked at its first call, the word called there (encodedCall),
 // its result built again in the compiler. While it runs, the host words it calls are the module's (runningGuest)
 let runningGuest;
@@ -350,7 +350,7 @@ function compiledProgram(file, print) {
 	return { module };
 }
 
-// the latest compiles, so Run on unchanged code starts at once (card rerun-cached): by file and code, each with the
+// the latest compiles, so Run on unchanged code starts at once: by file and code, each with the
 // other program files it could have read (by their bytes: one a run wrote anew compiles again), what it said and what it
 // gave; a few, so the markup warm-up or a switch between two examples keeps the program's own
 const COMPILES_KEPT = 4;
@@ -377,7 +377,7 @@ function compiledOnce(code, file, print) {
 }
 
 // the run's environment: the page's own, then what the page sets (worker.js pageEnvironment: the stand-in of the
-// playground's key, assistant.js programEnvironment), which env, getenv and agent "…" read (card program-env)
+// playground's key, assistant.js programEnvironment), which env, getenv and agent "…" read
 const runEnvironment = () => [...ENVIRONMENT, ...Object.entries(self.pageEnvironment ?? {}).map(([name, value]) => `${name}=${value}`)];
 
 // the compiled program run with the page's host words: { status, said }; a promise of it when hooks.waits and its main
@@ -489,7 +489,7 @@ function utf16Index(code, { line, column }) {
 	return before + Array.from(lines[line - 1]).slice(0, column - 1).join("").length;
 }
 
-// ---- a page of markup (lib/markup.warp, card markup-keeps): page_render(value) is the HTML of main's value, each
+// ---- a page of markup (lib/markup.warp): page_render(value) is the HTML of main's value, each
 // handler numbered anew from 1 as data-warp-<event>="<n>"; page_event(n, detail) runs handler n of the last render
 
 // the HTML of the run's value by its page_render (a text, the raw array as show gives one), undefined for a program

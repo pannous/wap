@@ -1,9 +1,9 @@
-// Transitions (a part of markup.js, card web-css, P188: stay close to HTML and CSS): an element's inline CSS
+// Transitions (a part of markup.js, P188: stay close to HTML and CSS): an element's inline CSS
 // transition (`li{ transition: opacity 200ms }`, src/lowering/web/transitions.rs) times it; its starting style
 // (`starting-style: { opacity: 0 }`, CSS's @starting-style, which an inline style cannot hold) is what it enters from
 // when it appears and leaves towards before it is removed; a keyed element whose transition covers transform glides to
 // its new place (FLIP). `leave: pop 400ms reverse` (data-warp-leave) is the CSS animation an element plays before it is
-// removed (card web-keyframes): what CSS lacks is a removal that waits. Loaded after markup.js only by pages that have transitions (src/web/site.rs), it replaces
+// removed: what CSS lacks is a removal that waits. Loaded after markup.js only by pages that have transitions (src/web/site.rs), it replaces
 // markup.js's transitionPlaces, enter, leave and moveFrom.
 
 const STARTING_STYLE_ATTRIBUTE = "data-warp-starting-style";
@@ -38,7 +38,7 @@ function enter(node) {
 }
 
 // a node gone from the markup: with a leave animation or a starting style it stays in place, unmatched, until it has
-// animated out; then its moving siblings glide into its space (card web-leave-space)
+// animated out; then its moving siblings glide into its space
 function leave(node) {
 	const leaving = motionWanted(node) && node.getAttribute(LEAVE_ATTRIBUTE);
 	const transition = leaving ? null : transitionOf(node);

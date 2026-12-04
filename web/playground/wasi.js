@@ -100,7 +100,7 @@ function servedListing(directory) {
 const headers = new Map(); // header URL → its lazy file or null, for every test of this worker
 const servedFiles = new Map(); // repository path → its lazy file: a compile asks for list.warp four times
 // the compiler's library sources, fetched in one request as the page starts (preloadSources): a first compile reads
-// some 80 of them, each a synchronous round trip otherwise (card wasm-size-reduction)
+// some 80 of them, each a synchronous round trip otherwise
 const preloaded = new Map(); // repository path → {bytes, size}
 
 function preloadSources(sources, folder) {

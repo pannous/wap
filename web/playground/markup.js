@@ -1,4 +1,4 @@
-// Markup in the page, shared by the playground and the pages warp builds (card web-ssr): a program's markup shown anew
+// Markup in the page, shared by the playground and the pages warp builds: a program's markup shown anew
 // changes only what differs (morphChildren), and an event inside it names its element's handler (elementEvent). The page
 // also keeps the values of `stored x = v` and those a `warp dev` page keeps across reloads (keptValues, keepValue).
 
@@ -11,9 +11,9 @@ const DEV_PREFIX = "warp dev "; // a value a `warp dev` page keeps in sessionSto
 const SESSION_STORE = "warp-session"; // the store of `session[k]` (src/lowering/data/stored_values.rs SESSION_STORE)
 const SESSION_PREFIX = "warp session "; // a value of `session[k]` in sessionStorage, while the tab lasts
 
-// the children of shown become those of wanted: an element with a key (data-warp-key, card web-keyed) is the shown one
+// the children of shown become those of wanted: an element with a key (data-warp-key) is the shown one
 // of that key, moved into place; any other node is matched by position; a node of another kind or tag is replaced.
-// An element with a transition (card web-transitions, markup-transitions.js) animates in, out and, keyed, to its new
+// An element with a transition (markup-transitions.js) animates in, out and, keyed, to its new
 // place; nothing animates when shown was empty (the first render)
 function morphChildren(shown, wanted, animated = shown.hasChildNodes()) {
 	const keyOf = node => node.getAttribute?.(KEY_ATTRIBUTE) ?? null;
@@ -62,13 +62,13 @@ function moveFrom() {}
 function morphElement(shown, wanted) {
 	[...shown.attributes].filter(({ name }) => !wanted.hasAttribute(name)).forEach(({ name }) => shown.removeAttribute(name));
 	[...wanted.attributes].filter(({ name, value }) => shown.getAttribute(name) !== value).forEach(({ name, value }) => shown.setAttribute(name, value));
-	// a field the user changed no longer follows its attributes: what it holds is set (card web-bind)
+	// a field the user changed no longer follows its attributes: what it holds is set
 	if ("value" in shown && wanted.hasAttribute("value") && shown.value !== wanted.getAttribute("value")) shown.value = wanted.getAttribute("value");
 	if ("checked" in shown) shown.checked = wanted.hasAttribute("checked");
 	morphChildren(shown, wanted, true);
 }
 
-// an `emit` no handler of the program receives (card page-custom-event, host.js dispatch_event): a CustomEvent of
+// an `emit` no handler of the program receives (host.js dispatch_event): a CustomEvent of
 // its name on the page, the event's data as detail, for the page's own scripts (`document.addEventListener(name, …)`)
 function dispatchToPage({ name, detail }) {
 	document.dispatchEvent(new CustomEvent(name, { detail }));
@@ -89,7 +89,7 @@ function idValues(root) {
 	return Object.fromEntries([...fields].map(field => [field.id, field.type === "checkbox" ? field.checked : field.value]));
 }
 
-// the element events that are no page events (card click-key, event_signals.rs FIELD_EVENTS), by the DOM event that
+// the element events that are no page events (event_signals.rs FIELD_EVENTS), by the DOM event that
 // raises each: focus and blur do not bubble, their focusin and focusout do
 const FIELD_EVENT_TYPES = { change: "change", focus: "focusin", blur: "focusout" };
 

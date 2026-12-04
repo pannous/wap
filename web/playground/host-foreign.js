@@ -66,7 +66,7 @@ registerForeignRuntime("js", {
 
 // a global only the page has (`use js document`, `document`, `$who`) in the program's Worker: the page calls it while the
 // Worker waits (host-tasks.js askPage; task-workers.js answerPageCall), and an object it gives stays on the page, here
-// a PageObject naming its id there (card browser-interaction)
+// a PageObject naming its id there
 class PageObject {
 	constructor({ $page, type, text }) {
 		Object.assign(this, { $page, type, text });
@@ -76,7 +76,7 @@ class PageObject {
 	}
 }
 // one PageObject per id while one lives, counting how often the page gave the id; once it is collected the page hears how
-// often, and lets the object go when no Worker holds it (task-workers.js releaseFrom, card page-pageobjects)
+// often, and lets the object go when no Worker holds it (task-workers.js releaseFrom)
 const pageObjectsHere = new Map(); // id → {ref: WeakRef(PageObject), received}
 const releasedOnPage = new FinalizationRegistry(({ id, entry }) => {
 	if (pageObjectsHere.get(id) !== entry) return; // a newer PageObject of the id took over the count
@@ -265,7 +265,7 @@ const pageStdio = (holder, hooks) => ({
 	getenv: name => environmentValue(holder.environment ?? ENVIRONMENT, name),
 	setenv: (name, value, overwrite) => { const environment = holder.environment ?? ENVIRONMENT; if (environmentValue(environment, name) !== null && !overwrite) return 0; holder.environment = [...withoutVariable(environment, name), `${name}=${value}`]; return 0; },
 	unsetenv: name => (holder.environment = withoutVariable(holder.environment ?? ENVIRONMENT, name), 0),
-	// process ids: positive and distinct, as natively; samples/system/c_lines will print run-stable facts (decision c-lines-stable)
+	// process ids: positive and distinct, as natively; samples/system/c_lines will print run-stable facts
 	getpid: () => 1,
 	getppid: () => 2,
 	strerror: code => ({ 2: "No such file or directory" }[code] ?? `Unknown error ${code}`),

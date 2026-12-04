@@ -48,7 +48,7 @@ function servedFileExists(path) {
 }
 
 // a path of the served root that served-files.js (build.sh) does not list: missing without asking, since every 404 is
-// an error in the console (card console-errors)
+// an error in the console
 const isUnserved = url => typeof SERVED_FILES !== "undefined" && url.startsWith(FILE_ROOT)
 	&& !SERVED_FILES.has(decodeURIComponent(new URL(url).pathname.slice(new URL(FILE_ROOT).pathname.length)));
 
@@ -74,7 +74,7 @@ function getSync(url, timeout, binary = false, headerLines = []) {
 }
 
 // the bytes of an x-user-defined text, one per character; by index: Uint8Array.from(text, …) first lists every character
-// as a string of its own (a 10 MB file, uniscript's entities.idx, cost the page 500 MB; card our-playground)
+// as a string of its own (a 10 MB file, uniscript's entities.idx, cost the page 500 MB)
 function bytesOfText(text) {
 	const bytes = new Uint8Array(text.length);
 	for (let index = 0; index < text.length; index++) bytes[index] = text.charCodeAt(index) & 0xff;
@@ -139,7 +139,7 @@ function programFileOf(run) {
 }
 
 // a relative path of a run from a program file is that file's neighbour when it is there, else as given, as natively
-// (src/modules/program_file.rs beside_program_if_there; card play-beside-program); `..` resolved
+// (src/modules/program_file.rs beside_program_if_there); `..` resolved
 function besideProgram(path, file) {
 	const folder = file?.slice(0, file.lastIndexOf("/") + 1);
 	if (!folder || path.startsWith("/") || path.startsWith(PAGE_PREFIX) || /^https?:/.test(path) || path.includes(SCHEME_MARK)) return path;
@@ -189,7 +189,7 @@ function hostBytes(program, action, what) {
 // Workers have too; its values are read before the program runs (loadKept: worker.js, site-worker.js, site.js) and
 // each change written back where the host keeps values (self.keepStored; the browser test suite keeps them in memory)
 const DATABASE_STORE = "database.json";
-// the IndexedDB database, its object store of values and that of the files a program wrote (card files-written)
+// the IndexedDB database, its object store of values and that of the files a program wrote
 const DATABASE = { name: "wap", version: 2, objects: "values", files: "files" };
 const databaseValues = {};
 // `glob("src/*.rs")` as natively (src/modules/std_adapters.rs globbed): the written and served files whose name matches,
@@ -288,7 +288,7 @@ function keepWrittenFile(path, content) {
 }
 
 // the other tabs' workers keep the same database: each change is told to them, so their tables stay current (a row
-// another tab added is there, the next id is past it) and none writes back rows it did not change (card playground-two)
+// another tab added is there, the next id is past it) and none writes back rows it did not change
 const DATABASE_CHANNEL = "warp database";
 const databaseChannel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel(DATABASE_CHANNEL);
 if (databaseChannel) databaseChannel.onmessage = ({ data: { name, value } }) => takeDatabaseValue(name, value);

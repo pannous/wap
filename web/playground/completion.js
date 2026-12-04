@@ -1,11 +1,11 @@
-// Completion and replacement in the editor, as the Sublime Text packages Warp and Uniscript do (card g_oQgw):
+// Completion and replacement in the editor, as the Sublime Text packages Warp and Uniscript do:
 // - a word being typed lists the words of the code in the editor (all of it: `use math` … `dir(ma` offers math), then
 //   the keywords, then the words of the examples and the samples that start so, the most used first; after `use` the
 //   standard modules;
 // - `\:` and `<:` list the uniscript entities (lib/entities.tsv, entities.tsv here) with their character, and
 //   a chosen one becomes its character: `\:alpha` → α;
 // - a typed `<:name>` becomes its character at its `>`; undo brings the tag back;
-// - after `receiver.` the receiver's members: `xs = [1 2]; xs.` lists count, sum, map … (card member-completion), as
+// - after `receiver.` the receiver's members: `xs = [1 2]; xs.` lists count, sum, map …, as
 //   the compiler finds them (src/lowering/data/members.rs, asked through playground.js askMembers), as the console's
 //   Tab does.
 // Tab and Enter take the chosen one (the first, or another chosen with Up/Down), Esc or moving the cursor closes; Enter is a new line when
@@ -152,7 +152,7 @@ function startCompletion(editor, askMembers = async () => []) {
 		if (members.code !== code) members = { code, names: askMembers(code) };
 		const names = await members.names;
 		// the names the code itself declares or uses first (a class's methods, `extend list {…}`'s), then the others in
-		// dir's order: a type's declared methods before the free functions taking it (decision declared-belonging)
+		// dir's order: a type's declared methods before the free functions taking it
 		const inCode = codeCounts(editor, word);
 		const starting = names.filter(name => name.startsWith(word) && name !== word);
 		const choices = [...starting.filter(name => inCode.get(name) > 0), ...starting.filter(name => !(inCode.get(name) > 0))].map(name => ({ text: name }));
@@ -206,7 +206,7 @@ function startCompletion(editor, askMembers = async () => []) {
 	editor.on("keyHandled", (_, name) => name === "Backspace" && open && update());
 	editor.on("blur", close);
 	// the cursor moved without typing (arrow keys, a click, Home/End): the list belongs to the old place and closes
-	// (card moving-cursor); a typed or deleted character changes the text in the same operation and updates it instead
+	//; a typed or deleted character changes the text in the same operation and updates it instead
 	let edited = false;
 	editor.on("change", () => edited = true);
 	editor.on("cursorActivity", () => {

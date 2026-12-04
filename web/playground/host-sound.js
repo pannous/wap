@@ -25,7 +25,7 @@ const wholeNumbers = list => Array.from(list, Number);
 // `at 1s beep()` keeps its second of silence
 // the sounds mixed at their places, in stereo when one of them is (a mono sound on both speakers alike, as src/sound/mod.rs
 // render): the samples interleaved and the channels
-// play(hum, 2s) (card real-time): `blockOf(first, count)` the blocks of each channel's values (-1…1) of `count`
+// play(hum, 2s): `blockOf(first, count)` the blocks of each channel's values (-1…1) of `count`
 // samples from `first` on. Played to someone (heard: playground.js tellSystemValues), each block is a sound of
 // the signal's handle, computed when the voice holds less than SIGNAL_AHEAD_SECONDS, the wait a sleep (no runaway
 // time); else all of them at once, one sound. Its handle
@@ -178,7 +178,7 @@ function pageDecoded(name) {
 	return { rate, amplitudes: Float32Array.from(amplitudes) };
 }
 
-// lib/sound.warp's host words in the page (natively lib/host/native_host/sound.warp; card sound-direct): samples go to the
+// lib/sound.warp's host words in the page (natively lib/host/native_host/sound.warp): samples go to the
 // run's voice as sound_samples' do, a file plays on the page as play's, a decoded file's 16-bit values come from
 // wavFrames or the page's decoder, at the rate and channel count asked (0: the file's), linearly resampled. A sound
 // played answers 0 as natively; MIDI goes to the page's Web MIDI on the voice's clock, the device lists stay the page's
@@ -253,7 +253,7 @@ addHostPart({
 		holder.sounded = (samples, rate, channels, handle) => {
 			const { place, at } = self.voiceSounded?.(samples.length / channels / rate) ?? {};
 			const sound = { samples, rate, channels };
-			hooks.sound?.({ ...sound, at, place, handle, loop: self.currentVoice?.().loop }); // a live loop's (card playground-live)
+			hooks.sound?.({ ...sound, at, place, handle, loop: self.currentVoice?.().loop }); // a live loop's
 			const own = handle ?? self.lastSoundHandle?.() ?? 0;
 			(holder.run.unrenderedSounds ??= []).push({ ...sound, place, handle: own });
 			return own;
@@ -269,12 +269,12 @@ addHostPart({
 		};
 	},
 	adapters: {
-		// MIDI (card midi-out, lib/sound.warp): files are bytes as save sound's; a message goes to the page, which holds
+		// MIDI (lib/sound.warp): files are bytes as save sound's; a message goes to the page, which holds
 		// the Web MIDI access (playground.js sendMidi), timed on the voice's clock. A Worker cannot wait for the page's device list or its input
 		midi: {
 			send: (port, message) => {
 				if (!self.sendMidi) return null; // a run without a page (tests, node) has no devices, silent as sound is
-				// at the voice's moment on the shared clock, after the sounds before it (card midi-clock)
+				// at the voice's moment on the shared clock, after the sounds before it
 				self.sendMidi(contentText(port), wholeNumbers(message), self.voiceSounded?.(0).at);
 				return null;
 			},
@@ -282,11 +282,11 @@ addHostPart({
 			inputs: () => { throw new Error("midi.inputs: the playground's page owns the MIDI devices and a program cannot wait for their list"); },
 			receive: () => { throw new Error("midi.receive: MIDI input does not reach a playground program yet (Web MIDI answers on the page, not in the program's Worker)"); },
 		},
-		// `play ./song.mp3`, `stop(sound)` (lib/sound.warp, card sound-library): the page plays it with an <audio>
+		// `play ./song.mp3`, `stop(sound)` (lib/sound.warp): the page plays it with an <audio>
 		// (worker.js self.playSoundFile, playground.js); a run without a page (tests, node) stays silent, as natively
 		sound: {
 			// a written file (a rendered WAV) goes to the page as its bytes, a served or remote one by its URL; a local file
-			// that is not there fails as natively (card browser-play)
+			// that is not there fails as natively
 			play_file(path) {
 				const name = besideProgram(contentText(path), programFileOf(this.holder.run)); // host-files.js
 				const written = writtenFiles.has(filePath(name));
@@ -294,7 +294,7 @@ addHostPart({
 				self.playSoundFile?.(fileUrl(name), written ? readBytes(name) : undefined);
 				return self.lastSoundHandle?.() ?? 0;
 			},
-			// stop(h) the sound play gave that handle (card sound-pro), handle 0 all of them
+			// stop(h) the sound play gave that handle, handle 0 all of them
 			stop: handle => { Number(handle) ? self.stopSound?.(Number(handle)) : self.stopSoundFiles?.(); return null; },
 			last: () => self.lastSoundHandle?.() ?? 0,
 			// fade(h, gain, seconds) (src/sound/mod.rs fade): the page ramps the playing sound, save sound from where
@@ -312,12 +312,12 @@ addHostPart({
 			// the page's audio clock as the worker keeps it (worker.js); a worker cannot wait for the page's audio
 			queued: () => self.soundsQueued?.() ?? 0,
 			at: seconds => { self.voiceAt?.(Number(seconds)); return null; },
-			rest: seconds => { self.voiceSounded?.(Number(seconds)); return null; }, // midi_note's length (card midi-clock)
+			rest: seconds => { self.voiceSounded?.(Number(seconds)); return null; }, // midi_note's length
 			at_end: () => { self.voiceAtEnd?.(); return null; },
 			// a named live loop's cycle starts (lib live_cycle_started, host-tasks.js liveCycleStarted)
 			live_cycle: name => { self.liveCycleStarted?.(contentText(name)); return null; },
 			wait: () => null,
-			// sample(./kick.wav) (card sound-samples, src/sound/audio_files.rs): [rate, channels, offset frames …]; the playground
+			// sample(./kick.wav) (src/sound/audio_files.rs): [rate, channels, offset frames …]; the playground
 			// decodes WAV only, a Worker has no decoder for the other formats
 			load: path => wavFrames(readBytes(contentText(path)), contentText(path)),
 			// how long a file sounds

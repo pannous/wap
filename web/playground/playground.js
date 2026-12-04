@@ -4,7 +4,7 @@
 // might have meant is an "I meant: …" button that rewrites the code at the warning and runs it again (core/analysis/diagnostics.warp).
 
 const ACKNOWLEDGED_KEY = "warp-playground-acknowledged";
-const SHOWN_FROM_KEY = "warp-playground-shown-from"; // the least diagnostic level shown, hint by default (card warning-levels)
+const SHOWN_FROM_KEY = "warp-playground-shown-from"; // the least diagnostic level shown, hint by default
 const HINTS_KEY = "warp-playground-hints"; // the former hints checkbox: "off" now means showing from weak
 const LEVELS = ["hint", "weak", "normal", "severe"]; // src/diagnostics/diagnostic.rs Level, least first
 const SIZES_KEY = "warp-playground-sizes"; // the guide's width and the editor's height as the resizers left them
@@ -29,7 +29,7 @@ const STOP_GRACE_MS = 500;
 const RUN_LABEL = "Run ▶";
 const STOP_LABEL = "Stop ■";
 const STOPPED = "stopped";
-// card playground-live: a rerun while live loops play hands them over. The old run's Worker retires instead of stopping:
+// a rerun while live loops play hands them over. The old run's Worker retires instead of stopping:
 // its loops sound on until the new run's loop of the same name starts its first cycle, which they give way to; a loop the
 // new run's names lack, deleted from the source, fades out in LIVE_FADE_SECONDS as soon as the new run starts (decision
 // deleted-loop: the sound matches the visible code). A new run that names none in LIVE_RETIRE_SECONDS fades them all
@@ -58,7 +58,7 @@ const WAV_TYPE = "audio/wav"; // save sound's files (host-files.js wavOf)
 const PNG_TYPE = "image/png"; // save canvas's pictures (savePicture)
 const BUILD_PARAMETER = "build"; // ?build=<the build time>: the files the worker fetches are of this build (host.js PAGE_BUILD)
 const SLOW_START_PARAMETER = "slow_start"; // ?slow_start=<ms>: the worker reports ready that much later (a slow machine)
-// a starting worker silent this long is stuck (card firefox-hello-hang, three of six deploys): started again once, loudly
+// a starting worker silent this long is stuck (three of six deploys): started again once, loudly
 const STALLED_START_MS = 60_000;
 const ACKNOWLEDGED = "acknowledged";
 const ACKNOWLEDGED_PREFIX = "ack:";
@@ -67,13 +67,13 @@ const PAINTING_MARGIN = 10, PAINTING_BORDERS = 2; // playground.css .painting: i
 const MIN_VIEW_HEIGHT = 160; // the view's height when the pane's text reaches the window's bottom
 const STDOUT = 1;
 const NOTIFICATION_TITLE = "wap";
-// card report-button: ?report turns the report button on in this browser, ?report=off off; only for who knows it
+// ?report turns the report button on in this browser, ?report=off off; only for who knows it
 const REPORT_PARAMETER = "report";
 const REPORT_KEY = "warp-playground-report";
 const REPORT_OFF = "off";
 const ISSUE_URL = "https://github.com/pannous/warp/issues/new";
 const REPORT_LIMITS = { code: 6000, output: 1500 }; // characters: an issue address stays under GitHub's 8 KB
-// card bug-report: the bug button sends a comment, the program and its output to pannous.com (scripts/bug_report.py),
+// the bug button sends a comment, the program and its output to pannous.com (scripts/bug_report.py),
 // which the Mac turns into a board card. The page carries the shared token (user: the abuse risk is accepted); another
 // one given as ?bug_token=<token> (bug_report.py token) is stored in this browser and used instead
 const BUG_REPORT_URL = "https://pannous.com/warp-bug-report";
@@ -108,7 +108,7 @@ function element(tag, properties = {}, ...children) {
 	return node;
 }
 
-// card bug-report-console: the bug report carries the page's last console entries, uncaught errors and worker messages,
+// the bug report carries the page's last console entries, uncaught errors and worker messages,
 // newest last, so a report from a device no one can debug says what happened (the iPad's Hello stop). A card is a public
 // issue: never localStorage, and the bug tokens are blanked out of every entry
 const CONSOLE_KEPT = 200;
@@ -196,12 +196,12 @@ function applySizes() {
 	editor.refresh();
 }
 
-// ▾ beside ⛶ over the code and over the result (card code-result-parity): the pane folded to its bar, or back
+// ▾ beside ⛶ over the code and over the result: the pane folded to its bar, or back
 const FOLDABLE = ["code", "output"];
 const foldedSize = pane => `folded_${pane}`;
 const toggleFolded = pane => setSize(foldedSize(pane), sizes[foldedSize(pane)] ? undefined : 1);
 
-// ⛶ over the code (card fullscreen-toggle-icon): the editor as tall as its code, no scrolling inside it; again: the
+// ⛶ over the code: the editor as tall as its code, no scrolling inside it; again: the
 // height the resizer left
 const fitsCode = () => Boolean(sizes.fitted);
 const toggleFitsCode = () => setSize("fitted", fitsCode() ? undefined : 1);
@@ -318,9 +318,9 @@ function newWorker(restarts = 0) {
 		};
 		const [ready, failed] = [settled(resolve), settled(reject)];
 		watchStart();
-		// worker.js or a script it imports failed to load: without this the first run waits for "ready" forever (card firefox-hello-hang)
+		// worker.js or a script it imports failed to load: without this the first run waits for "ready" forever
 		// once ready, an error event is the worker ending under a run: the browser's word for it, else what a bare one
-		// means (iPad Safari ends a Worker so when it runs out of memory or stack, card ipad-storage-bug)
+		// means (iPad Safari ends a Worker so when it runs out of memory or stack)
 		starting.onerror = event => starting.isReady ? workerEnded(starting, event.message || WORKER_ENDED) : failed(new Error(`the compiler's worker failed to start: ${event.message || WORKER_NOT_STARTED}`));
 		starting.onmessage = ({ data }) => {
 			starting.heard = { type: data?.type, at: Math.round(performance.now()) }; // playground.js hungWhere
@@ -331,7 +331,7 @@ function newWorker(restarts = 0) {
 			if (data.type === "window") return resizeWindow(data, $("paintings")); // canvas.js
 			if (data.type === "full screen") return fullScreen(data.full);
 			if (data.type === "key answered") return keyAnswered(data.status); // assistant.js
-			if (data.type === "dispatch") return dispatchToPage(data.event); // markup.js, card page-custom-event
+			if (data.type === "dispatch") return dispatchToPage(data.event); // markup.js
 			if (!data) return;
 			if (stalled) watchStart();
 			// the standby starts unseen: its stages and its loading are not the shown worker's
@@ -403,7 +403,7 @@ function answerMembers({ id, names }) {
 }
 
 // the compiler's download (worker.js downloaded), beside the status; without progress for LOADING_STALL_MS it says so,
-// so a stalled download is seen instead of a page that waits (card firefox-hello-hang)
+// so a stalled download is seen instead of a page that waits
 let loadingStall;
 function showLoading(progress, visible = true) {
 	$("loading").textContent = progress;
@@ -423,7 +423,7 @@ function stopLoading() {
 const megabytes = bytes => (bytes / 1e6).toFixed(1);
 
 // the program's environment (assistant.js: the stand-in of the API key), sent again when the key changes; before a
-// click its sound does not pace (driver.js programOptions sound-nopace, card samples-page-sound-pipes)
+// click its sound does not pace (driver.js programOptions sound-nopace)
 const tellEnvironment = () => worker.postMessage(programEnvironment());
 
 // `notify "text"`: the browser's notification once the page may show them; until then (or when refused) a printed
@@ -436,7 +436,7 @@ function notification(text) {
 
 // the system values a Worker cannot read itself (host.js system_value), sent again when they change. window_open: the
 // canvas shows the pictures to someone while the page is visible, so a `while window_open` loop run on load keeps
-// drawing (card playground-means). A browser driven by a test (the CI tour, navigator.webdriver) shows them once the
+// drawing. A browser driven by a test (the CI tour, navigator.webdriver) shows them once the
 // page was clicked or typed in: before, such a loop ends at once instead of waiting for input forever. heard (host-sound.js
 // paces sound by it): the page was clicked or typed in, as a browser plays sound only then
 const darkMode = matchMedia(DARK_MODE_QUERY);
@@ -455,13 +455,13 @@ document.addEventListener("fullscreenchange", () => worker && tellSystemValues()
 // view_width, view_height (use draw's default canvas, paint(shader) without a size): the room below the output pane's
 // text, in CSS pixels: the pane's width, down to the window's bottom; none while the pane is folded away, so host.js's
 // defaults stand. Never measured from the paintings: the pane grows with them, so a view-sized painting made the next
-// view taller each frame, until Safari ran out of memory (card webgpu-safari). What follows the paintings down to the
+// view taller each frame, until Safari ran out of memory. What follows the paintings down to the
 // page's end is left free: a view-sized painting that overflowed the window brought a scrollbar, which narrowed the
-// next view (card tour-firefox). Measured again as each run starts: the text above the paintings moves without
+// next view. Measured again as each run starts: the text above the paintings moves without
 // resizing the pane, which is all the ResizeObserver sees. Measured on the page, not the window: scrolled down, a
 // painting filling the window kept the page scrolled and its scrollbar, the view a pixel shorter each run (card
 // firefox-tour-resize). In full screen (⛶) the view is the screen, so a shader
-// painted at the view's size renders at the screen's (card full-screen)
+// painted at the view's size renders at the screen's
 function viewSize() {
 	if (document.fullscreenElement === $("painted")) return { view_width: innerWidth, view_height: innerHeight };
 	const pane = $("output"), style = getComputedStyle(pane), painted = $("painted").getBoundingClientRect();
@@ -489,8 +489,7 @@ function startsFrame(run, output) {
 	}
 	return starts;
 }
-// a run showing frames animates: it lives until the next run or Stop, as a native window's loop does (user decision,
-// card example-native-mismatch)
+// a run showing frames animates: it lives until the next run or Stop, as a native window's loop does
 function animates(run) {
 	run.animating = true;
 	clearTimeout(run.timer);
@@ -508,7 +507,7 @@ let sounding = []; // the playing and queued sounds, silenced when the next run 
 
 // before the page's first click or key press (the run on load, the CI tour) a sound stays silent: an AudioContext made
 // then cannot start and the browser warns
-// missing userActivation (some headless builds): treat as before a click, so heard stays 0 and sound does not pace (card samples-page-sound-pipes)
+// missing userActivation (some headless builds): treat as before a click, so heard stays 0 and sound does not pace
 const beforeUserActivation = () => !navigator.userActivation || !navigator.userActivation.hasBeenActive;
 // a run's sound so far, in seconds, which the page names below its result (showSounded): where its last sound ends
 // on its voices, so sounds of tasks playing together count once, as save sound mixes them. A program that only plays
@@ -524,7 +523,7 @@ function showSounded(seconds) {
 }
 // the page's AudioContext, made and started by the first click, touch or key press itself: iOS Safari starts one only
 // inside a gesture's own handler, never when a run's sound arrives later from its Worker, and mutes WebAudio with the
-// ring switch unless the page's audio session plays (card rust-example-ipad)
+// ring switch unless the page's audio session plays
 function startedAudio() {
 	audio ??= new AudioContext();
 	audio.resume();
@@ -553,17 +552,17 @@ function playSound({ samples, rate, channels, at, handle, loop }, from) {
 	sounding.push(source);
 }
 
-// midi_send / midi_on (card midi-out): Web MIDI, asked for once and kept; a browser without it, a refusal or a port that
+// midi_send / midi_on: Web MIDI, asked for once and kept; a browser without it, a refusal or a port that
 // is not there reaches the console, as sound failures do. The first output when the port is "". Before the page's first
 // click or key press (the run on load, the CI tour) a message goes nowhere, as a sound stays silent: asking for Web MIDI
 // then is refused, and the refusal would land as a console error during whatever runs next. Only a granted access is
-// kept: after a refusal the next message asks again (card webmidi-requires)
+// kept: after a refusal the next message asks again
 let midiAccess;
 // Firefox refuses without asking ("WebMIDI requires a site permission add-on to activate") when it saw no MIDI device
 // at its start; only then does it offer the add-on that grants the site access
 const MIDI_REFUSED = "the browser refused Web MIDI. Firefox does so without asking when no MIDI device was connected as it started: connect the device, restart Firefox, then accept its site permission add-on. Otherwise allow MIDI in the site settings";
 // `at`: when on the clock the page and the Workers share (host-tasks.js soundClock, seconds); Web MIDI's own timestamp
-// sends it then, a past one at once (card midi-clock)
+// sends it then, a past one at once
 async function sendMidi(port, message, at) {
 	if (beforeUserActivation()) return;
 	try {
@@ -581,7 +580,7 @@ async function sendMidi(port, message, at) {
 	}
 }
 
-// `play ./song.mp3` (card sound-library): a music file in the background, by its URL beside the page or anywhere
+// `play ./song.mp3`: a music file in the background, by its URL beside the page or anywhere
 let playingFiles = [];
 function playSoundFile(url, handle, bytes) {
 	if (beforeUserActivation()) return;
@@ -641,7 +640,7 @@ function silence(all = true) {
 	stopSoundFiles();
 }
 
-// ---- live loops handed over (card playground-live) -------------------------------------------------------------
+// ---- live loops handed over -------------------------------------------------------------
 
 // a named loop's cycle starts at `at` (shared clock) in that Worker's run: the run's own loop gives the retired run's loop
 // of its name way there; a retired loop past its time ends at a cycle's start
@@ -708,8 +707,8 @@ function handOver(run) {
 }
 
 // each painting shows at once, while the program still runs: one the size of the last replaces it, as a frame that
-// animates the run as natively each painting is the window's frame (card g_oldM: `if frame % 6 == 0 { render() }`
-// animates without a sleep; card example-native-mismatch: `on frame` never sleeps, and #ocean was stopped after 10 s).
+// animates the run as natively each painting is the window's frame (`if frame % 6 == 0 { render() }`
+// animates without a sleep; `on frame` never sleeps, and #ocean was stopped after 10 s).
 // A program paints its shaders into one view: a GPU canvas of another size replaces the last too (an `on frame` painting
 // at the pane's size, which moved once the first canvas showed, left a second bee beside the first)
 const nextFrame = (last, painting) => sameShownSize(last, painting) || (last.canvas && painting.canvas);
@@ -718,7 +717,7 @@ function painted(run, painting) {
 	if (startsFrame(run, "paintings")) run.paintings = [];
 	else if (last && nextFrame(last, painting)) {
 		// (no standby Worker for it: one warming up its compiler while a finger paints took the stroke's frames on a slow
-		// machine, card register-fingers)
+		// machine)
 		run.paintings.pop();
 		animates(run);
 	}
@@ -727,9 +726,9 @@ function painted(run, painting) {
 	showFrame(run.paintings);
 }
 
-// what a run prints shows at once and stays, a sleep between or not (decision page-text-frames): a text animation starts
+// what a run prints shows at once and stays, a sleep between or not: a text animation starts
 // each frame with clear(), whose terminal clear shows the text anew (terminalText). Each print shows at once, so a
-// print before a slow paint is read while it renders (card print-watch)
+// print before a slow paint is read while it renders
 function printedChunk(run, chunk) {
 	(run.printedWhole ??= []).push(chunk); // for the report (scripts/samples-web.sh compares it with the native run's)
 	run.printed.push(chunk);
@@ -738,7 +737,7 @@ function printedChunk(run, chunk) {
 	showPrinted(run.printed);
 }
 
-// the runaway limit counts running time only: a sleep moves the deadline on by its milliseconds (card sleep-run-limit);
+// the runaway limit counts running time only: a sleep moves the deadline on by its milliseconds;
 // an animating run has none
 function stopAfterTimeout(run, milliseconds = runLimitMs) {
 	clearTimeout(run.timer);
@@ -754,7 +753,7 @@ function runLonger() {
 const longerButton = () => element("button", { className: "apply-fix", title: "run it again, letting it run longer before it is stopped", onclick: runLonger },
 	`run for ${runLimitMs * LONGER_RUNS / 1000} s`);
 const HUNG_STAGES_SHOWN = 8;
-// where a run stopped by the limit hung, said beside it (card safari-hello-timeout: Hello stopped on the iPad only): the
+// where a run stopped by the limit hung, said beside it (Hello stopped on the iPad only): the
 // worker's start, whether it was the standby, its stages and the last message it sent
 function hungWhere() {
 	const now = Math.round(performance.now());
@@ -786,7 +785,7 @@ function stopRun(run, message, failed = !run.animating, said = [], timedOut = fa
 const stoppedReport = (run, message, failed, said = []) => ({ value: message, error: failed, sounded: run.sounded, printed: run.printed, paintings: run.paintings,
 	warnings: [], runtime_warnings: said, hints: [], notes: [] });
 
-// the Run button while a program runs: Stop (card playground-turn)
+// the Run button while a program runs: Stop
 function showStop(stoppable) {
 	$("run").textContent = stoppable ? STOP_LABEL : RUN_LABEL;
 	$("run").title = stoppable ? "stop the program" : "Ctrl/Cmd-Enter";
@@ -806,7 +805,7 @@ function stopPressed() {
 	setStatus(STOPPED);
 }
 // ⌘ . (Ctrl . elsewhere) stops the run, as the stop button does; so does Ctrl C, as in a terminal,
-// unless some text is selected, which it copies as usual (card command-dot-shortcut)
+// unless some text is selected, which it copies as usual
 const selectedText = () => {
 	const field = document.activeElement;
 	if (field && "selectionStart" in field && field.selectionStart !== field.selectionEnd) return true;
@@ -869,7 +868,7 @@ function runInWorker(code, file, asData, eventsFor) {
 		startWorker();
 	}
 	// the run is pending, its Stop shown after the grace, while the worker still loads: a Run pressed on a slow first
-	// load (7.5 s on an iPad) reacts as any run does, and Stop cancels it (card run-during-load-feedback). Its report
+	// load (7.5 s on an iPad) reacts as any run does, and Stop cancels it. Its report
 	// never waits on the loading worker itself: a stopped worker's ready never settles. Its time limit counts from the
 	// worker's start of it
 	const run = { id: ++nextRunId, printed: [], paintings: [], frame: 0, framesShown: {}, eventsFor };
@@ -972,7 +971,7 @@ function showAcknowledged() {
 	$("silenced").hidden = acknowledged.length === 0;
 }
 
-// the » value line; markup the page renders (#rendered) is shown there only, its text would repeat it (card hide-html)
+// the » value line; markup the page renders (#rendered) is shown there only, its text would repeat it
 function showValue(value, error, html) {
 	$("value").textContent = value;
 	$("value").classList.toggle("error", Boolean(error));
@@ -1018,7 +1017,7 @@ function showReport(report) {
 	setStatus(report.crashed ? "the compiler crashed; reloaded" : `${Math.round(report.milliseconds ?? 0)} ms`, report.crashed);
 }
 
-// "… at samples/gpu/sdf_scene.wap:54:2": the place in the chosen sample an error message names (card clickable-error-jump)
+// "… at samples/gpu/sdf_scene.wap:54:2": the place in the chosen sample an error message names
 const FILE_PLACE = /([\w.\/-]+\.warp):(\d+):(\d+)/g;
 function placeInProgram(message) {
 	const file = programFile();
@@ -1029,7 +1028,7 @@ function placeInProgram(message) {
 let positionMarks = []; // the editor's underlines of the shown report
 
 // the word at each error and warning position underlined in the editor, its message on hover (src/web/mod.rs error_at is
-// the position of an error no diagnostic made); hints are not marked: their positions can lag behind (card hint-positions)
+// the position of an error no diagnostic made); hints are not marked: their positions can lag behind
 function markPositions(report, errorAt) {
 	positionMarks.forEach(mark => mark.clear());
 	const errors = report.errors?.length ? report.errors : [errorAt && { ...errorAt, message: report.value }].filter(Boolean);
@@ -1048,8 +1047,8 @@ function markWord(kind, line, column, message) {
 	return editor.markText({ line, ch }, { line, ch: ch + marked.length }, { className: `marked-${kind}`, title: message ?? "" });
 }
 
-// a markup value as DOM (lib/markup.warp, card web-dom), in a shadow root so its own style cannot restyle the page.
-// Markup shown anew after a handler changes only the text nodes and attributes that differ (card web-fine): the
+// a markup value as DOM (lib/markup.warp), in a shadow root so its own style cannot restyle the page.
+// Markup shown anew after a handler changes only the text nodes and attributes that differ: the
 // elements stay, with their focus, input and scroll state.
 function showRendered(html) {
 	const host = $("rendered");
@@ -1058,7 +1057,7 @@ function showRendered(html) {
 }
 
 // task-workers.js ownerOnPage: `who`, `$who`, document.getElementById("who"): an element of the program's markup, else
-// one of the page itself, "paintings" the frame its paintings show in (card paintings-document)
+// one of the page itself, "paintings" the frame its paintings show in
 const programElement = id => $("rendered").shadowRoot?.getElementById(id) ?? document.getElementById(id);
 self.programElements = () => ({ getElementById: programElement });
 
@@ -1073,7 +1072,7 @@ function renderedRoot(host) {
 	return root;
 }
 
-// a form of the shown markup with `on submit` runs that handler (card web-submit); any other is a request to the program
+// a form of the shown markup with `on submit` runs that handler; any other is a request to the program
 // serving the page, as a browser sends it to `warp serve`: its fields urlencoded, the body of a POST, the query of a GET
 function submitForm(submitted) {
 	submitted.preventDefault();
@@ -1107,7 +1106,7 @@ function showFrame(paintings) {
 
 // the canvases paint of a shader draws into, by id (host-gpu.js gpuPainted): the page makes one and sends its
 // OffscreenCanvas straight to the task Worker holding the GPU device (task-workers.js). Not through a port the program's
-// Worker made: Firefox lost a canvas posted into a port still on its way to the task Worker (card shaders-firefox)
+// Worker made: Firefox lost a canvas posted into a port still on its way to the task Worker
 const paintCanvases = new Map();
 // a paint message as shown: a GPU-drawn one names its canvas by id, the others change the painting before (canvas.js)
 const paintingOf = data => data.canvas ? { ...data, canvas: paintCanvases.get(data.canvas) } : wholePainting(data);
@@ -1120,7 +1119,7 @@ function sendPaintCanvas({ id, width, height, taskWorkerId, replaces }) {
 	worker.postToTaskWorker(taskWorkerId, { paintCanvas: { id, canvas: offscreen } }, [offscreen]);
 }
 
-// ⛶ (card little-full): the last painting fills the screen at its own aspect ratio, Esc or ⛶ again leaves; a click
+// ⛶: the last painting fills the screen at its own aspect ratio, Esc or ⛶ again leaves; a click
 // on ⛶ is no click of the program's `on click`
 function toggleFullScreen(click) {
 	click.stopPropagation();
@@ -1262,7 +1261,7 @@ function showEventOutput(data) {
 }
 
 // a run starting, however it was started (Run, auto-run, an example chosen, a queued run): the last run's output stays,
-// dimmed, until the new run shows something of its own, so the pane never flashes blank (card pressing-try-run); the
+// dimmed, until the new run shows something of its own, so the pane never flashes blank; the
 // editor's underlines go at once, the code they marked has changed
 function dimPreviousRun() {
 	$("output").setAttribute("aria-busy", "true");
@@ -1283,7 +1282,7 @@ function clearPreviousRun(value = PENDING_VALUE) {
 }
 
 
-// card slider-ui: `c = slider(-2 to 2)` is a UI value. The page shows a range control for each call and reruns
+// `c = slider(-2 to 2)` is a UI value. The page shows a range control for each call and reruns
 // with the new value (the editor keeps the program as written). A value already in the call is the start.
 const SLIDER_CALL = /\bslider\(\s*(-?(?:\d+\.?\d*|\.\d+))\s*(?:to|,)\s*(-?(?:\d+\.?\d*|\.\d+))(?:\s*,\s*(-?(?:\d+\.?\d*|\.\d+)))?\s*\)/g;
 const SLIDER_NAME = /([A-Za-z_][A-Za-z_0-9]*)\s*=\s*$/;
@@ -1415,7 +1414,7 @@ async function show(code) {
 
 // once per worker, after a run is shown and the person did nothing for WARM_UP_QUIET_MS: the warm-up takes the
 // worker for 0.5–4 s, and a run asked meanwhile waited for it, so a Hello clicked right after the page loaded took
-// seconds (card compiler-cache-compiled). A key or a click restarts the wait
+// seconds. A key or a click restarts the wait
 const WARM_UP_QUIET_MS = 5000;
 let warmUpWait;
 function warmWorker() {
@@ -1481,13 +1480,13 @@ function startBugButton() {
 	};
 	$("bug-token").oninput = showBugSender;
 	$("bug-sender").onclick = askBugToken;
-	// a press outside an open menu (the bug report, ⋯) closes it, as Escape does; a comment begun stays (card clicking-outside)
+	// a press outside an open menu (the bug report, ⋯) closes it, as Escape does; a comment begun stays
 	const openMenus = () => [...document.querySelectorAll("details.tools[open]")];
 	addEventListener("pointerdown", press => openMenus().filter(menu => !menu.contains(press.target)).forEach(menu => menu.open = false));
 	addEventListener("keydown", key => {
 		if (key.key === "Escape") openMenus().forEach(menu => menu.open = false);
 	});
-	// ⌘ Enter (Ctrl Enter elsewhere) in the comment sends the report, as the send button does (card command-enter)
+	// ⌘ Enter (Ctrl Enter elsewhere) in the comment sends the report, as the send button does
 	$("bug-comment").addEventListener("keydown", key => {
 		if (key.key === "Enter" && (key.metaKey || key.ctrlKey)) {
 			key.preventDefault();
@@ -1547,8 +1546,8 @@ async function sendBugReport() {
 	}
 }
 
-// after the text, `issue #1762 · card`: the issue the report became (card card-made) and its card on the board (`board`
-// of scripts/bug_report.py, card card-made-issue), each a link named, no raw address
+// after the text, `issue #1762 · card`: the issue the report became and its card on the board (`board`
+// of scripts/bug_report.py), each a link named, no raw address
 function showBugStatus(text, failed = false, card = null, board = null) {
 	const status = Object.assign($("bug-status"), { textContent: text, className: failed ? "failed" : "" });
 	const link = (href, name) => Object.assign(document.createElement("a"), { href, target: "_blank", rel: "noopener", textContent: name });
@@ -1583,7 +1582,7 @@ function offerFile(path, bytes, type = WAV_TYPE) {
 	return link;
 }
 
-// `save canvas as: ./painting.png` (host-media.js save_picture, card save-painting): the picture's words as a PNG,
+// `save canvas as: ./painting.png` (host-media.js save_picture): the picture's words as a PNG,
 // downloaded at once and offered beside the wasm's link
 function savePicture({ path, words, width, height }) {
 	const canvas = Object.assign(document.createElement("canvas"), { width, height });
@@ -1613,7 +1612,7 @@ function runChanged() {
 }
 
 // Run pressed (the button, Ctrl/Cmd-Enter); Ctrl/Cmd-Enter while live loops play runs the code again, handing them
-// over (card playground-live); the button stops
+// over; the button stops
 function runPressed(fromKeys = false) {
 	if (showsStop() && !(fromKeys && playsLive(pending))) return stopPressed();
 	return runNow();
@@ -1642,7 +1641,7 @@ function chooseExample(name) {
 }
 
 // the address names the chosen example as its hash (#circle), so it can be shared or reloaded; the default one leaves
-// it plain, and a guide chapter's hash (#guide-lists) stays (card sample-hash)
+// it plain, and a guide chapter's hash (#guide-lists) stays
 function showExampleInAddress(name) {
 	const address = new URL(location.href);
 	EXAMPLE_PARAMETERS.forEach(parameter => address.searchParams.delete(parameter));
@@ -1683,7 +1682,7 @@ function initialize() {
 		typingTimer = setTimeout(runNow, TYPING_DELAY_MS);
 	});
 	$("run").onclick = runPressed;
-	// an empty editor to start over; the editor's undo brings the program back (card there-should)
+	// an empty editor to start over; the editor's undo brings the program back
 	$("clear-code").onclick = () => {
 		editor.setValue("");
 		editor.focus();
@@ -1727,7 +1726,7 @@ function initialize() {
 // for headless runs (test_in_browser.py --examples): evaluate code as the page does and return the report
 window.playground = { evaluate, applyFix, chooseExample, exampleSource, runCode, reportAddress, bugReport, code: () => editor.getValue(), setCode: source => editor.setValue(source), lastModule: () => lastModule, acknowledge: topic => saveAcknowledged([...acknowledged, topic]), forgetAll: () => saveAcknowledged([]),
 	sliders: () => sliderValues.slice(),
-	// set a slider and rerun (headless page check, card slider-ui)
+	// set a slider and rerun (headless page check)
 	setSlider: (index, value) => {
 		sliderValues[index] = Number(value);
 		return runChanged();
@@ -1735,7 +1734,7 @@ window.playground = { evaluate, applyFix, chooseExample, exampleSource, runCode,
 	// an animation that runs until stopped (a raylib window's `while not WindowShouldClose()`) ends with its report, as
 	// the next run would end it (test_in_browser.py sample_answer); yes when one ran
 	stopAnimation: () => Boolean(pending?.animating && (stopRun(pending, ANIMATION_STOPPED), true)),
-	// what a run waits for, for the Firefox driver's timeout report (card firefox-hello-again)
+	// what a run waits for, for the Firefox driver's timeout report
 	state: () => ({ worker: workerStage, stages: workerStages, ready: workerSettled, pending: pending?.id, queued: queued !== undefined, showing }) };
 
 reportBareErrors(self, "page"); // task-workers.js
@@ -1747,13 +1746,13 @@ addEventListener("unhandledrejection", event => {
 
 // a page the browser kept from the build before (GitHub Pages lets it keep index.html 10 minutes) asks the new build's
 // files for its workers, `worker.js?build=<old>`, and runs an old page beside a new compiler: its build asked anew,
-// a newer one reloads the page once, which asks index.html anew (card start-slow-browser, "bad files in the cache").
+// a newer one reloads the page once, which asks index.html anew ("bad files in the cache").
 // Asked again before each run: a tab left open over a deploy would link the new build's modules to its old compiler
-// ("math.wasm won't link: built behind another runtime.wasm", card math-wasm-link); the code typed stays over the reload
+// ("math.wasm won't link: built behind another runtime.wasm"); the code typed stays over the reload
 const STALE_RELOAD = "warp stale reload";
 const RELOADED_CODE = "warp code over a reload";
 // a headless sweep (test_in_browser.py --examples --guide) sets this so a version.js poll cannot
-// reload the page mid-batch and drop the playground API (card guide-sweep-crash). The stale-deploy
+// reload the page mid-batch and drop the playground API. The stale-deploy
 // check leaves it unset and still stubs version.js, so that reload stays a real one.
 function noStaleReload() {
 	return self.PLAYGROUND_NO_STALE_RELOAD || new URLSearchParams(location.search).has("no_stale_reload");

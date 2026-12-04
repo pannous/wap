@@ -15,7 +15,7 @@ const EXAMPLES = {
 	text: { value: '"Hello, Ada!"', code: `// put a value into a text with \\(…)
 name = "Ada"
 "Hello, \\(name)!"` },
-	constants: { value: 'pi is a constant at playground.warp:2:1; fix: another name', code: `// constants such as pi cannot change
+	constants: { value: 'pi is a constant at playground.wap:2:1; fix: another name', code: `// constants such as pi cannot change
 pi = 4
 2 * pi` },
 	"changing variables": { value: "10", code: `// x op= y is x = x op y, for every operator: *=, max=, ^= …
@@ -55,7 +55,7 @@ linear xs = int[5]
 for i in 1 to 5 { xs#i = i * i }
 xs` },
 	data: { value: "31", code: `// an object holds named values
-alice = {name: "Alice" age: 30}
+alice = {name: "Alice", age: 30}
 alice.age + 1` },
 	conditions: { value: '"warm"', code: `// if … then … else gives a value
 temperature = 25
@@ -68,7 +68,7 @@ total = 0
 for i in 1 to 10 { total += i }
 total` },
 	functions: { value: "25", code: `// a function, called with or without parentheses
-def square(x) = x*x
+def square(x): x*x
 square(4) + square 3` },
 	arguments: { value: '["Hello, Ada", "Hi, Bob", 6, 12, 6]', code: `// default values, named arguments, any number of arguments
 def greet(name, greeting = "Hello") = greeting + ", " + name
@@ -87,7 +87,7 @@ square := it * it
 xs = [1 2 3 4]
 [square [1 2 3], square all xs]` },
 	closures: { value: '[3, [1, 2, 3, 5, 8]]', code: `// a function remembers the variables around it
-n = 0
+global n = 0
 tick = () => { n += 1; n }
 tick(); tick()
 [tick(), sorted([8 3 1 5 2], (a, b) => a < b)]` },
@@ -105,7 +105,7 @@ extension Int { func squared() -> Int { self * self } }
 	"welcoming errors": { value: '`say 3 == 3` reads two ways: say(3 == 3) or (say 3) == 3; say\'s parameter is untyped: write the parentheses or declare its type', code: `// an unclear line is an error that offers its readings
 say(x) := x
 say 3 == 3` },
-	ambiguity: { value: "6", code: `// when code could mean two things, warp says which one it took
+	ambiguity: { value: "6", code: `// when code could mean two things, wap says which one it took
 x=0
 for i in 1 upto 4 { x += i }
 x` },
@@ -154,7 +154,7 @@ at 9:00 { print "good morning" }
 ticks` },
 	animation: { value: '"done"', canvases: 1, code: `// an animation: each show() draws the next frame
 use draw
-canvas.resize(32, 16)
+canvas(32, 16)
 for x in 0..32 {
   clear(canvas)
   circle(x, 8, 4, orange)
@@ -164,7 +164,7 @@ for x in 0..32 {
 "done"` },
 	frames: { value: '"done"', canvases: 1, code: `// without a sleep too: each show() replaces the picture of the same size
 use draw
-canvas.resize(32, 16)
+canvas(32, 16)
 for x in 0..32 {
   clear(canvas)
   circle(x, 8, 4, purple)
@@ -193,7 +193,7 @@ for frame in 0..200 {
 }
 "done"` },
 	"shader mouse": { value: '"done"', canvases: 1, code: `// a shader under the mouse: rings ripple out from the pointer, a press lights them up
-// $name in a shader is the warp variable name, read at each paint
+// $name in a shader is the wap variable name, read at each paint
 start = clock()
 ripples = shader {
   @fragment fn main(@builtin(position) at: vec4f) -> @location(0) vec4f {
@@ -305,7 +305,7 @@ users = ["Ann", "Bo"]
 route "/" { div{ h1{ "Users" } a{ href: "/users/2" "Bo" } } }
 route "/users/:id:int" { div{ h1{ users#id } a{ href: "/" "back" } } }
 route "*" { p{ "no such page" } }` },
-	forms: { value: '<div><form method="post" action="/items"><input name="item"><button>add</button></form><ul><li>milk</li></ul></div>', typed: "tea", clicks: ["add"], clicked: '<div><form method="post" action="/items"><input name="item"><button>add</button></form><ul><li>milk</li><li>tea</li></ul></div>', address: "/", code: `// the form sends what you type to the route /items of this same program; here the page plays the server, \`warp serve\` puts it on the web
+	forms: { value: '<div><form method="post" action="/items"><input name="item"><button>add</button></form><ul><li>milk</li></ul></div>', typed: "tea", clicks: ["add"], clicked: '<div><form method="post" action="/items"><input name="item"><button>add</button></form><ul><li>milk</li><li>tea</li></ul></div>', address: "/", code: `// the form sends what you type to the route /items of this same program; here the page plays the server, \`wap serve\` puts it on the web
 use web
 items = ["milk"]
 post "/items" { items.add(request.body.item) }
@@ -325,10 +325,10 @@ html{
 }` },
 	melody: { value: '"done"', code: `// notes by name: one after another, then together as a chord
 use sound
-play([C4 E4 G4], 100ms)
+melody([C4 E4 G4], 100ms)
 play(C4+E4+G4, 300ms)
 "done"` },
-	"wasm modules": { value: '[["fib"], 12586269025]', code: `// a Rust library compiled to WebAssembly: its exports are warp words
+	"wasm modules": { value: '[["fib"], 12586269025]', code: `// a Rust library compiled to WebAssembly: its exports are wap words
 use wasm ./test/fixtures/components/rust_demo.wasm as demo
 [demo.functions, fib(50)]` },
 	"C libraries": { value: '["stack", "/b/c", 3400449319, "1.3.2"]', code: `// C functions and zlib, compiled to WebAssembly

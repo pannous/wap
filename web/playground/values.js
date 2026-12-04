@@ -37,7 +37,7 @@ const guestInts = (program, list, count = guestCount(program, list)) =>
 	Array.from({ length: count }, (_, index) => Number(program.int_item_at(list, BigInt(index + 1))));
 // the first `count` items of a list as 32-bit ints (Int32Array), read a chunk at a time by the module's `word`: pixels_at
 // (paint's pixels, any int item), int32s_at (plain ints of 32 bits only, else undefined): one call a chunk, not one an
-// item (card host-byte: a sha256 of 3 MB of bytes took 8 s), as core/native/driver.warp int_words reads them
+// item (a sha256 of 3 MB of bytes took 8 s), as core/native/driver.warp int_words reads them
 const INT_CHUNK = 16372; // core/runtime/show.warp pixel_chunk(), as core/native/driver.warp PIXEL_CHUNK
 function guestInt32s(program, list, count, word) {
 	const words = new Int32Array(count);
@@ -176,7 +176,7 @@ function newGuestBytes(program, text, builder) {
 }
 const newGuestText = (program, text) => newGuestBytes(program, text, "new_text");
 const newGuestError = (program, message) => program.error_of(newGuestText(program, message));
-// a text's NFC (decision nfc-slot, for text ==): JavaScript's own normalize, where the module builds texts (warp.wasm)
+// a text's NFC (for text ==): JavaScript's own normalize, where the module builds texts (warp.wasm)
 const canonicalText = (program, text) => newGuestText(program, guestText(program, text).normalize("NFC"));
 // a [list] of the module's values, built from its last item on, a cell at a time (driver.warp code_list_built)
 function newGuestList(program, items) {
@@ -185,7 +185,6 @@ function newGuestList(program, items) {
 }
 // a [list] of numbers, its cells laid in the module's memory and built in one call (new_floats, new_ints of
 // core/emitter/host.warp): new_list a cell at a time copies the list built so far, a million items stalled the page
-// (card list-cell-build)
 const newGuestCells = (program, cells, builder) =>
 	program[builder](placedBytes(program, new Uint8Array(cells.buffer, cells.byteOffset, cells.byteLength)), cells.length, SQUARE_BRACKET);
 const newGuestFloats = (program, numbers) => newGuestCells(program, Float64Array.from(numbers), "new_floats");
