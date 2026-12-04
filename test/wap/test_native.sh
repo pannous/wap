@@ -97,6 +97,8 @@ check "the native wap keeps the compiler's machine code beside it" "$(ls "$stage
 check "a program runs again from its kept machine code, compiled anew when a file it uses changes" "$(cd "$stage" && printf '%s\n' 'word() as text := "hi"' >used.wap && printf '%s\n' 'use "used.wap"' 'print word()' >using.wap && "$native_wap" using.wap && "$native_wap" using.wap && printf '%s\n' 'word() as text := "ho"' >used.wap && "$native_wap" using.wap 2>&1)" "hi
 hi
 ho"
+# a program's machine code is kept by its path too: a copy of it, byte for byte, names its own file in an error
+check "a copy of a program names its own file in an error" "$(cd "$stage" && printf '%s\n' 'sum = 0; for int in [1, "a", 3] { sum += int }; sum' >copied.wap && cp copied.wap copy.wap && "$native_wap" copied.wap >/dev/null 2>&1; "$native_wap" copy.wap 2>&1 | grep -o '[a-z]*\.wap:1:[0-9]*')" "copy.wap:1:39"
 # a compiled module given in place of a program runs as it is, with its arguments (as the compiler runs)
 check "wap runs a compiled module with its arguments" "$(printf '%s\n' 'print args#2' >"$stage/arguments.wap" && "$native_wap" "$compiler" "$stage/arguments.wap" "$stage/arguments.wasm" && "$native_wap" "$stage/arguments.wasm" first second 2>&1)" "second"
 # a module rebuilt without a word a program it runs imports: the run names that word and the module
