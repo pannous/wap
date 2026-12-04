@@ -292,8 +292,9 @@ definition_of(typed: TypedFunction, by_key: map<text, TypedFunction>, s: TypingS
 		# kernel checks it against the function's type as it enters it
 		stood_in = typed.result == STATEMENT_TERM
 		proof = if stood_in then with_type_of(body, wanted) else body
-		if not stood_in and not equal(inside.c, value_headed(proof, inside) ?? return ø, wanted) { return ø }
-		lambdas(typed.locals, body_term(proof, inside, wanted) ?? found_within_budget(() => course_defined(typed, proof, inside)) ?? measured_defined(typed, proof, inside) ?? return ø)
+		given = if stood_in then wanted else (value_headed(proof, inside) ?? return ø)
+		if not equal(inside.c, given, wanted) and subset_parts(wanted, inside.c) == ø { return ø }
+		lambdas(typed.locals, fitted_into(body_term(proof, inside, given) ?? found_within_budget(() => course_defined(typed, proof, inside)) ?? measured_defined(typed, proof, inside) ?? return ø, given, wanted, inside) ?? return ø)
 	}
 	_ => ø
 }
@@ -425,11 +426,14 @@ equality_stated(held: Node, x: Entering) as Term? := {
 	type = kernel_value(sides#1) ?? return ø
 	equated(TYPES.environment, level_of(x.c, type), type, left, term_of(sides#2, x) ?? return ø)
 }
-# a name a binder around it holds, its free variable
+# a name a binder around it holds, its free variable, read as its parent's value where it is a subtype's
 binder_term(n: Node, x: Entering) as Term? := {
 	definer = definer_of(n) ?? return ø
 	at = binder_place(x, place_key(definer))
-	if at <= 0 then ø else x.variables#at
+	if at <= 0 { return ø }
+	variable = x.variables#at
+	read = read_out(Checked(variable, type_of(x.c, variable)), x.c) ?? return ø
+	read.term
 }
 # the rule a call is refused by whose obligation the provers prove none of, lift's respect proof (wiki/quotient.md)
 UNPROVED_CONDITION_RULE = "unproved condition"
@@ -482,14 +486,8 @@ called_term(n: Node, called: Node, arguments: list, x: Entering, read: (Node) ->
 	typed = x.by_key.get(place_key(definer)) ?? return ø
 	if #arguments != #typed.arguments { return ø }
 	function = entered_function(typed, x) ?? return ø
-	# GUESS: each argument against its domain and the call against the result, both under the arguments before them (kernel/recursors.wap with_parameters peels the same way)
-	callee = type_of(x.c, function)
-	found = arguments.map(read)
-	if found.any(term => term == ø) { return ø }
-	given = found.map(term => term!)
-	for at in 1 to #arguments { if not equal(x.c, argument_headed(arguments#at, given#at, x) ?? return ø, taken(after_arguments(callee, given.take(at - 1)))) { return ø } }
-	if not equal(x.c, value_headed(n, x) ?? return ø, after_arguments(callee, given)) { return ø }
-	apply_all(function, given)
+	result = read_out(terms_read(function, arguments, x, read) ?? return ø, x.c) ?? return ø
+	if equal(x.c, value_headed(n, x) ?? return ø, result.type) then result.term else ø
 }
 # an argument's type as the kernel reads it; a function value's, which typing names by its function, the type of the
 # lambda read
@@ -830,9 +828,45 @@ premised_read(condition: Term, case: Term, x: Entering, read: (Entering) -> Term
 	lambdas([premise], read(x.under([premise], [CASE_PREMISE])) ?? return ø)
 }
 truth_arm(arms: list, held: bool) as Node? := arm_result(arms.find(arm => if held then arm_pattern(arm) is True else arm_pattern(arm) is False) ?? return ø)
-terms_applied(function: Term, arguments: list, x: Entering) as Term? := {
-	terms = arguments.map(argument => term_of(argument, x))
-	if terms.any(term => term == ø) then ø else apply_all(function, terms.map(term => term!))
+terms_applied(function: Term, arguments: list, x: Entering) as Term? := (terms_read(function, arguments, x, argument => term_of(argument, x)) ?? return ø).term
+# a function applied to arguments, each read by `read` and fitted into the type its place takes after the arguments
+# before it (kernel/recursors.wap with_parameters peels the same way); the application and the type it gives
+terms_read(function: Term, arguments: list, x: Entering, read: (Node) -> Term?) as Checked? := {
+	type = type_of(x.c, function)
+	given: list<Term> = []
+	for argument in arguments {
+		place = computed(x.c, type)
+		term = read(argument) ?? return ø
+		fit = fitted_into(term, argument_headed(argument, term, x) ?? return ø, taken(place), x) ?? return ø
+		given += [fit]
+		type = instantiated(peeled(place, 1), fit)
+	}
+	Checked(apply_all(function, given), type)
+}
+# a value of a subtype read as its parent's, taken out of the structure each subtype is while its type is one; ø where
+# the subtype's word is still an assumption, its condition not entered, so its value is no term yet
+read_out(read: Checked, c: Checker) as Checked? := {
+	if subset_condition(read.type) != ø and declaration_of(TYPES.environment, read.type).kind is Axiom { return ø }
+	subset = subset_parts(read.type, c) ?? return read
+	read_out(Checked(projection(subset_structure(), 1, read.term), subset#1), c)
+}
+# a term of the type given as the place wanting another type takes it: as it is where the two are one, where a subtype
+# is wanted fitted into its parent and put into the subset with the proof that it meets the condition, a value read out
+# of that subtype given back as it was; ø where neither
+fitted_into(term: Term, given: Term, wanted: Term, x: Entering) as Term? := {
+	if equal(x.c, given, wanted) { return term }
+	subset = subset_parts(wanted, x.c) ?? return ø
+	value = fitted_into(term, given, subset#1, x) ?? return ø
+	read = subset_value(value)
+	if read != ø and equal(x.c, type_of(x.c, read!), wanted) { return read! }
+	apply_all(constant_of(TYPES.environment, case_constructed(SUBSET_WORD, SUBSET_CASE), []), subset + [value, condition_proved(apply(subset#2, value), x) ?? return ø])
+}
+# the proof that a condition holds of a value, `P(v) == yes`: refl where it is closed and computes to yes, else the
+# provers' as an obligation's; ø where none is found, so the function is assumed
+condition_proved(held: Term, x: Entering) as Term? := {
+	statement = x.lets_unfolded(held)
+	if free_variables(statement) is not empty { return proof_by(truth_stated(TYPES.environment, statement), [symbol(OBLIGATION_STEP)], x, quiet: yes) }
+	if closed_answer(statement) == yes then reflexive(TYPES.environment, TYPE_LEVEL, BOOL_TERM, TYPES.environment.literals!.yes_case) else ø
 }
 # a type as the kernel reads a variable's: a shape's word its parent's, a subtype by condition kept, so the provers read
 # its condition
@@ -921,10 +955,13 @@ obligation_entered(obligation: Obligation, by_key: map<text, TypedFunction>, s: 
 # an obligation's condition (a subtype's, entered above) at an argument's term read here, `it` replaced by beta
 obligation_statement(obligation: Obligation, reading: Entering, argument: Term) as Term? := {
 	condition = named_id(TYPES.environment, condition_name(TYPES.environment, obligation.type)!) ?? return ø
-	held = match declared_at(TYPES.environment, condition)!.kind { Defined(value) => value; _ => return ø }
+	holds = declared_at(TYPES.environment, condition)!
+	held = match holds.kind { Defined(value) => value; _ => return ø }
 	before: list<Term> = []
 	for each in obligation.before { before += [term_of(each, reading) ?? return ø] }
-	reading.lets_unfolded(beta(held, before + [argument]))
+	# a condition whose parent is a subtype takes the argument as that subtype's
+	fit = fitted_into(argument, type_of(reading.c, argument), taken(after_arguments(holds.type, before)), reading) ?? return ø
+	reading.lets_unfolded(beta(held, before + [fit]))
 }
 # the provers' proof of an obligation's statement from what a reading knows, ø where they find none or are not loaded
 obligation_proof(statement: Term, reading: Entering, step: text = OBLIGATION_STEP) as Term? := if TYPES.proving then proof_by(truth_stated(TYPES.environment, statement), [symbol(step)], reading, quiet: yes, given: calls_in(statement).flat_map(call => result_hypothesis(call, reading.c))) else ø
@@ -949,10 +986,12 @@ calls_in(t: Term) as list<Term> := match t.shape {
 # a closed obligation computed on a checker of its own with a small budget: yes settles it, no is refused where the
 # argument is written, and a check that gives up (or computes to neither) leaves the condition to the run
 closed_obligation_holds(obligation: Obligation, statement: Term) as bool := {
-	answer = try decided(TYPES.environment, statement, OBLIGATION_BUDGET) catch (gave_up: text) { ø }
+	answer = closed_answer(statement)
 	if answer == no { refused(obligation.argument, "${REFUSED_BY_CONDITION} ${condition_shown(subset_condition(obligation.type)!)}") }
 	answer == yes
 }
+# what a closed bool computes to on a checker of its own with a small budget; ø where it gives up or computes to neither
+closed_answer(statement: Term) as bool? := try decided(TYPES.environment, statement, OBLIGATION_BUDGET) catch (gave_up: text) { ø }
 # whether an argument computes to a whole number the machine's word cannot hold: its run wraps where the kernel's
 # exact sum would not, so the check stays for the run
 past_word(argument: Term) as bool := {
