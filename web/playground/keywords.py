@@ -5,7 +5,7 @@
 #                              words, part of what the assistant tells Claude about warp (assistant.json "guides")
 # hard: never a name of the program's own; soft: a word with a meaning that a local may still take as its name. The
 # self-hosted compiler keeps no list of them in one place, so they are the editors' own, here (the Rust compiler's
-# soft_keywords.rs lists as they were at its end, 2026-10-29). The modules `use` completes are wap's library, the
+# soft_keywords.rs lists as they stand at its end). The modules `use` completes are wap's library, the
 # modules of lib/ a program uses by name (`use math`: lib/math.wap).
 import glob, json, os, re, sys
 

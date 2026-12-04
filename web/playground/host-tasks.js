@@ -43,7 +43,7 @@ function addTaskWorker(loaded) {
 	self.postMessage({ taskWorker: { id, url: ofThisBuild(new URL(TASK_WORKER, self.location.href).href) } });
 }
 
-// a voice (card playground-go, natively src/sound/mod.rs Voice): when this Worker's queued sounds end on the clock the
+// a voice (natively src/sound/mod.rs Voice): when this Worker's queued sounds end on the clock the
 // page and every Worker share, the seconds of sound it made in all (its sounds' places for save sound) and the
 // clock's time of place 0 (where `at 2 beats` counts from). A task's voice starts where its starter's stands
 let voice = {};
@@ -80,7 +80,7 @@ self.voiceAt = seconds => {
 };
 // where this voice's next sound would start: its queued sounds' end, never before now
 self.voiceMoment = () => Math.max(voice.end ?? 0, soundClock());
-// card playground-live: a named live loop's cycle starts (lib live_cycle_started). The voice is that loop's from now on,
+// a named live loop's cycle starts (lib live_cycle_started). The voice is that loop's from now on,
 // its sounds tagged with its name for the page; a loop the page handed over from the run before (liveHandover: name →
 // that run's {start, period} of its cycles) starts its first cycle on that run's grid, where the old loop's next cycle
 // would have, and the page stops the old one's sounds from there
@@ -98,7 +98,7 @@ self.voiceAtEnd = () => {
 	if (voicesBeforeAt.length) voice = { ...voicesBeforeAt.pop(), origin: voice.origin };
 };
 
-// play's handles (lib/sound.warp, card sound-pro): the sounds and music files of a run counted from 1, as natively, in
+// play's handles (lib/sound.warp): the sounds and music files of a run counted from 1, as natively, in
 // one counter the run's task Workers share
 let soundHandles = new Int32Array(1);
 self.newSoundHandles = () => soundHandles = new Int32Array(new (self.crossOriginIsolated ? SharedArrayBuffer : ArrayBuffer)(4));
@@ -106,7 +106,7 @@ const nextSoundHandle = () => Atomics.add(soundHandles, 0, 1) + 1;
 self.lastSoundHandle = () => Atomics.load(soundHandles, 0);
 
 // the words a program's sounds and MIDI reach the page by (playground.js), posted by the program's Worker and by a task's
-// alike: a task posts to the page itself (task-workers.js, card playground-live), as the program's Worker waiting for it
+// alike: a task posts to the page itself (task-workers.js), as the program's Worker waiting for it
 // in Atomics.wait could pass nothing on in time and a live loop's sounds came bunched once it was done
 function addPageSoundWords(post) {
 	self.playSoundFile = (url, bytes) => post({ type: "sound file", url, bytes, handle: nextSoundHandle() }); // host-files.js STD_ADAPTERS.sound: a worker has no <audio>
@@ -138,7 +138,7 @@ function prepareTaskPool(size = TASK_POOL_SIZE) {
 }
 
 // resolves once every task Worker of the pool has loaded: a run that starts before would run its tasks inline, where
-// `stop` cannot end one (samples/tasks/threads.wap's endless spin hung the browser suite, card flaky-browser)
+// `stop` cannot end one (samples/tasks/threads.wap's endless spin hung the browser suite)
 function taskPoolReady() {
 	if (!hasTaskWorkers()) return Promise.resolve();
 	const deadline = performance.now() + TASK_POOL_WAIT_MS;

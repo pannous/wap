@@ -3,15 +3,15 @@
 // no words match nothing: an empty alternation would match the empty string, and the mode would never advance
 const NOTHING = /(?!)/;
 const words = list => list.length ? new RegExp(`(?:${list.join("|")})\\b`) : NOTHING;
-// a definition's name, shown bold (card film-color-syntax): the name before a head ending in `:=`, `film(color, x, y)
-// := {`, `square x := x*x` (decision spaced-definition-head), `f(x): int := …`, `count := 0`; and the name after a
+// a definition's name, shown bold: the name before a head ending in `:=`, `film(color, x, y)
+// := {`, `square x := x*x`, `f(x): int := …`, `count := 0`; and the name after a
 // definition word, `def f …`, `class Point {…}`
 const NAME = "[\\p{L}_][\\p{L}\\p{N}_]*";
 // (a spaced head's parameters taken with its name, so none of them reads as a name defined)
 const DEFINED_HEAD = new RegExp(`(${NAME})((?:[ \\t]+${NAME})*)(?=(?:\\([^()]*\\))?[ \\t]*(?:(?::|->)[^=]*)?:=)`, "u");
 const DEFINITION_WORDS = ["def", "fun", "fn", "func", "function", "define", "class", "enum"];
 
-// a text runs on over line ends to its closing quote (card multiline-string-formatting): its opening line, then a
+// a text runs on over line ends to its closing quote: its opening line, then a
 // state per quote holding the lines until the close; "…" and '…' take backslash escapes, “…” ‘…’ «…» none
 const QUOTES = [['"', '"', true], ["'", "'", true], ["“", "”", false], ["‘", "’", false], ["«", "»", false]];
 const quotedState = open => `text ${open}`;

@@ -113,7 +113,7 @@ pack_package_libraries() {
 }
 
 # the compiler's commit (warp.wasm.inputs) must have this checkout's COMPILER_SOURCES, else the page runs an older
-# language than its lib/ (card playground-gaps: ~30 samples failed on "no field coefficient"); WARP_LAGGING_COMPILER=1
+# language than its lib/ (~30 samples failed on "no field coefficient"); WARP_LAGGING_COMPILER=1
 # takes it anyway
 refuse_lagging_compiler() {
 	local commit
@@ -165,7 +165,7 @@ open(module, "wb").write(out)' "$1" "${COMPILER_EXPORTS[@]}"
 
 # <lib>/sources.json: {name: text} of the PRELOADED_SOURCES, each byte for byte: newline="" keeps a lone \r, which
 # Python's universal newlines made \n, and the packed sugar rules (112 of them) then unpacked wrong: every tour example
-# trapped 'illegal cast' (card sugar-packed-page-cast)
+# trapped 'illegal cast'
 write_sources() {
 	(cd "$1" && python3 -c 'import glob, json, sys
 names = sorted(name for pattern in sys.argv[1:] for name in glob.glob(pattern, recursive=True))
@@ -173,7 +173,7 @@ json.dump({name: open(name, encoding="utf-8", newline="").read() for name in nam
 }
 
 # served-files.js: the files the server has, so the compiler's module and header searches ask only for those that exist
-# (host-files.js; a missing one is a red 404 in the console, card console-errors). Paths are relative to the served root
+# (host-files.js; a missing one is a red 404 in the console). Paths are relative to the served root
 write_served_files() {
 	python3 -c 'import json, sys
 names = sorted(line for line in sys.stdin.read().split("\n") if line)
@@ -205,7 +205,7 @@ linked_folder_files() {
 }
 
 # the files of packages/ (scripts/link-packages.sh, the registry's folders linked in), which samples use by path,
-# `use "../../packages/colors/colors.warp"` (decision package-use-by-path)
+# `use "../../packages/colors/colors.warp"`
 package_files() {
 	[ -d packages ] && find -L packages -type f -not -path '*/.git/*' -not -name .DS_Store || true
 }
@@ -243,7 +243,7 @@ collect_site() {
 		[ -f "$site/$part" ] || { echo "::error::$part missing from the site" >&2; exit 1; }
 	done
 	# the samples' neighbours at their repository paths, as natively: `play "tune.mp3"` beside samples/sound/play_mp3.wap
-	# (card open-mozart; tune.mp3 is our own half-second C-E-G, mozart.mp3 left for its unclear copyright), the files a sample reads, writes over or includes; the regular ones, not the links
+	# (tune.mp3 is our own half-second C-E-G, mozart.mp3 left for its unclear copyright), the files a sample reads, writes over or includes; the regular ones, not the links
 	# (samples/tests, samples/wasm/shapes.wasm)
 	shipped_tracked "$site" samples
 	# and their generated assets, which git ignores
@@ -262,7 +262,7 @@ collect_site() {
 }
 
 # each script and style sheet the site's index.html links, its URL stamped with its content hash, `playground.js?v=3f…`
-# (card stale-cached-assets): GitHub Pages lets a browser keep any file 10 minutes, so a reloaded page met the build
+#: GitHub Pages lets a browser keep any file 10 minutes, so a reloaded page met the build
 # before's CSS; a changed file is a new URL, fetched at once. version.js is one, so the workers' ?build= (host.js
 # ofThisBuild) is the new build's too
 stamp_assets() {
@@ -302,7 +302,7 @@ NOT_IN_PAGE = re.compile(r"^# host: (native|none)\b", re.M)
 WORK_NOTE = re.compile(r"(?:^|\s)(?:#|//)(?:(?!\s#|\s//).)*?(?:\b(?:TODO|DONE)\b|(?:(?<=#)|(?<=//))\s*todo\b).*$")
 NOTE_BLOCK = re.compile(r"^\s*(?:#|//)\s*(?:TODO|DONE|todo)\b")
 COMMENT_LINE = re.compile(r"^\s*(?:#|//)")
-# and our card and decision keys, `(card finger-paint-slow)`: a reader gets the rule, never our bookkeeping
+# and our card and decision keys, ``: a reader gets the rule, never our bookkeeping
 KEY_ASIDE = re.compile(r"\s*\((?:card|decision)s? [a-z0-9]+(?:-[a-z0-9]+)+[^)]*\)")
 def shown(source):
 	if not any(WORK_NOTE.search(line) or KEY_ASIDE.search(line) for line in source.splitlines()): return source
@@ -327,7 +327,7 @@ with open(sys.argv[1], "w", encoding="utf-8") as script:
 	script.write("const SAMPLE_FILES = " + json.dumps(names, indent="\t") + ";\n")
 	# a sample's <name>.args beside it, one argument a line, as `use os; args` gives them natively in the tests
 	# (tests/common arguments_beside) and scripts/samples.sh, by its file: a song visualizer plays its first seconds
-	# only (card playground-browser), a golf sample gets its inputs though the menu leaves it out
+	# only, a golf sample gets its inputs though the menu leaves it out
 	arguments = {sample: open(file, encoding="utf-8").read().splitlines() for file in sorted(glob.glob("samples/*/*.args")) for sample in glob.glob(file[:-len(".args")] + ".wa*p")}
 	script.write("const SAMPLE_ARGUMENTS = " + json.dumps(arguments, ensure_ascii=False) + ";\n")
 PYTHON

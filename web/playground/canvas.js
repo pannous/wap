@@ -4,13 +4,13 @@
 const PAINT_SHOWN_SIDE = 288; // a small painting is shown this wide (or high), scaled by a whole factor so pixels stay square
 // mouse_x, mouse_y, mouse_down, mouse_down_x, mouse_down_y (where the button last went down; host.js system_value): the pointer over a canvas in shared memory, which a running
 // animation reads at once (its worker takes no message while it runs); the worker gets the buffer and these names
-// then "held 0" … the codes of the keys held, in the order they went down (host.js key_held, card allow-diagonals)
+// then "held 0" … the codes of the keys held, in the order they went down (host.js key_held)
 const KEYS_HELD_KEPT = 8;
 // mouse_wheel: the wheel steps turned over a canvas, up adding (crates/warp-runtime host_words.rs MOUSE_WHEEL)
 // "keys pressed", "key code pressed": the keys that went down so far and the last of them, as natively
 // (lib/host/native_host/window.warp): `on key {…}` runs for a press let go before the program's frame looks (lib/keys.warp)
 // view_width, view_height: the room the paintings show in, the screen's in full screen (playground.js viewSize), shared
-// so a running animation's paint(shader) follows a resize or full screen at once (card shader-examples)
+// so a running animation's paint(shader) follows a resize or full screen at once
 const VIEW_NAMES = ["view_width", "view_height"];
 // "mouse buttons": the buttons held, as PointerEvent.buttons gives them (left 1, right 2, middle 4: raylib's button n is
 // bit 1 << n, host-media.js IsMouseButtonDown); mouse_down is the left one or a finger
@@ -52,11 +52,11 @@ function paintingElement(painting) {
 	const scale = painting.scale ?? 1, [width, height] = [painting.width / scale, painting.height / scale];
 	Object.assign(canvas, { width: painting.width, height: painting.height, className: "painting", scale });
 	canvas.style.width = `${width * Math.max(1, Math.floor(PAINT_SHOWN_SIDE / Math.max(width, height, 1)))}px`;
-	// every painting scales smoothly, a shader's render (card make-shader) as pixels painted one by one: no blocks
+	// every painting scales smoothly, a shader's render as pixels painted one by one: no blocks
 	canvas.style.imageRendering = "auto";
 	canvas.style.setProperty("--aspect", width / Math.max(height, 1));
 	// a finger on it paints instead of scrolling, zooming or selecting the page: else Safari takes the touch over and
-	// cancels its pointer events after the first (card register-fingers)
+	// cancels its pointer events after the first
 	Object.assign(canvas.style, { touchAction: "none", webkitUserSelect: "none", userSelect: "none" });
 	framed(canvas);
 	return canvas;

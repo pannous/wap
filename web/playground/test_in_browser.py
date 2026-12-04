@@ -26,7 +26,7 @@ import functools, glob, http.server, json, os, re, subprocess, sys, threading, t
 SAMPLES_WEB_RESULTS = "test/samples-web.txt"  # tracked: status and sample, one a line, like test/samples.txt
 # a sample that fails on purpose says why on a line of its own, `# expected failure: deliberate parse errors`: EXP
 # instead of FAIL in either sweep (scripts/samples.sh EXPECTED_FAILURE); in the page ok when it fails with the native
-# run's error, it gives what the native run gives (decision exp-counts)
+# run's error, it gives what the native run gives
 EXPECTED_FAILURE = re.compile(r"^# expected failure: ", re.M)
 # where a sample runs, a line of its own: `# host: native` or `# host: none` stay out of the page's sweep and menu
 # (build.sh), `# host: page` runs here with no native output to compare (scripts/samples.sh HOST_LINE)
@@ -35,7 +35,7 @@ def sample_host(source):
 	"""where a sample says it runs (HOST_LINE): native, page, none, or both when it says nothing"""
 	host = HOST_LINE.search(source)
 	return host.group(1) if host else "both"
-# a sample's interactions (card scripts-samples, decision sample-checks): `# check: click "+1", type "name" "Ann" → text`,
+# a sample's interactions: `# check: click "+1", type "name" "Ann" → text`,
 # each from a fresh run, its steps done on the page, its text then holding the text after → (natively `warp app check`)
 CHECK_LINE = re.compile(r"^# check: (.*) → (.*)$", re.M)
 CHECK_STEP = re.compile(r'(click|type)((?:\s+"[^"]*")+)')
@@ -78,14 +78,13 @@ VERDICT = re.compile(r"^([✓✗]) (.*?)(?:: got .*)?$")
 # a free port per run (0: the system picks one), so runs of several sessions never meet; WARP_BROWSER_TEST_PORT fixes it
 PORT = int(os.environ.get("WARP_BROWSER_TEST_PORT", "0"))
 # the tour's page starts its worker this late (playground.js ?slow_start): a fast machine then meets the races a slow
-# CI runner meets, e.g. "ready" hiding the first example's "running…" (empty value, the failed deploys of 2026-10-08)
+# CI runner meets, e.g. "ready" hiding the first example's "running…" (an empty value)
 SLOW_START_MS = 2000
 # one browser per run: runs at the same time (the suite, a tour check) must never drive or close each other's page
 SESSION = f"warp-browser-tests-{os.getpid()}"
 # the browser agent-browser launches: the newest Chrome for Testing of `agent-browser install`, else agent-browser's own
 # pick, which on the user's Mac is /Applications/Chromium.app (ungoogled-chromium 156): something outside it sends that
 # one SIGTERM 32 s after every launch, the page turns about:blank and the tour reads "playground is not defined"
-# (card playground-headless-tour)
 CHROME_FOR_TESTING = max(glob.glob(os.path.expanduser("~/.agent-browser/browsers/chrome-*/*.app/Contents/MacOS/*")), key=os.path.getmtime, default=None)
 # a sample playing sound stays silent: the browser runs on the user's Mac (CI sets its own GPU flags beside it)
 os.environ["AGENT_BROWSER_ARGS"] = ",".join(filter(None, [os.environ.get("AGENT_BROWSER_ARGS"), "--mute-audio"]))
@@ -106,7 +105,6 @@ STUB_PATH = "/__stub__"  # answers with the status and body its query names, aft
 CLICK_MILLISECONDS = 300  # a click's handler runs in the worker and its markup comes back
 ISOLATION_SECONDS = 30  # how long a deployed page may take to reload under its service worker
 # serve without the isolation headers, as GitHub Pages does, so the page isolates itself under coi-serviceworker.js
-# (card firefox-coi-worker)
 UNISOLATED = os.environ.get("WARP_SERVE_UNISOLATED") == "1"
 REPOSITORY = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CI_ONLY = "browser tests run in CI only: skipped here, Chrome is not started outside CI (dispatch the Playground workflow on your branch)"
@@ -117,7 +115,7 @@ webdriver = None  # the FirefoxDriver or SafariDriver of a --firefox or --safari
 SAFARI_PORT = 4445
 SAFARI_START_SECONDS = 10
 SAFARI_SCRIPT_MS = 300_000  # an example that runs this long is stuck
-MEMORY_GROWTHS_SHOWN = 5  # the examples that grew the cgroup's memory most (card our-playground)
+MEMORY_GROWTHS_SHOWN = 5  # the examples that grew the cgroup's memory most
 # agent-browser's eval for classic WebDriver: the expression's value, awaited, as JSON text ("" for undefined)
 SAFARI_EVAL = """const done = arguments[arguments.length - 1];
 Promise.resolve().then(() => (0, eval)(arguments[0])).then(value => done(value === undefined ? "" : JSON.stringify(value)), failure => done(`✗ ${failure?.message ?? failure}`));"""
@@ -140,7 +138,7 @@ PAGE_LOAD = "(loading the page)"
 GUIDE = "--guide"
 GUIDE_FILE = "web/playground/guide.md"
 # the page skips reloadWhenStale under this query (playground.js noStaleReload), so a version.js
-# poll cannot drop the playground API mid-sweep (card guide-sweep-crash)
+# poll cannot drop the playground API mid-sweep
 NO_STALE_RELOAD = "no_stale_reload"
 SNIPPET_FENCE = re.compile(r"^```wap(?: => (.*))?$")
 PRINTED_FENCE = "```printed"
@@ -246,7 +244,7 @@ SHADER_ERROR_CODE = """broken = shader {
 }
 paint(broken, 8, 8)"""
 SHADER_ERROR_PLACE = "at 5:22"
-SHADER_EXCERPT = "┌─"  # naga's excerpt of the shader (Firefox): the error says why in one line instead (card shader-errors)
+SHADER_EXCERPT = "┌─"  # naga's excerpt of the shader (Firefox): the error says why in one line instead
 CANVAS_FAILED = "the page's canvas failed"  # host-gpu.js CANVAS_FAILED: the shader painted through pixels instead
 CANVAS_SETTLE_MS = 300  # the task Worker's frame reaches the page's canvas after its task
 # card webgpu-safari: a paint of the view's size makes the output pane taller; the view's size must not grow with it
@@ -265,24 +263,23 @@ JOBS times { try gpu_compute(shader, [1], 1) else 0 }
 gpu_compute(shader, [1], 1)"""
 GPU_JOBS_COUNT = 400  # twice Safari's ~200
 # Firefox on lavapipe: 400 jobs outlast RUN_TIMEOUT_MS, and the stopped run's terminate logs Firefox's anonymous
-# uncaught exception (card firefox-gpu-jobs-uncaught); 50 finish in time and log nothing (card firefox-tour). Safari's
+# uncaught exception; 50 finish in time and log nothing. Safari's
 # bug is Safari's, so Firefox runs the jobs' path with fewer of them
 FIREFOX_GPU_JOBS_COUNT = 50
 GPU_JOBS_NEVER = "Out of memory"
 # the console lines a check makes on purpose: Chrome logs the broken shader's WGSL error itself
 # and Firefox its own two lines of the broken shader
 # Firefox's bug: terminating a Worker busy inside a WebAssembly.promising call logs an anonymous uncaught exception on
-# the page, which no listener sees (card firefox-logs). Stop does that: the
+# the page, which no listener sees. Stop does that: the
 # compiler's web_evaluate and the program's main run under promising (worker.js, host.js JSPI); the run stopped and
 # the button right. The clipboard check does the same on purpose: its run_code("1") replaces the worker of the run that
-# waits for the permission click (card tour-firefox-fails: two such lines on each Firefox run of the check alone)
+# waits for the permission click (two such lines on each Firefox run of the check alone)
 FIREFOX_TERMINATED_PROMISING = ["uncaught exception: undefined"]  # card firefox-logs
-# samples Firefox's tour does not run (card firefox-tour-fails), each with why: the swirl's run leaves its worker inside
-# WebAssembly.promising, so whichever run replaces that worker next logs Firefox's anonymous uncaught exception (dry runs
-# 2026-10-15: on the swirl itself, also with a 3 s loop, or on the sample after it); card logs-uncaught finds the cause
-FIREFOX_SKIPPED_SAMPLES = {"warp_compiled_wgsl_shader": "its worker, replaced, logs 'uncaught exception: undefined' (card logs-uncaught)"}
+# samples Firefox's tour does not run, each with why: the swirl's run leaves its worker inside
+# WebAssembly.promising, so whichever run replaces that worker next logs Firefox's anonymous uncaught exception (on the swirl
+# itself, also with a 3 s loop, or on the sample after it)
+FIREFOX_SKIPPED_SAMPLES = {"warp_compiled_wgsl_shader": "its worker, replaced, logs 'uncaught exception: undefined'"}
 # samples no tour runs : the largest growths of the tour's memory
-# (card our-playground, isolated runs after 5b0b7f1bdb, anon)
 MEMORY_HUNGRY_SAMPLES = {"ringed_planet": "+211 MB: a 1920×1080 compute_toy painted on the CPU in headless Chrome",
 	"uniscript_text": "+195 MB: reads uniscript's 10 MB entities index", "sound_patterns": "+100 MB"}
 EXPECTED_CONSOLE = {SHADER_ERROR: ["Error while parsing WGSL", "errors while creating shader module", "parsing error"],
@@ -339,7 +336,7 @@ gpu_render(s, 2, 2)
 gpu_render(s, 2, 2)
 gpu_render(s, 2, 2)#2"""
 PREVIOUS_FRAME_SHOWN = str(0xFFC0_0000)
-# wiki graphics.md "Fields and passes" (card compute-toys-passes): each @compute pass in source order before the draw, a
+# wiki graphics.md "Fields and passes": each @compute pass in source order before the draw, a
 # field kept from frame to frame: after three renders first left 0.75 and second 1.5, red and green 0.75 each
 FIELD_PASSES = "(compute passes step a field kept across frames)"
 FIELD_PASSES_CODE = """use graphics
@@ -391,7 +388,7 @@ KEPT_OUTPUT_LOOK_MS = 500
 STOP_WHILE_LOADING = "(Stop shows while the compiler loads, and cancels the run)"
 STOP_WHILE_LOADING_WAIT_MS = 1500  # past STOP_GRACE_MS, before SLOW_START_MS lets the worker start the run
 # each GET the server began and finished, (seconds since it started, path, finished): shown after a failed tour, which
-# then says whether the browser asked for a stalled worker's scripts at all (card tour-firefox)
+# then says whether the browser asked for a stalled worker's scripts at all
 served = []
 SERVED_SHOWN = 400  # the first requests: the page's and its workers' loading
 
@@ -585,7 +582,7 @@ def checks_wrong(name, source):
 
 
 def run_sample(name):
-	"""what is wrong with the sample's run: its failed status (`cannot open mozart.mp3`, card open-mozart), as the console
+	"""what is wrong with the sample's run: its failed status (`cannot open mozart.mp3`), as the console
 	shows no error for it"""
 	browser("eval", CHOOSE_SAMPLE % json.dumps(name))
 	started_at = time.time()
@@ -722,7 +719,7 @@ def wait_for_first_run():
 
 def stop_running():
 	"""the animation going on (the example the page ran as it loaded, the check before's sample) stopped, and the page's
-	fresh worker ready: an animating run lives until the next Run or Stop (card example-native-mismatch)"""
+	fresh worker ready: an animating run lives until the next Run or Stop"""
 	browser("eval", """(async () => {
 		playground.stopAnimation();
 		while (playground.state().ready === "starting") await new Promise(done => setTimeout(done, 50));
@@ -1582,7 +1579,7 @@ def snippet_wrong(code, value, printed, page_url=None):
 def check_examples(names, page_url=None, site=None):
 	"""every example of the tour shows its value and prints its text in the playground (the local build, the collected
 	`site` directory, or the deployed one at `page_url`), and neither loading the page nor showing an example or a sample
-	writes an error or warning to the console (card console-errors); exit code 101 on a difference"""
+	writes an error or warning to the console; exit code 101 on a difference"""
 	server = None
 	serves_repository = not site and not page_url  # the checks that build files into data/ see them served
 	if site:
@@ -1596,7 +1593,7 @@ def check_examples(names, page_url=None, site=None):
 	open_page("about:blank")
 	console = WebDriverConsole() if webdriver else ConsoleWatch()  # before the page, so its loading is watched too
 	page_url = f"{page_url}{'&' if '?' in page_url else '?'}slow_start={SLOW_START_MS}"
-	# a guide sweep must not reload mid-batch when version.js is polled (card guide-sweep-crash)
+	# a guide sweep must not reload mid-batch when version.js is polled
 	if GUIDE in names:
 		page_url = f"{page_url}&{NO_STALE_RELOAD}=1"
 	open_page(page_url)
@@ -1703,7 +1700,7 @@ def native_error(err_file):
 
 def expected_failure_verdict(page_error, native):
 	"""an expected failure (EXPECTED_FAILURE) gives what the native run gives when it fails with the native error: ok,
-	else EXP, which does not pass (decision exp-counts)"""
+	else EXP, which does not pass"""
 	if native is not None and page_error.strip() == native.strip():
 		return "ok", ""
 	return "EXP", f"page: {page_error!r}\n     native: {native!r}"
@@ -1984,10 +1981,10 @@ PLACE_OPTIONS = ("--url", "--site")
 
 
 def chrome_allowed():
-	"""Chrome runs only in CI (user, 2026-10-09: no test launches Chrome or Chromium on the Mac): --serve starts none,
-	--firefox runs Firefox, --safari Safari; --samples runs headless Chrome (user 2026-11-01, notes/web_playground.md),
+	"""Chrome runs only in CI (no test launches Chrome or Chromium on the Mac): --serve starts none,
+	--firefox runs Firefox, --safari Safari; --samples runs headless Chrome,
 	and so does --tests, its twin for test/, and --examples, the tour and
-	the guide, in headless Chromium, Chrome for Testing (user 2026-11-02)"""
+	the guide, in headless Chromium, Chrome for Testing"""
 	return bool(os.environ.get("CI")) or sys.argv[1:2] in (["--serve"], ["--samples"], ["--tests"], ["--tests-judged"], ["--examples"]) or any(name in sys.argv[2:] for name in WEBDRIVERS)
 
 
@@ -2015,7 +2012,7 @@ def wait_until_deployed(url, site):
 
 
 def main():
-	# each verdict shows in a CI log as it comes, so a stuck run shows where it stuck (card deploy-firefox-hang)
+	# each verdict shows in a CI log as it comes, so a stuck run shows where it stuck
 	sys.stdout.reconfigure(line_buffering=True)
 	if not chrome_allowed():
 		print(CI_ONLY)

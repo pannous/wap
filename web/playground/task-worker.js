@@ -12,7 +12,7 @@ self.onmessage = ({ data }) => {
 	program.postMessage(TASK_WORKER_READY); // the pool takes this Worker only once it has loaded (host-tasks.js prepareTaskPool)
 };
 
-// a promise failing without a reason (Firefox's WebGPU, card uncaught-exception-undefined) is said with where it failed,
+// a promise failing without a reason (Firefox's WebGPU) is said with where it failed,
 // not as the console's bare "uncaught exception: undefined"
 self.addEventListener("unhandledrejection", event => {
 	if (event.reason !== undefined) return;

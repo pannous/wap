@@ -35,7 +35,7 @@ const post = (message, transfer) => warming || self.postMessage(message, transfe
 // compiler-download-warmup)
 const LOADING_WARM_UP_CODE = '"wap"';
 // the first markup program compiles the markup renderer (lib/markup.warp's to_html) once: ~0.5 s in Chrome, seconds in
-// Safari. The page asks for it while idle after its first run (card guide-warmup), so a guide's first ▶ is quick too
+// Safari. The page asks for it while idle after its first run, so a guide's first ▶ is quick too
 const WARM_UP_CODE = 'html{ p{ "" } }';
 self.keepStored = (name, value, file) => post({ type: "stored", name, value, file }); // host-files.js STD_ADAPTERS.store
 self.writeClipboard = text => post({ type: "clipboard", text }); // host-files.js STD_ADAPTERS.clipboard
@@ -151,7 +151,7 @@ registerForeignRuntime("python", {
 		.catch(failure => post({ type: "print", text: `Python could not load: ${failure.message}\n`, stream: 2 })),
 });
 
-// what the Rust compiler of the page answered and the self-hosted one has no word for yet (card playground-compiles)
+// what the Rust compiler of the page answered and the self-hosted one has no word for yet
 const NOT_SELF_HOSTED = "not in the self-hosted playground yet";
 
 // the playground's Deploy (deploy.js): the program's Worker module and the query naming the scripts warp-hosting
@@ -205,7 +205,7 @@ self.onmessage = async ({ data }) => {
 };
 
 // a stage named only while the worker really waits: a message after the compiler loaded once must not log "waiting for
-// the compiler" again, which read as the compiler loading anew for every example (card compiler-reload-per-example)
+// the compiler" again, which read as the compiler loading anew for every example
 const awaited = new WeakSet();
 async function waitedFor(name, promise) {
 	if (!promise || awaited.has(promise)) return;

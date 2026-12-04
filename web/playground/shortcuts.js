@@ -1,4 +1,4 @@
-// The playground editor's keyboard shortcuts (card keyboard-shortcuts), all in SHORTCUTS: CodeMirror's key names,
+// The playground editor's keyboard shortcuts, all in SHORTCUTS: CodeMirror's key names,
 // "Cmd-" for a Mac, "Ctrl-" for the others. A new shortcut is one more line there.
 
 const LINE_COMMENT = "// ";

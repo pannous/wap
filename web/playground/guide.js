@@ -1,5 +1,5 @@
 // The language guide beside the editor: guide.md, one chapter per `## title`, chapters from easy to advanced, grouped
-// in parts by `# title` (Graphics: Pictures, Shaders, Acceleration; card playground-guide-chapters).
+// in parts by `# title` (Graphics: Pictures, Shaders, Acceleration).
 // The open chapter (the page's #anchor) shows its text; `try ▶` runs a snippet, an `Examples:` line links the tour
 // examples and samples/ that show the chapter, and choosing such an example links back to its chapter.
 // The expert guide (guide-expert.md) has the same chapters in compact form; a toggle switches, keeping the open
@@ -22,14 +22,14 @@ const partOfChapter = new Map(); // in guide.md's order: the expert guide's chap
 const MORE_SAMPLES = "more samples";
 
 const escapeHtml = text => text.replace(/[&<>"]/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[char]);
-// a heading's anchor is #guide-lists: a bare #lists names an example (playground.js, card sample-hash)
+// a heading's anchor is #guide-lists: a bare #lists names an example (playground.js)
 const CHAPTER_PREFIX = "guide-";
 // GitHub's slug of a heading ("Hello, world" → hello-world), so [Pictures](#pictures) works in the .md on GitHub too
 const slug = title => title.trim().toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, "").replace(/\s/g, "-");
 const headingId = title => CHAPTER_PREFIX + slug(title);
 
 // `code`, **bold**, *italic*, [text](url) and heading links in one line of escaped text: [[#Pictures]] is
-// [Pictures](#pictures), which goes to that chapter or ### section (card heading-links)
+// [Pictures](#pictures), which goes to that chapter or ### section
 function inline(text) {
 	return escapeHtml(text)
 		.replace(/`([^`]+)`/g, "<code>$1</code>")
@@ -145,7 +145,7 @@ function inParts(chapters) {
 }
 
 // a part's, chapter's or section's title as the link to its place: clicking it puts the place in the address, as an
-// address naming it opens it (card guide-section-url)
+// address naming it opens it
 const placeLink = (id, title) => element("a", { href: `#${id}` }, title);
 
 // a part, chapter or section opened, with the parts and chapter around it
@@ -176,7 +176,7 @@ function openedChapter(event) {
 	delete chapter.dataset.clicked;
 	if (!chapter.open) return;
 	for (const other of document.querySelectorAll(".guide-chapter[open]")) if (other !== chapter) other.open = false;
-	// the chapter closed above it moved it: a clicked one goes to the top, as the address's would (card clicking-guide)
+	// the chapter closed above it moved it: a clicked one goes to the top, as the address's would
 	if (clicked) chapter.scrollIntoView({ block: "start" });
 	// the address names the chapter, or a section of it (openChapterOfAddress)
 	const named = location.hash && document.getElementById(location.hash.slice(1));
@@ -225,7 +225,7 @@ async function startGuide() {
 	if (matchMedia(NARROW_SCREEN).matches) $("guide").open = false;
 	try {
 		// the beginner guide first: its Examples lines group the example menu
-		for (const [level, file] of Object.entries(GUIDE_FILES)) renderedGuides[level] = renderGuide(await (await fetch(file, { cache: "no-cache" })).text()); // a deploy's guide at once (card stale-cached-assets)
+		for (const [level, file] of Object.entries(GUIDE_FILES)) renderedGuides[level] = renderGuide(await (await fetch(file, { cache: "no-cache" })).text()); // a deploy's guide at once
 	} catch (error) {
 		$("guide-chapters").textContent = `the guide did not load: ${error.message}`;
 		return;

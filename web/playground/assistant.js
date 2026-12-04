@@ -1,12 +1,12 @@
-// The assistant (card g_X_Uw): an Anthropic API key pasted into the ⋯ menu, kept in this browser's localStorage only
+// The assistant: an Anthropic API key pasted into the ⋯ menu, kept in this browser's localStorage only
 // and sent nowhere but to api.anthropic.com, gives
 // - programs `agent "…"` (lib/agent.warp): env("ANTHROPIC_API_KEY") is a stand-in the worker swaps for the key only
 //   in a request to the API (host-files.js withPageSecret), so no program can send the key elsewhere
 // - completion in the editor: with a key, a pause in typing at the end of a line shows Claude's continuation there in
-//   gray (card g_oQnE), also while the word list (completion.js) is open, which it then closes; Ctrl-Space (or
-//   Alt-Space) asks for it anywhere, Tab takes it; an answer without text says why (card code-completion)
+//   gray, also while the word list (completion.js) is open, which it then closes; Ctrl-Space (or
+//   Alt-Space) asks for it anywhere, Tab takes it; an answer without text says why
 // - a small chat about the program in the editor (Ask ✦)
-// Without a key, completion and chat ask the playground's proxy (web/assistant/, card assistant-proxy): it holds a key
+// Without a key, completion and chat ask the playground's proxy (web/assistant/): it holds a key
 // of its own, answers only this page after a Turnstile check, and builds the same prompt itself from assistant.json
 
 const API_KEY_STORAGE = "warp-playground-anthropic-key";
@@ -19,12 +19,12 @@ const API_HEADERS = key => ({ "x-api-key": key, "anthropic-version": API_VERSION
 const UNAUTHORIZED = 401;
 const CHAT_MODEL = "claude-sonnet-5-5";
 const COMPLETION_MODEL = "claude-haiku-5-5";
-// a continuation needs no thinking first: thinking took the 256 tokens, and the answer came without text (card code-completion)
+// a continuation needs no thinking first: thinking took the 256 tokens, and the answer came without text
 const NO_THINKING = { type: "disabled" };
 const NOTHING_SUGGESTED = "Claude suggests nothing here.";
 const CURSOR_MARK = "‸"; // where the cursor is, as assistant.json's completion prompts name it
 // what Claude is told: assistant.json's intro, guides and task prompts; the guides are the one beside the editor
-// (guide.js) and the keywords build.sh makes, so the prompt stays as current as they are (card completion-terse)
+// (guide.js) and the keywords build.sh makes, so the prompt stays as current as they are
 const ASSISTANT_SETTINGS = "assistant.json";
 const PROXY_ORIGIN = "https://warp-assistant.pannous.workers.dev";
 const TURNSTILE_SCRIPT = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
@@ -70,7 +70,7 @@ async function replyOf(answer) {
 }
 
 // a fetch that cannot reach its service says which one, not the browser's bare "NetworkError when attempting to fetch
-// resource" (card menu-status-mark); the services are named by origin
+// resource"; the services are named by origin
 const SERVICE_NAMES = { [API_ORIGIN]: "the Anthropic API", "https://warp-assistant.pannous.workers.dev": "the assistant proxy", "https://pannous.com": "the bug-report server" };
 async function serviceFetch(url, options) {
 	try { return await fetch(url, options); }
@@ -154,7 +154,7 @@ async function turnstileToken() {
 	const box = element("div", { className: "turnstile" });
 	document.body.append(box);
 	// the widget is removed through Turnstile, then its box: a box removed alone left Turnstile looking for its widget
-	// ("Cannot find Widget cf-chl-widget-…", card failed-load)
+	// ("Cannot find Widget cf-chl-widget-…")
 	let widget;
 	const done = () => { turnstile.remove(widget); box.remove(); };
 	return new Promise((resolve, reject) => widget = turnstile.render(box, {
@@ -225,7 +225,7 @@ function completeAfterPause(editor) {
 	}, PAUSE_BEFORE_COMPLETION_MS);
 }
 
-// ---- the continuation as shown: code only, usually one line (card completion-terse) ----------------------------------
+// ---- the continuation as shown: code only, usually one line ----------------------------------
 // the prompt asks for that, and an answer that still explains, shows a result or comments loses those lines here
 
 const PROSE_START = /^(?:hmm|wait|note|actually|alternatively|here's|here is|let me|i think|explanation|output|result)\b/i;
@@ -305,7 +305,7 @@ function currentProgram(editor) {
 	return `The program in the editor:\n\`\`\`warp\n${editor.getValue()}\n\`\`\`\nIts last run showed:\n${shown || "(nothing yet)"}`;
 }
 
-// ---- an answer's code into the editor as edits, so undo, the cursor and the untouched lines stay (card put-editor) ----
+// ---- an answer's code into the editor as edits, so undo, the cursor and the untouched lines stay ----
 // An edit replaces the lines from..to (to excluded) of the editor's text by `lines`.
 
 // the one edit that turns the current text into the wanted one: the lines between their common start and end
