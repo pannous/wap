@@ -191,8 +191,9 @@ truths_of(given: Term, wanted: Term, depth: int = 0) as Term := match wanted.sha
 	_ => truth_stated(TYPES.environment, apply_all(given, (1 to depth).list().map(at => bound(depth - at))))
 }
 # a family applied to values as the kernel reads it: each value typed in the frame and read as a term (the program's
-# enums entered first, so a value of one is a term: `Even(nat.zero)`), a word as typing holds it, each type as written
-family_term(call: list<Node>, frame: TypeFrame, reading: () -> Entering, s: TypingState) as Term := family_read(call, item => word_given(item) ?? value_term(item, frame, reading, s), item => place_type(type_term(item))!)
+# enums entered first, so a value of one is a term: `Even(nat.zero)`), a word as typing holds it, each type as a
+# value's is, every subtype its parent, `Equal(int, 1 + 1, 2)` of `Equal(nat, 1 + 1, 2)`
+family_term(call: list<Node>, frame: TypeFrame, reading: () -> Entering, s: TypingState) as Term := family_read(call, item => word_given(item) ?? value_term(item, frame, reading, s), item => kernel_type(type_term(item))!)
 value_term(item: Node, frame: TypeFrame, reading: () -> Entering, s: TypingState) as Term := {
 	enums_entered(s.records.items, s)
 	term_of(typed_form(item, s, frame, ø), reading()) ?? refused(item, "a type may depend only on values the program computes without acting")
@@ -426,8 +427,7 @@ binder_term(n: Node, x: Entering) as Term? := {
 	at = x.binders.index_of(place_key(definer))
 	if at <= 0 { return ø }
 	variable = x.variables#at
-	read = read_out(Checked(variable, type_of(x.c, variable)), x.c) ?? return ø
-	read.term
+	read_out(Checked(variable, type_of(x.c, variable)), x.c).term
 }
 # the rule a call is refused by whose obligation the provers prove none of, lift's respect proof (wiki/quotient.md)
 UNPROVED_CONDITION_RULE = "unproved condition"
@@ -480,7 +480,7 @@ called_term(n: Node, called: Node, arguments: list, x: Entering, read: (Node) ->
 	typed = x.by_key.get(place_key(definer)) ?? return ø
 	if #arguments != #typed.arguments { return ø }
 	function = entered_function(typed, x) ?? return ø
-	result = read_out(terms_read(function, arguments, x, read) ?? return ø, x.c) ?? return ø
+	result = read_out(terms_read(function, arguments, x, read) ?? return ø, x.c)
 	if equal(x.c, value_headed(n, x) ?? return ø, result.type) then result.term else ø
 }
 # an argument's type as the kernel reads it; a function value's, which typing names by its function, the type of the
@@ -563,11 +563,7 @@ by_term(n: Node, called: Node, laws: list<Node>, x: Entering) as Term? := {
 # the proof TYPES.prove finds of a statement from the laws named, over every binder around it, a binder a split took
 # for a value no longer one
 # (quiet: a loop's measure asks, answered ø where they find none, no refusal)
-proof_by(statement: Term, laws: list<Node>, x: Entering, quiet: bool = no, given: list<Term> = []) as Term? := {
-	# each name's condition a hypothesis, `n >= 0` of n: nat
-	known = x.variables.filter(variable => variable_id(variable) != 0)
-	(TYPES.prove ?? return ø)(ByHole(x.c, scope_closed(x.c, known + known.flat_map(variable => condition_hypothesis(type_of(x.c, variable), variable, x.c)) + given), statement, laws, name => function_named(name, x), quiet))
-}
+proof_by(statement: Term, laws: list<Node>, x: Entering, quiet: bool = no) as Term? := (TYPES.prove ?? return ø)(ByHole(x.c, scope_closed(x.c, x.variables.filter(variable => variable_id(variable) != 0)), statement, laws, name => function_named(name, x), quiet))
 # variables in scope, each after the variables its type reads: a premise a match carries reads the bound of the
 # recursion around it, which no binder of the code names
 scope_closed(c: Checker, variables: list<Term>) as list<Term> := {
@@ -628,17 +624,13 @@ motive_level(motive: Term, value: Term, c: Checker) as Level := level_of(c, beta
 match_term(n: Node, subject: Node, arms: list, x: Entering) as Term? := {
 	type = kernel_value(n) ?? return ø
 	domain = kernel_value(subject) ?? return ø
-	# arms of other types need a motive over the subject, which only a name can be; an arm that jumps, the
-	# `_ => raise` typing adds where no pattern fits, gives no value of another type
-	alike = arms.all(arm => kernel_value(arm_result(arm)) == type or jumps(arm_result(arm)))
+	# arms of other types need a motive over the subject, which only a name can be
+	alike = arms.all(arm => kernel_value(arm_result(arm)) == type)
 	if not alike and not unwrapped(subject) is symbol { return ø }
 	major = term_of(subject, x) ?? return ø
 	over = if variable_id(major) == 0 then type else abstracted(type, variable_id(major))
 	if over == type and not alike { return ø }
-	if domain == INT_TERM and alike and arms.any(arm => fact_of(arm_pattern(arm), INVERSE) != ø) { return inverses_term(arms, major, type, x) }
 	if domain == INT_TERM { return if alike then literals_term(subject, arms, type, x) else ø }
-	convoy = measure_convoy(arms, major, domain, type, x)
-	if convoy != ø { return apply(cases_read(rows_of(arms), major, domain, convoy!.motive, convoy!.riding, x) ?? return ø, convoy!.premise) }
 	cases_read(rows_of(arms), major, domain, lambda("_", domain, over), value => ø, x)
 }
 # the recursor on a value of a defined enum, a minor premise for each of its cases from the rows that reach it
@@ -760,38 +752,6 @@ literals_term(subject: Node, arms: list, type: Term, x: Entering) as Term? := {
 	given = term_of(subject, x) ?? return ø
 	recursor_applied(BOOL_TERM, lambda("_", BOOL_TERM, type), [rest, result, apply_all(row_constant(EQUAL_ROW, INTS_COMPARED, INTS_COMPARED), [given, literal])], x.c)
 }
-# Arms by inverse, `zero => a; successor(k) => b` on a nat: a choice on each inverse's condition at the subject, the
-# arm's field the inverse's value there. An arm whose condition the provers prove where it stands is taken without a
-# choice, so the arm typing adds where no pattern fits, `_ => raise`, is never read
-inverses_term(arms: list, major: Term, type: Term, x: Entering) as Term? := {
-	arm = arms#1
-	inverse = inverse_at(arm_pattern(arm), major, x) ?? return ø
-	taken = (inside: Entering) => field_taken(arm, inverse, inside)
-	if proof_by(truth_stated(TYPES.environment, inverse.condition), [symbol(OBLIGATION_STEP)], x, quiet: yes) != ø { return taken(x) }
-	if #arms == 1 { return ø }
-	truths = TYPES.environment.literals!
-	at_no = premised_read(inverse.condition, truths.no_case, x, inside => inverses_term(arms.drop(1), major, type, inside)) ?? return ø
-	premised_choice(type, PremisedArms(inverse.condition, at_no, premised_read(inverse.condition, truths.yes_case, x, taken) ?? return ø, x.c))
-}
-# an inverse's condition and the value it gives at a subject, of the type given, `n > 0` and `n - 1` of
-# `successor⁻¹(n: nat): nat? := if n > 0 then n - 1`; ø for an inverse of another body
-class Inverse { condition: Term; value: Term; type: Term }
-inverse_at(pattern: Node, major: Term, x: Entering) as Inverse? := {
-	called = match unboxed(fact_of(pattern, INVERSE) ?? return ø) { Prim(name, given) => given#1; other => other }
-	function = match called { Call(function, arguments) => function; _ => return ø }
-	typed = x.by_key.get(place_key(fact_of(function, DEFINED_AT) ?? return ø)) ?? return ø
-	inside = parameters_reading(typed, x.by_key, x.s)
-	at = (t: Term) => replaced_by(t, variable_id(inside.variables#1), major)
-	match body_of(typed) {
-		If(condition, value, otherwise) => Inverse(at(term_of(condition, inside) ?? return ø), at(term_of(unboxed(value), inside) ?? return ø), kernel_value(unboxed(value)) ?? return ø)
-		_ => ø
-	}
-}
-# an arm by inverse read with its field, `k` of `successor(k)`, given the inverse's value
-field_taken(arm: Node, inverse: Inverse, x: Entering) as Term? := match arm_pattern(arm) {
-	Call(called, parts) => if #parts > 0 and parts#1 is Symbol and parts#1 != symbol(WILDCARD) then let_read(x, parts#1, inverse.type, inverse.value, inside => term_of(arm_result(arm), inside)) else term_of(arm_result(arm), x)
-	_ => term_of(arm_result(arm), x)
-}
 # A choice on a bool whose type is a proposition is a proof by the bool's cases:
 # ·bool_cases(c, y => type, (e: c == no) => the no arm, (e: c == yes) => the yes arm)
 cases_term(type: Term, arms: PremisedArms) as Term := apply_all(named_constant(BOOL_CASES), [arms.condition, lambda("_", BOOL_TERM, type), arms.at_no, arms.at_yes])
@@ -815,11 +775,9 @@ bool_choice_type(n: Node, condition: Node) as Term? := if kernel_value(condition
 is_proposition_typed(n: Node) as bool := in_prop(value_type(n))
 # an arm of a proof by a bool's cases: a function of the premise that the bool is the arm's case, the arm read with
 # the premise among the binders, where its `by` finds it
-premised_arm(arm: Node, condition: Term, case: Term, x: Entering) as Term? := premised_read(condition, case, x, inside => term_of(arm, inside))
-# a function of the premise that the condition is the case, its body read with the premise among the binders
-premised_read(condition: Term, case: Term, x: Entering, read: (Entering) -> Term?) as Term? := {
+premised_arm(arm: Node, condition: Term, case: Term, x: Entering) as Term? := {
 	premise = entered(x.c, CASE_PREMISE, truths_equal(TYPES.environment, condition, case))
-	lambdas([premise], read(x.under([premise], [CASE_PREMISE])) ?? return ø)
+	lambdas([premise], term_of(arm, x.under([premise], [CASE_PREMISE])) ?? return ø)
 }
 truth_arm(arms: list, held: bool) as Node? := arm_result(arms.find(arm => if held then arm_pattern(arm) is True else arm_pattern(arm) is False) ?? return ø)
 # a block of lets, each a name new to it given its value, ending in the value it gives
@@ -850,10 +808,8 @@ terms_read(function: Term, arguments: list, x: Entering, read: (Node) -> Term?) 
 	}
 	Checked(apply_all(function, given), type)
 }
-# a value of a subtype read as its parent's, taken out of the structure each subtype is while its type is one; ø where
-# the subtype's word is still an assumption, its condition not entered, so its value is no term yet
-read_out(read: Checked, c: Checker) as Checked? := {
-	if subset_condition(read.type) != ø and declaration_of(TYPES.environment, read.type).kind is Axiom { return ø }
+# a value of a subtype read as its parent's, taken out of the structure each subtype is while its type is one
+read_out(read: Checked, c: Checker) as Checked := {
 	subset = subset_parts(read.type, c) ?? return read
 	read_out(Checked(projection(subset_structure(), 1, read.term), subset#1), c)
 }
@@ -887,7 +843,6 @@ value_headed(n: Node, x: Entering) as Term? := kernel_headed(kernel_value(n) ?? 
 
 # Each subtype's condition, a definition of the parent's values named after the subtype, `int where it >= 0 holds`:
 # typed as the function value it is with the program's functions, then its body read with `it` its one binder
-CONDITION_HOLDS = " holds"
 class Condition { type: Term; typed: TypedFunction }
 conditions_typed(s: TypingState) as list<Condition> := {
 	conditions: list<Condition> = []
@@ -906,19 +861,20 @@ conditions_typed(s: TypingState) as list<Condition> := {
 	}
 	conditions
 }
-# a condition the kernel cannot hold, one calling what it only assumes, is left out: a law over its subtype is refused
-# for it (extensions/prove/laws.wap)
+# a condition the kernel cannot hold, one calling what it only assumes, stays assumed: no proof of it is made
 conditions_entered(conditions: list<Condition>, by_key: map<text, TypedFunction>, s: TypingState) := for condition in conditions { condition_entered(condition, by_key, s) }
 condition_entered(condition: Condition, by_key: map<text, TypedFunction>, s: TypingState) := match condition.typed.define {
 	Define(name, parameters, body) => {
-		# entered once: a closure typed again after it, as the census types each file's, finds it held
+		# entered once: a closure typed again after it, as the census types each file's, finds it defined; a subtype's
+		# condition the kernel assumed while typing (type_notation.wap subset_assumed) is filled with its definition
 		holds = condition_name(TYPES.environment, condition.type)!
-		if declaration(TYPES.environment, holds) != ø { return }
+		if declaration(TYPES.environment, holds) != ø and assumed_id(TYPES.environment, holds) == ø { return }
 		keys = items_of(parameters).filter(parameter => text(declared_name(parameter)) != CLOSURE_NAME).map(parameter => place_key(declared_name(parameter)))
 		reading = fresh_reading(environment_checker(), by_key, s)
-		parent = narrowed_type(condition.type)!
+		parent = place_type(narrowed_type(condition.type))!
 		taken = dependency_of(subset_condition(condition.type)!).map(each => entered(reading.c, text(parameter_name(each)), written_type(declared_type(each))!))
 		checked = entered(reading.c, IT_WORD, parent)
+		# one calling what the kernel only assumes stays assumed: its subtype's values compute, no proof of it is made
 		value = term_of(body, reading.under(taken + [checked], keys)) ?? return
 		declared(TYPES.environment, Declaration(holds, [], pis(taken, pi("_", parent, BOOL_TERM)), Defined(lambdas(taken + [checked], value))))
 	}
@@ -963,25 +919,7 @@ obligation_entered(obligation: Obligation, by_key: map<text, TypedFunction>, s: 
 	# a statement reading none of the parameters is closed, `3` as a nat result of any parameters; one reading them is
 	# settled where the provers are loaded and prove it at every value of the parameters, `n * 2` as a nat of a nat n
 	if free_variables(statement) is empty { return closed_obligation_holds(obligation, statement) }
-	TYPES.proving and proof_by(truth_stated(TYPES.environment, statement), [symbol(OBLIGATION_STEP)], reading, quiet: yes, given: calls_in(statement).flat_map(call => result_hypothesis(call, reading.c))) != ø
-}
-# a parameter's condition as a hypothesis, `n >= 0` of n: nat; none for a type of no condition or of one reading other
-# values
-condition_hypothesis(domain: Term, value: Term, c: Checker) as list<Term> := {
-	if subset_condition(domain) == ø or dependency_of(subset_condition(domain)!) is not empty { return [] }
-	name = condition_name(TYPES.environment, domain) ?? return []
-	if named_id(TYPES.environment, name) == ø { return [] }
-	[hypothesis(c, name, truth_stated(TYPES.environment, apply(named_constant(name), value)))]
-}
-# a call's result condition as a hypothesis, `fact(k) >= 0` of fact(n: nat): nat; none for a result of no condition
-result_hypothesis(call: Term, c: Checker) as list<Term> := {
-	d = declared_at(TYPES.environment, constant_id(head(call))) ?? return []
-	condition_hypothesis(after_arguments(d.type, arguments(call)), call, c)
-}
-# the calls of constants a term holds, outermost first
-calls_in(t: Term) as list<Term> := match t.shape {
-	Apply(function, argument) => (if constant_id(head(t)) != 0 then [t] else []) + arguments(t).flat_map(calls_in)
-	_ => []
+	TYPES.proving and condition_proved(statement, reading) != ø
 }
 # a closed obligation computed on a checker of its own with a small budget: yes settles it, no is refused where the
 # argument is written, and a check that gives up (or computes to neither) leaves the condition to the run

@@ -127,9 +127,11 @@ TEXT_TERM = core_word(TEXT_TYPE)
 NUMBER_TERM = core_word(NUMBER_TYPE)
 CODEPOINT_TERM = core_word(CODEPOINT_TYPE)
 BOOL_TERM = core_word(BOOL_TYPE)
-# the structure a subtype is and its one case (subsets_declared)
+# the structure a subtype is and its one case (subsets_declared), and the mark naming its condition after the
+# subtype, `int where it >= 0 holds`
 SUBSET_WORD = "·Subset"
 SUBSET_CASE = "intro"
+CONDITION_HOLDS = " holds"
 ENUM_TERM = core_word(ENUM_TYPE)
 MAP_TERM = core_word(MAP_TYPE)
 FUNCTION_TERM = core_word(FUNCTION_WORD)
@@ -312,12 +314,23 @@ subset_term(parent: Term, condition: Node, name: text? = ø, failure: text? = ø
 	# so a declaration read before and after lowering, by its module's functions and by a program, is one type
 	shown = name ?? "${type_text(parent)} ${WHERE_WORD} ${condition_shown(condition)}"
 	key = "${type_text(parent)} ${WHERE_WORD} ${written_span(condition_of(condition)) ?? text(condition_of(condition))}${dependency_of(condition).map(each => " " + text(each) + ":" + text(declared_type(each) ?? Empty)).join(", ")}${if failure == ø then "" else " else " + failure!}"
-	# the kernel's subtype is its parent by definition: a value of it is one of the parent's, its condition a law's
-	# hypothesis (extensions/prove/laws.wap)
-	if not TYPES.environment.core.has(key) { declared(TYPES.environment, Declaration(key, [], DATA_TERM, Defined(parent)), yes) }
+	# the kernel's subtype is the subset of its parent's values meeting the condition; one reading other values is its
+	# parent by definition
+	if not TYPES.environment.core.has(key) { declared(TYPES.environment, Declaration(key, [], DATA_TERM, Defined(if dependency_of(condition) is empty then subset_assumed(parent, key) else parent)), yes) }
 	word = narrowing(word_keyed(shown, key), parent)
 	TYPES.subtypes[word_id(word)] = Subtype(word, condition, failure)
 	word
+}
+# the subset of a parent's values meeting a condition, `Subset(int, nat holds)`, its condition a function the kernel
+# assumes until it is entered (analyze/terms.wap condition_entered), so a value of it is a term while typing goes on
+subset_assumed(parent: Term, key: text) as Term := {
+	held = place_type(parent)!
+	condition = key + CONDITION_HOLDS
+	type = pi("_", held, BOOL_TERM)
+	id = axiom_added(TYPES.environment, condition, type, yes)
+	# an assumed function of data states nothing, so nothing resting on it names it (analyze/terms.wap instance_entered)
+	rests_on(TYPES.environment, id, [type], no)
+	apply_all(subset_structure(), [held, constant(id, condition, [])])
 }
 # a subtype as typing holds it: its word, the condition it holds and the failure it names
 class Subtype { word: Term; condition: Node; failure: text? }
@@ -336,11 +349,18 @@ dependency_of(condition: Node) as list<Node> := items_of(fact_of(condition, DEPE
 dependency_places(condition: Node) as list<int> := items_of(fact_of(condition, DEPENDS_AT) ?? return []).map(place => match place { Number(at) => at as int; _ => 0 })
 # the condition a subtype holds, the function of `it`; ø for any other type
 subset_condition(type: Term?) as Node? := (subtype_of(type) ?? return ø).condition
-# the type a value's term has in the kernel: each subtype in it its parent, `int?` of a `nat?`
+# the type a value's term has in the kernel: each subtype in it its parent, `int?` of a `nat?`; a value in it, `f(n)`
+# of `Equal(int, f(n), 3)`, is as it was made, its arguments in the subtypes they were put into
 kernel_type(type: Term?) as Term? := if type == ø then ø else if subset_condition(type) != ø then kernel_type(narrowed_type(type)) else match type!.shape {
-	Apply(function, argument) => apply(kernel_type(function)!, kernel_type(argument)!)
+	Apply(function, argument) => if builds_type(head_of(type!)) then apply(kernel_type(function)!, kernel_type(argument)!) else type
 	Pi(binder, domain, body) => pi(binder, kernel_type(domain)!, kernel_type(body)!)
 	_ => type
+}
+# whether an application makes a type: its head a type's former, typing's own word or no constant; a function's or a
+# case's makes a value
+builds_type(head: Term) as bool := {
+	type = (declared_at(TYPES.environment, constant_id(head)) ?? return yes).type
+	binders_counted(type) == 0 or is_type_former(type)
 }
 # the type of a place the kernel declares, a parameter, a result or a constant: a subtype it is kept, one inside it its parent
 place_type(type: Term?) as Term? := if subset_condition(type) != ø then type else kernel_type(type)
