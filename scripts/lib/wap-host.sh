@@ -12,11 +12,12 @@ wasmtime_ran() {
 	MSYS_NO_PATHCONV=1 wasmtime run -W "$WASMTIME_PROPOSALS" --dir . --dir "$(root_folder)" $(modules_preloaded "$1") --invoke main --argv0 "${read[0]}" "$(host_path "$1")" "${read[@]:1}"
 }
 # the modules a module imports by their absolute path (its types module, extensions/wasm/library.wap), which the
-# native wap links: each preloaded under that name, found by it in the module's bytes
+# native wap links: each preloaded under that name, found by it in the module's bytes; an empty one is none yet (a build
+# step's types module before the compiler writes it, scripts/lib/wap-beside.sh wap_stage_prepared)
 modules_preloaded() {
 	local name
 	for name in $(grep -aoE '/[A-Za-z0-9_./-]+\.wasm' "$1" | sort -u); do
-		[ -f "$(guest_file "$name")" ] && echo "--preload $name=$(host_path "$(guest_file "$name")")"
+		[ -s "$(guest_file "$name")" ] && echo "--preload $name=$(host_path "$(guest_file "$name")")"
 	done
 }
 # a path the module reads, as bash finds the file: on Windows below the drive (root_folder)
