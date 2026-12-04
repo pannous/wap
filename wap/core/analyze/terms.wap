@@ -36,6 +36,8 @@ MEASURE_STEP = "arithmetic"
 # the step an obligation reading the parameters is proved by where the provers are loaded: every prover; a plain
 # compile's provers answer the measure step alone, so its checks stay
 OBLIGATION_STEP = "auto"
+# a value a type depends on that acts, so the kernel never reads it
+ACTING_TYPE = "a type may depend only on values the program computes without acting"
 ROW_MARK = "prim"
 # the binder of an arm's premise in a proof by a bool's cases, that the bool is the arm's case
 CASE_PREMISE = "·case"
@@ -176,7 +178,7 @@ kernel_result(typed: TypedFunction, by_key: map<text, TypedFunction>, s: TypingS
 	if not reads_values(typed.written) { return kernel_settled(parameters_named(typed.result ?? return ø, parameters_locals(typed, s, by_key)), s, parameters_checker(typed, s)) }
 	call = call_written(typed.written!) ?? return ø
 	# reading the family's values enters the parameters, the checker among them
-	read = family_term(call, reading_frame(typed), () => parameters_reading(typed, by_key, s), s)
+	read = family_term(call, reading_frame(typed), () => parameters_reading(typed, by_key, s), s) ?? return ø
 	kernel_headed(read, typed.checker ?? refused(call#1, "${call#1}(…) is read before the parameters of ${typed.function.name} are"), s)
 }
 # each value given a family, read as the parameter it fills wants it: a bool function where a proposition-valued one is
@@ -192,10 +194,12 @@ truths_of(given: Term, wanted: Term, depth: int = 0) as Term := match wanted.sha
 }
 # a family applied to values as the kernel reads it: each value typed in the frame and read as a term (the program's
 # enums entered first, so a value of one is a term: `Even(nat.zero)`), a word as typing holds it, each type as written
-family_term(call: list<Node>, frame: TypeFrame, reading: () -> Entering, s: TypingState) as Term := family_read(call, item => word_given(item) ?? value_term(item, frame, reading, s), item => kernel_type(type_term(item))!)
-value_term(item: Node, frame: TypeFrame, reading: () -> Entering, s: TypingState) as Term := {
+family_term(call: list<Node>, frame: TypeFrame, reading: () -> Entering, s: TypingState) as Term? := family_read(call, item => word_given(item) ?? value_term(item, frame, reading, s), item => kernel_type(type_term(item))!)
+# a value as a term; while typing goes on, ø where a function it calls is not entered yet, `map` of the types library,
+# so it is read once typing is done; then refused where it acts
+value_term(item: Node, frame: TypeFrame, reading: () -> Entering, s: TypingState) as Term? := {
 	enums_entered(s.records.items, s)
-	term_of(typed_form(item, s, frame, ø), reading()) ?? refused(item, "a type may depend only on values the program computes without acting")
+	term_of(typed_form(item, s, frame, ø), reading()) ?? (if s.typed_all then refused(item, ACTING_TYPE) else ø)
 }
 # a value of a family that is a word while typing, as written (type_notation.wap index_term): a function's name,
 # `same_value` of `quotient(fraction, same_value)`, which the kernel's reading takes as the function (place_function),
@@ -220,7 +224,7 @@ place_function(family: Declaration, at: int, before: list<Term>, part: Term, s: 
 }
 # a written type as typing holds it: a family applied to values read as the kernel reads it, in typing's names
 # (wiki/proposition.md `Even(2 + 2)` is `Even(4)`); any other type as written
-type_read(written: Node, frame: TypeFrame, s: TypingState) as Term := if is_family_call(written) then typing_words(family_term(call_written(written)!, frame, () => frame_reading(frame, s), s)) else type_term(written)
+type_read(written: Node, frame: TypeFrame, s: TypingState) as Term := if is_family_call(written) then typing_words(family_term(call_written(written)!, frame, () => frame_reading(frame, s), s) ?? refused(written, ACTING_TYPE)) else type_term(written)
 # values read under the parameters of the function the frame types, under none outside one
 frame_reading(frame: TypeFrame, s: TypingState) as Entering := if frame.typed_function == ø then fresh_reading(environment_checker(), instances_keyed(s.functions), s) else parameters_reading(frame.typed_function!, instances_keyed(s.functions), s)
 # A type as the kernel reads it, on the checker its terms are read on: every kernel family applied in it, under its
