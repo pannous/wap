@@ -243,6 +243,14 @@ held_trait(type: Term, s: TypingState) as Node? := annotated(record_declared(rec
 # typed code as the wanted type has its value, its conversion written: an unknown settled, a character read as its
 # text, an any's value checked by `prim cast`, typed the wanted type, at the code's place; refused at `at` when it
 # cannot get there, naming the place that wants it, `the field holds a`
+# a value narrowed, by the narrowing's own call, its parent's narrowing first
+narrowing_converted(n: Node, given: Term, wanted: Term, s: TypingState, at: Node, place: text, before: list<Node>) as Node := if narrowed_part(given, wanted, s) == ø then narrowed_call(converted(n, narrowed_type(wanted)!, s, at, place), wanted, at, s, before) else converted(narrowed_call(n, narrowed_part(given, wanted, s)!, at, s), wanted, s, at, place, before)
+# a choice with each arm's result converted, ø for a node of another shape
+arms_converted(n: Node, wanted: Term, convert: (Node) -> Node) as Node? := with_type_of(refitted(match n {
+	Case(subject, arms) => Case(subject, arms.map(arm => match arm { Arm(pattern, result) => refitted(Arm(pattern, convert(result)), arm); _ => arm }))
+	If(condition, yes_part, no_part) => If(condition, convert(yes_part), convert(no_part))
+	_ => return ø
+}, n), wanted)
 converted(n: Node, wanted: Term, s: TypingState, at: Node, place: text, before: list<Node> = []) as Node := {
 	# code that never finishes gives nothing to convert
 	if jumps(n) { return n }
@@ -256,7 +264,8 @@ converted(n: Node, wanted: Term, s: TypingState, at: Node, place: text, before: 
 	way = conversion(given, wanted, s) ?? rule_refused(at, VALUE_TYPE, "this gives ${type_text(given)}, ${place} ${type_text(wanted)}" + (if counted(given, wanted) then ": a bool counts as 1 or 0 only in a call, write it `as int`" else ""))
 	if way == Conversion.Settled { settles(given, wanted, s) }
 	if way == Conversion.Narrowed and law_closes(wanted, n, before, s) { return with_type_of(n, wanted) }
-	if way == Conversion.Narrowed { return if narrowed_part(given, wanted, s) == ø then narrowed_call(converted(n, narrowed_type(wanted)!, s, at, place), wanted, at, s, before) else converted(narrowed_call(n, narrowed_part(given, wanted, s)!, at, s), wanted, s, at, place, before) }
+	# a choice is of a narrowing where each of its arms is: `match n { zero => 1; successor(k) => k }` a nat where 1 and k are
+	if way == Conversion.Narrowed { return arms_converted(n, wanted, part => converted(part, wanted, s, at, place, before)) ?? narrowing_converted(n, given, wanted, s, at, place, before) }
 	if way == Conversion.Checked and error_part(given) != ø and error_part(wanted) == ø { return unfailed_call(n, given, wanted, s) }
 	if way != Conversion.Checked { return repacked(n, way, wanted, s) }
 	# a value is tested for the types that pass as the wanted one and read so, as a condition's found value is
