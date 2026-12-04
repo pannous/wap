@@ -1989,7 +1989,7 @@ def chrome_allowed():
 
 
 def live_differences(url, site):
-	"""the built files at the top of `site` that `url` serves otherwise, or not at all"""
+	"""the built files at the top of `site` that `url` serves otherwise, or not at all, the latter with why"""
 	def served(name):
 		try:
 			with urllib.request.urlopen(urllib.parse.urljoin(url, name), timeout=30) as reply:
@@ -1997,7 +1997,8 @@ def live_differences(url, site):
 		except OSError as failure:
 			return failure
 	built = sorted(name for name in os.listdir(site) if os.path.isfile(os.path.join(site, name)))
-	return [name for name in built if served(name) != open(os.path.join(site, name), "rb").read()]
+	differing = ((name, served(name)) for name in built)
+	return [f"{name} ({reply})" if isinstance(reply, OSError) else name for name, reply in differing if reply != open(os.path.join(site, name), "rb").read()]
 
 
 def wait_until_deployed(url, site):

@@ -331,14 +331,19 @@ function ranSaying(exports, print, exitCode, valued = false, awaits = false) {
 	});
 }
 
-// warp.wasm run with the words after its own path (driver.warp file_ran), each run a fresh instance: { status, said }
+// wap.wasm run with the words after its own path, each run a fresh instance: { status, said }, said all it wrote to
+// standard error, its refusals included, which a run that went on prints after its output
 function compilerRan(words, print) {
-	let exports;
+	let exports, wrote = "";
+	const saying = (text, stream) => stream === STDERR ? wrote += text : print(text, stream);
 	const linked = new Map(); // the lib modules its module_word linked, by name
-	const wasi = wasiImports(() => exports.memory, [COMPILER_LIBRARY + "/wap.wasm", ...words], print, programFiles, ENVIRONMENT);
+	const wasi = wasiImports(() => exports.memory, [COMPILER_LIBRARY + "/wap.wasm", ...words], saying, programFiles, ENVIRONMENT);
 	const imports = withWasi(compilerHostWords(() => exports, () => imports, linked), wasi);
 	exports = new WebAssembly.Instance(compilerModule, imports).exports;
-	return ranSaying(exports, print);
+	return afterwards(ranSaying(exports, print), ran => {
+		if (ran.status === 0 && wrote) print(wrote, STDERR);
+		return { ...ran, said: (wrote + ran.said).trimEnd() };
+	});
 }
 
 // warp.wasm compiles the file: { module } the bytes it wrote, else { failure } what it said
