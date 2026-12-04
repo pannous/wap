@@ -11,7 +11,7 @@ const LEVEL_KEY = "warp-guide-level";
 const NARROW_SCREEN = "(max-width: 900px)"; // playground.css stacks the panes there: the guide starts closed
 const EXAMPLES_PREFIX = "Examples: ";
 const SAMPLES_SEPARATOR = "; samples: ";
-const SNIPPET_FENCE = /^```warp(?: => (.*))?$/;
+const SNIPPET_FENCE = /^```wap(?: => (.*))?$/;
 const PRINTED_FENCE = "```printed"; // right after a snippet: the lines it prints, shown above its value
 const SECTION_PREFIX = "### "; // a section inside a chapter: "### Whole lists at once" in Lists
 const PART_PREFIX = "guide-part-"; // a part's anchor: #guide-part-graphics

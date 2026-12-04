@@ -142,7 +142,7 @@ GUIDE_FILE = "web/playground/guide.md"
 # the page skips reloadWhenStale under this query (playground.js noStaleReload), so a version.js
 # poll cannot drop the playground API mid-sweep (card guide-sweep-crash)
 NO_STALE_RELOAD = "no_stale_reload"
-SNIPPET_FENCE = re.compile(r"^```warp(?: => (.*))?$")
+SNIPPET_FENCE = re.compile(r"^```wap(?: => (.*))?$")
 PRINTED_FENCE = "```printed"
 # a snippet run in the page (%s: its code as JSON, the milliseconds it may take): its value and stdout, or {stuck}
 RUN_SNIPPET = """(async () => {
@@ -1508,7 +1508,7 @@ class MemoryWatch:
 
 
 def guide_snippets(path=os.path.join(REPOSITORY, GUIDE_FILE)):
-	"""(line, code, value, printed) of each guide fence that shows a value (```warp => value) or what it prints (a
+	"""(line, code, value, printed) of each guide fence that shows a value (```wap => value) or what it prints (a
 	```printed fence right after it), as guide.js renders them"""
 	with open(path, encoding="utf-8") as guide:
 		lines = guide.read().split("\n")
