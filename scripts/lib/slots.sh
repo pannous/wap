@@ -1,16 +1,46 @@
 # The machine-wide slots that build-slot.sh (compiler builds) and job-slot.sh (wap tests, censuses) share out: one lock
 # file a slot in a folder of the store, held while its command runs (source it)
 LOCK_HELD_ELSEWHERE=75  # lockf's status when the slot is taken
-# slot_tried <folder> <count> <command…>: the command run under the first free one of the folder's slots, its status;
-# slot_held is no when every slot was taken and nothing ran. A command that itself exits 75 is told apart by the mark it
-# leaves on starting
+# the queue of waiters: a ticket file <folder>/ticket.<number>.<pid>, numbers counted up under a lock; a freed slot
+# goes to the oldest ticket whose process lives
+TICKET_COUNTER=next
+TICKET_DIGITS=9
+alive() { kill -0 "$1" 2>/dev/null; }
+# slot_ticket_take <folder>: slot_ticket is this process's new place in the queue, removed when its command starts
+# (slot_tried) or the process ends
+slot_ticket_take() {
+	local number
+	mkdir -p "$1"
+	number=$(lockf -s "$1/$TICKET_COUNTER" sh -c 'n=$(cat "$0"); n=$((n + 1)); echo "$n" >"$0"; echo "$n"' "$1/$TICKET_COUNTER")
+	slot_ticket=$(printf '%s/ticket.%0*d.%d' "$1" $TICKET_DIGITS "$number" $$)
+	: >"$slot_ticket"
+	trap 'rm -f "$slot_ticket"' EXIT
+}
+# slot_ticket_oldest <folder>: whether this process's ticket is the oldest of a living process; dead ones are removed
+slot_ticket_oldest() {
+	local ticket
+	for ticket in "$1"/ticket.*; do
+		alive "${ticket##*.}" || { rm -f "$ticket"; continue; }
+		[ "$ticket" = "$slot_ticket" ]
+		return
+	done
+	return 1
+}
+# slot_tried <folder> <count> <command…>: the command run under the first free one of the folder's slots from slot_from
+# (default the first), its status; slot_held is no when every slot was taken and nothing ran. A command that itself
+# exits 75 is told apart by the mark it leaves on starting, which also removes slot_ticket when set. Marks of dead
+# processes are removed
 slot_tried() {
-	local folder=$1 count=$2 slot status started
+	local folder=$1 count=$2 slot status started mark
 	shift 2
 	mkdir -p "$folder"
+	for mark in "$folder"/started.*; do
+		[ -e "$mark" ] || continue
+		alive "$(cut -d. -f2 <<<"${mark##*/}")" || rm -f "$mark"
+	done
 	started=$folder/started.$$.$RANDOM
-	for slot in $(seq "$count"); do
-		lockf -s -t 0 "$folder/$slot" sh -c ': >"$0"; exec "$@"' "$started" "$@"
+	for slot in $(seq "${slot_from:-1}" "$count"); do
+		lockf -s -t 0 "$folder/$slot" sh -c ': >"$0"; rm -f "$1"; shift; exec "$@"' "$started" "${slot_ticket:-}" "$@"
 		status=$?
 		if [ $status != $LOCK_HELD_ELSEWHERE ] || [ -e "$started" ]; then
 			rm -f "$started"

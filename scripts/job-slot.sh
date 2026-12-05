@@ -5,7 +5,7 @@
 # (scripts/lib/platform.sh), and waits for one when all are taken, saying so once
 set -uo pipefail
 RETRY_SECONDS=1
-# an --alone run that found no idle machine within this time gives up loudly, freeing the slots it held meanwhile
+# an --alone run that, the oldest in the queue, found no idle machine within this time gives up loudly, freeing the slots it held meanwhile
 ALONE_WAIT_SECONDS=1800
 # the integrator's landing trees, warp's and wap's: their runs may take one more slot, which no other run takes, so a
 # landing never starves (a tree whose name only starts the same, integrate2, is no landing tree)
@@ -18,26 +18,34 @@ guarded="$(dirname "$0")/guarded.sh"
 # without lockf there are no slots: every command runs at once, an --alone one too
 command -v lockf >/dev/null || { [ "$1" = --alone ] && shift; exec nice -n 19 "$guarded" "$@"; }
 slots=$(job_slots) || exit 2
-for tree in "${INTEGRATION_TREES[@]}"; do [[ " $PWD/ $*/" == *" $tree/"* ]] && { slots=$((slots + 1)); break; }; done
+landing=
+for tree in "${INTEGRATION_TREES[@]}"; do [[ " $PWD/ $*/" == *" $tree/"* ]] && { slots=$((slots + 1)); landing=1; break; }; done
+jobs_folder=$slot_store/job-slots
 waited=
-# the command run in the first slot that frees, its status
+# says once that the run waits
+say_waiting() { [ -n "$waited" ] || { echo "job-slot.sh: all $(job_slots) job slots taken, waiting" >&2; waited=1; }; }
+# the command run in the slot that frees for the oldest waiter, its status; a landing run not yet the oldest tries its
+# extra slot only
 slot_waited() {
+	slot_ticket_take "$jobs_folder"
 	while :; do
-		slot_tried "$slot_store/job-slots" "$slots" "$@"
-		status=$?
-		[ $slot_held = no ] || return $status
-		[ -n "$waited" ] || { echo "job-slot.sh: all $(job_slots) job slots taken, waiting" >&2; waited=1; }
+		if slot_ticket_oldest "$jobs_folder"; then slot_from=1; elif [ -n "$landing" ]; then slot_from=$slots; else slot_from=; fi
+		if [ -n "$slot_from" ]; then
+			slot_tried "$jobs_folder" "$slots" "$@"
+			status=$?
+			[ $slot_held = no ] || return $status
+		fi
+		say_waiting
 		sleep $RETRY_SECONDS
 	done
 }
-# how many slots are taken by runs doing something: all taken but those up the process chain of this run or of a run
-# asleep on the alone lock (its lockf with no child yet)
+# how many slots are taken by runs doing something: all taken but those up the process chain of this run
 slots_busy() {
-	ps -axo pid=,ppid=,command= | awk -v slot="lockf -s -t 0 $slot_store/job-slots/" -v alone="lockf -s $slot_store/job-slots/alone " -v me=$$ '
-		{ pid = $1; parent[pid] = $2; $1 = $2 = ""; command[pid] = substr($0, 3); has_child[parent[pid]] = 1 }
+	ps -axo pid=,ppid=,command= | awk -v slot="lockf -s -t 0 $slot_store/job-slots/" -v me=$$ '
+		{ pid = $1; parent[pid] = $2; $1 = $2 = ""; command[pid] = substr($0, 3) }
 		END {
 			for (pid in command) if (index(command[pid], slot) == 1 && substr(command[pid], length(slot) + 1, 1) ~ /[0-9]/) taken[pid] = 1
-			for (pid in command) if (pid == me || index(command[pid], alone) == 1 && !(pid in has_child)) for (up = pid; up > 1; up = parent[up]) delete taken[up]
+			for (pid in command) if (pid == me) for (up = pid; up > 1; up = parent[up]) delete taken[up]
 			busy = 0; for (pid in taken) busy++; print busy
 		}'
 }
@@ -51,22 +59,27 @@ slot_above() {
 	return 1
 }
 # --alone: the command runs once every slot is free but those held around idle runs (a measured run inside a test,
-# whose instruction count grows with the machine's load), behind a lock of its own: each slot is taken as it frees, so
-# no new job starts meanwhile, and once none is free it runs when every slot still taken is held by its own process
-# ancestry or by that of a run asleep waiting for the alone lock, which does nothing meanwhile
+# whose instruction count grows with the machine's load). It takes its place in the queue and holds nothing until it is
+# the oldest; then each slot is taken as it frees, no new job starting meanwhile as none is the oldest, and once none is
+# free it runs when every slot still taken is held by its own process ancestry. Its ticket stays until it is done
+alone_collecting() {
+	local started=$SECONDS
+	while :; do
+		slot_ticket='' slot_tried "$jobs_folder" "$slots" "$0" --holding "$@"
+		status=$?
+		[ "$slot_held" = no ] || exit $status
+		[ "$(slots_busy)" -gt 0 ] || { nice -n 19 "$guarded" "$@"; exit $?; }
+		[ $((SECONDS - started)) -lt $ALONE_WAIT_SECONDS ] || {
+			echo "job-slot.sh: --alone gave up after $((ALONE_WAIT_SECONDS / 60)) min: the machine never went idle ($*)" >&2; exit 75; }
+		sleep $RETRY_SECONDS
+	done
+}
 case $1 in
-	--alone) shift; exec lockf -s "$slot_store/job-slots/alone" "$0" --holding "$@" ;;
-	--holding) shift
-		started=$SECONDS
-		while :; do
-			slot_tried "$slot_store/job-slots" "$slots" "$0" --holding "$@"
-			status=$?
-			[ $slot_held = no ] || exit $status
-			[ "$(slots_busy)" -gt 0 ] || exec nice -n 19 "$guarded" "$@"
-			[ $((SECONDS - started)) -lt $ALONE_WAIT_SECONDS ] || {
-				echo "job-slot.sh: --alone gave up after $((ALONE_WAIT_SECONDS / 60)) min: the machine never went idle ($*)" >&2; exit 75; }
-			sleep $RETRY_SECONDS
-		done ;;
+	--alone) shift
+		slot_ticket_take "$jobs_folder"
+		until slot_ticket_oldest "$jobs_folder"; do say_waiting; sleep $RETRY_SECONDS; done
+		alone_collecting "$@" ;;
+	--holding) shift; alone_collecting "$@" ;;
 esac
 # a run inside one that holds a slot runs in that slot
 ! slot_above || exec nice -n 19 "$guarded" "$@"
