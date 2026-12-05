@@ -380,19 +380,19 @@ options.wap: 441 lines) stays in the extension and uses wap/kernel.
 ### 5.3 Size
 
 The whole compiler (wap/core, wap/kernel, wap/types, sugar, compiler.wap and nodes.wap) is guided by a ballpark of
-17,000 lines, not a gate: a step that needs more lines gets them without a question. Today, counted with `wc -l` over the .wap files, and the target the steps of 11 add
+17,000 lines, not a gate: a step that needs more lines gets them without a question. The current size, counted with `wc -l` over the .wap files, and the target the steps of 11 add
 up to:
 
-| part | today | target | trusted |
+| part | current | target | trusted |
 |---|---|---|---|
-| reader, operators, rules (core/parse, core/rules) | 3,036 | 3,036 | no |
-| typing: core/analyze, grown into the elaborator | 3,491 | 4,898 (2,470 added, 1,023 of five files and 40 of restarts deleted) | no |
-| kernel | 93 | 2,553 | yes |
-| emit | 2,081 | 2,131 | for what runs |
-| rest of core | 1,058 | 1,058 | no |
-| types module and sugar | 2,239 | 2,889 | no |
-| compiler.wap, nodes.wap | 326 | 326 | no |
-| **the compiler** | **12,324** | **16,891** | |
+| reader, operators, rules (core/parse, core/rules) | 3,219 | 3,036 | no |
+| typing: core/analyze, grown into the elaborator | 8,072 | 4,898 (2,470 added, 1,023 of five files and 40 of restarts deleted) | no |
+| kernel | 3,634 | 2,553 | yes |
+| emit | 2,060 | 2,131 | for what runs |
+| rest of core | 2,146 | 1,058 | no |
+| types module and sugar | 2,863 | 2,889 | no |
+| compiler.wap, nodes.wap | 347 | 326 | no |
+| **the compiler** | **22,341** | **16,891** | |
 
 That is about 20 lines above the ballpark, with the emitter's step T1b (measured: core −43, kernel +18) counted; cutting T8 (storage
 by context) gives 16,841. The total holds near the ballpark only if
@@ -401,10 +401,9 @@ dispatch.wap: 983 lines) and analyze's own numerals; kept, the compiler ends nea
 rest on the theory extension's elaborator, which does the same work in about 2,175 lines plus below.wap (141) and
 run/erase.wap (315); an overrun in any of them is taken as needed; each step reports its measured lines.
 
-Outside the compiler, in wap/extensions/proof, which only `wap check` and proofs load: the provers (951 lines today,
-2,000 to 3,000 with P3 and P4), the second opinion and its export (1,309), the arithmetic proofs, and the door
-`wap check` on the explicit spellings (441). wap/extensions/theory (5,957 lines today) is gone after T7: its kernel
-moved in, its elaborator deleted file by file as analyze takes each job over. The kernel has no unbounded
+Outside the compiler, in wap/extensions/prove (3,083 lines), which only `wap check` and proofs load: the provers, the
+second opinion and its export, the arithmetic proofs, and the door `wap check` on the explicit spellings. The theory
+extension's kernel lives in wap/kernel and its elaborator is deleted file by file as analyze takes each job over. The kernel has no unbounded
 arithmetic: its numbers are i64 with an overflow check (6.7). The size limit of wap's source
 (test/wap/ratchet_census.sh) is raised by hand with each step that lands, by what the step measured.
 
