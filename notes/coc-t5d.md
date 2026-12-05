@@ -22,3 +22,9 @@ written. What it builds on, read on main ccf63462:
 - **`T or Error` and try:** the failable type landed (`int??` holds an int, ø or an Error; `int or Error` its
   precise form). A function with Fail enters the kernel with the result `T or Error`, `raise` its Error part and
   `try` its match (coc-plan.md 9.1). The Fail fact itself comes from T5b1.
+- **Counts in linear arithmetic (idea):** one bridge table from the proved count laws (natural of add, subtract,
+  successor, ups) that linear arithmetic reads for every count atom, so it reasons over counts in general, not only
+  over a counting loop's round premise (bridges.wap round_facts).
+- **One invariant search per loop (idea):** a `for` with statements after it keeps its conditions twice, once as
+  the join of the rest (statements.wap joined) and once as the walk (walked); a condition the walk drops re-reads the
+  whole join's search. One search over both would halve a loop's proofs.

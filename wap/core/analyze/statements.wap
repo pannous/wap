@@ -1,0 +1,238 @@
+# Statements read as terms (notes/coc-plan.md 9.5): a local variable, a choice made as a statement, a loop and an exit
+# are ways to write a function, no action on the world. A block is read in order, each statement binding what the
+# rest reads: an assignment is a let of its name. A statement of several paths (an if, a for) before the rest of the
+# block reads the rest once, as the join, a function of the names bound before it that it assigns, and each path ends
+# by calling it; a return gives the function's value instead. A `for` is the count's recursor walking down the rounds
+# left, each round ending by calling the walk of the rounds after it with the names it gives, a continue there and
+# then, a break the join. A write into a part of a value, a capture's or a global's write, a while and a statement that
+# gives nothing the rest reads give no term, and so does a function that changes a value in place or calls one that
+# may (changes_in_place): the function is then no definition the kernel holds.
+
+use folder
+use core.stage
+use core.bindings
+use core.type_notation
+use core.rules.lowering
+use types.effects
+use kernel.forms
+use kernel.terms
+use kernel.environment
+use kernel.typing
+use kernel.counting
+use kernel.numbers
+use kernel.recursors
+use kernel.equality
+use kernel.logic
+
+# the binders of a join, of the rounds left and of the walk of the rounds after a round, ones no program writes
+JOIN_BINDER = "·join"
+ROUNDS_BINDER = "·rounds"
+WALK_BINDER = "·walk"
+
+# where a block's paths go: the type of the value it gives, whether a return gives it (the function's own body), what
+# a break and a continue call, ø outside a loop, and the obligations its value meets, each where a path ends with it
+class Flow { result: Term; returns: bool; exit: ((Entering) -> Term?)? = ø; next: ((Entering) -> Term?)? = ø; meets: list<Obligation> = [] }
+# the names a statement assigns that are bound before it, each its binding's key, its name and its type now
+class Given { keys: list<text>; names: list<text>; types: list<Term> }
+# a condition a name given keeps: an obligation the value met after the statement giving it meets, at the name's place
+# among those given; dropped where a path calling on does not prove it of the name as it leaves it
+class Invariant { meets: Obligation; at: int; dropped: bool = no }
+
+# a function's body: a block whose return gives the function's value, any other body its term
+body_term(body: Node, x: Entering, result: Term) as Term? := match unwrapped(body) {
+	Block(statements) => block_term(statements, x, Flow(result, yes), ø)
+	_ => term_of(body, x)
+}
+# A block's statements read in order, each under the bindings the ones before it leave. The block ends by calling
+# `ending` with the bindings it leaves; where there is none, its last statement gives the block's value
+block_term(statements: list, x: Entering, flow: Flow, ending: ((Entering) -> Term?)?) as Term? := {
+	if statements is empty { return ended(ending, x) }
+	rest = statements.drop(1)
+	# the statement as written holds its facts, a name's definer; unwrapped, its form
+	written = statements#1
+	statement = unwrapped(written)
+	match statement {
+		Empty => block_term(rest, x, flow, ending)
+		Return(value) => if flow.returns then valued(value, x, flow) else ø
+		Break() => ended(flow.exit, x)
+		Continue() => ended(flow.next, x)
+		Block(inner) => block_term(inner + rest, x, flow, ending)
+		Set(place, value) => if assignable(place, x) then let_read(x, place, value_headed(value, x) ?? return ø, term_of(value, x) ?? return ø, inside => block_term(rest, inside, flow, ending)) else ø
+		If(condition, then_part, else_part) => (if rest is empty and ending == ø then valued(written, x, flow) else ø) ?? joined(statement, rest, x, flow, ending, (inside, after) => chosen(condition, then_part, else_part, inside, flow, after))
+		For(place, count, body) => joined(statement, rest, x, flow, ending, (inside, after) => walked(statement, place, count, body, inside, flow, after))
+		_ => if rest is empty and ending == ø then valued(written, x, flow) else ø
+	}
+}
+# a value a path ends with, where it meets each obligation the block's value meets
+valued(n: Node, x: Entering, flow: Flow) as Term? := if flow.meets.all(meets => obligation_entered(Obligation(meets.line, n, meets.type, meets.within, ø, ø, meets.before), x.by_key, x.s, x)) then term_of(n, x) else ø
+# an obligation on a block's value met where the block gives it: at each value a path ends with, under what the path
+# knows there, the names a statement gives the rest keeping the condition where every path proves it
+block_meets(obligation: Obligation, x: Entering) as bool := match unwrapped(obligation.argument) {
+	Block(statements) => block_term(statements, x, Flow(value_headed(obligation.argument, x) ?? return no, no, ø, ø, [obligation]), ø) != ø
+	_ => no
+}
+# where a path goes from a reading, ø where it goes nowhere
+ended(going: ((Entering) -> Term?)?, x: Entering) as Term? := {
+	go = going ?? return ø
+	go(x)
+}
+# whether an assignment gives a name of this reading a new binding: a new local, or a parameter or local bound before;
+# a capture's or a global's is a write to a cell, State
+assignable(place: Node, x: Entering) as bool := place is Symbol and not is_bound(place, DefinitionKind.Capture) and not is_bound(place, DefinitionKind.Global) and (fact_of(place, DEFINER) != ø or binder_place(x, binding_key(place)) > 0)
+
+# A statement of several paths and the rest of the block: the rest read once as the join, a function of the names
+# given, let-bound, and each path ending by calling it with the names as it leaves them; the last statement's paths
+# end as the block does
+joined(statement: Node, rest: list, x: Entering, flow: Flow, ending: ((Entering) -> Term?)?, split: (Entering, ((Entering) -> Term?)?) -> Term?) as Term? := {
+	if rest is empty { return split(x, ending) }
+	given = given_of(statement, x) ?? return ø
+	kept_read(candidates(given, flow, x), keeping => {
+		held = given_held(given, keeping, x) ?? return ø
+		named = held.take(#given.keys)
+		join = lambdas(named, block_term(rest, x.under(held, held_keys(given, keeping)), flow, ending) ?? return ø)
+		let_keyed(x, JOIN_BINDER, JOIN_BINDER, pis(named, flow.result), join, inside => {
+			called = inside.variables#(binder_place(inside, JOIN_BINDER))
+			split(inside, at => kept_given(called, keeping, given, at))
+		})
+	})
+}
+# the names a statement assigns that are bound before it, of their types now; ø where it assigns a part of a value or
+# a name a binding of another type (flow.wap REBOUND), or a name that is no new binding
+given_of(statement: Node, x: Entering) as Given? := {
+	given = Given([], [], [])
+	for part in nodes_in(statement) {
+		place = set_place(part)
+		if place != ø {
+			if not unwrapped(place!) is Symbol or fact_of(place!, REBOUND) != ø or not assignable(place!, x) { return ø }
+			key = binding_key(place!)
+			at = binder_place(x, key)
+			if at > 0 and not given.keys.contains(key) {
+				given.keys += [key]
+				given.names += [text(place!)]
+				given.types += [type_of(x.c, x.variables#at)]
+			}
+		}
+	}
+	given
+}
+given_locals(given: Given, c: Checker) as list<Local> := (1 to #given.keys).list().map(at => entered(c, given.names#at, given.types#at))
+# a function of the names given applied to them as a reading holds them now
+given_to(function: Term, given: Given, x: Entering) as Term := apply_all(function, given_values(given, x))
+given_values(given: Given, x: Entering) as list<Term> := given.keys.map(key => x.variables#(binder_place(x, key)))
+
+# the conditions the names given may keep: each obligation the value after them meets, of each name of its parent type
+candidates(given: Given, flow: Flow, x: Entering) as list<Invariant> := flow.meets.flat_map(meets => (1 to #given.keys).list().filter(at => equal(x.c, given.types#at, kernel_settled(meets.type, x.s))).map(at => Invariant(meets, at)))
+# a statement read keeping these conditions, read again without the ones a path dropped until it keeps every one
+kept_read(kept: list<Invariant>, read: (list<Invariant>) -> Term?) as Term? := {
+	found = read(kept)
+	if kept.any(each => each.dropped) then kept_read(kept.filter(each => not each.dropped), read) else found
+}
+# the names given entered as locals, then the conditions they keep as hypotheses over them: an obligation is only
+# proved, never a term's part, so a condition is the provers' fact, bound by no lambda
+given_held(given: Given, kept: list<Invariant>, x: Entering) as list<Local>? := {
+	named = given_locals(given, x.c)
+	inside = x.under(named, given.keys)
+	premises: list<Local> = []
+	for each in kept { premises += [entered(x.c, NO_BINDER, truth_stated(TYPES.environment, obligation_statement(each.meets, inside, (named#(each.at)).variable) ?? return ø))] }
+	named + premises
+}
+held_keys(given: Given, kept: list<Invariant>) as list<text> := given.keys + kept.map(each => NO_BINDER)
+# a function of the names given applied to them as a reading holds them now, each condition they keep proved there
+# by arithmetic, as a loop's measure is; ø where one is not, the condition dropped
+kept_given(function: Term, kept: list<Invariant>, given: Given, x: Entering) as Term? := {
+	values = given_values(given, x)
+	for each in kept {
+		statement = obligation_statement(each.meets, x, values#(each.at)) ?? return ø
+		if obligation_proof(statement, x, MEASURE_STEP) == ø {
+			each.dropped = yes
+			return ø
+		}
+	}
+	apply_all(function, values)
+}
+
+# a choice's two parts by bool's recursor, each ending as given
+chosen(condition: Node, then_part: Node, else_part: Node, x: Entering, flow: Flow, ending: ((Entering) -> Term?)?) as Term? := {
+	held = term_of(condition, x) ?? return ø
+	parts = [else_part, then_part].map(part => block_term(statements_of(unwrapped(part)), x, flow, ending))
+	if parts.any(part => part == ø) then ø else recursor_applied(BOOL_TERM, lambda("_", BOOL_TERM, flow.result), parts.map(part => part!) + [held], x.c)
+}
+
+# A for, For(at, n, body): the count's recursor walking down the rounds left from ups(n), the walk a function of the
+# names the body gives and of the premise that the rounds left are at most ups(n), at the start at_most_same. With
+# none left it ends as the block goes on; with l + 1 left its round is at = ups(n) - l, read with what the provers
+# show of its range from the premise, and ends by calling the walk of the l after it, its premise chained through
+# l <= l + 1; a break ends as the loop does
+walked(loop: Node, place: Node, count: Node, body: Node, x: Entering, flow: Flow, ending: ((Entering) -> Term?)?) as Term? := {
+	given = given_of(loop, x) ?? return ø
+	kept_read(candidates(given, flow, x), keeping => walked_keeping(place, count, body, x, flow, ending, given, keeping))
+}
+walked_keeping(place: Node, count: Node, body: Node, x: Entering, flow: Flow, ending: ((Entering) -> Term?)?, given: Given, kept: list<Invariant>) as Term? := {
+	after = ending ?? return ø
+	held = given_held(given, kept, x) ?? return ø
+	keys = held_keys(given, kept)
+	named = held.take(#given.keys)
+	place_type = value_headed(place, x) ?? return ø
+	# the count as the lets before it give it, so the walk's premise and the round's range read the same terms
+	counted = x.lets_unfolded(term_of(count, x) ?? return ø)
+	total = apply(named_constant(UPS), counted)
+	c = x.c
+	e = TYPES.environment
+	walk = (k: Term) => pis(given_locals(given, c) + [entered(c, MEASURE_PREMISE, at_most_yes(k, total))], flow.result)
+	at_none = named + [entered(c, MEASURE_PREMISE, at_most_yes(named_constant(COUNT_ZERO), total))]
+	left = entered(c, ROUNDS_BINDER, named_constant(COUNT))
+	below = entered(c, WALK_BINDER, walk(left.variable))
+	round_held = given_held(given, kept, x)!
+	premise = entered(c, MEASURE_PREMISE, at_most_yes(successor_of(e, left.variable), total))
+	round = x.under([left, below] + round_held + [premise], [ROUNDS_BINDER, WALK_BINDER] + keys + [MEASURE_PREMISE])
+	still = apply_all(named_constant(AT_MOST_TRANS), [left.variable, successor_of(e, left.variable), total, at_most_successor(left.variable, c), premise.variable])
+	next: (Entering) -> Term? = (at: Entering) => apply(kept_given(below.variable, kept, given, at) ?? return ø, still)
+	place_value = apply(e.integers!.natural, apply_all(named_constant(SUBTRACT), [total, left.variable]))
+	ran = let_read(round, place, place_type, place_value, at => ranged(at, place, counted, inside => block_term(statements_of(unwrapped(body)), inside, Flow(flow.result, flow.returns, after, next, flow.meets), next))) ?? return ø
+	finished = lambdas(at_none, after(x.under(held, keys)) ?? return ø)
+	k = entered(c, ROUNDS_BINDER, named_constant(COUNT))
+	recursor = named_constant(recursor_name(COUNT), [level_of(c, walk(k.variable))])
+	apply(kept_given(apply_all(recursor, [lambdas([k], walk(k.variable)), finished, lambdas([left, below] + round_held.take(#given.keys) + [premise], ran), total]), kept, given, x) ?? return ø, apply(named_constant(AT_MOST_SAME), total))
+}
+# a round read with its place's range, 1 <= at <= n, as hypotheses, each where the provers prove it from the rounds
+# left; one not proved is left out, so an obligation it would prove stays checked when the program runs
+ranged(x: Entering, place: Node, count: Term, read: (Entering) -> Term?) as Term? := {
+	e = TYPES.environment
+	at = x.variables#(binder_place(x, binding_key(place)))
+	facts = [apply_all(named_constant(NOT_ABOVE), [int_numeral(e, 1), at]), apply_all(named_constant(NOT_ABOVE), [at, count])].map(fact => truth_stated(e, x.lets_unfolded(fact)))
+	premises = facts.filter(fact => measure_proved(fact, x) != ø).map(fact => entered(x.c, NO_BINDER, fact))
+	read(x.under(premises, premises.map(premise => NO_BINDER)))
+}
+# the proof that a count is at most its successor, by the count's recursor: at zero at_most computes to yes, at a
+# successor to the count before's
+at_most_successor(n: Term, c: Checker) as Term := {
+	e = TYPES.environment
+	k = entered(c, ROUNDS_BINDER, named_constant(COUNT))
+	stated = (m: Term) => at_most_yes(m, successor_of(e, m))
+	before = entered(c, MEASURE_PREMISE, stated(k.variable))
+	recursor_applied(named_constant(COUNT), lambdas([k], stated(k.variable)), [reflexive(e, TYPE_LEVEL, BOOL_TERM, e.literals!.yes_case), lambdas([k, before], before.variable), n], c)
+}
+
+# whether a function changes a value in place, itself or through what it calls, or has State, or calls a function
+# value, which may: a name let-bound to a value would then be read as unchanged where the run changes it,
+# `k = grown(xs); #xs`, `k = g(xs); #xs`
+changes_in_place(key: text, x: Joining, seen: list<text>) as bool := {
+	# one met again is counted where it was met first, the walk ending at the first that may; one not typed is not
+	# known to change nothing
+	if seen.contains(key) { return no }
+	if not x.by_key.has(key) { return yes }
+	seen.add(key)
+	own = own_of(key, x)
+	own.written is not empty or (x.found.get(key) ?? []).contains(Effect.State) or nodes_in(body_of(x.by_key[key])).any(n => writes_in_place(n) or value_called(n)) or own.calls.any(call => changes_in_place(call.key, x, seen))
+}
+# a write into a part of a value, `xs#1 = 0`, or a host operation writing into its first argument, `xs.add(1)`
+writes_in_place(n: Node) as bool := match unwrapped(n) {
+	Set(place, value) => unwrapped(place) is Get
+	Prim(operation, arguments) => STATE_OPERATIONS.contains(text(operation))
+	_ => no
+}
+# whether a node calls a function value, a variable of a function type: what it does is known only where it runs
+value_called(n: Node) as bool := match unwrapped(n) {
+	Call(called, arguments) => LOOP_VARIABLES.any(kind => is_bound(called, kind))
+	_ => no
+}
