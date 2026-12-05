@@ -53,19 +53,14 @@ written_code(place: Place, value: Code) as Code := Code([], place.reached + valu
 # new struct of the map's type
 map_code(form: Node, entries: list<Node>, p: Emission, f: Frame) as Code := {
 	keys = entries.map(entry => match entry { Key(key, Op.Colon, value) => code(key, p, f); _ => refused(entry, NOT_AN_ENTRY) })
-	Code(layout(form, p), map_made(type_of(form), keys, items_fitted(map_value(type_of(form)), entries.map(given_value), p, f), p))
+	Code(layout(form, p), map_made(type_of(form), keys, entries.map(entry => code(given_value(entry), p, f)), p))
 }
 
 # An instance, `Point{x: 1, y: 2}`: its fields' values in the order its record writes them, a new struct
 instance_code(form: Node, record: Record, items: list<Node>, p: Emission, f: Frame) as Code := {
-	filled = fields_of(record).flat_map(field => field_filled(field, record, given_value(items.filter(item => same_name(item, field))#1), p, f))
+	filled = fields_of(record).flat_map(field => code(given_value(items.filter(item => same_name(item, field))#1), p, f).instructions)
 	if p.m.memory != ø { return Code(layout(form, p), filled + memory_struct_made(record_layouts(record, p), p)) }
 	Code(layout(form, p), i32_const(class_tag(record)) + filled + instruction(STRUCT_NEW, [struct_of(record, p.m, p.records)]))
-}
-# the instructions of a value given to a field, made to fit the field's type
-field_filled(field: Node, record: Record, value: Node, p: Emission, f: Frame) as list<int> := {
-	given = code(value, p, f)
-	fitted(given, known_layout(field_declared(field, record), p), value, p).instructions
 }
 given_value(field: Node) as Node := match field { Key(name, Op.Colon, value) => value; _ => refused(field, NOT_A_FIELD) }
 
@@ -73,7 +68,7 @@ given_value(field: Node) as Node := match field { Key(name, Op.Colon, value) => 
 assigned_code(form: Node, place: Node, value: Node, p: Emission, f: Frame) as Code := match place {
 	Get(subject, key) => {
 		field = place_of(subject, key, p, f)
-		written_code(field, fitted(code(value, p, f), field.held, value, p))
+		written_code(field, code(value, p, f))
 	}
 	_ => set_code(form, declared_name(place), value, p, f)
 }
@@ -82,13 +77,11 @@ assigned_code(form: Node, place: Node, value: Node, p: Emission, f: Frame) as Co
 set_code(form: Node, place: Node, given: Node, p: Emission, f: Frame) as Code := {
 	value = code(given, p, f)
 	held = variable_of(place, p, f) ?? added_variable(place, typed_layout(place, p), p, f)
-	value = fitted(value, held.type, given, p)
 	if not valued(value.type) { refused(form, "this gives no value to set") }
-	if held.type != value.type { refused(form, "this name held another kind of value before") }
 	# (a global defined by a constant starts with it, so a module using this one reads it before anything runs)
 	start = constant(given, p.m)
 	if not held.local and fact_of(place, DEFINER) != ø and start != ø and start!.type == held.type { initial_given(p.m, held.index, start!.instructions) }
-	Code(value.type, value.instructions + kept(held))
+	Code(held.type, value.instructions + kept(held))
 }
 
 # a name's value: a parameter, local, capture or global, or a function's name as a value (an empty struct)
