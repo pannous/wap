@@ -49,10 +49,8 @@ function_bodied(form: Define, p: Emission) := match form { Define(name, paramete
 	f.signed = signed
 	loaded = captures_loaded(form, items_of(parameters), p, f)
 	# an axiom has no body and no effect: it traps
-	value = if is_axiom(form) then Code(NEVER, UNREACHABLE) else signed_fit(code_at(yes, body, p, f), body, f, p)
-	given = result_type(name, value, f)
-	if valued(signed) and given != signed and given != NEVER { refused(name, "this function's body gives another type than its signature says") }
-	finished_body = if valued(signed) or given == NEVER then value.instructions else dropped(value)
+	value = if is_axiom(form) then Code(NEVER, UNREACHABLE) else code_at(yes, body, p, f)
+	finished_body = if valued(signed) or value.type == NEVER then value.instructions else dropped(value)
 	bodied(p.m, placed.index, f.slots[f.parameter_count ..].map(slot => slot.type), loaded + finished_body)
 } }
 # a function kept in place, emitted only where it is taken as a value
@@ -86,12 +84,6 @@ held_value(type: Term, at: Node, p: Emission) as list<int> := {
 	held = held_in_any(type, at, p)
 	heap_instruction(REF_CAST, held.type_index) + held.taken
 }
-# The type a function gives back: its body's value and every return's, all of one type
-result_type(name: Node, body: Code, f: Frame) as list<int> := {
-	result = if body.type == NEVER then (if f.returns is empty then NEVER else f.returns#1) else body.type
-	for returned in f.returns { if returned != result { refused(name, "this function gives back values of different types") } }
-	result
-}
 # the wasm function of a frame and its body, its value the result: its index
 function_of(m: WasmModule, parameters: list<list<int>>, body: Code, f: Frame) as int := {
 	results = if valued(body.type) then [body.type] else []
@@ -108,22 +100,20 @@ call_code(form: Node, called: Node, arguments: list<Node>, p: Emission, f: Frame
 	if kept is Prim { return in_place_code(kept, arguments, p, f) }
 	function = called_function(form, called, p)
 	if #arguments != #function.parameters { refused(form, "the call gives ${#arguments} arguments, the function takes ${#function.parameters}") }
-	given = (1 to #arguments).map(at => fitted(code(arguments#at, p, f), function.parameters#at, arguments#at, p))
-	if not (1 to #given).all(at => passes(given#at.type, function.parameters#at, p.m)) { refused(form, "the arguments are not of the parameters' types") }
-	passed = given.flat_map(argument => argument.instructions)
+	passed = arguments.flat_map(argument => code(argument, p, f).instructions)
 	if last and function.type == f.signed { return Code(NEVER, passed + instruction(RETURN_CALL, [function.index])) }
 	finished(Code(function.type, passed + instruction(CALL, [function.index])))
 }
 # A function whose body is only a primitive of its parameters in their order, `byte_at(t, at) := prim array.get_u(t,
-# at)`: a call compiles to its arguments, fitted to the primitive's operands, then the primitive in place, as a
+# at)`: a call compiles to its arguments, then the primitive in place, as a
 # built-in's header line keeps its body for an importer (wiki/wasm-representation.md); the function itself is emitted
 # only as a function value.
 is_in_place(definition: Define) as bool := match definition { Define(name, parameters, body) => match body {
 	Prim(operation, given) => given.all(each => each is symbol) and given.map(each => text(each)) == items_of(parameters).map(parameter => text(declared_name(parameter)))
 	_ => no
 } }
-# a call of a function kept in place: its arguments, fitted to the primitive's operands, then the primitive
-in_place_code(kept: Prim, arguments: list<Node>, p: Emission, f: Frame) as Code := match kept { Prim(operation, given) => primitive_code(kept, operation, (1 to #arguments).map(at => fitted(code(arguments#at, p, f), layout(given#at, p), arguments#at, p)), p) }
+# a call of a function kept in place: its arguments, then the primitive
+in_place_code(kept: Prim, arguments: list<Node>, p: Emission, f: Frame) as Code := match kept { Prim(operation, given) => primitive_code(kept, operation, arguments.map(argument => code(argument, p, f)), p) }
 # its primitive, typed as the function's signature says (a generic body's own type is its type variable)
 in_place_body(definition: Define) as Node := match definition { Define(name, parameters, body) => {
 	result = signed_parts(declared_name(name)).result
