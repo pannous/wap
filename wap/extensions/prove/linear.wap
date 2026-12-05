@@ -59,13 +59,23 @@ by_linear_arithmetic(goal: Goal): Term? := {
 	wanted = filled(el, goal.statement)
 	if open(el, wanted) { return ø }
 	s = sums_of(el.c) ?? return ø
-	# each hypothesis, and what a counting loop's round premise says of its place (bridges.wap round_facts)
-	known = goal.parameters.flat_map(parameter => [parameter] + round_facts(el.c, parameter, filled(el, type_of(el.c, parameter))))
-	bounds = known.flat_map(parameter => bounds_of(s, filled(el, type_of(el.c, parameter)), parameter))
-	atoms = (compared_sides(s, wanted) + bounds.flat_map(bound_sides)).flat_map(side => atoms_of(s, side)).fold(NO_TERMS, with_new)
+	bounded = (facts: list<Term>) => facts.flat_map(fact => bounds_of(s, filled(el, type_of(el.c, fact)), fact))
+	given = bounded(goal.parameters)
+	# what a counting loop's round premise says of its place (bridges.wap round_facts): bounds only, its atoms no law's
+	# trigger, so a round's goals meet the laws they meet outside a loop
+	facts = bounded(goal.parameters.flat_map(parameter => round_facts(el.c, parameter, filled(el, type_of(el.c, parameter)))))
+	# the bounds linked to the goal alone: the others cannot help, and each one more multiplies the laws met and rows made
+	compared = compared_sides(s, wanted)
+	bounds = relevant(s, given + facts, compared)
+	atoms = (compared + relevant(s, given, compared).flat_map(bound_sides)).flat_map(side => atoms_of(s, side)).fold(NO_TERMS, with_new)
 	laws = (goal.named + laws_meeting(goal, s, atoms)).unique()
 	# the bounds alone first: the laws' instances widen the search, which then may give up where the bounds suffice
-	proved(s, bounds, wanted) ?? (if laws is empty then ø else proved(s, bounds + laws.flat_map(law => atoms.flat_map(atom => law_instance(goal, s, law, atom))), wanted))
+	proved(s, bounds, wanted) ?? (if laws is empty then ø else proved(s, bounds + laws.flat_map(law => atoms.filter(atom => goal.named.contains(law) or triggered(goal, law, atom)).flat_map(atom => law_instance(goal, s, law, atom))), wanted))
+}
+# whether an atom is headed by the constant that heads a law's trigger, the only atoms its instance may match
+triggered(goal: Goal, law: Declaration, atom: Term): bool := {
+	e = goal.el.c.environment
+	(e.law_heads.get(constant_id(head(atom))) ?? []).contains(named_id(e, law.name) ?? 0)
 }
 # the laws in scope a goal's atoms may trigger, unnamed: the checked theorems and stated axioms (goals.wap proved_laws), each
 # kept where the head constant of its trigger heads one of the atoms; a law whose trigger is a bare hole is for `by` alone
@@ -111,6 +121,7 @@ compared_sides(s: Sums, statement: Term): list<Term> := {
 # `truncated_quotient(a, b) * b` the goal holds; none where the trigger matches nothing
 law_instance(goal: Goal, s: Sums, law: Declaration, atom: Term): list<Bound> := {
 	if atom.loose > 0 { return [] }
+	stepped(s.c)
 	el = goal.el
 	found = attempt(el, () => {
 		instance = instance_of(el, law)
@@ -239,9 +250,16 @@ linked_to(linking: list<Linking>, reached: list<Term>): list<Linking> := {
 	grown = near.flat_map(found => found.unknowns).fold(reached, with_new)
 	if #grown == #reached then near else linked_to(linking, grown)
 }
-# the unknowns of a term, each minus taken off: `-x` and x are linked by `x + -x == 0`
-atoms_of(s: Sums, t: Term): list<Term> := normal(s, t).unknowns.map(atom => unnegated(s, atom))
-unnegated(s: Sums, t: Term): Term := unnegated(s, negated_of(s, t) ?? return t)
+# the unknowns of a term as its skeleton meets them, minus taken off (`-x` and x are linked by `x + -x == 0`): read
+# without the proof its normal form carries
+atoms_of(s: Sums, t: Term): list<Term> := {
+	found: list<Term> = []
+	skeleton(s, t, atom => {
+		found.add(atom)
+		atom
+	})
+	found
+}
 # `t + gap == u` and `0 <= gap` from the hypotheses alone, eliminated over variables standing for the unknowns and the
 # hypotheses: the proofs, closed over them, are given each unknown and each hypothesis's proofs once, however often
 # they use them
@@ -344,6 +362,7 @@ same_sum(s: Sums, a: Term, b: Term): Identity? := {
 }
 # t read as a sum and brought to one order
 normal(s: Sums, t: Term): Normal := {
+	stepped(s.c)
 	found = unfolded_until(s.c, t, part => is_sum_part(s, part)) ?? return unknown_normal(s, t, spine_computed(s.c, t))
 	value = integer_value(s, found)
 	if value is not ø { return number_normal(s, t, value!) }
