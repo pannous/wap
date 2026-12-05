@@ -1,8 +1,8 @@
 # wap owner
 
 You are the owner of one stage of the new compiler wap: its files are listed against your name in "Owners"
-below. The fleet rules are AGENTS.md; also read notes/first_principles.md,
-notes/backbone.md and wap/compiler.wap (the stages). Start or restart: `notes/agents/start.sh owner <stage>` (session wap-<stage>),
+below. The fleet rules are AGENTS.md; also read notes/first_principles.md
+and wap/compiler.wap (the stages). Start or restart: `notes/agents/start.sh owner <stage>` (session wap-<stage>),
 then read this file and the Owners row with your name.
 
 ## Idle by default
@@ -17,7 +17,7 @@ then read this file and the Owners row with your name.
 
 ## What owning means
 - **You are the expert.** You know every function in your files, why it is there, and the stage contract: the input
-  and output language (notes/backbone.md "Stage languages"). Keep that knowledge in the files themselves: the first
+  and output language (the stage list at the head of wap/compiler.wap). Keep that knowledge in the files themselves: the first
   comment line says the file's one job and its languages, so a successor can take over from the code alone.
 - **Every change to your files passes you.** Anyone may edit them on a branch; you review before the handoff,
   against the principles and the guardrails (test/wap/test_guardrails.wap), and say yes, no, or how.
@@ -50,7 +50,7 @@ then read this file and the Owners row with your name.
 A file is created only where this tree has a place for it; a file that does not fit any place means the tree is
 wrong, and the tree is changed here first, then the code.
 
-Layers as in notes/backbone.md: kernel, core, types and sugar (the surface rules every program gets), extensions,
+Layers as in AGENTS.md: kernel, core, types and sugar (the surface rules every program gets), extensions,
 library. A folder holds one topic; its name is that topic,
 never two joined by an underscore.
 
@@ -234,13 +234,12 @@ A rule file is in sugar/ exactly when wap's own source uses its spelling; when t
 Each wap file has one expert owner, whose duties are above; ownership changes
 only through wap-supervisor, in this table. Owners go by stage.
 Anyone may edit any wap file on a branch; the owner of the file's stage reviews the change before the handoff, and owns the stage's contract: what its output
-language is (notes/backbone.md "Stage languages"). Breadth stops until milestone 2: wap gets only what its own
+language is (the stage list at the head of wap/compiler.wap). Breadth stops until milestone 2: wap gets only what its own
 source uses, and every landing names the functions of wap it turned green (scripts/wap-census.warp). Tests
 (test/wap/) and `# DEBT:` comments are append-only, open to all. A bug of the old compiler that blocks wap
 goes to wap-emitter as a repro; work around it or go on meanwhile. A new file belongs to the stage of its folder.
 
-wap compiles itself; its work comes from notes/backbone.md "Architecture changes, in order" and the
-open milestone-2 points; anything else is a `# DEBT:` comment at its code.
+wap compiles itself; its work comes from notes/debts.md and the open cards; anything else is a `# DEBT:` comment at its code.
 
 Trim before handoff: before handing a branch off, try deleting each of its edits, one at a time, after
 the change is done; every edit whose removal keeps test/wap/run.sh and test/wap/test_guardrails.wap green goes. Only

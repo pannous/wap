@@ -351,7 +351,7 @@ truthiness (a conversion to a proposition), the wasm value layouts, the command 
 Elaborate is today's type, kind rules and elaborate (wap/core/analyze), grown in place. The kind rules (stage 3)
 fire in it, on a node once its type is known. The kernel is no stage of its own: elaborate builds every fact through
 the kernel's constructors (LCF), so nothing checks the statements a second time. The stage contract of
-notes/backbone.md holds as before: each stage reads one language and writes one.
+the stage list at the head of wap/compiler.wap holds as before: each stage reads one language and writes one.
 
 Three lines through the stages:
 
@@ -1803,4 +1803,4 @@ lets a module ship without source.
   effects.
 - The architecture audits notes/audit/2026-11-25-2.md and 2026-11-25-3.md ("What the plan misses").
 - In wap: wiki/type.md, alias.md, char.md, enum.md, variant.md, trait.md, effects.md, laws.md, Footguns.md;
-  notes/backbone.md; wap/kernel/forms.wap; wap/core/analyze/.
+  wap/compiler.wap; wap/kernel/forms.wap; wap/core/analyze/.
