@@ -555,8 +555,8 @@ relation joins are equal in the quotient). `function_extensionality` is a theore
 ### 6.7 Numbers
 
 A number literal is a short way to write `successor(successor(… zero))`, and arithmetic on two literals is a
-shortcut through definitions. The kernel holds seven shortcuts: add, subtract, multiply, divide, remainder, equal
-and at most. Power, gcd, the bit operations and log2 are library functions over them. Each shortcut has the
+shortcut through definitions. The kernel holds eight shortcuts: add, subtract, multiply, power, divide, remainder, equal
+and at most. Gcd, the bit operations and log2 are library functions over them. Each shortcut has the
 equations that fix its function on every literal: for addition `m + 0 == m` and `m + successor(n) ==
 successor(m + n)`; divide and remainder together, `m / n * n + m % n == m`, `m / 0 == 0` and
 `m % successor(n) <= n`. The numbers declaration switches a shortcut on for a library function by naming theorems

@@ -23,12 +23,11 @@ the two kernels.
    quotients) read into kernel declarations, the reverse of export.wap; a record the kernel refuses is refused with its
    Lean name. A round trip test: what export writes, the reader gives back. About 150-250 library lines.
 2. **The gaps to wap's kernel**, each refused by name until it is closed:
-   - number literals: Lean's are any size, wap's stop below 2^63. Like a text literal, which opens into a library
-     function of its code points, a larger number opens into a library function of its 63-bit digits: no new kernel
-     rule. About 30 kernel lines, the user's OK first.
+   - number literals: Lean's are any size, and so are wap's: a count from 2^63 on is a Large of kernel/magnitude.wap,
+     computed by the shortcuts at any size.
    - projections out of a structure that holds itself, which wap's kernel refuses (coc-plan section 6): measured on
      Mathlib before anything is changed.
-   - Lean's built-in arithmetic beyond wap's seven shortcuts (gcd, pow, log2, the bit operations): each a shortcut of
+   - Lean's built-in arithmetic beyond wap's eight shortcuts (gcd, log2, the bit operations): each a shortcut of
      6.7, switched on by its proved equations, so nothing new is trusted.
    - Lean's axioms (propext, Classical.choice, Quot.sound): each bound to wap's own statement or brought in as an
      axiom that `axioms of` lists.

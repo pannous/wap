@@ -23,7 +23,7 @@ all of them keep. The plan says what the rules are; this note says where they li
 | `nested.wap` | a block nested in another inductive type made plain | 7, nested types |
 | `recursors.wap` | recursors made, their computation rules | 7, checks 6 and 7 |
 | `quotients.wap` | the statement `quotients(Equal)`: the quotient and its ways out | 6.4, 6.6 |
-| `numbers.wap` | the statements `numbers(…)` and `shortcut(…)`: number literals and the seven shortcuts | 6.7 |
+| `numbers.wap` | the statements `numbers(…)` and `shortcut(…)`: number literals and the eight shortcuts | 6.7 |
 | `equality.wap` | `Equal` and `Equal.refl`, the equality laws state, and the laws the provers glue proofs with | T5 |
 | `logic.wap` | the proposition with no proof and the one with one, and the first laws of the truths | T5 |
 | `counting.wap` | the count int's cases carry, its functions and shortcuts; int, its meanings and the bridge between its two equalities | T5 |
@@ -246,6 +246,7 @@ each of `N`: `f(m, Z) == m` is `(m: N) -> …`, and `f(Z, Z) == yes` has no bind
 | `shortcut(add, f, …)` | `f: N -> N -> N` | `f(m, Z) == m`; `f(m, S(n)) == S(f(m, n))` |
 | `shortcut(subtract, f, …)` | `f: N -> N -> N` | `f(m, Z) == m`; `f(Z, n) == Z`; `f(S(m), S(n)) == f(m, n)` |
 | `shortcut(multiply, f, …)` | `f: N -> N -> N`, after add `g` | `f(m, Z) == Z`; `f(m, S(n)) == g(f(m, n), m)` |
+| `shortcut(power, f, …)` | `f: N -> N -> N`, after multiply `g` | `f(m, Z) == S(Z)`; `f(m, S(n)) == g(f(m, n), m)`; it fires up to an exponent of 2^24, Lean's |
 | `shortcut(equal, f, …)` | `f: N -> N -> bool` | `f(Z, Z) == yes`; `f(S(m), Z) == no`; `f(Z, S(n)) == no`; `f(S(m), S(n)) == f(m, n)` |
 | `shortcut(at_most, f, …)` | `f: N -> N -> bool` | `f(Z, n) == yes`; `f(S(m), Z) == no`; `f(S(m), S(n)) == f(m, n)` |
 | `shortcut(divide, d, r, …)` | `d`, `r: N -> N -> N`, after equal `e` | `d(Z, n) == Z`; `d(S(m), n) == if e(S(r(m, n)), n) then S(d(m, n)) else d(m, n)`; `r(Z, n) == Z`; `r(S(m), n) == if e(S(r(m, n)), n) then Z else S(r(m, n))` (the `if` the truth values' recursor) |
