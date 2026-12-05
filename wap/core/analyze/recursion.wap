@@ -243,36 +243,47 @@ names_itself(n: Node, key: text, s: TypingState) as bool := {
 
 # A call of a word annotated `@on_items(xs)` (core/stage.wap ITEMS_ANNOTATION), which calls the functions it is given only
 # on the items of its list xs, inside a measured recursion of one parameter whose match took a case apart with xs one
-# of its fields: the function given as itself is at each item y `if size(y) + 1 <= the measure then the recursion
-# below at y else a value of its result`. The other arm is never taken, as the items of a field count in the size of
-# the value holding them, so the call ends as a call on the field does; ø for any other call
+# of its fields: the function given that names the recursion, itself or a function value calling it, is at each item y
+# `if size(y) + 1 <= the measure then its value at y else a value of its result`, its value read where that premise
+# holds. The other arm is never taken, as the items of a field count in the size of the value holding them, so the call
+# ends as a call on the field does; ø for any other call
 items_called(n: Node, called: Node, arguments: list, x: Entering) as Term? := {
 	r = x.recursion ?? return ø
 	m = r.measured ?? return ø
-	typed = x.by_key.get(place_key(fact_of(called, DEFINED_AT) ?? return ø)) ?? return ø
+	typed = definition_called(called, x) ?? return ø
 	at = parameter_names(typed).index_of(text(annotated(typed.define!, ITEMS_ANNOTATION) ?? return ø))
-	if at <= 0 or #arguments != #typed.arguments or #m.parameters != 1 or not arguments.any(argument => names_itself(argument, r.key, x.s)) { return ø }
+	recursing = (argument: Node) => calls_itself(argument, r.key, x.s)
+	if at <= 0 or #arguments != #typed.arguments or #m.parameters != 1 or not arguments.any(recursing) { return ø }
 	items = arguments#at
 	if not fields_matched(body_of(x.by_key[r.key])).contains(place_key(definer_of(items) ?? return ø)) { return ø }
-	itself = itemwise(item_type(value_headed(items, x) ?? return ø) ?? return ø, m, x) ?? return ø
-	read = (argument: Node) => if names_itself(argument, r.key, x.s) then itself else argument_term(argument, x)
+	item = item_type(value_headed(items, x) ?? return ø) ?? return ø
+	read = (argument: Node) => if recursing(argument) then itemwise(argument, item, m, x) else argument_term(argument, x)
 	kernel_called(n, called, arguments, x, read) ?? called_term(n, called, arguments, x, read)
 }
 # the type of a list's items, T of list(T)
 item_type(list_type: Term) as Term? := if #arguments(list_type) == 1 then arguments(list_type)#1 else ø
-# the function at each item: the recursion below where the item's measure is below the function's, else a value of
-# its result
-itemwise(item: Term, m: Measured, x: Entering) as Term? := {
+# the function given at each item: its value where the item's measure is below the function's, else a value of its
+# result
+itemwise(given: Node, item: Term, m: Measured, x: Entering) as Term? := {
 	e = TYPES.environment
 	y = entered(x.c, "y", item)
 	smaller = successor_of(e, beta(m.measure, [y.variable]))
-	whole = beta(m.measure, m.parameters)
+	whole = beta(m.measure, x.variables.take(#m.parameters))
 	condition = apply_all(named_constant(AT_MOST), [smaller, whole])
 	falls = entered(x.c, CASE_PREMISE, at_most_yes(smaller, whole))
 	not_falls = entered(x.c, CASE_PREMISE, truths_equal(e, condition, e.literals!.no_case))
-	at_yes = lambdas([falls], apply_all(m.below, [y.variable, apply_all(named_constant(AT_MOST_TRANS), [smaller, whole, m.bound, falls.variable, m.premise])]))
+	at_yes = lambdas([falls], valued_at(given, y, falls, smaller, whole, m, x) ?? return ø)
 	at_no = lambdas([not_falls], some_value(m.result, x.c, VALUE_DEPTH) ?? return ø)
 	lambdas([y], premised_choice(m.result, PremisedArms(condition, at_no, at_yes, x.c)))
+}
+# a function given's value at an item y where its measure falls below the function's: the recursion's name the
+# recursion below at y; a function value of one parameter its body read with the parameter y and the premise known
+valued_at(given: Node, y: Local, falls: Local, smaller: Term, whole: Term, m: Measured, x: Entering) as Term? := match given {
+	Fn(parameters, body) => {
+		read = lambda_read(given, x) ?? return ø
+		if #read.names != 1 then ø else term_of(read.body, x.under([y, falls], [place_key(read.names#1), CASE_PREMISE]))
+	}
+	_ => apply_all(m.below, [y.variable, apply_all(named_constant(AT_MOST_TRANS), [smaller, whole, m.bound, falls.variable, riding_premise(m, x)])])
 }
 # the keys of the fields a body's matches on the function's parameters take apart, `children` of `node(children)`; a
 # case written in a pattern, `Op.Colon` of `Key(name, Op.Colon, value)`, names none

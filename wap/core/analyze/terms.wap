@@ -348,10 +348,15 @@ argument_term(argument: Node, x: Entering) as Term? := term_of(argument, x) ?? m
 # a function value, `n => n + 1`: a lambda over its parameters, the body of its one typed function read with them at
 # their types after the function's own value, the captures it reads the binders around it
 lambda_term(n: Node, x: Entering) as Term? := {
+	read = lambda_read(n, x) ?? return ø
+	locals = (1 to #read.names).list().map(at => entered(x.c, text(read.names#at), kernel_headed(settled_type(read.typed.arguments#(at + 1), x.s), x.c, x.s)))
+	lambdas(locals, term_of(read.body, x.under(locals, read.names.map(place_key))) ?? return ø)
+}
+# a function value as typing made it: its typed function, its parameters past the closure's, and its body
+class LambdaRead { typed: TypedFunction; names: list<Node>; body: Node }
+lambda_read(n: Node, x: Entering) as LambdaRead? := {
 	typed = one_typed(lambda_keys(n, x.s), x) ?? return ø
-	names = parameter_nodes(typed).drop(1)
-	locals = (1 to #names).list().map(at => entered(x.c, text(names#at), kernel_headed(settled_type(typed.arguments#(at + 1), x.s), x.c, x.s)))
-	match typed.define { Define(name, parameters, body) => lambdas(locals, term_of(body, x.under(locals, names.map(place_key))) ?? return ø); _ => ø }
+	match typed.define { Define(name, parameters, body) => LambdaRead(typed, parameter_nodes(typed).drop(1), body); _ => ø }
 }
 # a function named as a value, `inc` of `twice(inc, 0)`: the function the kernel took in
 function_named(n: Node, x: Entering) as Term? := {
@@ -428,7 +433,7 @@ UNPROVED_CONDITION_RULE = "unproved condition"
 # naming it where they find none (wiki/quotient.md "Functions out of a quotient", notes/coc-q1.md steps 4 and 5); ø
 # for a call of any other word
 kernel_called(n: Node, called: Node, arguments: list, x: Entering, read: (Node) -> Term?) as Term? := {
-	function = x.by_key.get(place_key(fact_of(called, DEFINED_AT) ?? return ø)) ?? return ø
+	function = definition_called(called, x) ?? return ø
 	member = declaration(TYPES.environment, dotted_text(annotated(function.define, KERNEL_ANNOTATION) ?? return ø)) ?? return ø
 	result = value_headed(n, x) ?? return ø
 	given = arguments.map(read)
@@ -450,6 +455,14 @@ kernel_called(n: Node, called: Node, arguments: list, x: Entering, read: (Node) 
 		}
 		filled(el, instance.proof)
 	})
+}
+# a typed function of the word a call names, the compile's instance or any of its definition's, which share its
+# parameters and annotations
+definition_called(called: Node, x: Entering) as TypedFunction? := {
+	key = place_key(fact_of(called, DEFINED_AT) ?? return ø)
+	if x.by_key.has(key) { return x.by_key[key] }
+	instances = instances_of(key, x.s)
+	if instances is empty then ø else instances#1
 }
 # a name as written with dots, `quotient.of`
 dotted_text(n: Node) as text := match n {
@@ -555,7 +568,17 @@ by_term(n: Node, called: Node, laws: list<Node>, x: Entering) as Term? := {
 proof_by(statement: Term, laws: list<Node>, x: Entering, quiet: bool = no, given: list<Term> = []) as Term? := {
 	# each name's condition a hypothesis, `n >= 0` of n: nat
 	known = x.variables.filter(variable => variable_id(variable) != 0)
-	(TYPES.prove ?? return ø)(ByHole(x.c, known + known.flat_map(variable => condition_hypothesis(type_of(x.c, variable), variable, x.c)) + given, statement, laws, name => function_named(name, x), quiet))
+	(TYPES.prove ?? return ø)(ByHole(x.c, scope_closed(x.c, known + known.flat_map(variable => condition_hypothesis(type_of(x.c, variable), variable, x.c)) + given), statement, laws, name => function_named(name, x), quiet))
+}
+# variables in scope, each after the variables its type reads: a premise a match carries reads the bound of the
+# recursion around it, which no binder of the code names
+scope_closed(c: Checker, variables: list<Term>) as list<Term> := {
+	ordered: list<Term> = []
+	variables.fold(ordered, (kept: list<Term>, variable: Term) => with_needed(c, kept, variable))
+}
+with_needed(c: Checker, kept: list<Term>, variable: Term) as list<Term> := {
+	if kept.contains(variable) { return kept }
+	free_variables(hypothesis_of(c, variable_id(variable)).type).fold(kept, (so_far: list<Term>, id: int) => with_needed(c, so_far, free(id))) + [variable]
 }
 # the provers' proof that a measure holds or falls, a loop's or a recursion's, by every step they know; ø where they
 # find none, which says only that the code may run on
