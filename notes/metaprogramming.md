@@ -16,7 +16,7 @@ are kernel terms, and the compiler is wap, so code run at compile time is ordina
    the node, its type and the open holes, and gives a node or a term. A pattern rule is the case whose function only
    substitutes. One mechanism for the three stages, no stage-specific hook. About 150-300 core lines.
 2. **Quoted terms.** A kernel term as a value and back: quasi-quote and splice (notes/symbolism.md `«…»`), checked so
-   a spliced term has the type its place wants (as Scala 3's typed quotes, notes/backbone.md). About 100-200 core.
+   a spliced term has the type its place wants (as Scala 3's typed quotes). About 100-200 core.
 3. **Reflection.** A function's parameters, body, calls and reads as values (`f.params`, `f.body`), first wanted by
    lib/shaders.wap. Library words over step 2, about 100 lines.
 4. **Goals.** A proof's open holes as goals: each one's context and wanted type, filled by a term or split into new

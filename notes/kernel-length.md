@@ -1,12 +1,11 @@
-# kernel-length: the shrinks, read on int-takes
+# kernel-length: the shrinks
 
-Card kernel-length takes the counts route (decided; the case route was measured at +85 and rejected). It is built
-after unify-typers and int-takes land. These shrinks were read on int-takes 22c1211b. Code lines, comments and blanks
-left out: integer_laws.wap 360, counting.wap 202, equality.wap 89, logic.wap 68, extensions/prove/linear.wap 320.
-The estimates are code lines.
+Card kernel-length takes the counts route (the case route measures +85 and is rejected). Code lines, comments and
+blanks left out: kernel/counting.wap 246, kernel/equality.wap 104, kernel/logic.wap 70, extensions/prove/linear.wap 354,
+and extensions/prove/integer_laws.wap 27 beside the seven files of extensions/prove/integers/ (808 together). The
+estimates are code lines.
 
-int-takes has already removed what the two cases made removable: the zero and positive arms went in fdb551e0. One
-leftover is listed under counting.wap below. `unshifted` (counting.wap:241-245) stays. A negative's downs is a
+The counts route has no zero and positive arms. One leftover is listed under counting.wap below. `unshifted` (counting.wap:241-245) stays. A negative's downs is a
 successor and `·add` recurses on its second count, so `add(zero, successor(n))` stays stuck and needs `zero_added`
 in either order of the crossed counts.
 
@@ -29,7 +28,7 @@ in either order of the crossed counts.
 | where | what | lines |
 |---|---|---|
 | integer_laws.wap:23, :347 `·add_swapped` | No caller (the card's note). linear.wap's regrouper does without it | −2 |
-| logic.wap:18, :29, :54-61 `·yes_is_not_no`; :19, :30, :62-75 `·bool_cases` | No caller on int-takes, t6a3a or unify-linear. unify-provers.md:80-81 and :100 plan them only for the divide laws, which are not built. Both go. `·bool_cases` comes back in the commit of its first caller, a proof by cases over a comparison (Q1's sign_product or T6a4's case proofs); `·yes_is_not_no` with divide | −16 |
+| logic.wap:18, :29, :54-61 `·yes_is_not_no`; :19, :30, :62-75 `·bool_cases` | No caller. unify-provers.md:80-81 and :100 plan them only for the divide laws, which are not built. Both go. `·bool_cases` comes back in the commit of its first caller, a proof by cases over a comparison (Q1's sign_product or T6a4's case proofs); `·yes_is_not_no` with divide | −16 |
 | integer_laws.wap:232 `parts_zero` | An induction inside paired's zero arm. paired's at_zero takes a step (the card's note) | −2 |
 
 ## Parameters always passed the same
@@ -63,12 +62,12 @@ These stay:
 ## Total
 
 About −55 code lines in the five files, against the card's measured −12, plus the dead code's about 37 elsewhere:
-- integer_laws.wap about −24;
+- integer_laws.wap and integers/ about −24;
 - counting.wap about −8;
 - logic.wap −16;
 - equality.wap −3;
 - linear.wap about −5;
 - kernel +5 for `instance_of`.
 
-integer_laws.wap ends near 336 code lines. One builder, normal path. The census and the provers' test lines
+integers/ ends near 784 code lines. One builder, normal path. The census and the provers' test lines
 (test_theory_arithmetic, test_induction, test_verify, wap/test_law_runs) stay as they were.
