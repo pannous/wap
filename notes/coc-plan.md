@@ -28,7 +28,7 @@ cut and what is open.
 - The rules are those of Lean 4's kernel, the best-tested rules for exactly this list of features, with four
   stated departures (section 6). Nothing of Lean itself is used: syntax, elaborator, library and provers are wap's
   own, written in wap.
-- Cost: the compiler is at 16,796 lines; section 11 has the count and what each step adds, against a ballpark of
+- Cost: the compiler is at 22,341 lines; section 11 has the count and what each step adds, against a ballpark of
   17,000, about 2,500 of them trusted.
 
 ## 1 What is asked
@@ -394,10 +394,10 @@ up to:
 | compiler.wap, nodes.wap | 347 | 326 | no |
 | **the compiler** | **22,341** | **16,891** | |
 
-That is about 20 lines above the ballpark, with the emitter's step T1b (measured: core −43, kernel +18) counted; cutting T8 (storage
-by context) gives 16,841. The total holds near the ballpark only if
+The target sits near the ballpark, with the emitter's step T1b (measured: core −43, kernel +18) counted; cutting T8 (storage
+by context) gives 16,841. The current compiler is about 5,300 lines above it. The total reaches the ballpark only if
 the steps delete the five analyze files they replace (letters.wap, fits.wap, conditions.wap, matching.wap,
-dispatch.wap: 983 lines) and analyze's own numerals; kept, the compiler ends near 18,050. The estimates for T3 to T6
+dispatch.wap: 1,483 lines) and analyze's own numerals; kept, the compiler ends near 18,050. The estimates for T3 to T6
 rest on the theory extension's elaborator, which does the same work in about 2,175 lines plus below.wap (141) and
 run/erase.wap (315); an overrun in any of them is taken as needed; each step reports its measured lines.
 
