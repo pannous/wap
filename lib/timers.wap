@@ -1,8 +1,10 @@
 # The standard module timers (wiki/signal.md "Signals from outside"): `on every(500ms) { … }` runs its block at each
 # period. A handler never runs in the middle of main: the timers run once the run's main is over, each at its beat, and
-# keep the run going until one ends it with exit(code).
+# keep the run going until one ends it with exit(code). `at 9:00 { … }` runs its block once, at the next 9:00 of the
+# local clock; `on every(day, at: "9:00") { … }` each day then, `on every(friday, at: "17:00") { … }` each Friday.
 use units
 use list
+use time
 
 # a period of time, as `every(500ms)` gives it, kept until `on` gives it a handler
 class Period { milliseconds: int }
@@ -11,12 +13,42 @@ class Period { milliseconds: int }
 class Timer { milliseconds: int, due: int, handler: () -> any }
 
 # the program's timers, in the order they started
-timers: list<Timer> = []
+global timers: list<Timer> = []
 
 every(interval: Quantity): Period := {
 	milliseconds = round(interval in ms)
 	if milliseconds <= 0 { raise "every(${interval}): a timer's period is longer than no time" }
 	Period(milliseconds)
+}
+
+# the days a timer may name: every day, or one of the week
+enum Day { day, monday, tuesday, wednesday, thursday, friday, saturday, sunday, weekdays, weekends }
+MS_PER_MINUTE := 60000
+MS_PER_DAY := 86400000
+# the milliseconds from now to the next time the local clock shows the written time, "9:00" or "21:30"
+until_clock(written: text): int := {
+	parts = written.split(":")
+	wanted = (int(parts[0]) * 60 + int(parts[1])) * MS_PER_MINUTE
+	(wanted - day_time(now()).ms + MS_PER_DAY) % MS_PER_DAY
+}
+# whether the timer's day is today's
+falls_today(on: Day): bool := match on {
+	Day.day => yes
+	Day.weekdays => weekday(now()) <= 5
+	Day.weekends => weekday(now()) > 5
+	other => weekday(now()) == (on as int)
+}
+# a day and its clock time, as `every(friday, at: "17:00")` gives them
+class Daily { on: Day, at: text }
+every(on: Day, at: text): Daily := Daily(on, at)
+on(daily: Daily, handler: () -> any) := {
+	timers.add(Timer(MS_PER_DAY, wall_clock_ms() + until_clock(daily.at), () => if falls_today(daily.on) then handler() else ø))
+	ø
+}
+# `at 9:00 { … }`: once, at the next time the clock shows it; the time is a word, read as written
+at(time: word, handler: () -> any) := {
+	timers.add(Timer(0, wall_clock_ms() + until_clock(time), handler))
+	ø
 }
 
 on(period: Period, handler: () -> any) := {
@@ -34,6 +66,8 @@ export finished() := {
 		now = wall_clock_ms()
 		beat = next.due + next.milliseconds
 		next.due = if beat > now then beat else now + next.milliseconds
+		# a timer without a period runs once
+		if next.milliseconds == 0 { timers = timers.filter(timer => timer != next) }
 		next.handler()
 	}
 }

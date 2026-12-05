@@ -25,8 +25,11 @@ class Page { facts: map<text, any>, content: () -> any, root: Element }
 NOTHING := () => ø
 # the tags that never hold anything, written without an end tag
 VOID_TAGS := ["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]
-# the attributes of an element that are no HTML: bind ties a field to a value, key names a list item's place
-OWN_ATTRIBUTES := ["bind", "key"]
+# the tags whose text is another language, written as it is
+RAW_TAGS := ["style", "script"]
+# the attributes of an element that are no HTML: bind ties a field to a value, key names a list item's place, leave
+# is the animation an item plays before it goes, starting_style the style it enters from
+OWN_ATTRIBUTES := ["bind", "key", "leave", "starting_style"]
 # the facts of a page that are no meta lines
 LANGUAGE := "lang"
 TITLE := "title"
@@ -50,12 +53,13 @@ global focused = ""
 element(tag: text, set: map<text, any>, content: () -> any): Element := {
 	made_count += 1
 	made = Element(tag, set, [], [], made_count)
-	place.add(if set.has("key") then "${set["key"]}" else "${#open}.${made_count}")
+	place.add(if set.has("key") then "key ${set["key"]}" else (if open is empty then "page" else "${#open.last.children}"))
 	open.add(made)
 	said: any = content()
 	open = open.take(#open - 1)
 	place = place.take(#place - 1)
 	held(made, said)
+	if tag == "select" and set.has("bind") { chosen(made, set["bind"]) }
 	if open is not empty { open.last.children.add(made) }
 	made
 }
@@ -71,6 +75,10 @@ held(into: Element, said: any) := {
 held_item(into: Element, item: any) := {
 	if item is Element { into.children.add(item) }
 	else { if item is Signal { into.children.add("${item.value}") } else { if item != ø and not (item is bool) { into.children.add("${item}") } } }
+}
+# a bound select shows the option of its value as the chosen one
+chosen(choice: Element, bound: Signal) := {
+	for made in elements(choice).filter(made => made.tag == "option" and words(made) == "${bound.value}") { made.attributes["selected"] = yes }
 }
 serials(items: list<any>): list<int> := items.filter(item => item is Element).map(item => item.serial)
 
@@ -128,13 +136,22 @@ text(page: Page): text := to_html(page)
 # an element's HTML, its texts made safe
 to_html(made: Element): text := {
 	shown = keys(made.attributes).filter(name => not OWN_ATTRIBUTES.contains(name)).map(name => attribute_html(name, made.attributes[name])).join("")
-	bound = if made.attributes.has("bind") then attribute_html("value", made.attributes["bind"]) else ""
+	bound = if made.attributes.has("bind") and made.tag != "select" then bound_html(made.attributes["bind"]) else ""
 	start = "<${made.tag}${shown}${bound}>"
 	if VOID_TAGS.contains(made.tag) { return start }
-	inside = made.children.map(child => if child is Element then to_html(child) else (if made.tag == "style" then "${child}" else html_escape("${child}"))).join("")
+	inside = made.children.map(child => if child is Element then to_html(child) else (if RAW_TAGS.contains(made.tag) then "${child}" else html_escape("${child}"))).join("")
 	"${start}${inside}</${made.tag}>"
 }
 text(made: Element): text := to_html(made)
+# a bound field as its value's type asks: a whole number a number field of step 1, a float one of any step, a truth
+# value a checkbox, anything else its text
+bound_html(bound: Signal): text := {
+	value = bound.value
+	if value is bool { return " type=\"checkbox\"" + attribute_html("checked", value) }
+	if value is int { return " type=\"number\" step=\"1\"" + attribute_html("value", value) }
+	if value is float { return " type=\"number\" step=\"any\"" + attribute_html("value", value) }
+	attribute_html("value", value)
+}
 # an attribute as HTML writes it: a list as its words, a map as style declarations, yes as the bare name, no and ø
 # not at all; an underscore of the name is HTML's dash, `aria_label: "name"`
 attribute_html(name: text, value: any): text := {
@@ -246,6 +263,7 @@ ol(set: map<text, any> = {}, content: block = NOTHING): Element := element("ol",
 option(set: map<text, any> = {}, content: block = NOTHING): Element := element("option", set, content)
 p(set: map<text, any> = {}, content: block = NOTHING): Element := element("p", set, content)
 pre(set: map<text, any> = {}, content: block = NOTHING): Element := element("pre", set, content)
+script(set: map<text, any> = {}, content: block = NOTHING): Element := element("script", set, content)
 section(set: map<text, any> = {}, content: block = NOTHING): Element := element("section", set, content)
 select(set: map<text, any> = {}, content: block = NOTHING): Element := element("select", set, content)
 small(set: map<text, any> = {}, content: block = NOTHING): Element := element("small", set, content)

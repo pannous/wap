@@ -9,3 +9,80 @@ uppers: map<int, list<int>> = case_mapping(unicode_upper_text(), unicode_upper_m
 lowers: map<int, list<int>> = case_mapping(unicode_lower_text(), unicode_lower_multi_text())
 unicode_upper(t: text): text := case_mapped(t, uppers)
 unicode_lower(t: text): text := case_mapped(t, lowers)
+
+# --- names for characters (wiki/uniscript.md): `entity("alpha")` is α, `uniscript("<:alpha/> <:fracture A/>")` is
+# "α 𝔄", `uniscript("<:fracture> wap <:/fracture>")` a whole run in one style; unicode_to_uniscript(t) writes the names
+# back. The names are lib/entities.tsv's, a name and its character a line.
+use file
+use path
+use lib.host.native_host.platform
+
+ENTITIES_FILE := "entities.tsv"
+OPEN_MARK := "<:"
+CLOSE_MARK := "/>"
+END_MARK := "<:/"
+
+# a letter style: where its capitals and its small letters start, and the letters it keeps elsewhere
+class Style { capitals: int, smalls: int, elsewhere: map<text, text> }
+STYLES: map<text, Style> = {
+	fracture: Style(0x1D504, 0x1D51E, {C: "ℭ", H: "ℌ", I: "ℑ", R: "ℜ", Z: "ℨ"}),
+	bold: Style(0x1D400, 0x1D41A, {}),
+	"double-struck": Style(0x1D538, 0x1D552, {C: "ℂ", H: "ℍ", N: "ℕ", P: "ℙ", Q: "ℚ", R: "ℝ", Z: "ℤ"})
+}
+
+entities_read(): map<text, text> := {
+	names: map<text, text> = {}
+	for line in file_lines(path_join(library_folder(), ENTITIES_FILE)) {
+		pair = line.split("\t")
+		if #pair == 2 { names[pair#1] = pair#2 }
+	}
+	names
+}
+entities: map<text, text> = entities_read()
+
+# the character a name names, the name itself where it names none
+entity(name: text): text := entities.get(name) ?? name
+# one letter in a style, any other character as it is
+styled_letter(c: text, style: Style): text := {
+	if style.elsewhere.has(c) { return style.elsewhere[c] }
+	code = ord(c)
+	if c >= "A" and c <= "Z" then text(codepoint(style.capitals + code - ord("A"))) else if c >= "a" and c <= "z" then text(codepoint(style.smalls + code - ord("a"))) else c
+}
+styled(t: text, style: Style): text := t.codepoints.map(c => styled_letter("${c}", style)).join("")
+# what stands between `<:` and `/>`: a name, or a style and the letters it styles
+tag_read(inside: text): text := {
+	words = inside.trim().split(" ")
+	if #words > 1 and STYLES.has(words#1) then styled(words.drop(1).join(" "), STYLES[words#1]) else entity(words#1)
+}
+uniscript(t: text): text := {
+	out = ""
+	rest = t
+	while rest.contains(OPEN_MARK) {
+		at = find(rest, OPEN_MARK) - 1
+		out += rest[0:at]
+		rest = rest[at + #OPEN_MARK:]
+		close = find(rest, CLOSE_MARK) - 1
+		run_end = find(rest, ">") - 1
+		if close >= 0 and close < run_end {
+			out += tag_read(rest[0:close])
+			rest = rest[close + #CLOSE_MARK:]
+		} else {
+			style = rest[0:run_end].trim()
+			rest = rest[run_end + 1:]
+			end = find(rest, END_MARK) - 1
+			out += styled(rest[0:end], STYLES[style])
+			rest = rest[end:]
+			rest = rest[find(rest, ">"):]
+		}
+	}
+	out + rest
+}
+# each character that has a name written `<:name/>`, the shortest of its names
+unicode_to_uniscript(t: text): text := {
+	names: map<text, text> = {}
+	for name in entities.keys() {
+		character = entities[name]
+		if not names.has(character) or #name < #names[character] { names[character] = name }
+	}
+	t.codepoints.map(c => if ord(c) > 127 and names.has("${c}") then "${OPEN_MARK}${names["${c}"]}${CLOSE_MARK}" else "${c}").join("")
+}

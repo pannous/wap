@@ -1,0 +1,68 @@
+#!/usr/bin/env wap
+# host: native: a browser runs no shell commands
+# The cron table, read only: `wap samples/system/crontab.wap` shows it in a window (its value is a page).
+# A job is its schedule (five fields, or one like @reboot) and the command after it; comments and settings (PATH=…)
+# are no jobs. The table comes from `crontab -l`.
+# The schedule reads as words (every 10 minutes, daily at 06:35), the log file the output goes to gets a column of
+# its own.
+use markup
+use shell
+fields(line: text): list<text> := line.split(" ")
+is_job(line: text): bool := line is not empty and not line.starts_with("#") and not fields(line)#1.contains("=")
+schedule_size(job: text): int := if job.starts_with("@") then 1 else 5
+schedule(job: text): list<text> := fields(job).take(schedule_size(job))
+run(job: text): text := fields(job).drop(schedule_size(job)).join(" ")
+command(job: text): text := run(job).split(" >")#1.trim()
+logged(job: text): bool := #run(job).split(" >") > 1
+log(job: text): text := if not logged(job) then "" else run(job).split(" >")#2.replace("2>&1", "").replace(">", "").trim()
+file_name(path: text): text := path.split("/").last
+
+padded(number: text): text := if #number < 2 then "0" + number else number
+repeated(step: text, unit: text): text := "every ${step} ${unit}"
+listed(values: list<text>): text := values.join(", ")
+WEEKDAYS := ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+weekday(number: text): text := if #number == 1 then WEEKDAYS#(int(number) + 1) else number
+# minute and hour: an `*/n` step, a list of values or `*`
+time_of_day(minute: text, hour: text): text :=
+	if minute.starts_with("*/") and hour == "*" then repeated(minute[2..], "minutes")
+	else if minute == "*" and hour == "*" then "every minute"
+	else if hour == "*" then "hourly at " + listed([":" + padded(m) for m in minute.split(",")])
+	else if hour.starts_with("*/") then repeated(hour[2..], "hours") + " at :" + padded(minute)
+	else "daily at " + listed([padded(h) + ":" + padded(minute) for h in hour.split(",")])
+# day of month, month and weekday narrow the days; `*` is any
+narrowed(field: text, words: text): text := if field == "*" then "" else words + field
+days(day: text, month: text, week: text): text :=
+	(if week == "*" then "" else " on " + listed([weekday(w) for w in week.split(",")])) + narrowed(day, " on day ") + narrowed(month, " in month ")
+timing(job: text): text := {
+	parts = schedule(job)
+	if job.starts_with("@reboot") then "at startup"
+	else if job.starts_with("@") then parts#1[1..]
+	else time_of_day(parts#1, parts#2) + days(parts#3, parts#4, parts#5)
+}
+print timing("*/10 * * * * backup.sh > /var/log/backup.log 2>&1")   # every 10 minutes
+print timing("35 6 * * 1 report.sh")                                # daily at 06:35 on Mon
+print file_name(log("*/10 * * * * backup.sh > /var/log/backup.log 2>&1"))   # backup.log
+
+jobs = [line for line in (sh crontab -l).split("\n") if is_job(line)]
+html(lang: "en") {
+	style({
+		body: {font_family: "system-ui", margin: "2em", color_scheme: "light dark"}
+		table: {border_collapse: "collapse"}
+		th: {text_align: "left", color: "gray", font_weight: 500}
+		"td, th": {padding: "6px 14px", border_bottom: "1px solid silver", vertical_align: "top"}
+		"td.when": {white_space: "nowrap", font_weight: 500}
+		"td.log": {white_space: "nowrap", color: "gray"}
+		"td code": {white_space: "pre-wrap", word_break: "break-all"}
+	})
+	h1 { "cron table" }
+	table {
+		tr { th { "when" }; th { "command" }; th { "log" } }
+		for job in jobs {
+			tr {
+				td(class: "when", title: schedule(job).join(" ")) { timing(job) }
+				td { code { command(job) } }
+				td(class: "log", title: log(job)) { file_name(log(job)) }
+			}
+		}
+	}
+}

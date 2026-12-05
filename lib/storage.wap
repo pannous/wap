@@ -2,8 +2,11 @@
 # program's database, <program>.database.sqlite beside the program (the run option program), else in memory, and
 # `storage["score"]` reads it back in a later run; `database` and `local` are other names of storage. `session["k"]`
 # keeps a value while the run lasts. `keys(store)` lists the names, `delete(store, name)` forgets one,
-# `stored_value(name, default)` gives the kept value or keeps the default the first time, and `transaction { … }` lands
-# every database write of its block or, when the block fails, none.
+# `visits = stored("visits", 0)` is a value kept across runs: it reads as the kept value, the default the first time,
+# and a write of it (`visits += 1`) is kept. `people = table(Person)` is the table of a class's instances, kept the
+# same way under the class's name: `people.add(p)`, `people.remove(p)`, `people#1`, `#people`, `for p in people`,
+# `people where it.age > 18`; `people.save(p)` keeps a row changed since. `transaction { … }` lands every database
+# write of its block or, when the block fails, none.
 use os
 use sqlite3
 
@@ -66,3 +69,36 @@ transaction(body: block) := {
 	}
 	run(values_database(), "commit")
 }
+
+# a value kept under a name: read where another type is wanted it gives the kept value, a write keeps the new one
+class Stored { name: text }
+stored(name: text, default: any): Stored := {
+	stored_value(name, default)
+	Stored(name)
+}
+get(of: Stored): any := storage[of.name]
+set(to: any, of: Stored) := { storage[of.name] = to }
+text(of: Stored): text := "${storage[of.name]}"
+
+# the instances of a class kept under the class's name, in the order they were added
+TABLE_PREFIX := "table "
+class Table { name: text, rows: list<any> }
+table(kind: Type): Table := table(kind, text(kind))
+table(kind: Type, name: text): Table := {
+	no_rows: list<any> = []
+	Table(name, stored_value(TABLE_PREFIX + name, no_rows))
+}
+kept(t: Table) := { storage[TABLE_PREFIX + t.name] = t.rows }
+add(t: Table, row: any) := { t.rows.add(row); kept(t) }
+remove(t: Table, row: any) := { t.rows = t.rows.filter(other => other != row); kept(t) }
+# a row changed since it was read is kept again
+save(t: Table, row: any) := kept(t)
+#(t: Table): int := #t.rows
+#(t: Table, at: int): any := t.rows#at
+count(t: Table): int := #t.rows
+# the number of a row in its table, from 1
+row(t: Table, row: any): int := t.rows.index_of(row)
+filter(t: Table, keep: (any) -> bool): list<any> := t.rows.filter(keep)
+map(t: Table, f: (any) -> any): list<any> := t.rows.map(f)
+# `for p in people {…}`: the rows in turn
+items(t: Table): list<any> := t.rows
