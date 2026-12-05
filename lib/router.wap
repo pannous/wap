@@ -5,6 +5,7 @@
 # (":path*" zero or more parts, ":path+" one or more, joined by "/"). A route's body sets the answer's status and
 # headers, `status 418` and `header "X-Wap" "brewed"`; its value is the answer, a text as text, anything else as JSON.
 # web serves the routes over HTTP, wagi answers one request a WAGI host hands over.
+# A route's block gets the path's parameters as `it`: `get "/square/:n:int" { it.n * it.n }`.
 # A parameter given as ":name:text" comes as text even when it is digits; one without a declared type is a number when
 # it is digits ("/users/7" gives id 7), else its text. "*" unnamed takes the rest of the path too. A parameter's regular
 # expression (":id(\\d+)") matches any part here. The first route that matches the path answers.
@@ -45,26 +46,29 @@ NO_ROUTE := "no route answers "
 # fields too
 class Request { method: text, path: text, query: map<text, text> = {}, headers: map<text, text> = {}, body: text = "",
 	form: map<text, text> = {} }
-# a route: the requests of a method whose path matches its pattern, and its body, which answers them
-class Route { method: text, pattern: text, answer: () -> any }
+# a route: the requests of a method whose path matches its pattern, and its body, which answers them, given the
+# path's parameters: `get "/users/:id" { … it.id … }`
+class Route { method: text, pattern: text, answer: (map<text, any>) -> any }
 # what a route answered: its status, its header lines and its body
 class Answer { status: int, content_type: text, header_lines: list<text>, body: text }
 
 global routes: list<Route> = []
 # the request being answered and the route that answers it
 global asked_now = Request("GET", "/")
-global answering = Route("GET", ANY_PATH, () => "")
+global answering = Route("GET", ANY_PATH, (given: map<text, any>) => "")
 # the answer's status and headers as the route's body sets them; the next request starts without them
 global answer_status = OK
 global answer_content_type = ""
 global answer_header_lines: list<text> = []
 
 # `get "/hi" { "hello" }`: the route answering GET requests of the path; post, put, delete and patch alike
-get(pattern: text, answer: block) := routes.add(Route("GET", pattern, answer))
-post(pattern: text, answer: block) := routes.add(Route("POST", pattern, answer))
-put(pattern: text, answer: block) := routes.add(Route("PUT", pattern, answer))
-delete(pattern: text, answer: block) := routes.add(Route("DELETE", pattern, answer))
-patch(pattern: text, answer: block) := routes.add(Route("PATCH", pattern, answer))
+get(pattern: text, answer: block) := routed("GET", pattern, answer)
+post(pattern: text, answer: block) := routed("POST", pattern, answer)
+put(pattern: text, answer: block) := routed("PUT", pattern, answer)
+delete(pattern: text, answer: block) := routed("DELETE", pattern, answer)
+patch(pattern: text, answer: block) := routed("PATCH", pattern, answer)
+
+routed(method: text, pattern: text, answer: block) := routes.add(Route(method, pattern, (given: map<text, any>) => answer()))
 
 # `status 418`: the answer's status
 status(code: int) := { answer_status = code }
@@ -84,7 +88,7 @@ answer_of(asked: Request): Answer := {
 	matching = if taking is empty then routes.filter(route => route.method == asked.method and route_matches(route.pattern, asked.path)) else taking
 	if matching is empty { return failed(NOT_FOUND, NO_ROUTE + asked.method + " " + asked.path) }
 	answering = matching[0]
-	try answered(answering.answer()) catch e { failed(FAILED, e.message) }
+	try answered(answering.answer(route_parameters(answering.pattern, asked.path))) catch e { failed(FAILED, e.message) }
 }
 # a route's value as its answer, with the status and headers its body set
 answered(value: any): Answer := {
@@ -126,6 +130,18 @@ route_segment(pattern: text, path: text, name: text): text? := {
 	}
 	ø
 }
+# every parameter of the pattern with the path's part it stands for: a number where it declares int or float, or
+# declares no type and is digits, else its text
+route_parameters(pattern: text, path: text): map<text, any> := {
+	given: map<text, any> = {}
+	for part in route_segments(pattern).filter(part => route_part_name(part) != "") {
+		name = route_part_name(part)
+		segment = route_segment(pattern, path, name)
+		if segment != ø { given[name] = route_value(route_part_type(part), segment!) }
+	}
+	given
+}
+route_value(kind: text, segment: text): any := if kind == "float" then float(segment) else (if kind == "int" or (kind == "" and route_number(segment, 0)) then int(segment) else segment)
 # the name of the parameter a pattern part declares (":id:int", ":id(\\d+)", ":id?" give "id"), "" for a fixed part
 route_part_name(part: text): text := {
 	if not part.starts_with(PARAMETER_MARK) { return "" }
