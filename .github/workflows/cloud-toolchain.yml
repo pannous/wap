@@ -1,17 +1,22 @@
 # The toolchain a Claude cloud box needs for wap, prebuilt once as one archive, so a run downloads it in seconds
 # instead of building wabt each time: warp (the host, with a `wap` beside it), wasmtime and wabt under one root, released
 # as the asset of the pre-release `cloud-toolchain`. scripts/cloud-toolchain.sh installs it, then the seed of the
-# checkout (which changes often, so it is never in the archive). By hand, or on a push to main changing this file.
+# checkout (which changes often, so it is never in the archive). The script is released beside the archive, so an
+# environment's setup script fetches it from github.com before any checkout (notes/cloud-toolchain.md). By hand, or on
+# a push changing this file or the script; a new archive is built when a pin below changes.
 name: cloud-toolchain
 on:
   workflow_dispatch:
   push:
     branches: [main, cloud-toolchain-snapshot]
-    paths: [.github/workflows/cloud-toolchain.yml]
+    paths: [.github/workflows/cloud-toolchain.yml, scripts/cloud-toolchain.sh]
 
 env:
   # wasm2c from wabt's source at the commit the Mac uses: 1.0.42's writes `u32 u32 var_i0`
   WABT_COMMIT: ce4ebe806b2dc9bba8544db3e5c0bb3c5f4e156f
+  # warp, whose wasmtime library the native wap links, and the wasmtime command, pinned so an archive is the one tested
+  WARP: v1.15.0
+  WASMTIME: v51.0.1
   # the archive's root as installed (scripts/cloud-toolchain.sh ROOT), its name and the release that carries it
   ROOT: /opt/wap-toolchain
   ARCHIVE: wap-cloud-toolchain-linux-x86_64.tar.gz
@@ -26,20 +31,9 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       GH_TOKEN: ${{ github.token }}
-    outputs:
-      warp: ${{ steps.versions.outputs.warp }}
-      wasmtime: ${{ steps.versions.outputs.wasmtime }}
     steps:
-    - name: versions
-      id: versions
-      # each tool's highest stable release: wasmtime marks a back-ported patch of an older line as its latest
-      run: |
-        newest() { gh release list --repo "$1" --exclude-pre-releases --limit 50 --json tagName --jq '.[].tagName' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1; }
-        echo "warp=$(newest pannous/warp)" >>"$GITHUB_OUTPUT"
-        echo "wasmtime=$(newest bytecodealliance/wasmtime)" >>"$GITHUB_OUTPUT"
+    - uses: actions/checkout@v4
     - name: warp, with wap beside it
-      env:
-        WARP: ${{ steps.versions.outputs.warp }}
       run: |
         sudo mkdir -p "$ROOT" && sudo chown "$USER" "$ROOT" && mkdir -p "$ROOT/warp/lib" "$ROOT/bin"
         gh release download "$WARP" --repo pannous/warp --pattern "warp-$WARP-$ARCH-unknown-linux-gnu.tar.gz" --dir "$RUNNER_TEMP"
@@ -48,15 +42,13 @@ jobs:
         ln -s ../libwarp_wasmtime.so "$ROOT/warp/lib/libwarp_wasmtime.so"
         printf '#!/bin/sh\nexec "$(dirname "$(readlink -f "$0")")/warp" --no-window "$@"\n' >"$ROOT/warp/wap" && chmod +x "$ROOT/warp/wap"
     - name: wasmtime
-      env:
-        WASMTIME: ${{ steps.versions.outputs.wasmtime }}
       run: |
         gh release download "$WASMTIME" --repo bytecodealliance/wasmtime --pattern "wasmtime-$WASMTIME-$ARCH-linux.tar.xz" --dir "$RUNNER_TEMP"
         mkdir "$ROOT/wasmtime" && tar -xJf "$RUNNER_TEMP/wasmtime-$WASMTIME-$ARCH-linux.tar.xz" -C "$ROOT/wasmtime" --strip-components=1
     - name: wabt
       run: |
         git clone -q https://github.com/WebAssembly/wabt "$RUNNER_TEMP/wabt" && cd "$RUNNER_TEMP/wabt"
-        git checkout -q "$WABT_COMMIT" && git submodule update -q --init
+        git checkout -q "$WABT_COMMIT" && git submodule update -q --init third_party/picosha2
         cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=OFF -DBUILD_LIBWASM=OFF -DCMAKE_INSTALL_PREFIX="$ROOT/wabt"
         cmake --build build --parallel && cmake --install build
     - name: the archive
@@ -68,15 +60,15 @@ jobs:
       env:
         NOTES: |
           The toolchain a Claude cloud box needs for wap (Linux ${{ env.ARCH }}), installed by scripts/cloud-toolchain.sh:
-          - warp ${{ steps.versions.outputs.warp }}
-          - wasmtime ${{ steps.versions.outputs.wasmtime }}
+          - warp ${{ env.WARP }}
+          - wasmtime ${{ env.WASMTIME }}
           - wabt ${{ env.WABT_COMMIT }}
           Built from ${{ github.sha }} (${{ github.ref_name }}).
       run: |
         gh release view "$RELEASE" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
           gh release create "$RELEASE" --repo "$GITHUB_REPOSITORY" --prerelease --title "$RELEASE" --notes "$NOTES"
         gh release edit "$RELEASE" --repo "$GITHUB_REPOSITORY" --notes "$NOTES"
-        gh release upload "$RELEASE" "$RUNNER_TEMP/$ARCHIVE" --repo "$GITHUB_REPOSITORY" --clobber
+        gh release upload "$RELEASE" "$RUNNER_TEMP/$ARCHIVE" scripts/cloud-toolchain.sh --repo "$GITHUB_REPOSITORY" --clobber
 
   # the released archive installed as a cloud box installs it, on a fresh runner, then wap says hello
   installed:
