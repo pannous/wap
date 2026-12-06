@@ -16,19 +16,19 @@ use kernel.compute
 
 LEVEL_HOLE := "?"
 
-# A hole: the id of its free variable, and the name the program would have written for what it stands for
-class Hole { id: int; name: text }
+# A hole: the id of its free variable, the name the program would have written for what it stands for, its answer
+# once found, and whether that answer is kept for good, so that no reading that fails takes it back
+class Hole { id: int; name: text; answer: Term? = ø; kept: bool = no }
 # two terms, or two levels, still to be made equal, put off until a hole is answered
 class Problem { left: Term; right: Term }
 class LevelProblem { left: Level; right: Level }
 # The state of one declaration's elaboration: a checker, whose hypotheses hold the binders gone into and the holes
-# alike; the binders in scope, the outermost first; the holes by their ids and the answers found; the level holes'
+# alike; the binders in scope, the outermost first; the holes by their ids, each with its answer; the level holes'
 # answers; the problems put off
 class Elaboration {
 	c: Checker
 	scope: list<Term> = []
 	holes: map<int, Hole> = {}
-	answers: map<int, Term> = {}
 	level_holes: int = 0
 	level_answers: map<text, Level> = {}
 	problems: list<Problem> = []
@@ -37,15 +37,16 @@ class Elaboration {
 	# what it gave
 	trail: list<Trailed> = []
 	level_trail: list<text> = []
-	# the holes answered for good, whose answer no reading that fails takes back
-	kept: map<int, bool> = {}
 }
 class Trailed { id: int; before: Term? }
 # a hole answered, the answer it held before kept on the trail
 answer_given(el: Elaboration, id: int, value: Term) := {
-	el.trail += [Trailed(id, el.answers.get(id))]
-	el.answers[id] = value
+	hole = el.holes[id]
+	el.trail += [Trailed(id, hole.answer)]
+	hole.answer = value
 }
+# a hole's answer, ø for a hole without one and for any other variable
+answer_of(el: Elaboration, id: int): Term? := (el.holes.get(id) ?? return ø).answer
 level_answer_given(el: Elaboration, name: text, value: Level) := {
 	el.level_trail += [name]
 	el.level_answers[name] = value
@@ -102,7 +103,7 @@ is_level_hole(name: text): bool := name.starts_with(LEVEL_HOLE)
 
 # the hole a term is while it has no answer, ø for any other term
 unanswered(el: Elaboration, t: Term): Hole? := match t.shape {
-	Free(id) => if el.answers.has(id) then ø else el.holes.get(id)
+	Free(id) => if answer_of(el, id) != ø then ø else el.holes.get(id)
 	_ => ø
 }
 
@@ -124,7 +125,7 @@ filled(el: Elaboration, t: Term): Term := {
 	if not t.holds_free and not t.holds_parameter { return t }
 	match t.shape {
 		Free(id) => {
-			answer = el.answers.get(id) ?? return t
+			answer = answer_of(el, id) ?? return t
 			shorter = filled(el, answer)
 			if shorter !== answer { answer_given(el, id, shorter) }
 			shorter
@@ -160,7 +161,7 @@ filled_under(el: Elaboration, binder: text, domain: Term, body: Term): Term := {
 holes_in(el: Elaboration, t: Term): list<int> := {
 	if not t.holds_free { return [] }
 	match t.shape {
-		Free(id) => if el.holes.has(id) and not el.answers.has(id) then [id] else []
+		Free(id) => if el.holes.has(id) and answer_of(el, id) == ø then [id] else []
 		_ => parts(t).flat_map(part => holes_in(el, part)).unique()
 	}
 }
@@ -201,14 +202,16 @@ kept_if(el: Elaboration, attempt: () -> bool): bool := {
 }
 # a hole answered for good, its answer filled so it holds no answer a failed reading takes back
 answer_kept(el: Elaboration, id: int) := {
-	el.answers[id] = filled(el, el.answers[id])
-	el.kept[id] = yes
+	hole = el.holes[id]
+	hole.answer = filled(el, hole.answer!)
+	hole.kept = yes
 }
 # the answers given since, latest first, put back as they were; the problems and binders as they were
 back_to(el: Elaboration, kept: Found) := {
 	while #el.trail > kept.trail {
 		given = el.trail.pop()
-		if given.before != ø { el.answers[given.id] = given.before! } else if not el.kept.has(given.id) { el.answers.remove(given.id) }
+		hole = el.holes[given.id]
+		if given.before != ø or not hole.kept { hole.answer = given.before }
 	}
 	while #el.level_trail > kept.level_trail { el.level_answers.remove(el.level_trail.pop()) }
 	el.problems = kept.problems.copy()
