@@ -62,4 +62,12 @@ touch "$scratch/job-slots/started.$dead.0"
 job_slot_run A
 wait
 check "a mark of a dead process is removed, one of a living process stays" "$(ls "$scratch/job-slots" | grep -c '^started\.')" "1"
+
+fresh_store 2
+for name in A B; do
+	WARP_COMPILER_STORE=$scratch "$job_slot" bash -c 'WARP_COMPILER_STORE=$2 "$1" --alone bash -c "echo start $0 >>$3; sleep '$WORK_SECONDS'; echo end $0 >>$3" "$0"' "$name" "$job_slot" "$scratch" "$scratch/log" &
+	sleep $ARRIVAL_SECONDS
+done
+wait
+check "--alone runs inside slots of their own each run by itself, one after the other" "$(log_line)" "start A end A start B end B "
 exit $((failures > 0))

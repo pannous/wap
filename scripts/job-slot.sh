@@ -39,13 +39,14 @@ slot_waited() {
 		sleep $RETRY_SECONDS
 	done
 }
-# how many slots are taken by runs doing something: all taken but those up the process chain of this run
+# how many slots are taken by runs doing something: all taken but those up the process chain of this run and those
+# around another --alone run, which waits for the machine too
 slots_busy() {
-	ps -axo pid=,ppid=,command= | awk -v slot="lockf -s -t 0 $slot_store/job-slots/" -v me=$$ '
+	ps -axo pid=,ppid=,command= | awk -v slot="lockf -s -t 0 $slot_store/job-slots/" -v me=$$ -v alone_run="job-slot.sh --(alone|holding) " '
 		{ pid = $1; parent[pid] = $2; $1 = $2 = ""; command[pid] = substr($0, 3) }
 		END {
 			for (pid in command) if (index(command[pid], slot) == 1 && substr(command[pid], length(slot) + 1, 1) ~ /[0-9]/) taken[pid] = 1
-			for (pid in command) if (pid == me) for (up = pid; up > 1; up = parent[up]) delete taken[up]
+			for (pid in command) if (pid == me || command[pid] ~ alone_run) for (up = pid; up > 1; up = parent[up]) delete taken[up]
 			busy = 0; for (pid in taken) busy++; print busy
 		}'
 }

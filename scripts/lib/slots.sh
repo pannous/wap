@@ -11,7 +11,7 @@ alive() { kill -0 "$1" 2>/dev/null; }
 slot_ticket_take() {
 	local number
 	mkdir -p "$1"
-	number=$(lockf -s "$1/$TICKET_COUNTER" sh -c 'n=$(cat "$0"); n=$((n + 1)); echo "$n" >"$0"; echo "$n"' "$1/$TICKET_COUNTER")
+	number=$(lockf -k -s "$1/$TICKET_COUNTER" sh -c 'n=$(cat "$0"); n=$((n + 1)); echo "$n" >"$0"; echo "$n"' "$1/$TICKET_COUNTER")
 	slot_ticket=$(printf '%s/ticket.%0*d.%d' "$1" $TICKET_DIGITS "$number" $$)
 	: >"$slot_ticket"
 	trap 'rm -f "$slot_ticket"' EXIT
