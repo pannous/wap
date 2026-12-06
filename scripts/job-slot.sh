@@ -15,12 +15,14 @@ source "$(dirname "$0")/lib/slots.sh"
 [ $# -gt 0 ] || { echo "usage: job-slot.sh [--alone] <command…>" >&2; exit 2; }
 # a runaway command, past the memory or time cap, is killed and named (scripts/guarded.sh)
 guarded="$(dirname "$0")/guarded.sh"
-# without lockf there are no slots: every command runs at once, an --alone one too
-command -v lockf >/dev/null || { [ "$1" = --alone ] && shift; exec nice -n 19 "$guarded" "$@"; }
+# without a lock command there are no slots: every command runs at once, an --alone one too
+[ -n "${SLOT_LOCK:-}" ] || { [ "$1" = --alone ] && shift; exec nice -n 19 "$guarded" "$@"; }
 slots=$(job_slots) || exit 2
 landing=
 for tree in "${INTEGRATION_TREES[@]}"; do [[ " $PWD/ $*/" == *" $tree/"* ]] && { slots=$((slots + 1)); landing=1; break; }; done
 jobs_folder=$slot_store/job-slots
+# the start of the command line of a process holding a job slot
+slot_holder="${SLOT_LOCK[*]} $jobs_folder/"
 waited=
 # says once that the run waits
 say_waiting() { [ -n "$waited" ] || { echo "job-slot.sh: all $(job_slots) job slots taken, waiting" >&2; waited=1; }; }
@@ -42,7 +44,7 @@ slot_waited() {
 # how many slots are taken by runs doing something: all taken but those up the process chain of this run and those
 # around another --alone run, which waits for the machine too
 slots_busy() {
-	ps -axo pid=,ppid=,command= | awk -v slot="lockf -s -t 0 $slot_store/job-slots/" -v me=$$ -v alone_run="job-slot.sh --(alone|holding) " '
+	ps -A -o pid=,ppid=,command= | awk -v slot="$slot_holder" -v me=$$ -v alone_run="job-slot.sh --(alone|holding) " '
 		{ pid = $1; parent[pid] = $2; $1 = $2 = ""; command[pid] = substr($0, 3) }
 		END {
 			for (pid in command) if (index(command[pid], slot) == 1 && substr(command[pid], length(slot) + 1, 1) ~ /[0-9]/) taken[pid] = 1
@@ -50,11 +52,11 @@ slots_busy() {
 			busy = 0; for (pid in taken) busy++; print busy
 		}'
 }
-# whether a process this one runs under holds a job slot: a slot's lockf up the parent chain
+# whether a process this one runs under holds a job slot: a slot's lock up the parent chain
 slot_above() {
 	local pid=$PPID
 	while [ "$pid" -gt 1 ]; do
-		case $(ps -o command= -p "$pid") in "lockf -s -t 0 $slot_store/job-slots/"*) return 0 ;; esac
+		case $(ps -o command= -p "$pid") in "$slot_holder"*) return 0 ;; esac
 		pid=$(ps -o ppid= -p "$pid" | tr -d ' ')
 	done
 	return 1
