@@ -107,7 +107,7 @@ known() {
 # name, as when it runs
 wanted_ran() {
 	local program="$stage/$(basename "$1")" dropped=0 start said wanted
-	cp "$1" "$(dirname "$1")/check.wap" "$stage/"
+	mkdir -p "$stage/test" && cp "$(dirname "$1")/check.wap" "$stage/test/" && cp "$1" "$stage/"
 	while true; do
 		if ! said=$($wap "$compiler" "$program" "$stage/test.wasm" 2>&1); then
 			said=$(echo "$said" | grep -v '^hint: ')
