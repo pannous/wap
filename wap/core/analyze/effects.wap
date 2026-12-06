@@ -78,10 +78,11 @@ effects_joined(s: TypingState) as Joining := {
 	by_key: map<text, TypedFunction> = {}
 	for typed in s.functions { if typed.define is Define { by_key[instance_key(typed)] = typed } }
 	joining = Joining(by_key, s, #s.functions)
-	groups = groups_of(by_key.keys, key => own_of(key, joining).calls.map(call => call.key))
-	globals_used(joining)
-	# held while the groups are joined, so a group's functions entering the kernel know what their callees do
+	# held while the functions are read and their groups joined, so one entering the kernel meanwhile reads this
+	# joining, its callees' parts and what is found of them so far
 	s.joined = joining
+	globals_used(joining)
+	groups = groups_of(by_key.keys, key => own_of(key, joining).calls.map(call => call.key))
 	for group in groups { effects_of_group(group, joining) }
 	joining
 }
@@ -94,11 +95,13 @@ effects_of_group(group: list<text>, x: Joining) := {
 	effects: list<Effect> = if may_not_end(group, x) then [Effect.Div] else []
 	for member in group {
 		effects += own_of(member, x).effects
-		if own_of(member, x).globals.any(global => not is_memo(global, own_of(member, x), x)) { effects += [Effect.State] }
+		if shares_globals(own_of(member, x), x) { effects += [Effect.State] }
 		for call in own_of(member, x).calls { if not group.contains(call.key) { effects += found_of(call.key, x).filter(effect => not (call.caught and effect == Effect.Fail)) } }
 	}
 	for member in group { x.found[member] = effects.unique }
 }
+# whether a function's own part reads or writes a global another function sees, State
+shares_globals(own: Own, x: Joining) as bool := own.globals.any(global => not is_memo(global, own, x))
 # a global only one function reads and writes is that function's private memo: no one else sees it, so it is no State
 is_memo(global: text, own: Own, x: Joining) as bool := own.named_set.contains(global) and #x.users[global] == 1
 globals_used(x: Joining) := for key in x.by_key.keys { for global in own_of(key, x).globals { x.users[global] = ((x.users.get(global) ?? []) + [x.by_key[key].function.key]).unique } }

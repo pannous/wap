@@ -721,6 +721,8 @@ over recursors, trying in order:
 
 `for` over a list or a range always ends. `while` needs a measure or is Div. Step 4 is never an error: a script
 needs no proof.
+A build decides only closed obligations and assumes the rest: a loop whose counting measure it finds is taken to end,
+and wap verify proves it does; a recursion by a measure is Div in a build.
 
 ### 9.4 Covering
 
