@@ -77,7 +77,8 @@ alone_collecting() {
 }
 case $1 in
 	--alone) shift
-		slot_ticket_take "$jobs_folder"
+		# one inside a slot has queued since its test did: it heads the queue, so the slots drain for it
+		if slot_above; then slot_ticket_take "$jobs_folder" 0; else slot_ticket_take "$jobs_folder"; fi
 		until slot_ticket_oldest "$jobs_folder"; do say_waiting; sleep $RETRY_SECONDS; done
 		alone_collecting "$@" ;;
 	--holding) shift; alone_collecting "$@" ;;

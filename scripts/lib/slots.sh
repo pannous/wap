@@ -6,12 +6,12 @@ LOCK_HELD_ELSEWHERE=75  # lockf's status when the slot is taken
 TICKET_COUNTER=next
 TICKET_DIGITS=9
 alive() { kill -0 "$1" 2>/dev/null; }
-# slot_ticket_take <folder>: slot_ticket is this process's new place in the queue, removed when its command starts
-# (slot_tried) or the process ends
+# slot_ticket_take <folder> [number]: slot_ticket is this process's new place in the queue (at its end, or at the given
+# number: 0 is its head), removed when its command starts (slot_tried) or the process ends
 slot_ticket_take() {
-	local number
+	local number=${2:-}
 	mkdir -p "$1"
-	number=$(lockf -k -s "$1/$TICKET_COUNTER" sh -c 'n=$(cat "$0"); n=$((n + 1)); echo "$n" >"$0"; echo "$n"' "$1/$TICKET_COUNTER")
+	[ -n "$number" ] || number=$(lockf -k -s "$1/$TICKET_COUNTER" sh -c 'n=$(cat "$0"); n=$((n + 1)); echo "$n" >"$0"; echo "$n"' "$1/$TICKET_COUNTER")
 	slot_ticket=$(printf '%s/ticket.%0*d.%d' "$1" $TICKET_DIGITS "$number" $$)
 	: >"$slot_ticket"
 	trap 'rm -f "$slot_ticket"' EXIT

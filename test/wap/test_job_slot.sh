@@ -70,4 +70,11 @@ for name in A B; do
 done
 wait
 check "--alone runs inside slots of their own each run by itself, one after the other" "$(log_line)" "start A end A start B end B "
+
+fresh_store 1
+WARP_COMPILER_STORE=$scratch "$job_slot" bash -c 'sleep '$HOLD_SECONDS'; WARP_COMPILER_STORE=$2 "$1" --alone bash -c "echo start $0 >>$3; echo end $0 >>$3"' A "$job_slot" "$scratch" "$scratch/log" &
+sleep $ARRIVAL_SECONDS
+job_slot_run B
+wait
+check "an --alone run inside a slot goes before the runs queued behind its slot" "$(log_line)" "start A end A start B end B "
 exit $((failures > 0))
