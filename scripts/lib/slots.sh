@@ -1,6 +1,11 @@
 # The machine-wide slots that build-slot.sh (compiler builds) and job-slot.sh (wap tests, censuses) share out: one lock
 # file a slot in a folder of the store, held while its command runs (source it)
-LOCK_HELD_ELSEWHERE=75  # lockf's status when the slot is taken
+LOCK_HELD_ELSEWHERE=75  # a slot lock's status when another process holds it
+# the system's lock command, BSD lockf, else util-linux flock: SLOT_LOCK runs a command holding a file's lock, trying
+# once and exiting LOCK_HELD_ELSEWHERE where another holds it (job-slot.sh knows the runs holding slots by this command
+# line); QUEUE_LOCK waits for the lock and keeps the file. Neither is set on a system of no lock command
+if command -v lockf >/dev/null; then SLOT_LOCK=(lockf -s -t 0); QUEUE_LOCK=(lockf -k -s)
+elif command -v flock >/dev/null; then SLOT_LOCK=(flock -n -E "$LOCK_HELD_ELSEWHERE"); QUEUE_LOCK=(flock); fi
 # the queue of waiters: a ticket file <folder>/ticket.<number>.<pid>, numbers counted up under a lock; a freed slot
 # goes to the oldest ticket whose process lives
 TICKET_COUNTER=next
@@ -11,7 +16,7 @@ alive() { kill -0 "$1" 2>/dev/null; }
 slot_ticket_take() {
 	local number=${2:-}
 	mkdir -p "$1"
-	[ -n "$number" ] || number=$(lockf -k -s "$1/$TICKET_COUNTER" sh -c 'n=$(cat "$0"); n=$((n + 1)); echo "$n" >"$0"; echo "$n"' "$1/$TICKET_COUNTER")
+	[ -n "$number" ] || number=$("${QUEUE_LOCK[@]}" "$1/$TICKET_COUNTER" sh -c 'n=$(cat "$0"); n=$((n + 1)); echo "$n" >"$0"; echo "$n"' "$1/$TICKET_COUNTER")
 	slot_ticket=$(printf '%s/ticket.%0*d.%d' "$1" $TICKET_DIGITS "$number" $$)
 	: >"$slot_ticket"
 	trap 'rm -f "$slot_ticket"' EXIT
@@ -40,7 +45,7 @@ slot_tried() {
 	done
 	started=$folder/started.$$.$RANDOM
 	for slot in $(seq "${slot_from:-1}" "$count"); do
-		lockf -s -t 0 "$folder/$slot" sh -c ': >"$0"; rm -f "$1"; shift; exec "$@"' "$started" "${slot_ticket:-}" "$@"
+		"${SLOT_LOCK[@]}" "$folder/$slot" sh -c ': >"$0"; rm -f "$1"; shift; exec "$@"' "$started" "${slot_ticket:-}" "$@"
 		status=$?
 		if [ $status != $LOCK_HELD_ELSEWHERE ] || [ -e "$started" ]; then
 			rm -f "$started"
