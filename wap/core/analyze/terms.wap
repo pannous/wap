@@ -439,7 +439,7 @@ binder_term(n: Node, x: Entering) as Term? := {
 	at = binder_place(x, place_key(definer))
 	if at <= 0 { return ø }
 	variable = x.variables#at
-	read_out(Checked(variable, type_of(x.c, variable)), x.c).term
+	read_out(variable, type_of(x.c, variable), x.c)
 }
 # the rule a call is refused by whose obligation the provers prove none of, lift's respect proof (wiki/quotient.md)
 UNPROVED_CONDITION_RULE = "unproved condition"
@@ -492,8 +492,8 @@ called_term(n: Node, called: Node, arguments: list, x: Entering, read: (Node) ->
 	typed = x.by_key.get(place_key(definer)) ?? return ø
 	if #arguments != #typed.arguments { return ø }
 	function = entered_function(typed, x) ?? return ø
-	result = read_out(terms_read(function, arguments, x, read) ?? return ø, x.c)
-	if equal(x.c, value_headed(n, x) ?? return ø, result.type) then result.term else ø
+	wanted = value_headed(n, x) ?? return ø
+	terms_read(function, arguments, x, read, (applied, type) => read_out(applied, type, x.c, (result, parent) => if equal(x.c, wanted, parent) then result else ø))
 }
 # an argument's type as the kernel reads it; a function value's, which typing names by its function, the type of the
 # lambda read
@@ -832,10 +832,11 @@ premised_read(condition: Term, case: Term, x: Entering, read: (Entering) -> Term
 	lambdas([premise], read(x.under([premise], [CASE_PREMISE])) ?? return ø)
 }
 truth_arm(arms: list, held: bool) as Node? := arm_result(arms.find(arm => if held then arm_pattern(arm) is True else arm_pattern(arm) is False) ?? return ø)
-terms_applied(function: Term, arguments: list, x: Entering) as Term? := (terms_read(function, arguments, x, argument => term_of(argument, x)) ?? return ø).term
+terms_applied(function: Term, arguments: list, x: Entering) as Term? := terms_read(function, arguments, x, argument => term_of(argument, x))
 # a function applied to arguments, each read by `read` and fitted into the type its place takes after the arguments
-# before it (kernel/recursors.wap with_parameters peels the same way); the application and the type it gives
-terms_read(function: Term, arguments: list, x: Entering, read: (Node) -> Term?) as Checked? := {
+# before it (kernel/recursors.wap with_parameters peels the same way), given on with the type it has there: a fit's
+# proof may read a let's name as its value, which only the whole function's check knows, so the parts are not judged
+terms_read(function: Term, arguments: list, x: Entering, read: (Node) -> Term?, then: (Term, Term) -> Term? = (applied, type) => applied) as Term? := {
 	type = type_of(x.c, function)
 	given: list<Term> = []
 	for argument in arguments {
@@ -845,12 +846,13 @@ terms_read(function: Term, arguments: list, x: Entering, read: (Node) -> Term?) 
 		given += [fit]
 		type = instantiated(peeled(place, 1), fit)
 	}
-	Checked(apply_all(function, given), type)
+	then(apply_all(function, given), type)
 }
-# a value of a subtype read as its parent's, taken out of the structure each subtype is while its type is one
-read_out(read: Checked, c: Checker) as Checked := {
-	subset = subset_parts(read.type, c) ?? return read
-	read_out(Checked(projection(subset_structure(), 1, read.term), subset#1), c)
+# a value of a subtype read as its parent's, taken out of the structure each subtype is while its type is one, given
+# on with that parent
+read_out(value: Term, type: Term, c: Checker, then: (Term, Term) -> Term? = (read, parent) => read) as Term? := {
+	subset = subset_parts(type, c) ?? return then(value, type)
+	read_out(projection(subset_structure(), 1, value), subset#1, c, then)
 }
 # a term of the type given as the place wanting another type takes it: as it is where the two are one, where a subtype
 # is wanted fitted into its parent and put into the subset with the proof that it meets the condition, a value read out
@@ -858,7 +860,8 @@ read_out(read: Checked, c: Checker) as Checked := {
 fitted_into(term: Term, given: Term, wanted: Term, x: Entering) as Term? := {
 	if equal(x.c, given, wanted) { return term }
 	subset = subset_parts(wanted, x.c) ?? return ø
-	value = fitted_into(term, given, subset#1, x) ?? return ø
+	# a let's name unfolded to its value, as the provers read the condition, so the intro is typed where it stands
+	value = x.lets_unfolded(fitted_into(term, given, subset#1, x) ?? return ø)
 	read = subset_value(value)
 	if read != ø and equal(x.c, type_of(x.c, read!), wanted) { return read! }
 	apply_all(constant_of(TYPES.environment, case_constructed(SUBSET_WORD, SUBSET_CASE), []), subset + [value, condition_proved(apply(subset#2, value), x) ?? return ø])
