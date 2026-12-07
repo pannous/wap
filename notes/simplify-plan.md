@@ -802,7 +802,15 @@ unless its line says so.
 
 | id | what | net core | risk | size |
 |---|---|---|---|---|
+| C11 | a Define is a name given a Fn | −30 to −50 | high | big, interviewer |
+| C10 | an If is a Case of two arms on a bool | −25 to −40 | high | big, interviewer |
 | C1 | plain arms of bind and the definitions walk are the walker's default | −15 | low-med | small |
+| C12 | one walk over the places a form hands its value on | −7 | med | small |
+| C13 | TYPES tables the kernel's key already holds | −6 | med | small |
+| C14 | refusals of forms that cannot arrive | −9 | low | small |
+| C15 | small dead clauses and twins | −5 | low | small |
+| C16 | kernel primitive rows no `prim` writes | −3 kernel | low | small |
+| C17 | `s.fixed` is read off the definer | −2 | med | small |
 | C2 | binding positions declared once per form | −15, kernel +5 | med | big, interviewer |
 | C3 | one path state for narrowings and rebindings | −12 | med | small |
 | C4 | `x[k]` is one word of the types module | −12, types +5 | med | small |
@@ -887,6 +895,77 @@ unless its line says so.
 - **Now**: core/analyze/shapes.wap:129-134 `with_part(taken, hole, part)` copies core/stage.wap:80 `substituted`.
 - **Net**: core −5. **Needs**: with S20. **Tests**: pattern_page, subtype. **Size**: small.
 
+### C10. An If is a Case of two arms on a bool
+- **Now**: If and Case each have an arm in nine walks: core/analyze/scope.wap:94, :98; variables.wap:39, :42;
+  fits.wap:247-248; types.wap:323, :328; terms.wap:357-358; recursion.wap:45, :55; emit/emitter.wap:158, :161.
+  terms.wap already reads a bool Case as an If (`truth_arm`), conditions.wap:173 already builds a Case from an If.
+- **Becomes**: lowering writes `if` as the Case on bool; the emitter keeps a fast path for a bool subject.
+- **Net**: core −25 to −40. **Needs**: the interviewer (a kernel form goes); the speed measure. **Tests**: the
+  suite. **Size**: big.
+
+### C11. A Define is a name given a Fn
+- **Now**: paired Define and Fn arms in 14 core files, about 35 arms (scope 4, variables 5, emit/erasure 4, emitter
+  3, terms 3 and others).
+- **Becomes**: one of the two forms; the other is its spelling in lowering.
+- **Net**: core −30 to −50. **Needs**: the interviewer; C2. **Tests**: the suite. **Size**: big.
+
+### C12. One walk over the places a form hands its value on
+- **Now**: four functions each rebuild their own subset of the forms whose value is a part's value: `truth_of`
+  (core/analyze/conditions.wap:148-156: If, Block), `arms_converted` (fits.wap:245-250: Case, If), `empty_as`
+  (fits.wap:297-303: Block, If, Try), `function_converted` (function_values.wap:133: Block).
+- **Becomes**: `at_tails(n, f)` over a Block's last, an If's parts, a Case's arms, a Try's body and handler; each
+  of the four is one line, and the siblings they miss today (a `match` arm giving ø into an optional, a `match` as
+  a condition) come with it.
+- **Net**: core −7. **Tests**: optional, conversion, matching, try_wanted. **Size**: small.
+
+### C13. TYPES tables the kernel's key already holds
+- **Now**: `TYPES.letters` (core/type_notation.wap:527, :531) holds exactly the words keyed `"letter X"` (:530);
+  `TYPES.functions` (:561, :566, :488) exactly the words keyed by the function-value mark and a key, its value that
+  key's tail; `TYPES.words` (:251, :404) the spelling where it differs from the key, which is `word <place>` at
+  every `word_keyed` caller but `function_word` (:719) and `subset_term` (:326). `TYPES.defined`, `assumed` and
+  `effects` are written by core (terms.wap:104, :109; effects.wap:72) and read by the census alone.
+- **Becomes**: reads of `declared_at(TYPES.environment, id).name`, as `type_text` reads it at :488; the three
+  counters counted by the census from the environment.
+- **Net**: core −6 and three fields of B12. **Needs**: after r1-one-unifier step 3, which gives typing the one word
+  table (OTW touches the same lines). **Tests**: letters, function values, subtype_page, census. **Size**: small.
+
+### C14. Refusals of forms that cannot arrive
+- **Now**: lowering refuses any `{…}` item that is not `Key(name, Op.Colon, value)` (core/rules/lowering.wap:197-200
+  `field_lowered`) and every later builder of a curly list builds Keys only, yet a `_ =>` refuses again at
+  analyze/scope.wap:348, data.wap:68, :132, :137, emit/places.wap:55, :65; `NOT_A_FIELD` and `NOT_AN_ENTRY`
+  (core/errors.wap:16-17) are then unread. Fallbacks the form's declared hole types rule out: fits.wap:247 (a
+  Case's arms are Arms), fits.wap:301 and emit/emitter.wap:217 `try_code` (a Try's handler is a Fn),
+  emit/patterns.wap:33 `arms_code`, lowering.wap:61 `variable_named` (filtered at :55), emit/host.wap:49, :76,
+  terms.wap:438; assertions that cannot fire at calls.wap:439, types.wap:332.
+- **Becomes**: deleted. **Net**: core −9. **Needs**: one probe that a form's declared hole types are enforced
+  where it is built. **Tests**: maps_page, records, class_page, try_wanted, hello. **Size**: small.
+
+### C15. Small dead clauses and twins
+- `equated` (core/analyze/scope.wap:422): its `Key(…) if op as text == "=="` arm always gives ø, no `Op` spells `==`.
+- `spread_alone` (calls.wap:223): the round-and-comma clause cannot hold, a comma group lowers to a square list.
+- `pattern_of` (matching.wap:199) and `arm_pattern` (terms.wap:694) are one function.
+- `dotted_text` (terms.wap:496-499) and `dotted_words` (declarations.wap:117) read one dotted name.
+- `definitions_made_by` (variables.wap:30-46) has no Try arm, against its own rule that a Set inside another form
+  is the Block's: C1's default arm gives it.
+- **Net**: core −5. **Tests**: binding, calls, matching, modules. **Size**: small; with S1.
+
+### C16. Kernel primitive rows no `prim` writes
+- **Now**: kernel/primitives.wap:20 `f64.abs`, :25 `i32.eqz`, :28 `unreachable`, :32 `memory.size`: no `prim` in
+  wap, lib, the tests or the wiki names them; `"unreachable"` in types/effects.wap:14 `FAILING_OPERATIONS` goes
+  with its row.
+- **Net**: kernel −3, types −1. **Needs**: the interviewer's nod (a shrink). **Tests**: hello, native. **Size**: small.
+
+### C17. `s.fixed` is read off the definer
+- **Now**: written and read only in `name_set_typed` (core/analyze/types.wap:561, :575), a list keyed by text that
+  says whether a variable's first assignment wrote a type or `let`.
+- **Becomes**: read from the name's definer (`defined_at`). **Net**: core −2. **Tests**: binding, variable_page.
+  **Size**: small.
+
+Checked and clean: every fact constant of stage.wap and pipeline.wap has a writer and a reader; every Prim name the
+emitter, effects and terms test has a producer but C16's; `TypingState`, `Language`, `Build` and `Operated` have no
+unread field; format.wap's fallback is live (it prints kernel forms in errors). For stays beside While: the count
+walk proves its end (S28).
+
 Looked at and left: `form_typed`, the emitter's `code`, `block_term` and `term_of` give each form its own action;
 the 256 `?? return ø` chains are one expression each; `TypedFunction`, Candidate, Deferred, Dispatch, Obligation
 each hold other data.
@@ -904,6 +983,35 @@ each hold other data.
   (markdown.wap:22) and `leading_spaces` (yaml.wap:17); `is_digit_text` (markdown.wap:29) is `is_digit`;
   `capitalized` in slugs.wap:57 and sound.wap:579; `sapply`, `lapply`, `vapply` in lib/R.wap one body. lib −35.
   Small, one commit per file pair.
+
+## Native driver and tests (read once; outside the core focus)
+
+- **N1. The driver's subcommands are rows.** `commands()` (extensions/native/commands.wap:25-47) is a table, yet
+  `format check`, `format rules`, `fix check`, `apply check` are worked out by hand in driver.wap:315, :215-219,
+  :198-199, :224-225, with one refusal written three times (:182, :202, :227) and "no .wap file" three times; the
+  `Action` enum and the 16-line `ran` match (driver.wap:436-451) map rows to functions a row could hold. −35.
+- **N2. The tools run in process.** verify, check, usage, fix and format each start a wap process by a hand-quoted
+  shell string (driver.wap:126, :262, :188, :213, :344), `wap fix <folder>` one more per file; one
+  `tool_ran(part, words, output)` over `module_ran`. "Run into a temporary file and read it back" five times
+  (:163-169, :346-352, :240-245, :331-336, :258-271). −27, and faster.
+- **N3. Cached modules and host reads once.** "Read a cached module, else compile and keep" in programs.wap:22-28
+  and compiler.wap:38-43; `host_block(8)` then `file_read` six times; the compiler module read and hashed twice on a
+  miss; copies in run.wap and linking.wap (export names twice, the imports walked four times, `PATH_BYTES` twice);
+  host wrappers types/system.wap already has (`file_read`, `written`, `byte`, `getenv("HOME")`). −44.
+- **N4. One option parser.** `option_taken` sits in extensions/prove/options.wap behind core.pipeline, so the driver
+  parses `--strict`, `--lean`, `--at`, `--since` by hand (driver.wap:139-142, :177, :320); it moves beside
+  `CommandOption` in extensions/options.wap (with S19). −10.
+- **N5. warp left in the driver.** `is_program_file` takes `.warp` names (driver.wap:110-112); comments cite warp's
+  files (commands.wap:2, :22, :90; driver.wap:452; editing.wap:1; run.wap:32; c.wap:77); orphan comments at
+  driver.wap:35, :44-46, :53-54, :58-59. −12.
+- **T1. Checks written twice.** Of 6,463 distinct lines in 406 test files about 30 check lines are copies:
+  test/test_conversion.wap:5-11 (in test_numbers.wap:40-48), test_data.wap:29-31 (test_lists.wap:13-15),
+  test_units.wap:11-12 (test_unit_page.wap), test_variants.wap:39, four of test_pga.wap's (test_pga_page.wap);
+  test/wap/test_effects_refusals_wanted.wap:17-21 and test_theory_elaborate_wanted.wap:19-21 copy green lines. A
+  test line goes only with the user's word.
+- **T2. Scripted checks that print a plain value.** About 137 of the 342 `check(… ran("…"))` lines under test/wap/
+  expect a printed value and no refusal; in the plain file of the same name they cost no compile each. A faster
+  suite, 0 lines; big.
 
 ## Leave alone
 
