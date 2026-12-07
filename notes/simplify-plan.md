@@ -815,7 +815,7 @@ unless its line says so.
 |---|---|---|---|---|---|
 | C38 | count's and int's functions and laws are wap source | kernel −150, types +80 | high | big, approved | wap-fable-match (after C64's match) |
 | C18 | one candidate table per call | −35 to −45 | high | big, approved | wap-int-split |
-| C11 | a Fn is a Define with an internal name | −30 to −50 | high | big, approved, after C2 | define-lambda (card) |
+| C11 | a Fn is a Define with an internal name | −30 to −50 | high | big, approved, with C2's binder marks | define-lambda (card) |
 | C27 | a family's values are read once, no stand-in words | −30 to −40 | high | big (with B5) |  |
 | C39 | binding a shortcut checks nothing twice (with C62: kernel −80 to −87) | kernel −35 | high | small, decided |  |
 | C10 | an If is a Case of two arms on a bool | −25 to −40 | high | big, approved | wap-miner |
@@ -823,8 +823,8 @@ unless its line says so.
 | C19 | a lone narrowing goes through `converted` | −25 | med | small to big |  |
 | C41 | the integer fold of rows cannot fire | kernel −25 | med | small, probe first | wap-worker |
 | C28 | the kernel judges sorts; one "is a proposition" | −20 to −25 | med-high | big (B5, OTW 2) |  |
-| C1 | plain arms of bind and the definitions walk are the walker's default | −15 | low-med | small | wap-worker-4 |
-| C2 | binding positions declared once per form | −15, kernel +5 | med | big, approved | wap-t4e-port |
+| C1 | plain arms of bind and the definitions walk are the walker's default | −17 | low-med | small | wap-worker-4 |
+| C2 | binding positions declared once per form | dropped: core +5, kernel +6 | — | dropped | — |
 | C29 | type accessors that are the kernel's | −14 | low | small | wap-worker-5 |
 | C42 | `small_value` is `whole_value` | kernel −15 | high | small |  |
 | C30 | types compared as terms, not as printed text | −10 to −15 | med | big, site by site |  |
@@ -884,8 +884,10 @@ unless its line says so.
   (`rebuilt`, `with_parts`, `direct_parts`, `nodes_in`), which `definers_identified`, `erased_code` and `effects_in`
   already end in.
 - **Becomes**: `form_parts(n)` and `form_rebuilt(n, f)` in stage.wap, a form's parts without its head symbol, as the
-  default arm; Prim, For, Case, Get and Call keep their own.
-- **Net**: core −15, +3 in stage.wap. **Tests**: binding, letters, loops, hello. **Size**: small.
+  default arm; Prim, For, Case, Get and Call keep their own in `form_bound`. In `definitions_made_by` For and Case
+  fall to the default too: a binder position holds only names and patterns, never a definition. Try has no arm
+  there, so the default walks its body and handler: a Set in a try's body is the block's.
+- **Net**: core −17, +3 in stage.wap. **Tests**: binding, letters, loops, hello. **Size**: small.
 
 ### C2. Binding positions declared once per form
 - **Now**: five walks each hard-code which parts of a form bind a name or open a scope: `definers_identified`
@@ -894,8 +896,10 @@ unless its line says so.
   `Fn => no` (rules/lowering.wap:187).
 - **Becomes**: kernel/forms.wap marks the binder holes of each form; stage.wap gives `binders_of(n)` and
   `scoped_parts(n)`; the walks read them.
-- **Net**: core −15, kernel +5. **Needs**: C1 (approved to build). **Tests**: binding, letters,
-  loops, pattern_page, theory. **Size**: big.
+- **Dropped**: each walk does its own thing at the binder positions (Define's type body and depth, Set's global
+  scope, For's looped scope, Arm's pattern variables, Fn's own id), so a table of positions beside each pattern's
+  holes is a second list plus a dispatch in every walk: estimated core +5, kernel +6. Binder marks in hole types go
+  with C11 (define-lambda); C2's two `definitions_made_by` arms went to C1.
 
 ### C3. One path state for narrowings and rebindings
 - **Now**: core/analyze/flow.wap:61-92 `parts_met`/`met` saves, restores and meets `f.bound`;
@@ -964,7 +968,7 @@ unless its line says so.
 - **Now**: paired Define and Fn arms in 14 core files, about 35 arms (scope 4, variables 5, emit/erasure 4, emitter
   3, terms 3 and others).
 - **Becomes**: Define alone: lowering writes a function value as a Define under an internal name (Lambda).
-- **Net**: core −30 to −50. **Needs**: C2 (approved to build; the card is define-lambda). **Tests**: the suite. **Size**: big.
+- **Net**: core −30 to −50. **Needs**: binder marks in hole types, C2's dropped table folded in (the card is define-lambda). **Tests**: the suite. **Size**: big.
 
 ### C12. One walk over the places a form hands its value on
 - **Now**: four functions each rebuild their own subset of the forms whose value is a part's value: `truth_of`
