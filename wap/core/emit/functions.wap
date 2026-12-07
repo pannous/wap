@@ -49,7 +49,7 @@ function_bodied(form: Define, p: Emission) := match form { Define(name, paramete
 	f.signed = signed
 	loaded = captures_loaded(form, items_of(parameters), p, f)
 	# an axiom has no body and no effect: it traps
-	value = if is_axiom(form) then Code(NEVER, UNREACHABLE) else code_at(yes, body, p, f)
+	value = if is_axiom(form) then Code(NEVER, UNREACHABLE) else code(body, p, f, yes)
 	finished_body = if valued(signed) or value.type == NEVER then value.instructions else dropped(value)
 	bodied(p.m, placed.index, f.slots[f.parameter_count ..].map(slot => slot.type), loaded + finished_body)
 	if p.m.places != ø { p.m.functions[placed.index - #p.m.imports].variables = f.slots.filter(slot => slot.name is not empty).map(slot => SourceVariable(slot.name, slot.index, slot.type, slot.index < f.parameter_count)) }
@@ -67,24 +67,17 @@ SIGNATURE_LESS = "this function reached the emitter without its signature"
 # a typed function's parameter and result types, as typing signed it
 signed_parts(name: Node) as FunctionType := function_parts(fact_type(fact_of(name, SIGNATURE))) ?? refused(name, SIGNATURE_LESS)
 signed_result(name: Node, p: Emission) as list<int> := result_layout(signed_parts(name).result, p, name)
-# A value of a type where any holds it: the GC type it is held as, a plain value's box or its own reference type, and
-# the instructions that take the value out once cast
-class Held { type_index: int, taken: list<int> }
-# at is the code that asks
+# A value of a type where any holds it: the test whether any holds one, and the code taking it out, cast to the GC
+# type it is held as, a plain value's box opened or its own reference type; at is the code that asks
+class Held { test: list<int>; taken: list<int> }
 held_in_any(given: Term, at: Node, p: Emission) as Held := {
 	type = kernel_type(given)!
-	if type == FUNCTION_TERM { return Held(function_base(p.m), []) }
-	if type_text(type) in BOXED_WORDS {
-		box = box_index(p.m, type_text(type))
-		return Held(box, instruction(STRUCT_GET, [box, 0]))
-	}
-	Held(referenced(layout_of(type, p.m, p.records) ?? []) ?? refused(at, "a value any holds is tested for references and plain values, not this type"), [])
+	word = boxed_word(type)
+	index = if word != ø then box_index(p.m, word!) else if type == FUNCTION_TERM then function_base(p.m) else referenced(layout_of(type, p.m, p.records) ?? []) ?? refused(at, "a value any holds is tested for references and plain values, not this type")
+	Held(heap_instruction(REF_TEST, index), heap_instruction(REF_CAST, index) + (if word != ø then box_opened(word!, p) else []))
 }
 # a value any holds, known of a type: cast to it, a plain one taken out of its box
-held_value(type: Term, at: Node, p: Emission) as list<int> := {
-	held = held_in_any(type, at, p)
-	heap_instruction(REF_CAST, held.type_index) + held.taken
-}
+held_value(type: Term, at: Node, p: Emission) as list<int> := held_in_any(type, at, p).taken
 # the wasm function of a frame and its body, its value the result: its index
 function_of(m: WasmModule, parameters: list<list<int>>, body: Code, f: Frame) as int := {
 	results = if valued(body.type) then [body.type] else []
@@ -120,13 +113,12 @@ in_place_body(definition: Define) as Node := match definition { Define(name, par
 	result = signed_parts(declared_name(name)).result
 	if result == EMPTY_TERM then body else with_fact(body, TYPE, type_fact(result))
 } }
-# whether a value of one wasm type may be passed where another is taken: the same type, code that never finishes, or a
-# list where any list is taken (a list<T> given to a `list` parameter, its type extending the list base)
-passes(given: list<int>, taken: list<int>, m: WasmModule) as bool := given == taken or given == NEVER or (taken == nullable(list_base(m)) and given#1 == NULLABLE_REFERENCE) or supertype_passes(given, taken, m)
-# a reference to a struct passes where one to its supertype is taken, a class's instance where the class it extends is
+# a reference to a struct passes where one to a supertype of it is taken, a class's instance where a class it extends
+# is, a list<T> where the list base is
 supertype_passes(given: list<int>, taken: list<int>, m: WasmModule) as bool := {
 	sub = m.supertypes.keys.find(at => given.drop(1) == signed(at)) ?? return no
-	passes([given#1] + signed(m.supertypes[sub]), taken, m)
+	up = [given#1] + signed(m.supertypes[sub])
+	up == taken or supertype_passes(up, taken, m)
 }
 called_function(form: Node, called: Node, p: Emission) as Placed := {
 	if not names_function(called) { refused(form, "the emitter calls functions, not a ${binding_of(called)} yet") }
