@@ -3,6 +3,21 @@
 if [ "$(uname)" = Darwin ]; then slot_store=${WARP_COMPILER_STORE:-/Volumes/Build/compilers}
 elif [ -d /workspace/warp-store ]; then slot_store=${WARP_COMPILER_STORE:-/workspace/warp-store}  # the box's, shared by its agents
 else slot_store=${WARP_COMPILER_STORE:-$HOME/.cache/warp/compilers}; fi
+# the integrator's landing trees, warp's and wap's: their runs may take one more job slot, which no other run takes, so
+# a landing never starves (a tree whose name only starts the same, integrate2, is no landing tree), and run all their
+# tests at once
+INTEGRATION_TREES=(/Volumes/Worktrees/integrate /Volumes/Worktrees/wap-land)
+# whether a run with this working folder and command line belongs to a landing tree
+landing_run() {
+	local tree
+	for tree in "${INTEGRATION_TREES[@]}"; do [[ " $PWD/ $*/" == *" $tree/"* ]] && return 0; done
+	return 1
+}
+# how many tests one run starts at once: on the Mac a worker's tree runs one at a time, its heavy runs going to the
+# cloud (notes/agents/procedure.md); a landing tree, and any other machine, uses all cores but FREE_CORES
+test_runners() {
+	if [ "$(uname)" = Darwin ] && ! landing_run "$@"; then echo 1; else echo $(( $(getconf _NPROCESSORS_ONLN) - FREE_CORES )); fi
+}
 # the compilers built from wap's tree, shared by every tree on this Mac, each in a folder named by the hash of its
 # inputs (test/wap/compile.sh); its volume is the worktrees', so a tree copies from it by clones
 WAP_STORE_VOLUME=/Volumes/Worktrees

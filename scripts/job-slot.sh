@@ -7,9 +7,6 @@ set -uo pipefail
 RETRY_SECONDS=1
 # an --alone run that, the oldest in the queue, found no idle machine within this time gives up loudly, freeing the slots it held meanwhile
 ALONE_WAIT_SECONDS=1800
-# the integrator's landing trees, warp's and wap's: their runs may take one more slot, which no other run takes, so a
-# landing never starves (a tree whose name only starts the same, integrate2, is no landing tree)
-INTEGRATION_TREES=(/Volumes/Worktrees/integrate /Volumes/Worktrees/wap-land)
 source "$(dirname "$0")/lib/platform.sh"
 source "$(dirname "$0")/lib/slots.sh"
 [ $# -gt 0 ] || { echo "usage: job-slot.sh [--alone] <command…>" >&2; exit 2; }
@@ -19,7 +16,7 @@ guarded="$(dirname "$0")/guarded.sh"
 [ -n "${SLOT_LOCK:-}" ] || { [ "$1" = --alone ] && shift; exec nice -n 19 "$guarded" "$@"; }
 slots=$(job_slots) || exit 2
 landing=
-for tree in "${INTEGRATION_TREES[@]}"; do [[ " $PWD/ $*/" == *" $tree/"* ]] && { slots=$((slots + 1)); landing=1; break; }; done
+! landing_run "$@" || { slots=$((slots + 1)); landing=1; }
 jobs_folder=$slot_store/job-slots
 # the start of the command line of a process holding a job slot
 slot_holder="${SLOT_LOCK[*]} $jobs_folder/"

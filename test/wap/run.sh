@@ -25,9 +25,9 @@ SYSTEM=$(uname -s)
 # a test runs headless: whatever it shows is saved, never painted in a window (the native wap's --no-window)
 HEADLESS=--no-window
 OTHER_SYSTEM=$(printf '%s\n' "${SYSTEMS[@]}" | grep -vx "$SYSTEM")
-# two cores stay free for the user's apps
-cores=$(( $(getconf _NPROCESSORS_ONLN) - 2 ))
 job_slot="$here/../../scripts/job-slot.sh"
+source "$here/../../scripts/lib/platform.sh"
+cores=$(test_runners "$here")
 # a _wanted program compiles without at most this many of its statements, each red, and how much of one names its red
 WANTED_REFUSALS=60
 RED_NAME_LENGTH=120
