@@ -14,9 +14,12 @@ source "$(dirname "$0")/lib/slots.sh"
 guarded="$(dirname "$0")/guarded.sh"
 # without a lock command there are no slots: every command runs at once, an --alone one too
 [ -n "${SLOT_LOCK:-}" ] || { [ "$1" = --alone ] && shift; exec nice -n 19 "$guarded" "$@"; }
-slots=$(job_slots) || exit 2
 landing=
-! landing_run "$@" || { slots=$((slots + 1)); landing=1; }
+! landing_run "$@" || landing=1
+# the slots this run may take, read again on each try, so a changed count reaches the runs already waiting: a landing
+# run has one more
+slots_read() { slots=$(job_slots) || exit 2; [ -z "$landing" ] || slots=$((slots + 1)); }
+slots_read
 jobs_folder=$slot_store/job-slots
 # the start of the command line of a process holding a job slot
 slot_holder="${SLOT_LOCK[*]} $jobs_folder/"
@@ -28,6 +31,7 @@ say_waiting() { [ -n "$waited" ] || { echo "job-slot.sh: all $(job_slots) job sl
 slot_waited() {
 	slot_ticket_take "$jobs_folder"
 	while :; do
+		slots_read
 		if slot_ticket_oldest "$jobs_folder"; then slot_from=1; elif [ -n "$landing" ]; then slot_from=$slots; else slot_from=; fi
 		if [ -n "$slot_from" ]; then
 			slot_tried "$jobs_folder" "$slots" "$@"
@@ -65,6 +69,7 @@ slot_above() {
 alone_collecting() {
 	local started=$SECONDS
 	while :; do
+		slots_read
 		slot_ticket='' slot_tried "$jobs_folder" "$slots" "$0" --holding "$@"
 		status=$?
 		[ "$slot_held" = no ] || exit $status
