@@ -1,0 +1,283 @@
+# The rewrites of wap fix: hints, each naming what is written at a place and the wap spelling meant there, which the
+# fix applies. They read the text only, without the compiler.
+use lib.fix.scan
+
+# what is written at a line's column (from 0), the text meant instead, and the rule that says so
+class Hint { line_number: int, column: int, written: text, replacement: text, rule: text }
+
+# `ys = float[2]` → `ys = 2 floats`: the element type of a list of n zeros, of these types
+COUNTED_TYPES := ["int", "float"]
+# `auto x = 3` (C++) → `var x = 3`
+FOREIGN_WORDS := [["auto", "var"]]
+# another language's name of a wap word, called: only foreign or deprecated spellings are rewritten, wap's English
+# aliases stay: `len(xs)` → `count(xs)`, `xs.push(3)` → `xs.add(3)`
+FOREIGN_CALLS := {"len": "count", "strlen": "count", "strip": "trim", "isdigit": "is_digit", "isalpha": "is_alpha", "isalnum": "is_alphanumeric", "isspace": "is_space", "toString": "text", "to_s": "text", "__str__": "text", "compareTo": "compare", "push": "add", "append": "add"}
+# `7 div 2` (Pascal) → `7 ÷ 2`: integer division is `÷` (`/!` its alias)
+FLOOR_DIVISION := "÷"
+FLOOR_DIVISION_WORDS := ["div"]
+# `alias acos = arc_cosine` → `alias acos => arc_cosine`: an alias says its direction
+ALIAS_WORD := "alias"
+ALIAS_ARROW := "=>"
+# `t.codepoints > 3` → `count t.codepoints > 3`: a text unit plural is the list, read as a number it is counted
+TEXT_UNITS := ["chars", "codepoints", "graphemes", "bytes", "words", "lines"]
+NUMERIC_OPERATORS := ["<", ">", "<=", ">=", "==", "!=", "≤", "≥", "≠", "+", "-", "*", "/", "%"]
+COUNTING_WORD := "count"
+# `read("data/a.txt")` → `read(./data/a.txt)`: a path given to a file word is a path literal, a relative one from `./`;
+# a path with a blank or anything but these characters stays quoted
+FILE_WORDS := ["read", "write", "exists", "list_files"]
+PATH_CHARACTERS := "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-/~"
+PATH_STARTS := ["/", "./", "../", "~/"]
+# `str(x)` → `text(x)`: we call it text
+SHOWING_AS_TEXT := "text"
+SHOWING_AS_TEXT_WORDS := ["str"]
+# `f(x): int := …` → `f(x) as int := …`, `def f(x): text {…}` → `def f(x) as text {…}`: a function head says its result
+# type with `as`; the words that may lead a head, and what a head's type may follow
+HEAD_KEYWORDS := ["def", "fun", "fn", "function"]
+NAME_CHARACTERS := [".", "·"]
+RESULT_TYPE_WORD := " as "
+RESULT_TYPE_RULE := "a function head says its result type with as"
+STATEMENT_STARTERS := ["", ";", "{"]
+LITERAL_ENDS := ["", ",", ")", "{", ";"]
+UNIT_CHAIN_ENDS := [".", "(", "["]
+SIGNS := [":", "="]
+SIGN_NEIGHBOURS := [":", "=", "!", "<", ">"]
+FLOOR_DIVISION_OPERATOR := "//"
+
+# every hint of the scanned lines, in the order of the source
+hints_of(lines: list<Scanned>): list<Hint> := {
+	hints: list<Hint> = []
+	for k in 0 ..< #lines { hints += hints_of_line(lines[k], k + 1) }
+	hints
+}
+
+hints_of_line(line: Scanned, number: int): list<Hint> := {
+	cs = line.text.graphemes
+	hints: list<Hint> = []
+	head_type = result_type_hint(line, cs, number)
+	depth = 0
+	i = 0
+	while i < #cs {
+		c = character_at(cs, i)
+		if is_code(line, i) and c == "(" { depth += 1 }
+		if is_code(line, i) and c == ")" { depth -= 1 }
+		if is_code(line, i) and is_word_character(c) and not is_word_character(character_at(cs, i - 1)) {
+			word = word_at(cs, i)
+			hint = word_hint(line, cs, i, word, number, depth)
+			if hint != ø { hints.add(hint!) }
+			i += #word
+		} else {
+			if head_type != ø and i == head_type!.column { hints.add(head_type!) }
+			if i == line.comment {
+				hint = floor_division_hint(cs, i, number)
+				if hint != ø { hints.add(hint!) }
+			}
+			i += 1
+		}
+	}
+	hints
+}
+
+# the `: T` after a line's function head, `as T` meant; a type `as` cannot say after a head (`[int]`, `list of int`,
+# `T?` before a `{` body) stays, so does a match arm's `Key(a, b): x`
+result_type_hint(line: Scanned, cs: list<text>, number: int): Hint? := {
+	start = blanks_after(cs, 0)
+	keyword = word_at(cs, start)
+	keyed = HEAD_KEYWORDS.contains(keyword)
+	named = if keyed then start + #keyword + blanks_after(cs, start + #keyword) else start
+	open = named
+	while is_word_character(character_at(cs, open)) or NAME_CHARACTERS.contains(character_at(cs, open)) { open += 1 }
+	if open == named or character_at(cs, open) != "(" or not is_code(line, open) { return ø }
+	close = closing_parenthesis(line, cs, open)
+	if close < 0 or span(cs, close + 1, 2) != ": " { return ø }
+	type = word_at(cs, close + 3)
+	if #type == 0 { return ø }
+	optional = character_at(cs, close + 3 + #type) == "?"
+	end = close + 3 + #type + (if optional then 1 else 0)
+	after = end + blanks_after(cs, end)
+	defined = span(cs, after, 2) == ":=" or (keyed and character_at(cs, after) == "{" and not optional)
+	if after == end or not defined { return ø }
+	written = span(cs, close + 1, end - close - 1)
+	Hint(number, close + 1, written, RESULT_TYPE_WORD + span(cs, close + 3, end - close - 3), RESULT_TYPE_RULE)
+}
+
+# the index of the `)` closing the `(` at index open, -1 when the line does not close it
+closing_parenthesis(line: Scanned, cs: list<text>, open: int): int := {
+	depth = 0
+	for i in open ..< #cs {
+		if is_code(line, i) and character_at(cs, i) == "(" { depth += 1 }
+		if is_code(line, i) and character_at(cs, i) == ")" { depth -= 1 }
+		if depth == 0 { return i }
+	}
+	-1
+}
+
+# the word starting at index i
+word_at(cs: list<text>, i: int): text := {
+	n = 0
+	while is_word_character(character_at(cs, i + n)) { n += 1 }
+	span(cs, i, n)
+}
+
+# the hint on a word: a counted type, str→text, another language's word, a floor division word; ø when none
+word_hint(line: Scanned, cs: list<text>, i: int, word: text, number: int, depth: int): Hint? := {
+	if COUNTED_TYPES.contains(word) and depth == 0 { return counted_type_hint(cs, i, word, number) }
+	if SHOWING_AS_TEXT_WORDS.contains(word) and character_at(cs, i + #word) == "(" { return Hint(number, i, word, SHOWING_AS_TEXT, "we call it text") }
+	if word == ALIAS_WORD and starts_statement(cs, i) { return alias_arrow_hint(cs, i + #word, number) }
+	if FOREIGN_CALLS.has(word) and is_foreign_call(line, cs, i, word) { return Hint(number, i, word, FOREIGN_CALLS[word], word + " is " + FOREIGN_CALLS[word]) }
+	if TEXT_UNITS.contains(word) and character_at(cs, i - 1) == "." { return unit_count_hint(cs, i, word, number) }
+	if FILE_WORDS.contains(word) and character_at(cs, i - 1) != "." { return quoted_path_hint(cs, i + #word, number) }
+	for pair in FOREIGN_WORDS {
+		if word == pair[0] and starts_statement(cs, i) and is_word_character(character_after_blanks(cs, i + #word)) and is_blank_character(character_at(cs, i + #word)) {
+			return Hint(number, i, word, pair[1], word + " is " + pair[1])
+		}
+	}
+	if FLOOR_DIVISION_WORDS.contains(word) and is_blank_character(character_at(cs, i - 1)) and is_blank_character(character_at(cs, i + #word)) {
+		if is_operand_before(character_before_blanks(cs, i)) and is_operand_after(character_after_blanks(cs, i + #word)) { return Hint(number, i, word, FLOOR_DIVISION, "integer division " + FLOOR_DIVISION) }
+	}
+	ø
+}
+
+# a character that ends an operand, `x` or `)`, and one that starts one, `y` or `(`
+is_operand_before(c: text): bool := is_word_character(c) or c == ")"
+is_operand_after(c: text): bool := is_word_character(c) or c == "("
+
+# `float[2]` declared or assigned (`ys : float[2]`, `ys = float[2]`) is `2 floats`; `xs[2]`, `text[2]`, `int[]`, a
+# count that is no number, and a parameter's type stay
+counted_type_hint(cs: list<text>, i: int, word: text, number: int): Hint? := {
+	if character_at(cs, i - 1) == "." { return ø }
+	open = i + #word
+	if character_at(cs, open) != "[" { return ø }
+	n = 0
+	while is_digit_character(character_at(cs, open + 1 + n)) { n += 1 }
+	if n == 0 or character_at(cs, open + 1 + n) != "]" { return ø }
+	end = open + 2 + n
+	if character_at(cs, end) == "[" or character_at(cs, end) == "(" or is_word_character(character_at(cs, end)) { return ø }
+	sign = i - 1 - blanks_before(cs, i)
+	if not SIGNS.contains(character_at(cs, sign)) or SIGN_NEIGHBOURS.contains(character_at(cs, sign - 1)) { return ø }
+	count = span(cs, open + 1, n)
+	Hint(number, i, span(cs, i, end - i), count + " " + word + "s", word + "[n] is n " + word + "s")
+}
+
+# the `=` of `alias name = word` (from index i, after the keyword) as the arrow; `alias = 3`, `==` and `=>` stay
+alias_arrow_hint(cs: list<text>, i: int, number: int): Hint? := {
+	at_name = i + blanks_after(cs, i)
+	name = word_at(cs, at_name)
+	if #name == 0 { return ø }
+	sign = at_name + #name + blanks_after(cs, at_name + #name)
+	if character_at(cs, sign) != "=" or ["=", ">"].contains(character_at(cs, sign + 1)) { return ø }
+	Hint(number, sign, "=", ALIAS_ARROW, "an alias says its direction: " + ALIAS_ARROW)
+}
+
+# the unit plural at index i, its receiver before the dot, compared with or computed with a number: counted; a chain
+# going on (`t.bytes.count`), a count already written and a list operand (`t.chars + [c]`) stay
+unit_count_hint(cs: list<text>, i: int, word: text, number: int): Hint? := {
+	end = i + #word
+	if is_word_character(character_at(cs, end)) or UNIT_CHAIN_ENDS.contains(character_at(cs, end)) { return ø }
+	start = receiver_start(cs, i - 1)
+	if start == i - 1 or word_before(cs, start) == COUNTING_WORD or character_at(cs, start - 1) == "#" { return ø }
+	if not (number_follows(cs, end) or number_precedes(cs, start)) { return ø }
+	written = span(cs, start, end - start)
+	Hint(number, start, written, COUNTING_WORD + " " + written, "." + word + " is the list: " + COUNTING_WORD + " it")
+}
+
+# the word at index i called, `len(xs)`, `xs.push(3)`, not the line's own definition of it (`len(x) := …`)
+is_foreign_call(line: Scanned, cs: list<text>, i: int, word: text): bool := character_at(cs, i + #word) == "(" and not (starts_statement(cs, i) and line.text.contains(":="))
+
+# the quoted text right after index i (past blanks and an opening parenthesis) when it is a whole argument and a path
+quoted_path_hint(cs: list<text>, i: int, number: int): Hint? := {
+	quote = i + blanks_after(cs, i)
+	if character_at(cs, quote) == "(" { quote += 1 + blanks_after(cs, quote + 1) }
+	if character_at(cs, quote) != "\"" { return ø }
+	n = 0
+	while character_at(cs, quote + 1 + n) != "" and character_at(cs, quote + 1 + n) != "\"" { n += 1 }
+	path = span(cs, quote + 1, n)
+	after = character_after_blanks(cs, quote + 2 + n)
+	if n == 0 or character_at(cs, quote + 1 + n) != "\"" or not LITERAL_ENDS.contains(after) { return ø }
+	if not path.graphemes.all(c => PATH_CHARACTERS.contains(c)) or path.contains("//") or ["~", ".", ".."].contains(path) { return ø }
+	literal = if PATH_STARTS.any(start => path.starts_with(start)) then path else "./" + path
+	Hint(number, quote, "\"" + path + "\"", literal, "a path is written as a path literal: " + literal)
+}
+
+# where the receiver ending before index dot starts: a quoted text, or names joined by dots
+receiver_start(cs: list<text>, dot: int): int := {
+	last = character_at(cs, dot - 1)
+	if last == "\"" or last == "»" {
+		opener = if last == "»" then "«" else "\""
+		j = dot - 2
+		while j >= 0 and character_at(cs, j) != opener { j -= 1 }
+		return if j >= 0 then j else dot
+	}
+	j = dot
+	while is_word_character(character_at(cs, j - 1)) or (character_at(cs, j - 1) == "." and is_word_character(character_at(cs, j - 2))) { j -= 1 }
+	j
+}
+
+# the word ending right before index i, past blanks
+word_before(cs: list<text>, i: int): text := {
+	end = i - blanks_before(cs, i)
+	j = end
+	while is_word_character(character_at(cs, j - 1)) { j -= 1 }
+	span(cs, j, end - j)
+}
+
+# an operator of numbers right after index i, then a numeral
+number_follows(cs: list<text>, i: int): bool := {
+	at_operator = i + blanks_after(cs, i)
+	operator = numeric_operator_at(cs, at_operator)
+	operator != "" and is_digit_character(character_after_blanks(cs, at_operator + #operator))
+}
+
+# a numeral, then an operator of numbers, right before index i
+number_precedes(cs: list<text>, i: int): bool := {
+	operator_end = i - blanks_before(cs, i)
+	NUMERIC_OPERATORS.filter(operator => span(cs, operator_end - #operator, #operator) == operator).any(operator => is_digit_character(character_before_blanks(cs, operator_end - #operator)))
+}
+
+# the longest operator of numbers at index i, "" when none
+numeric_operator_at(cs: list<text>, i: int): text := {
+	two = span(cs, i, 2)
+	if NUMERIC_OPERATORS.contains(two) { return two }
+	one = character_at(cs, i)
+	if NUMERIC_OPERATORS.contains(one) then one else ""
+}
+
+# the number of blanks right after index i, from it on
+blanks_after(cs: list<text>, i: int): int := {
+	n = 0
+	while is_blank_character(character_at(cs, i + n)) { n += 1 }
+	n
+}
+
+# the number of blanks right before index i
+blanks_before(cs: list<text>, i: int): int := {
+	n = 0
+	while is_blank_character(character_at(cs, i - 1 - n)) { n += 1 }
+	n
+}
+
+character_before_blanks(cs: list<text>, i: int): text := character_at(cs, i - 1 - blanks_before(cs, i))
+
+character_after_blanks(cs: list<text>, i: int): text := character_at(cs, i + blanks_after(cs, i))
+
+# the word at index i starts a statement: at the line's start or after `;` or `{`
+starts_statement(cs: list<text>, i: int): bool := STATEMENT_STARTERS.contains(character_before_blanks(cs, i))
+
+# `7//2` and `x //= 3` meant as floor division: `//` glued between operands, or before `=` after an operand, is `/!`;
+# `x = 7 // note` stays a comment
+floor_division_hint(cs: list<text>, i: int, number: int): Hint? := {
+	if span(cs, i, 2) != FLOOR_DIVISION_OPERATOR { return ø }
+	hint = Hint(number, i, FLOOR_DIVISION_OPERATOR, FLOOR_DIVISION, "integer division " + FLOOR_DIVISION)
+	after = character_at(cs, i + 2)
+	if is_operand_before(character_at(cs, i - 1)) and is_operand_after(after) { return hint }
+	if after == "=" and is_operand_before(character_before_blanks(cs, i)) { return hint }
+	ø
+}
+
+# the lines with every hint's replacement, the last of a line first so the earlier columns stay
+with_hints_applied(texts: list<text>, hints: list<Hint>): list<text> := {
+	(0 upto #texts).map(k => hints.filter(hint => hint.line_number == k + 1).reverse().fold(texts[k], (current, hint) => replaced_at(current, hint)))
+}
+replaced_at(line: text, hint: Hint): text := {
+	cs = line.graphemes
+	span(cs, 0, hint.column) + hint.replacement + span(cs, hint.column + #hint.written, #cs - hint.column - #hint.written)
+}
