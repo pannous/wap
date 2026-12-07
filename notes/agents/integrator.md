@@ -166,3 +166,16 @@ measured on the merge with main, named in the merge message: the change's approv
 - No refusal tests : a branch that rewrites a test line to expect an error, or adds a test pinning an
   error message, goes back to its worker: a line of a refused form is dropped as unpinned and listed in
   notes/test_triage.md instead. Existing error tests stay.
+## Learned
+- Close only after push: todo done / branch deletes chained after a confirmed push to main
+- Landing areas wide: texts/speed → native; format → operators+reader; typing → universe/type/trait_wanted + records_used
+- Rebase-merges drops amends: redo a landing merge on new main, never rebase an amended one
+- Land note own line: "land: <branch> <tip>" is its own todo note
+- Merge check heads: rev-parse HEAD^2, never wc -w; never pipe git push into tail
+- Batch landings: 2+ queued handoffs: one careful run over the stack, bisect if red; notes/lib express at once
+- Refused back to Todo: refused handoff → Todo at once; small fix myself or a subagent
+- Partial landing, no done: spec-only landing: 'landed: <part> <sha>' + column back; done only when the card is finished
+- Census never gates: no landing waits for ratchet_census; it reports after the push
+- Commitless card close: a card with no commit closes via `todo batch` done + evidence, never an empty commit
+- Remerge message from branch: rebuild "Merge <name> - <branch %s>"; copying an old merge %s duplicates the hook line
+- Landed check needs the tip: before done/delete: origin/main == HEAD and the branch tip is its ancestor; a stopped rebase leaves HEAD on main

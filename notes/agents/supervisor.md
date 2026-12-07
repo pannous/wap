@@ -41,7 +41,7 @@ the team, crash resume), notes/roles.md (what the other roles do).
 ## Team
 - Start of day: `tmux ls | grep warp-` and ListAgents; missing services: `notes/agents/start.sh` (integrator,
   interviewer, fixer). At most three workers besides the integrator and the interviewer; no session runs on Fable or a 1M window: Fable only as the advisor subagent. Sessions start lean (claude-remote.sh: no MCP, no plugins).
-- Context: every session runs with the full auto-compact window (global settings, 400k); nobody
+- Context: every session runs with the full auto-compact window (global settings, 300k); nobody
   lowers it for the project. A low window only for a one-off session, which is closed when its task is done. Instead
   of shrinking context, retire long-running workers regularly at a card boundary (state on the card) and respawn them.
 - Leftovers in the main checkout (`git status --short` at every watch round and handover): integrate them in the same
@@ -121,3 +121,22 @@ for it. Every landed plan step is reported at once in one line, with its try lin
 are never mentioned.
 Less chatter between bots: a worker gets a message only for an assignment, a verdict or an unblock;
 no acknowledgements, no progress pings, no "on it"; a message needing no action gets no reply.
+
+## Learned
+- Shrink branches need no card: board sweeps skip simplify-N and owners split branches
+- ListAgents shell status: "shell"/"offline" ≠ dead; check transcript mtime + /remote-control
+- wap Vitals is the supervisor's: its 30-min round rebuilds + publishes; no vitals in landings
+- Archive sessions: claude-sessions.py archive --title archives finished remote/cloud sessions
+- Model tiers: CLAUDE_TIER=light for lib/samples/tooling workers; compiler and fleet roles on Opus
+- Spawned session address: claude-remote.sh names wap-<name>; SendMessage, never tmux send-keys
+- tmux done times UTC: screen "done H:MM" is UTC, date is CET: subtract 1 h for idle time
+- Windows CI disabled: gh workflow disable windows; enable when Windows work resumes
+- Cloud landing suite: push a merge as a new land-cloud-<name>, fire trig_011cmHALEcetTyXhmnbBcZjW: whole suite on Linux beside the Mac's one heavy job
+- Supervisor owns tasks: open tasks are board cards, kept by the supervisor; Progress page retired
+- Supervisor lean: delegate reads to Sonnet subagents; boss runs with CLAUDE_COMPACT=200000 (tmux boss), everyone else at the global 300k
+- Decisions as cards: boss writes a card per decision (wiki text + spec lines); workers pull, no relayed inbox lists
+- Ideas into notes: card count too high: ideas become a roadmap note line, not a card
+- Fast lane: tests-only or <20 core lines → wap-integrator-2; theory/bigger → wap-integrator
+- warp Playground disabled: hourly cron failed on a stale pin; enable when warp playground work resumes
+- Job slots at 4: count file holds 4: 6 slots swapped the Mac (kernel_task = paging)
+- Wait with Monitor: background sleep loops exit at once; Monitor until-loop for landings

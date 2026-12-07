@@ -18,3 +18,11 @@ integrator says it compiles; build stacked branches meanwhile. A red found later
 Before a handoff, compile each changed .wap file with the seed's wap0 (any data/wap-tests/wap1-*/wap0.wasm of the
 current seed): `wap <wap0.wasm> <file.wap> <out.wasm>` takes seconds and finds most of what would turn test_hello red,
 without a compiler build; it types only the functions that file reaches, so test_hello still decides.
+
+## Learned
+- Wiki worker worktree: own worktree only; just claim lines and wiki push direct
+- Wiki page workflow: green page test + red wanted file, internals hidden, doubtful forms to interviewer, grep lib before new words
+- Handoff names tip: branch + tip sha in every handoff message
+- Extra workers run no tests: spawned extras write code only; the branch owner runs one build+test per round
+- Hello before handoff: run test_hello on the exact tip before any handoff; never hand off unbuilt
+- Seed file probe: wap0 on one file reproduces hello reds in seconds; check the column's word
