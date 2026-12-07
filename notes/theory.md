@@ -364,24 +364,26 @@ parked/theory-second/ are replaced by it.
 
 ## Proof certificates
 
-A module carries a list of certificates, one per proved law or condition, so a program using it needs no proof search.
-A certificate is the hash of the module's source, the hash of the kernel that checked it, and its proof term, or that
-term's hash in a store that gives terms by hash. Its statement is never read from it: the loader derives each
-statement from the module itself, so a certificate of another statement, however valid, proves nothing here. The
-kernel checks a certificate's term once, and the result is kept by (kernel hash, module hash); an edited module or
-another kernel has a new hash, and its certificates no longer apply.
+wap emits a certificate for each statement it proves, and the certificate itself shows that the proof was checked: a
+reader trusts it without checking the proof again and without trusting wap's builder. It is a succinct proof (a
+STARK) of one run of the kernel: "the kernel of hash K, given the proof term, accepted statement S of the module of
+hash M". K, S and M are its public inputs; the proof term stays inside and need not be shown. Checking a certificate
+takes milliseconds whatever the proof's size, and a changed bit of K, S, M or the certificate fails it, so it cannot be
+tampered with, only thrown away.
 
-The scheme fails safe: a missing, stale or forged certificate leaves the obligation as it is without one, checked when
-the program runs with the effect Fail (wiki/type.md "Proved or checked"). A certificate only removes run checks, never
-adds trust. The trust base is the kernel and the hash.
+The kernel is a wasm module, so the run is proved by a zero-knowledge machine for wasm (or the kernel built for one of
+RISC-V's); the certificates of a module's statements fold into one by recursion, one certificate a module. The trust
+base is the kernel, the hash and the STARK's soundness, which rests on hashes alone: no trusted setup, no signer. A
+reader takes S from the module as it reads it, never from the certificate, so a valid certificate of another
+statement proves nothing there.
 
-Two layers above it trade the kernel's check for something faster:
-- a signed attestation, "kernel K accepted statement S of module M", checked at once, trusting the signer's key;
-- a succinct proof (a STARK) that the kernel accepted the term, run in a zero-knowledge machine: anyone checks it in
-  milliseconds without the term and without trusting anyone; a changed bit of module, statement or certificate fails
-  it, and the term itself can stay private. Making one takes minutes to hours.
+Making one costs the kernel's run many times over (minutes to hours for a whole module); checking it costs almost
+nothing, which is the point. A missing or failing certificate leaves the obligation as it is without one, checked when
+the program runs with the effect Fail (wiki/type.md "Proved or checked"): it can only remove run checks, never add
+trust. A signed attestation, "K accepted S of M", is the light alternative: as tamper-proof, but it names who vouches,
+not that the check was done.
 
-A certificate is as sound as the kernel that checked it, so it rests on one kernel and one `nat` (one-type-world).
+A certificate is as sound as the kernel run it proves, so it rests on one kernel and one `nat` (one-type-world).
 
 ## Values whose type is open at the call
 
