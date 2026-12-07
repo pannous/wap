@@ -838,6 +838,8 @@ unless its line says so.
 | C35 | Entering's two lists are one | −4 | low-med | small |
 | C36 | ids kept, not found again by text | −3 | low | small |
 | C54 | match patterns lowered to tests and binds once | −30 to −50, kernel +2 | high | big, after C10 |
+| C59 | a `while` round is read as statements.wap reads a block | −25 to −30 | high | big |
+| C60 | effects, flow, scope and recursion small shrinks | −45 | low-med | small |
 | C55 | the `word {map}` retry goes | −12 | low | small, approved |
 | C56 | reader small copies | −10 | low | small |
 | C57 | the file is part of the position | −6, one walk less per file | med | small |
@@ -1390,6 +1392,53 @@ are read off the rules. Lowering as rules gives no lines now: it needs alternati
 the copies at sugar/definitions.wap:31-34, :59-60 and sugar/records.wap:134), a template that writes a fact and a
 hole asking a compiler predicate. A hole whose type is a hole, `($v: $name)`, is what sugar/types.wap:9-10 lacks.
 
+### Effects, flow, scope and recursion
+
+### C59. A `while` round is read as statements.wap reads a block
+- **Now**: core/analyze/loops.wap:115-163 (`Round`, `now_of`, `round_read`, `guarded`, `variables_set`,
+  `ROUND_FACT`) reads a body of assignments as facts; statements.wap:54-71 `block_term` reads assignments as lets
+  with if and jump paths, break and continue, and `kept_given` (:152-163) proves a condition at each path's end.
+- **Becomes**: `loop_ends` calls `block_term`: the round's end and `continue` prove the measure falls, `break` is an
+  end. `block_term` takes one option (+3): a value the kernel has no term of is a fresh variable of its type
+  (`round_read`:134-135). A loop with `continue` is read too.
+- **Net**: core −25 to −30. **Needs**: S28, S5, S27. **Tests**: loops, effects, theory_measures,
+  theory_statements. **Size**: big. A counting loop's measure (`b - i`) is no case of recursion's (a sum of
+  sizes); the two stay.
+
+### C60. Effects, flow, scope and recursion small shrinks
+- `enum Way { Through(course); Without(reason) }` (courses.wap:48): no payload is read, both callers
+  (recursion.wap:50-52, :95-97) map Without to ø, `course_applied` builds the names again by text (:137, :150);
+  `taken_apart` (recursion.wap:102-105) repeats `course_of`'s first checks (courses.wap:53-58). `course_of` gives a
+  name or ø. −8. Needs C36.
+- `pattern_variables` (scope.wap:318-329) has seven arms that exist for the refusal at :328, written again at
+  emit/patterns.wap:93; its Symbol test repeats `pattern_bound`'s (:277). `_ => []`, one `is_new_name`, the refusal
+  once where patterns are typed. −7. Needs C54.
+- sizes.wap:29-32, :41-42, :43 build the motives, the recursor's call and the Declaration that courses.wap's
+  `container_motives` (:95-98), `recursor_into` (:86-89) and `made_of_binders` (:113-116) build: the three take a
+  `Making`. −6.
+- Walks that are the walker's: `late_reads_of` (variables.wap:136-137), `parts_named_bound` (scope.wap:217-220),
+  `captured_definers` (scope.wap:473-476), emit/host.wap:70 `globals_named` (a second meaning of the name at
+  variables.wap:145). −7. Needs C1.
+- `read_bound`, `bound_place`, `bound_named` (flow.wap:32-38) are one `bound_named(place, name, definer)`;
+  `rebound_definer` (:23-28) is a `find`. −6.
+- The typed function a call names is computed at effects.wap:195-197 and `callee_of` (:333-336);
+  loops.wap:72 and `names_itself` (recursion.wap:238-241) redo `instances_named` (effects.wap:359): one
+  `callee_key`. −4. Needs S27.
+- `first_argument_type` (conditions.wap:84-88) is `value_type(first_argument(tested))` (:128). −4.
+- `parameter_written` (scope.wap:264-267) is `substituted`; the folds at :251, :375, :399 become one
+  `substituted(n, map)` that keeps facts. −3. Needs C9; ends bug 19.
+- variables.wap:100 copies the Set half of `globals_named` (:148); `named_variable` (:15-16) and `globals_named`
+  each read `Key(name, Op.Colon, kind)`. −3.
+- `makes_record` (effects.wap:343-346) finds records by name where the binding says `DefinitionKind.Record`. −3,
+  probe first.
+- `is_made`/`made_operation`/`made_written` (effects.wap:321-323) and `is_whole`/`whole_written` (:340-341) split
+  Prim out first: one match each. −2.
+- **Net**: core −45, emit −1. **Tests**: effects, loops, binding, matching, theory_measures, theory_nested,
+  optional_page, subtype, global_write. **Size**: small, a commit per bullet.
+
+Already one path, left: effects trusts the typer's chosen instance; the argument that shrinks is computed in
+recursion.wap alone; `block_scope` calls variables.wap's `defined_in`; `groups_of` is the one cycle finder.
+
 ## Library (read once; outside the core focus)
 
 - **L1. One scanner in lib/text.wap.** `Cursor` (lib/text.wap:100-155, used by nothing) and `Scan` do one job;
@@ -1475,5 +1524,12 @@ hole asking a compiler predicate. A hole whose type is a hole, `($v: $name)`, is
     right only while those are set outside a trial.
 17. A block comment alone on a deeper line may open an empty block (core/parse/layout.wap:133 skips no `/*`).
 18. `declared_rewritten` (core/rules/declared.wap:23) repeats while names grow, with no round limit.
+19. `applied_type` (core/analyze/scope.wap:251) writes the arguments in one parameter at a time: an argument naming
+    a later parameter is substituted again (`t(A, B)` used as `t(B, int)`).
+20. A structural recursion that gets no course drops `course_of`'s reason and falls to the measured reading, or is
+    reported Div, without saying why.
+21. A lowercase letter works in a parameter's condition (scope.wap:409) and not as a value letter (:188, :437).
+22. `"·below"` is three constants of three meanings (kernel/counting.wap:48, courses.wap:23, recursion.wap:33);
+    recursion.wap:139, :144, :191 write `"below"`, courses' `BELOW_VALUE`.
 8. nodes.wap `code()` prints `2.0` as "2" where format.wap:34 adds ".0": an error quoting code shows another
    literal. format.wap:144 `is_word` tests `is_alpha` where the reader tests `is_glyph`.
