@@ -49,22 +49,22 @@ Small items first (low risk, do now), then big ones. Within each block the best 
 | S18 | small duplicates in typing | 0 | low | small | wap-worker-4 |
 | S19 | the compiler's options through `option_taken` | −3 | low | small | wap-worker-5 |
 | S20 | rule-engine small copies | −16 | low | small | wap-worker-5 |
-| S21 | dead Node and Op cases, dead emit names | −15 | low | small |  |
+| S21 | dead Node and Op cases, dead emit names | −15 | low | small || wap-int-split |
 | S22 | brackets and separators spelled once | −15 | med | small |  |
 | S23 | two readers of a module's custom sections | −20 | low | small | wap-t4e-port |
 | S24 | LEB128 once | −6 | med | small | wap-t4e-port |
 | S25 | one address cast word | −4 | low | small | wap-t4e-port |
 | S26 | prover twins over Building and Sums | −17 | med | small | wap-int-split |
-| S27 | one reach over the call graph | −15 | med | small |  |
-| S28 | measured recursion and `for` share the count walk | −20 | med | small |  |
-| S29 | going under a binder once | −6 | med | small |  |
+| S27 | one reach over the call graph | −15 | med | small || wap-int-split |
+| S28 | measured recursion and `for` share the count walk | −20 | med | small || wap-int-split |
+| S29 | going under a binder once | −6 | med | small || wap-int-split |
 | S47 | `instantiated` is `instantiated_all` of one value | −14 kernel | med | small |  |
 | S48 | one way into a function type's binders | −15 kernel | med | small |  |
 | S56 | one recursor call builder | −8 kernel | med | small |  |
 | S49 | the judgement cache is a Memory | −7 kernel | med | small |  |
 | S55 | Numbers reads the literals' truth | −6 kernel | med | small |  |
 | S54 | WASI calls declared one way | −9 types | med | small |  |
-| S30 | the function being typed, held once | −6 | med | small |  |
+| S30 | the function being typed, held once | −6 | med | small || wap-int-split |
 | S31 | call-scoped letters and levels are parameters | −3 | med | small | wap-int-split (with C18) |
 | S32 | one trial of typing that leaves nothing behind | −3 | med | small | dropped |
 | S33 | `where script` is an annotation guard | −10 | med | small | wap-worker-5 |
@@ -81,7 +81,7 @@ Small items first (low risk, do now), then big ones. Within each block the best 
 | S44 | lib: a stale twin, an unused file, words defined twice | −15 lib | low | small |  |
 | S45 | notes: the retired stage note, warp-era notes | −770 notes | low | small |  |
 | B1 | lib's `.warp` leftovers | up to −3,900 lib | med | big, a decision | wap-worker-4 |
-| B2 | a subtype's condition is one named function | −95 core | low-med | big |  |
+| B2 | a subtype's condition is one named function | −95 core | low-med | big || wap-int-split |
 | B3 | elaboration and effects are pulled | −10, speed | low | big |  |
 | B4 | one way a proved condition reaches a build (OTW 4) | −85 | med | big |  |
 | B5 | one unifier, one type reading (OTW, r1-one-unifier) | −350 | high | big |  |
@@ -816,7 +816,7 @@ unless its line says so.
 | id | what | net core | risk | size | owner |
 |---|---|---|---|---|---|
 | C38 | count's and int's functions and laws are wap source | kernel −150, types +80 | high | big, approved | wap-fable-match (after C64's match) |
-| C18 | one candidate table per call | −35 to −45 | high | big, approved | wap-int-split |
+| C18 | one candidate table per call | −35 to −45 | high | big, approved, parked until C19 and B4 | |
 | C11 | a Fn is a Define with an internal name | −30 to −50 | high | big, approved, with C2's binder marks | define-lambda (card) |
 | C27 | a family's values are read once, no stand-in words | −30 to −40 | high | big (with B5) |  |
 | C39 | binding a shortcut checks nothing twice (with C62: kernel −80 to −87) | kernel −35 | high | small, decided |  |
