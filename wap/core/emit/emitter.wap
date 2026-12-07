@@ -251,21 +251,16 @@ valued(type: list<int>) as bool := not type is empty and type != NEVER
 
 # A loop: its condition tested before each run of its body, the loop left when it is no. It has no value.
 #   block (exit)  loop (next)  condition, not, br_if exit; body; br next  end  end
-while_code(form: Node, condition: Node, body: Node, p: Emission, f: Frame) as Code := {
-	inner = labelled(f, [Exit, Next], () => {
-		test = code(condition, p, f)
-		Code([], test.instructions + I32_EQZ + instruction(BRANCH_IF, [jump(form, f, Exit)]) + dropped(code(body, p, f)) + instruction(BRANCH, [jump(form, f, Next)]))
-	})
-	Code([], looped(inner.instructions))
-}
+while_code(form: Node, condition: Node, body: Node, p: Emission, f: Frame) as Code := Code([], loop_code(form, () => code(condition, p, f).instructions + I32_EQZ, [], body, p, f))
+# a loop's code: left where `leaves` gives yes, else `step` and the body run and the loop goes round
+loop_code(form: Node, leaves: () -> list<int>, step: list<int>, body: Node, p: Emission, f: Frame) as list<int> := looped(labelled(f, [Exit, Next], () => Code([], leaves() + instruction(BRANCH_IF, [jump(form, f, Exit)]) + step + dropped(code(body, p, f)) + instruction(BRANCH, [jump(form, f, Next)]))).instructions)
 
 # A counted loop: the count held in the frame, the place counted up before the body, so `continue` moves on; it has no
 # value
 for_code(form: Node, place: Node, count: Node, body: Node, p: Emission, f: Frame) as Code := {
 	last = slotted(f, "${place_of_code(form)} count", I64)
 	at = variable_of(place, p, f) ?? added_variable(place, I64, p, f)
-	inner = labelled(f, [Exit, Next], () => Code([], fetched(at) + local_get(last.index) + I64_GE_S + instruction(BRANCH_IF, [jump(form, f, Exit)]) + fetched(at) + i64_const(1) + I64_ADD + kept(at) + DROP + dropped(code(body, p, f)) + instruction(BRANCH, [jump(form, f, Next)])))
-	Code([], code(count, p, f).instructions + local_set(last.index) + i64_const(0) + kept(at) + DROP + looped(inner.instructions))
+	Code([], code(count, p, f).instructions + local_set(last.index) + i64_const(0) + kept(at) + DROP + loop_code(form, () => fetched(at) + local_get(last.index) + I64_GE_S, fetched(at) + i64_const(1) + I64_ADD + kept(at) + DROP, body, p, f))
 }
 
 # The function left with a value, or with none for a bare return of a function that gives nothing (`return ø` of a
