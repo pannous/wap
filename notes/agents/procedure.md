@@ -38,7 +38,8 @@ others look things up here when a task needs them.
   trees keep every core. For more than a few areas, or the whole suite, push your branch as `land-cloud-<branch>`.
   The push starts the routine "wap landing suite (cloud)", one run per branch, several at once. To run some areas
   only, put a line `cloud-areas: <a> <b> …` in the tip's commit message. Read the report from
-  origin/cloud-results/<branch> (report.md, results.txt), then delete both branches. Speed and size (test_self,
+  origin/cloud-results/<branch> (report.md, results.txt), then delete land-cloud-<branch>, cloud-results/<branch>
+  and cloud-claim/<branch> (the cloud run cannot delete its claim). Speed and size (test_self,
   census) stay on the Mac.
 - Tests that passed before and fail after your change: fix them or roll the change back. A core change may land with
   some tests red when a card names the red lines and how they get adjusted (`reds: <card>` in the merge message).
