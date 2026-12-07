@@ -845,7 +845,9 @@ unless its line says so.
 | C36 | ids kept, not found again by text | −3 | low | small | wap-worker-5 |
 | C54 | match patterns lowered to tests and binds once | −30 to −50, kernel +2 | high | big, after C10 | wap-miner |
 | C62 | the kernel's texts statement is dead; state set once is no part of a take-back (with C39) | kernel −45 to −52 | low | small, decided |  |
-| C64 | the kernel's bool and Equal theorems are laws in wap/types | kernel −90, types +25 | high | big, interviewer |  |
+| C64 | the kernel's bool and Equal theorems are laws in wap/types | kernel −90, types +25 | high | big, approved | wap-fable-match |
+| C66 | `embedded` is a library word with a wiki section | −4, types +2 | low | small |  |
+| C67 | every currency symbol is read one way | −2 | low | small |  |
 | C65 | library words core names: small moves | −13, extensions −7 | low-med | small |  |
 | C63 | typer small shrinks | −20 | low-med | small |  |
 | C59 | a `while` round is read as statements.wap reads a block | −25 to −30 | high | big |  |
@@ -1549,6 +1551,20 @@ declarations.wap:6-7 names `declares`/`declarations` facts nothing writes.
   (rules/templates.wap:23).
 - **Net**: core −13, extensions −7. **Size**: small, a commit per bullet.
 
+### C66. `embedded` is a library word with a wiki section
+- **Now**: `embedded("file")` is known by name in lowering (core/rules/lowering.wap:47, :78, :99-100) and defined
+  nowhere; test/test_texts.wap:27 cites wiki/text.md "Embedded files", a section the page lacks.
+- **Becomes**: the wiki section (`embedded("logo.svg")` is the file's text, read at compile time) and
+  `embedded(path: text): text := prim embedded(path)` in the library, the emitter reading the file beside the
+  source.
+- **Net**: core −4, types +2. **Tests**: texts. **Size**: small.
+
+### C67. Every currency symbol is read one way
+- **Now**: the reader makes `€` a name character and `₹` an operator glyph (core/parse/atoms.wap:28-32, :244).
+- **Becomes**: one rule for every symbol of Unicode's currency category (Sc), the reading the wiki implies; no
+  list of glyphs in core.
+- **Net**: core −2. **Tests**: reader, the wiki page naming currency. **Size**: small.
+
 The language's own names in core, left: the operators and keywords of the syntax; the annotation words core asks
 by role; the type notation's core words (C30); the Node shapes; fact names (B18) and generated names; the wasm
 format; the question and effect words imported from the types module; the kernel's axioms and refusal texts.
@@ -1609,7 +1625,7 @@ head); the typer's state (41 fields, each read); emit/memory.wap's layout.
 
 ## Bugs to probe (met while reading; none confirmed by a run)
 
-Owner: wap-worker probes 1, 5, 6, 9, 12, 13, 19 and 23; the others are open.
+Owner: wap-worker probes 1, 5, 6, 9, 12, 13, 19, 23 and 27; the others are open.
 
 1. core/analyze/scope.wap:350 `looped_scope` drops `scope.letters`: a letter used as a value inside a `while` or
    `for` of a generic function may be refused as undefined. Fixed by S15.
