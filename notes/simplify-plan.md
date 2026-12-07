@@ -12,6 +12,8 @@ How to read an item:
 - **Needs**: what must land first. **Tests**: the areas to run (`bash test/wap/run.sh --wait <area>…`).
 - **Size**: small (under an hour, one worker, the standing OK where it is a shrink) or big (its own branch and lane).
 - **OTW n**: step n of the one-type-world roadmap already covers it; take it there, not here.
+- **owner** (the tables' last column): the session that builds the item. An empty cell is open: a worker whose list
+  is done takes the next open item by rank and writes its name there.
 
 Rules that hold for every item: a kernel or core change beyond a pure shrink goes to the interviewer first; a name
 used in two files is renamed with `wap rename` and the fleet told; no item brings an old shape back.
@@ -20,92 +22,92 @@ used in two files is renamed with `wap rename` and the fleet told; no item bring
 
 Small items first (low risk, do now), then big ones. Within each block the best ratio is on top.
 
-| id | what | net | risk | size |
-|---|---|---|---|---|
-| S1 | dead functions, constants and exact twins in analyze and prove | −45 | none | small |
-| S46 | kernel twins: one name for one fold | −20 kernel | low | small |
-| S2 | "converts without a run step" is one predicate | −8 | low | small |
-| S3 | one "made once" helper for six generated functions | −10 | low | small |
-| S4 | the provers use the kernel's three ready proofs | −10 | low | small |
-| S5 | "unfold until it fits" once, in the kernel's compute | −10 | low | small |
-| S6 | one "try and take back" | −10 | low | small |
-| S7 | one law-instance step in the provers | −12 | low | small |
-| S8 | one per-layout table in the emitter | −12 | low | small |
-| S9 | one "get or build and keep" in emit | −8 | low | small |
-| S10 | constants written twice | −8 | low | small |
-| S11 | hex and base parsing once | −8 | low | small |
-| S12 | one escape table, read both ways | −3 | low | small |
-| S13 | the standard-input path from the types module | −3 | low | small |
-| S14 | one definer / several candidates, one helper | −5 | low | small |
-| S51 | module-format constants once | −8 | low | small |
-| S52 | rename's edits are fix's edits | −8 | low | small |
-| S50 | helpers only the provers use leave the kernel | −9 kernel | low | small |
-| S53 | types words written again in lib | −5 | low | small |
-| S15 | Scope copied by one helper | 0 | low | small |
-| S16 | typing-state set-up: constants and a wrapper | −4 | low | small |
-| S17 | `with_type` takes a term | −1 | low | small |
-| S18 | small duplicates in typing | −12 | low | small |
-| S19 | the compiler's options through `option_taken` | −3 | low | small |
-| S20 | rule-engine small copies | −16 | low | small |
-| S21 | dead Node and Op cases, dead emit names | −15 | low | small |
-| S22 | brackets and separators spelled once | −15 | med | small |
-| S23 | two readers of a module's custom sections | −20 | low | small |
-| S24 | LEB128 once | −6 | med | small |
-| S25 | one address cast word | −4 | low | small |
-| S26 | prover twins over Building and Sums | −17 | med | small |
-| S27 | one reach over the call graph | −15 | med | small |
-| S28 | measured recursion and `for` share the count walk | −20 | med | small |
-| S29 | going under a binder once | −6 | med | small |
-| S47 | `instantiated` is `instantiated_all` of one value | −14 kernel | med | small |
-| S48 | one way into a function type's binders | −15 kernel | med | small |
-| S56 | one recursor call builder | −8 kernel | med | small |
-| S49 | the judgement cache is a Memory | −7 kernel | med | small |
-| S55 | Numbers reads the literals' truth | −6 kernel | med | small |
-| S54 | WASI calls declared one way | −9 types | med | small |
-| S30 | the function being typed, held once | −6 | med | small |
-| S31 | call-scoped letters and levels are parameters | −3 | med | small |
-| S32 | one trial of typing that leaves nothing behind | −3 | med | small |
-| S33 | `where script` is an annotation guard | −10 | med | small |
-| S34 | sugar a plain word replaces | −8 sugar | low-med | small |
-| S35 | enum helper rules with twin arms | −5 | med | small |
-| S36 | `circumfix` is a row of the declaring table | −4 | low-med | small |
-| S37 | typed lists in the cascade | −2 | low-med | small |
-| S38 | the grammar is a parameter of the read | −5 | low | small |
-| S39 | the script's shown value is a fact, not a Prim | −5 | low | small |
-| S40 | same name, two meanings: renames | 0 | low | small |
-| S41 | comments that tell history, orphans, stale markers | −20 | none | small |
-| S42 | scripts: dead ones, `.warp` names, warp paths | −80 scripts | low | small |
-| S43 | test harness: one program runner, one tree path | −45 | low | small |
-| S44 | lib: a stale twin, an unused file, words defined twice | −15 lib | low | small |
-| S45 | notes: the retired stage note, warp-era notes | −770 notes | low | small |
-| B1 | lib's `.warp` leftovers | up to −3,900 lib | med | big, a decision |
-| B2 | a subtype's condition is one named function | −95 core | low-med | big |
-| B3 | elaboration and effects are pulled | −10, speed | low | big |
-| B4 | one way a proved condition reaches a build (OTW 4) | −85 | med | big |
-| B5 | one unifier, one type reading (OTW, r1-one-unifier) | −350 | high | big |
-| B6 | records are blocks when declared (OTW 6) | −60 | med | big |
-| B7 | the GC list runtime in plain wap | −100 core, +60 types | med | big |
-| B8 | the emitter reads types | −150 to −250 | med | big |
-| B9 | one packed form of a compiled unit | −100 to −150 | med | big |
-| B10 | typing in one pass | −90 to −120 | high | big |
-| B11 | a persistent environment instead of take-backs | −86 | med-high | big |
-| B12 | one compile value; hooks in one place | −40 | low | big |
-| B13 | no prover in the build | 0 | closed: a build believes, verify proves | none |
-| B14 | law and proof handling leaves the rule stage | −35 core, +35 extensions | med | big |
-| B15 | conversions are declared functions | −25 core, +20 types | med | big |
-| B16 | one lookup for primitives | −20 | med | big |
-| B17 | int's operators declared once | −30 | med | big |
-| B18 | fact names are an enum | 0, speed | low | big |
-| B19 | identity by number from bind on | −60 to −90 | high | big |
-| B20 | one runner for tests | −40 to −150 scripts | low | big |
-| B21 | the unifier and the kernel's equality share one walk | −40 | high | big, interviewer |
-| B26 | one rebuild of a term's parts in the kernel | −30 kernel | high | big, interviewer |
-| B27 | the kernel names no library word | −45 kernel | high | big, interviewer |
-| B28 | the built-in types are enums of the types module | large | high | big, interviewer |
-| B22 | sum normal forms once | −40 | high | big |
-| B23 | core names no library word | 0 to −30 | high | big, a decision |
-| B24 | raw words and `use` read from declarations | −15 | med | big |
-| B25 | step notes of finished theory work | up to −3,800 notes | med | big, a decision |
+| id | what | net | risk | size | owner |
+|---|---|---|---|---|---|
+| S1 | dead functions, constants and exact twins in analyze and prove | −45 | none | small | wap-worker-4 |
+| S46 | kernel twins: one name for one fold | −20 kernel | low | small |  |
+| S2 | "converts without a run step" is one predicate | −8 | low | small | wap-worker-4 |
+| S3 | one "made once" helper for six generated functions | −10 | low | small | wap-worker-4 |
+| S4 | the provers use the kernel's three ready proofs | −10 | low | small | wap-int-split |
+| S5 | "unfold until it fits" once, in the kernel's compute | −10 | low | small | wap-int-split |
+| S6 | one "try and take back" | −10 | low | small | wap-int-split |
+| S7 | one law-instance step in the provers | −12 | low | small | wap-int-split |
+| S8 | one per-layout table in the emitter | −12 | low | small | wap-int-split |
+| S9 | one "get or build and keep" in emit | −8 | low | small | wap-int-split |
+| S10 | constants written twice | −8 | low | small | wap-worker-4 |
+| S11 | hex and base parsing once | −8 | low | small |  |
+| S12 | one escape table, read both ways | −3 | low | small |  |
+| S13 | the standard-input path from the types module | −3 | low | small | wap-worker-4 |
+| S14 | one definer / several candidates, one helper | −5 | low | small | wap-worker-4 |
+| S51 | module-format constants once | −8 | low | small | wap-t4e-port |
+| S52 | rename's edits are fix's edits | −8 | low | small | wap-t4e-port |
+| S50 | helpers only the provers use leave the kernel | −9 kernel | low | small |  |
+| S53 | types words written again in lib | −5 | low | small |  |
+| S15 | Scope copied by one helper | 0 | low | small |  |
+| S16 | typing-state set-up: constants and a wrapper | −4 | low | small | wap-worker-4 |
+| S17 | `with_type` takes a term | −1 | low | small | wap-worker-4 |
+| S18 | small duplicates in typing | −12 | low | small | wap-worker-4 |
+| S19 | the compiler's options through `option_taken` | −3 | low | small | wap-worker-5 |
+| S20 | rule-engine small copies | −16 | low | small | wap-worker-5 |
+| S21 | dead Node and Op cases, dead emit names | −15 | low | small |  |
+| S22 | brackets and separators spelled once | −15 | med | small |  |
+| S23 | two readers of a module's custom sections | −20 | low | small | wap-t4e-port |
+| S24 | LEB128 once | −6 | med | small | wap-t4e-port |
+| S25 | one address cast word | −4 | low | small | wap-t4e-port |
+| S26 | prover twins over Building and Sums | −17 | med | small | wap-int-split |
+| S27 | one reach over the call graph | −15 | med | small |  |
+| S28 | measured recursion and `for` share the count walk | −20 | med | small |  |
+| S29 | going under a binder once | −6 | med | small |  |
+| S47 | `instantiated` is `instantiated_all` of one value | −14 kernel | med | small |  |
+| S48 | one way into a function type's binders | −15 kernel | med | small |  |
+| S56 | one recursor call builder | −8 kernel | med | small |  |
+| S49 | the judgement cache is a Memory | −7 kernel | med | small |  |
+| S55 | Numbers reads the literals' truth | −6 kernel | med | small |  |
+| S54 | WASI calls declared one way | −9 types | med | small |  |
+| S30 | the function being typed, held once | −6 | med | small |  |
+| S31 | call-scoped letters and levels are parameters | −3 | med | small |  |
+| S32 | one trial of typing that leaves nothing behind | −3 | med | small |  |
+| S33 | `where script` is an annotation guard | −10 | med | small | wap-worker-5 |
+| S34 | sugar a plain word replaces | −8 sugar | low-med | small | wap-worker-5 |
+| S35 | enum helper rules with twin arms | −5 | med | small | wap-worker-5 |
+| S36 | `circumfix` is a row of the declaring table | −4 | low-med | small | wap-worker-5 |
+| S37 | typed lists in the cascade | −2 | low-med | small | wap-worker-5 |
+| S38 | the grammar is a parameter of the read | −5 | low | small | wap-worker-5 |
+| S39 | the script's shown value is a fact, not a Prim | −5 | low | small | wap-worker-5 |
+| S40 | same name, two meanings: renames | 0 | low | small |  |
+| S41 | comments that tell history, orphans, stale markers | −20 | none | small | wap-worker-4 |
+| S42 | scripts: dead ones, `.warp` names, warp paths | −80 scripts | low | small |  |
+| S43 | test harness: one program runner, one tree path | −45 | low | small |  |
+| S44 | lib: a stale twin, an unused file, words defined twice | −15 lib | low | small |  |
+| S45 | notes: the retired stage note, warp-era notes | −770 notes | low | small |  |
+| B1 | lib's `.warp` leftovers | up to −3,900 lib | med | big, a decision | wap-worker-4 |
+| B2 | a subtype's condition is one named function | −95 core | low-med | big |  |
+| B3 | elaboration and effects are pulled | −10, speed | low | big |  |
+| B4 | one way a proved condition reaches a build (OTW 4) | −85 | med | big |  |
+| B5 | one unifier, one type reading (OTW, r1-one-unifier) | −350 | high | big |  |
+| B6 | records are blocks when declared (OTW 6) | −60 | med | big |  |
+| B7 | the GC list runtime in plain wap | −100 core, +60 types | med | big |  |
+| B8 | the emitter reads types | −150 to −250 | med | big |  |
+| B9 | one packed form of a compiled unit | −100 to −150 | med | big |  |
+| B10 | typing in one pass | −90 to −120 | high | big |  |
+| B11 | a persistent environment instead of take-backs | −86 | med-high | big |  |
+| B12 | one compile value; hooks in one place | −40 | low | big |  |
+| B13 | no prover in the build | 0 | closed: a build believes, verify proves | none |  |
+| B14 | law and proof handling leaves the rule stage | −35 core, +35 extensions | med | big |  |
+| B15 | conversions are declared functions | −25 core, +20 types | med | big |  |
+| B16 | one lookup for primitives | −20 | med | big |  |
+| B17 | int's operators declared once | −30 | med | big |  |
+| B18 | fact names are an enum | 0, speed | low | big |  |
+| B19 | identity by number from bind on | −60 to −90 | high | big |  |
+| B20 | one runner for tests | −40 to −150 scripts | low | big |  |
+| B21 | the unifier and the kernel's equality share one walk | −40 | high | big, interviewer |  |
+| B26 | one rebuild of a term's parts in the kernel | −30 kernel | high | big, interviewer |  |
+| B27 | the kernel names no library word | −45 kernel | high | big, interviewer |  |
+| B28 | the built-in types are enums of the types module | large | high | big, interviewer |  |
+| B22 | sum normal forms once | −40 | high | big |  |
+| B23 | core names no library word | 0 to −30 | high | big, a decision |  |
+| B24 | raw words and `use` read from declarations | −15 | med | big |  |
+| B25 | step notes of finished theory work | up to −3,800 notes | med | big, a decision |  |
 
 ## Small items
 
@@ -796,65 +798,65 @@ Small items first (low risk, do now), then big ones. Within each block the best 
 Finds in wap/core and wap/kernel alone, sorted by net core lines saved. None is covered by a one-type-world step
 unless its line says so.
 
-| id | what | net core | risk | size |
-|---|---|---|---|---|
-| C38 | count's and int's functions and laws are wap source | kernel −150, types +80 | high | big, interviewer |
-| C18 | one candidate table per call | −35 to −45 | high | big, approved |
-| C11 | a Fn is a Define with an internal name | −30 to −50 | high | big, approved, after C2 |
-| C27 | a family's values are read once, no stand-in words | −30 to −40 | high | big (with B5) |
-| C39 | binding a shortcut checks nothing twice | kernel −35 | high | small, a decision |
-| C10 | an If is a Case of two arms on a bool | −25 to −40 | high | big, approved |
-| C40 | one function-value representation | −45 to −65 | med-high | big, a decision |
-| C19 | a lone narrowing goes through `converted` | −25 | med | small to big |
-| C41 | the integer fold of rows cannot fire | kernel −25 | med | small, probe first |
-| C28 | the kernel judges sorts; one "is a proposition" | −20 to −25 | med-high | big (B5, OTW 2) |
-| C1 | plain arms of bind and the definitions walk are the walker's default | −15 | low-med | small |
-| C2 | binding positions declared once per form | −15, kernel +5 | med | big, approved |
-| C29 | type accessors that are the kernel's | −14 | low | small |
-| C42 | `small_value` is `whole_value` | kernel −15 | high | small |
-| C30 | types compared as terms, not as printed text | −10 to −15 | med | big, site by site |
-| C20 | enum case calls through the chooser | −10 to −15 | high | big, interviewer |
-| C3 | one path state for narrowings and rebindings | −12 | med | small |
-| C4 | `x[k]` is one word of the types module | −12, types +5 | med | small |
-| C5 | one unit of compile state per file | −10 | med | big |
-| C31 | `type_text` is `show` with a naming hook | −10, kernel +3 | med | big (after B5) |
-| C14 | refusals of forms that cannot arrive | −9 | low | small |
-| C43 | one "held in any" in the emitter | −8 | low | small |
-| C6 | refusals: one text per condition, a place on each | −8 | low | small |
-| C7 | a Definition holds its Signature | −8 | med | big, low gain |
-| C44 | a class is a one-case enum in the emitter | −5 to −10 | med | big |
-| C12 | one walk over the places a form hands its value on | −7 | med | small |
-| C13 | TYPES tables the kernel's key already holds | −6 | med | small |
-| C32 | verify mode is one value; refusals kept once | −6, extensions −3 | low | small |
-| C45 | "last place" is a parameter of `code` | −6 | low | small |
-| C8 | the program's signature lists are one record | −6 | low | small |
-| C21 | the candidates counted once per call | −5 | low-med | small |
-| C33 | a bool choice built once; the typed function a call names | −10 | low | small |
-| C34 | `by_key` is the state's, not a parameter | −5 | med | big touch |
-| C9 | `with_part` is `substituted` | −5 | low | small |
-| C15 | small dead clauses and twins | −5 | low | small |
-| C46 | emit small copies | −17 | low | small |
-| C22 | arity, placement, ranking and level filters once | −13 | low-med | small |
-| C35 | Entering's two lists are one | −4 | low-med | small |
-| C36 | ids kept, not found again by text | −3 | low | small |
-| C54 | match patterns lowered to tests and binds once | −30 to −50, kernel +2 | high | big, after C10 |
-| C59 | a `while` round is read as statements.wap reads a block | −25 to −30 | high | big |
-| C60 | effects, flow, scope and recursion small shrinks | −45 | low-med | small |
-| C61 | holes, inductives, dispatch and the machinery: small shrinks | −40, types +4, extensions −2 | low-med | small |
-| C55 | the `word {map}` retry goes | −12 | low | small, approved |
-| C56 | reader small copies | −10 | low | small |
-| C57 | the file is part of the position | −6, one walk less per file | med | small |
-| C58 | rule engine small shrinks | −22 | low-med | small |
-| C47 | one lookup of a type's inductive facts | kernel −8, core −6, extensions −3 | low | small |
-| C48 | one "restore, even on a raise" word | kernel −9, core −10, types +5 | low-med | small, measure |
-| C50 | `alike` falls back to `same` | kernel −7, core −11 | low-med | small |
-| C51 | one map and one sides reader for levels | kernel −4, core −6 | low | small, measure |
-| C49 | positivity and the hypothesis walk one telescope | kernel −6 | med-high | small, careful review |
-| C52 | kernel small shrinks | kernel −17, core −3 | low | small |
-| C53 | the provers' law index leaves the Environment | kernel −4, extensions +4 | low | small |
-| C16 | kernel primitive rows no `prim` writes | −3 kernel | low | small |
-| C17 | `s.fixed` is read off the definer | −2 | med | small |
-| C23 | an argument typed once | 0, speed | low | small |
+| id | what | net core | risk | size | owner |
+|---|---|---|---|---|---|
+| C38 | count's and int's functions and laws are wap source | kernel −150, types +80 | high | big, interviewer |  |
+| C18 | one candidate table per call | −35 to −45 | high | big, approved | wap-int-split |
+| C11 | a Fn is a Define with an internal name | −30 to −50 | high | big, approved, after C2 | define-lambda (card) |
+| C27 | a family's values are read once, no stand-in words | −30 to −40 | high | big (with B5) |  |
+| C39 | binding a shortcut checks nothing twice | kernel −35 | high | small, a decision |  |
+| C10 | an If is a Case of two arms on a bool | −25 to −40 | high | big, approved | wap-miner |
+| C40 | one function-value representation | −45 to −65 | med-high | big, a decision |  |
+| C19 | a lone narrowing goes through `converted` | −25 | med | small to big |  |
+| C41 | the integer fold of rows cannot fire | kernel −25 | med | small, probe first | wap-worker |
+| C28 | the kernel judges sorts; one "is a proposition" | −20 to −25 | med-high | big (B5, OTW 2) |  |
+| C1 | plain arms of bind and the definitions walk are the walker's default | −15 | low-med | small | wap-worker-4 |
+| C2 | binding positions declared once per form | −15, kernel +5 | med | big, approved | wap-t4e-port |
+| C29 | type accessors that are the kernel's | −14 | low | small | wap-worker-5 |
+| C42 | `small_value` is `whole_value` | kernel −15 | high | small |  |
+| C30 | types compared as terms, not as printed text | −10 to −15 | med | big, site by site |  |
+| C20 | enum case calls through the chooser | −10 to −15 | high | big, interviewer |  |
+| C3 | one path state for narrowings and rebindings | −12 | med | small | wap-worker-4 |
+| C4 | `x[k]` is one word of the types module | −12, types +5 | med | small | wap-worker-4 |
+| C5 | one unit of compile state per file | −10 | med | big |  |
+| C31 | `type_text` is `show` with a naming hook | −10, kernel +3 | med | big (after B5) |  |
+| C14 | refusals of forms that cannot arrive | −9 | low | small | wap-worker-4 |
+| C43 | one "held in any" in the emitter | −8 | low | small | wap-int-split |
+| C6 | refusals: one text per condition, a place on each | −8 | low | small | wap-worker-4 |
+| C7 | a Definition holds its Signature | −8 | med | big, low gain |  |
+| C44 | a class is a one-case enum in the emitter | −5 to −10 | med | big |  |
+| C12 | one walk over the places a form hands its value on | −7 | med | small | wap-worker-4 |
+| C13 | TYPES tables the kernel's key already holds | −6 | med | small |  |
+| C32 | verify mode is one value; refusals kept once | −6, extensions −3 | low | small |  |
+| C45 | "last place" is a parameter of `code` | −6 | low | small | wap-int-split |
+| C8 | the program's signature lists are one record | −6 | low | small | wap-worker-4 |
+| C21 | the candidates counted once per call | −5 | low-med | small |  |
+| C33 | a bool choice built once; the typed function a call names | −10 | low | small | wap-worker-5 |
+| C34 | `by_key` is the state's, not a parameter | −5 | med | big touch |  |
+| C9 | `with_part` is `substituted` | −5 | low | small | wap-worker-4 |
+| C15 | small dead clauses and twins | −5 | low | small | wap-worker-4 |
+| C46 | emit small copies | −17 | low | small | wap-int-split |
+| C22 | arity, placement, ranking and level filters once | −13 | low-med | small | wap-worker-5 |
+| C35 | Entering's two lists are one | −4 | low-med | small | wap-worker-5 |
+| C36 | ids kept, not found again by text | −3 | low | small | wap-worker-5 |
+| C54 | match patterns lowered to tests and binds once | −30 to −50, kernel +2 | high | big, after C10 | wap-miner |
+| C59 | a `while` round is read as statements.wap reads a block | −25 to −30 | high | big |  |
+| C60 | effects, flow, scope and recursion small shrinks | −45 | low-med | small |  |
+| C61 | holes, inductives, dispatch and the machinery: small shrinks | −40, types +4, extensions −2 | low-med | small |  |
+| C55 | the `word {map}` retry goes | −12 | low | small, approved | wap-worker-4 |
+| C56 | reader small copies | −10 | low | small |  |
+| C57 | the file is part of the position | −6, one walk less per file | med | small |  |
+| C58 | rule engine small shrinks | −22 | low-med | small |  |
+| C47 | one lookup of a type's inductive facts | kernel −8, core −6, extensions −3 | low | small |  |
+| C48 | one "restore, even on a raise" word | kernel −9, core −10, types +5 | low-med | small, measure |  |
+| C50 | `alike` falls back to `same` | kernel −7, core −11 | low-med | small |  |
+| C51 | one map and one sides reader for levels | kernel −4, core −6 | low | small, measure |  |
+| C49 | positivity and the hypothesis walk one telescope | kernel −6 | med-high | small, careful review |  |
+| C52 | kernel small shrinks | kernel −17, core −3 | low | small |  |
+| C53 | the provers' law index leaves the Environment | kernel −4, extensions +4 | low | small |  |
+| C16 | kernel primitive rows no `prim` writes | −3 kernel | low | small |  |
+| C17 | `s.fixed` is read off the definer | −2 | med | small |  |
+| C23 | an argument typed once | 0, speed | low | small | wap-worker-5 |
 
 ### C1. Plain arms of bind and the definitions walk are the walker's default
 - **Now**: `form_bound` (core/analyze/scope.wap:76) has arms that only recurse: If (:94), Return (:99), Break and
@@ -1525,6 +1527,8 @@ declarations.wap:6-7 names `declares`/`declarations` facts nothing writes.
 - test/wap/test_hello.sh as a script of its own: it runs before a wap exists.
 
 ## Bugs to probe (met while reading; none confirmed by a run)
+
+Owner: wap-worker probes 1, 5, 6, 9, 12, 13, 19 and 23; the others are open.
 
 1. core/analyze/scope.wap:350 `looped_scope` drops `scope.letters`: a letter used as a value inside a `while` or
    `for` of a generic function may be refused as undefined. Fixed by S15.
