@@ -13,6 +13,10 @@ use core.parse.cascade
 
 # how deep the statements being printed are indented, a tab each
 format_depth = [0]
+# the widest a line is written (wiki/cli.md); the levels of one-line blocks a statement opens to fit, the level written
+LINE_WIDTH := 120
+blocks_opened = [0]
+block_level = [0]
 
 formatted(language: Language, n: Node) as text := annotations_text(language, n) + (text_written(n) ?? reading_text(language, n) ?? written(language, n))
 # a phrase as typing read it, where the parameter counts decided it: `sin cos 0` prints as `sin(cos(0))`
@@ -26,7 +30,7 @@ text_written(n: Node) as text? := text_of(fact_of(n, WRITTEN))
 written(language: Language, n: Node) as text := match n {
 	Call(called, arguments) => call_text(language, n, called, arguments)
 	# statements, and a bracket written with its items on lines after it, each line of items as written
-	List(items, bracket, separator) => if separator == Separator.Newline then statements_text(language, items, bracket) else if fact_of(n, OWN_LINES) != ø then statements_text(language, rows_of(items, separator), bracket, trim(separator_text(separator))) else list_text(language, items, bracket, separator)
+	List(items, bracket, separator) => if separator == Separator.Newline then statements_text(language, items, bracket) else if fact_of(n, OWN_LINES) != ø then statements_text(language, rows_of(items, separator), bracket, trim(separator_text(separator))) else if bracket == Bracket.Curly then block_text(language, items, separator) else list_text(language, items, bracket, separator)
 	Key(left, Op.Colon, right) => key_text(language, left) + ": " + formatted(language, right)
 	Key(head, Op.None, group) => formatted(language, head) + (if group is Empty then "()" else formatted(language, group))
 	Number(value) => if value is float and not "${value}".contains(".") and not "${value}".contains("e") then "${value}.0" else "${value}"
@@ -107,9 +111,10 @@ needs_brackets(language: Language, operand: Node, call: Node, side: Side) as boo
 	typed_place = side == Side.Left and outer == compound_assignment_group
 	match operand { Key(left, op, right) => if op != Op.None and not typed_place { return yes }; _ => ø }
 	if inner == "" { return no }
-	# a prefix operator is no operand of what stands before it, `x is not ø`; code ending in one looser than the
-	# operator after it is bracketed, else that operator would be read inside it: `(a * not b) + c`
-	if side == Side.Right and prefixed(language, operand) { return no }
+	# a prefix operator or a spaced call is no operand of what stands before it, `x is not ø`, `x ?? return 0`; code
+	# ending in one looser than the operator after it is bracketed, else that operator would be read inside it:
+	# `(a * not b) + c`
+	if side == Side.Right and open_ended(language, operand) { return no }
 	ending = open_end(language, operand)
 	if side == Side.Left and ending != "" and not binds_tighter(language, ending, outer) { return yes }
 	if inner == outer {
@@ -119,10 +124,11 @@ needs_brackets(language: Language, operand: Node, call: Node, side: Side) as boo
 	not binds_tighter(language, inner, outer)
 }
 
-prefixed(language: Language, n: Node) as bool := match n { Call(called, arguments) => #arguments == 1 and fixity_of(language, formatted(language, called), 1) == Fixity.Prefix; _ => no }
-# the group of the prefix operator code's text ends in, its operand running to the end: not's in `a * not b`; "" for none
-open_end(language: Language, n: Node) as text := match n {
-	Call(called, arguments) => if prefixed(language, n) then group_written(language, n) else if #arguments == 2 and not needs_brackets(language, ungrouped(arguments#2), n, Side.Right) then open_end(language, ungrouped(arguments#2)) else ""
+# code whose last part runs to the end of what follows: a prefix operator's call, `not b`, or a spaced call, `f 2`
+open_ended(language: Language, n: Node) as bool := match n { Call(called, arguments) => #arguments == 1 and fixity_of(language, formatted(language, called), 1) == Fixity.Prefix; List(items, Bracket.None, Separator.Space) => yes; _ => no }
+# the group of the open-ended code its text ends in, its operand running to the end: not's in `a * not b`; "" for none
+open_end(language: Language, n: Node) as text := if open_ended(language, n) then group_written(language, n) else match n {
+	Call(called, arguments) => if #arguments == 2 and not needs_brackets(language, ungrouped(arguments#2), n, Side.Right) then open_end(language, ungrouped(arguments#2)) else ""
 	_ => ""
 }
 # a word operator stands apart from its operand, `not x`, `x required`; a glyph touches it, `-x`, `x²`
@@ -170,9 +176,34 @@ statements_text(language: Language, items: list, bracket: Bracket, mark: text = 
 	outer = format_depth[0]
 	format_depth[0] = if bracket == Bracket.None then outer else outer + 1
 	indent = "\t" * format_depth[0]
-	lines = (1 to #items).map(at => comment_lines(said(items#at, COMMENT), indent).map(line => line + "\n").join("") + indent + formatted(language, items#at) + (if at < #items then mark else "") + trailing_text(said(items#at, TRAILING), indent))
+	lines = (1 to #items).map(at => comment_lines(said(items#at, COMMENT), indent).map(line => line + "\n").join("") + indent + fitted(language, items#at, indent) + (if at < #items then mark else "") + trailing_text(said(items#at, TRAILING), indent))
 	format_depth[0] = outer
 	if bracket == Bracket.None then lines.join("\n") else opening(bracket) + "\n" + lines.join("\n") + "\n" + "\t" * outer + closing(bracket)
+}
+# a statement within the line width: its one-line blocks written one statement per line, the outermost first, until
+# every line fits or none is left
+fitted(language: Language, n: Node, indent: text) as text := {
+	outer = [blocks_opened[0], block_level[0]]
+	blocks_opened[0] = 0
+	block_level[0] = 0
+	shown = formatted(language, n)
+	while (indent + shown).split("\n").any(line => #line > LINE_WIDTH) {
+		blocks_opened[0] += 1
+		wider = formatted(language, n)
+		if wider == shown { break }
+		shown = wider
+	}
+	blocks_opened[0] = outer#1
+	block_level[0] = outer#2
+	shown
+}
+# a block written on one line, or one statement per line where its level is opened: a phrase is one statement
+block_text(language: Language, items: list, separator: Separator) as text := {
+	block_level[0] += 1
+	statements = if separator == Separator.Space then [List(items, Bracket.None, Separator.Space)] else items
+	shown = if block_level[0] <= blocks_opened[0] and items is not empty then statements_text(language, statements, Bracket.Curly) else list_text(language, items, Bracket.Curly, separator)
+	block_level[0] -= 1
+	shown
 }
 # what a statement's atoms say of this kind, the statements of a block inside it left to that block
 said(n: Node, fact: text) as list<text> := {
@@ -181,21 +212,22 @@ said(n: Node, fact: text) as list<text> := {
 	own + inner.flat_map(part => said(part, fact))
 }
 # comments as lines, each empty one a blank line; two or more comment lines in a row are one block (wiki/comments.md)
-comment_lines(lines: list<text>, indent: text) as list<text> := blocked(lines).map(line => if line == "" then "" else indent + line)
+comment_lines(lines: list<text>, indent: text) as list<text> := blocked(lines.map(line => if line == "" then "" else indent + line))
 BLOCK_OPENER := "/* "
 BLOCK_CLOSER := " */"
 BLOCK_MARGIN := "   "
-# whether a comment line may stand in a block: `# text`, its text opening and closing no block of its own
-in_block(line: text) as bool := (line == COMMENT_MARK or line.starts_with(COMMENT_MARK + " ")) and not line.contains(BLOCK_OPENER.trim()) and not line.contains(BLOCK_CLOSER.trim())
-# the lines with each run of two or more block lines as one block, its lines under the first's text
+# whether a comment line of this indent may stand in a block: `# text`, its text opening and closing no block of its own
+in_block(line: text, indent: text) as bool := (line == indent + COMMENT_MARK or line.starts_with(indent + COMMENT_MARK + " ")) and not line.contains(BLOCK_OPENER.trim()) and not line.contains(BLOCK_CLOSER.trim())
+# the lines with each run of two or more comment lines of one indent as one block, its lines under the first's text
 blocked(lines: list<text>) as list<text> := {
 	result: list<text> = []
 	at = 1
 	while at <= #lines {
+		indent = lines#at[0 .. indent_width(lines#at)]
 		end = at
-		while end <= #lines and in_block(lines#end) { end += 1 }
+		while end <= #lines and in_block(lines#end, indent) { end += 1 }
 		run = lines.drop(at - 1).take(end - at)
-		result += if #run > 1 then (BLOCK_OPENER + run.map(line => line.split(COMMENT_MARK + " ").drop(1).join(COMMENT_MARK + " ")).join("\n" + BLOCK_MARGIN) + BLOCK_CLOSER).split("\n") else [lines#at]
+		result += if #run > 1 then (indent + BLOCK_OPENER + run.map(line => line.split(COMMENT_MARK + " ").drop(1).join(COMMENT_MARK + " ")).join("\n" + indent + BLOCK_MARGIN) + BLOCK_CLOSER).split("\n") else [lines#at]
 		at = max(end, at + 1)
 	}
 	result
