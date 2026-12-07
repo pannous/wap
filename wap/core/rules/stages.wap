@@ -22,19 +22,8 @@ use core.analyze.declarations
 use core.language
 use core.bindings
 
-RULE_WORD = "rule"
-PATTERN_WORD = "pattern"
-# `type Long = int`: a name for a type, the same type, a definition giving it; `type Color < int` a subtype, a
-# record of no fields extending its base (wiki/alias.md, core/stage.wap subtype_base)
-TYPE_WORD = "type"
 SUBTYPE_MARK = "<"
 RULE_ARROW = "=>"
-# a template that refuses what its pattern matched: `=> refuse "message"`
-REFUSE_WORD = "refuse"
-# what a rule's pattern ends with to ask a fact of the code, `rule … where script => …` (a word, never a hole: `$xs where
-# $c` is a pattern): the rule takes the fact, what it
-# writes holds it no more, so it fires once where a stage wrote it, and the termination check passes it
-WHERE_WORD = "where"
 # what a rule writes that writes nothing, `=> ()`: the empty statement sequence, whose no statements its list takes in
 # its place; not ø, a value a rule may write, `rule ø => Empty()`
 NOTHING_WRITTEN = List([], Bracket.None, Separator.Newline)
@@ -89,19 +78,19 @@ declaration_taken(language: Language, called: text, arguments: list) as list<Nod
 	words = phrase_items(arguments#1)
 	if #words < 2 or not (words#1 is symbol) { return ø }
 	keyword = spelling_written(words#1)
-	if Op.Assign == called and keyword == PATTERN_WORD and #words == 2 { return [pattern_builder(declare_pattern(language, words#2, arguments#2))] }
+	if Op.Assign == called and Keyword.Pattern == keyword and #words == 2 { return [pattern_builder(declare_pattern(language, words#2, arguments#2))] }
 	# a type named for another, a condition on it or not (wiki/alias.md): `type nat = int where it >= 0` is the definition
 	# nat: Type := int where it >= 0, `type vector(T, n: nat) = list<T> where #it == n` one with parameters
-	if Op.Assign == called and keyword == TYPE_WORD and #words == 2 { return [placed_like(Call(symbol(text(Op.Define)), [placed_like(Key(words#2, Op.Colon, placed_like(symbol(text(UniverseWord.Types)), words#2)), words#2), arguments#2]), arguments#1)] }
-	if called == SUBTYPE_MARK and keyword == TYPE_WORD and #words == 2 { return [placed_like(Record(with_fact(words#2, ANNOTATIONS, Key(symbol(text(Annotation.Extends)), Op.None, data_list([arguments#2]))), data_list([]), data_list([])), arguments#1)] }
-	if called == RULE_ARROW and keyword == RULE_WORD {
-		guarded = #words > 3 and spelling_written(words#(#words - 1)) == WHERE_WORD and not is_hole(words.last)
+	if Op.Assign == called and Keyword.TypeDeclaration == keyword and #words == 2 { return [placed_like(Call(symbol(text(Op.Define)), [placed_like(Key(words#2, Op.Colon, placed_like(symbol(text(UniverseWord.Types)), words#2)), words#2), arguments#2]), arguments#1)] }
+	if called == SUBTYPE_MARK and Keyword.TypeDeclaration == keyword and #words == 2 { return [placed_like(Record(with_fact(words#2, ANNOTATIONS, Key(symbol(text(Annotation.Extends)), Op.None, data_list([arguments#2]))), data_list([]), data_list([])), arguments#1)] }
+	if called == RULE_ARROW and Keyword.Rule == keyword {
+		guarded = #words > 3 and Keyword.Where == spelling_written(words#(#words - 1)) and not is_hole(words.last)
 		if guarded and spelling_written(words.last) == "" { refused(arguments#1, "a rule's guard is one word after `where`, `where unbound`: this one has more, and a rule never drops a guard it cannot read") }
 		pattern = if guarded then words[1 .. #words - 2] else words[1 ..]
 		rule_added(language, arguments#1, if #pattern == 1 then pattern#1 else List(pattern, Bracket.None, Separator.Space), arguments#2, if guarded then spelling_written(words.last) else "")
 		return []
 	}
-	if keyword == RULE_WORD or keyword == PATTERN_WORD { refused(arguments#1, "this ${keyword} reads as `${called}` with the ${keyword} on its left: put its pattern in brackets, `rule ($a = $b) => …`") }
+	if Keyword.Rule == keyword or Keyword.Pattern == keyword { refused(arguments#1, "this ${keyword} reads as `${called}` with the ${keyword} on its left: put its pattern in brackets, `rule ($a = $b) => …`") }
 	ø
 }
 
@@ -135,7 +124,7 @@ SAMPLE_BLOCK = List([symbol("x")], Bracket.Curly, Separator.Newline)
 
 # A rule may refuse a spelling with a fix-it, `rule … => refuse "put the inner if in braces"`: the message, ø for a
 # template that writes code
-refusal_of(template: Node) as text? := phrase_text(template, REFUSE_WORD)
+refusal_of(template: Node) as text? := phrase_text(template, text(Keyword.Refuse))
 
 # ---- the stage
 
@@ -153,8 +142,6 @@ shaped_rest(language: Language, program: Node, rest: Node) as Node := {
 # law the program states under that name: the law takes it as its value, `law k: … := refl`, before any rule reads
 # either, so it is that law's proof in every build. A proof naming no law of the program or of its own module, or a
 # law's second proof, is refused; a module's own proofs wait for the program using it
-PROOF_WORD = "proof"
-LAW_WORD = "law"
 REFUSED_PROOF = "refused by proof"
 proofs_attached(language: Language, program: Node) as Node := {
 	statements = top_level_statements(program)
@@ -180,12 +167,12 @@ law_proved(statement: Node, proofs: map<text, Node>) as Node := {
 	refitted(Call(symbol(text(Op.Define)), [statement, proof_body(proof)]), statement)
 }
 # the law a statement proves, `k` of `proof k: refl`, and its proof; ø for any other statement
-proved_name(statement: Node) as text? := match phrase_after(statement, PROOF_WORD) { Key(name, Op.Colon, body) => text(name); _ => ø }
-proof_body(statement: Node) as Node := match phrase_after(statement, PROOF_WORD) { Key(name, Op.Colon, body) => alone(body); _ => statement }
+proved_name(statement: Node) as text? := match phrase_after(statement, text(Keyword.ProofApart)) { Key(name, Op.Colon, body) => text(name); _ => ø }
+proof_body(statement: Node) as Node := match phrase_after(statement, text(Keyword.ProofApart)) { Key(name, Op.Colon, body) => alone(body); _ => statement }
 # a proof written on its own lines, `proof j:⏎ refl`, is the statement there
 alone(body: Node) as Node := match body { List(items, Bracket.Curly, separator) => if #items == 1 then items#1 else body; _ => body }
 # the law a statement states without a proof, `k` of `law k: 2 + 2 == 4` and of `law k(n: nat): n + 0 == n`
-stated_name(statement: Node) as text? := match phrase_after(statement, LAW_WORD) { Key(head, Op.Colon, claim) => match head { Key(name, applied, parameters) => text(name); _ => text(head) }; _ => ø }
+stated_name(statement: Node) as text? := match phrase_after(statement, text(Keyword.Law)) { Key(head, Op.Colon, claim) => match head { Key(name, applied, parameters) => text(name); _ => text(head) }; _ => ø }
 # what follows a statement's first word, `k: refl` of `proof k: refl`; ø where the statement starts with another
 phrase_after(statement: Node, word: text) as Node := match statement { List(items, Bracket.None, Separator.Space) => if #items == 2 and items#1 == symbol(word) then items#2 else Empty; _ => Empty }
 
@@ -261,7 +248,7 @@ phrase_written(language: Language, phrase: Node) as Node := match phrase {
 }
 # grouped as the walk groups it: a phrase a rule fits whole stays as written, `if a {…} else if b {…}`
 regrouped(language: Language, rules: Rules, items: list, phrase: Node) as Node := if #rule_applied(language, rules, phrase) > 0 then phrase else inner_rewritten(language, rules, items, phrase) ?? phrase
-declares(items: list) as bool := items#1 == symbol(RULE_WORD) or items#1 == symbol(PATTERN_WORD)
+declares(items: list) as bool := items#1 == symbol(text(Keyword.Rule)) or items#1 == symbol(text(Keyword.Pattern))
 
 # A rule's result as the items it stands for in its list or block: a statement sequence, `A; B`, its statements; a row a
 # rule wrote, `$a, $rest...`, its items; none for a rule that wrote nothing, `()`. Each item keeps the rule that wrote it.
