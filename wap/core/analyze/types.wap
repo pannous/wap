@@ -43,7 +43,6 @@ use core.analyze.flow
 
 # what a conversion refused at a function's result says the function promised
 FUNCTION_GIVES = "the function says it gives"
-# the operator a signature is written with: `(int, text) -> int`
 
 # The type a key has: a variable's by its place's key, a generic letter's, an unknown's (α1) once settled
 class Binding { key: text; type: Term }
@@ -115,7 +114,7 @@ class TypingState {
 	# the functions wap refuses, each ended alone: its siblings are typed anyway, and its callers refused naming it
 	refusals: list<Refusal> = []
 	# the ids of the names typing writes once for the whole program (core/stage.wap DEFINER)
-	ids: Definers = Definers(".")
+	ids: Definers = TYPED_NAMES
 	# the typed rules, which fire on each node as typing writes it (core/rules/typed.wap)
 	kind_rules: KindRules? = ø
 	# the scope the library's functions bind in, each once typing reaches it (core/analyze/scope.wap library_bound)
@@ -231,17 +230,14 @@ class TypeFrame {
 	casts: list<Node> = []
 }
 
-# the program typed, after the types module's functions it calls, the typed rules firing as it is typed; its definitions
-# first checked against the functions every program has (words): those its own file writes, beside the types every
-# module it uses declares
-typed_program(program: Block, library: Library, rules: KindRules, signatures: list<Signature>, words: list<Signature>, written: list<Signature>) as Block := typed_among(program, statements_in(library.code), rules, library.scopes, library.signatures + signatures, written, words, signatures)
-# the program typed, after the library's records and those of its definitions it calls, each definition shaped and
-# bound when typing first reaches it (core/analyze/calls.wap reached)
-typed_among(program: Block, library: list, rules: KindRules, library_scopes: map<text, Scope>, signatures: list<Signature>, defined: list<Signature> = [], words: list<Signature> = [], declared: list<Signature> = []) as Block := {
-	s = TypingState()
-	s.kind_rules = rules
-	s.library_scopes = library_scopes
-	s.ids = TYPED_NAMES
+# the program typed, after the library's records and the types module's functions it calls, each definition shaped and
+# bound when typing first reaches it (core/analyze/calls.wap reached), the typed rules firing as it is typed; its
+# definitions first checked against the functions every program has (words): those its own file writes, beside the
+# types every module it uses declares
+typed_program(program: Block, from: Library, rules: KindRules, declared: list<Signature>, words: list<Signature>, defined: list<Signature>) as Block := {
+	s = TypingState(kind_rules: rules, library_scopes: from.scopes)
+	library = statements_in(from.code)
+	signatures = from.signatures + declared
 	defines = defines_in(library)
 	# the records declare wrote, then those of the definitions lowering wrote beside them
 	s.definitions = signatures.filter(signature => is_function(signature))
@@ -339,21 +335,20 @@ form_typed(n: Node, s: TypingState, f: TypeFrame, expected: Term?) as Node := ma
 	Fn(parameters, body) => function_value_typed(n, parameters, body, s, f)
 	# a proof's word, `refl`, also where it names a library case, as Equal.refl, wherever its enum is not the type wanted
 	Symbol(name) => if PROOF_WORDS.contains(name) and (question_word(n, name) or expected != ø and is_bound(n, DefinitionKind.Case) and expected_holder(enum_declaring(s.records, n), expected) == ø) then proof_typed(n, name, expected) else name_typed(n, s, f, expected)
-	Number(value) => with_type(n, if value is int then whole_type(n, value, expected) else if fact_of(n, WHOLE_DIGITS) != ø then INT_TYPE else FLOAT_TYPE)
+	Number(value) => with_type_of(n, if value is int then whole_type(n, value, expected) else if fact_of(n, WHOLE_DIGITS) != ø then INT_TERM else FLOAT_TERM)
 	# a type as a value, typed already (type_value), stays the type it denotes when a statement in a type's place is
 	# typed again as the kernel reads it (core/analyze/calls.wap statement_term)
-	Text(value) => if has_fact(n, DENOTES) then n else if #value == 1 and expected != ø and type_text(expected!) == CODEPOINT_TYPE then with_type(refitted(Number(ord(value.codepoints#1)), n), CODEPOINT_TYPE) else with_type(n, TEXT_TYPE)
-	True => with_type(n, BOOL_TYPE)
-	False => with_type(n, BOOL_TYPE)
+	Text(value) => if has_fact(n, DENOTES) then n else if #value == 1 and expected != ø and type_text(expected!) == CODEPOINT_TYPE then with_type_of(refitted(Number(ord(value.codepoints#1)), n), CODEPOINT_TERM) else with_type_of(n, TEXT_TERM)
+	True => with_type_of(n, BOOL_TERM)
+	False => with_type_of(n, BOOL_TERM)
 	Empty => n
 	_ => refused(n, "the typing stage reads only kernel forms")
 }
-with_type(n: Node, type: text) as Node := with_type_of(n, word_term(type))
 # a whole numeral's type: the whole word wanted, `x: i32 = 5`, else int; refused where it does not fit the word's bits
-whole_type(n: Node, value: int, expected: Term?) as text := {
+whole_type(n: Node, value: int, expected: Term?) as Term := {
 	word = if expected != ø and WHOLE_BITS.has(type_text(expected)) then type_text(expected) else INT_TYPE
 	if WHOLE_BITS[word] < WHOLE_BITS[INT_TYPE] and (value >= 2 ^ (WHOLE_BITS[word] - 1) or value < -(2 ^ (WHOLE_BITS[word] - 1))) { refused(n, "${value} does not fit an ${word}, a machine word of ${WHOLE_BITS[word]} bits") }
-	word
+	word_term(word)
 }
 # the type of a typed form's value, ø when it gives none
 value_type(n: Node) as Term? := if n is Empty then EMPTY_TERM else fact_type(fact_of(n, TYPE))
@@ -417,9 +412,7 @@ alone_typed(statement: Define, s: TypingState) as bool := {
 letters_fixed(definition: Signature, s: TypingState) as list<Term?>? := {
 	if definition.parameters.any(type => type == ø) { return ø }
 	levels = level_names(definition)
-	# a letter a parameter binds, `T` of `pick(T: Sort(u), x: T)`, is that parameter, no letter to fix
-	named = parameters_in(definition, s).map(parameter => text(declared_name(parameter)))
-	fixed = levels_bound(levels, levels.map(name => level_above(Zero, 1))) + letters_written(definition).filter(letter => not named.contains(letter)).map(letter => Binding(letter, word_keyed(letter, "${definition.key} ${letter}")))
+	fixed = levels_bound(levels, levels.map(name => level_above(Zero, 1))) + unnamed_letters(definition, s).map(letter => Binding(letter, word_keyed(letter, "${definition.key} ${letter}")))
 	definition.parameters.map(type => if type == ø then ø else type_substituted(type!, fixed))
 }
 # a definition as the typing stage holds it
@@ -543,8 +536,8 @@ set_typed(n: Node, place: Node, value: Node, s: TypingState, f: TypeFrame, expec
 field_boxed(set: Node, held: Node, key: Node, s: TypingState) as Node := {
 	record = record_named(s.records, value_type(held)) ?? return set
 	field = field_named(record, key) ?? return set
-	if not is_parameter_of(written_type(declared_type(field)), record) { return set }
-	match set { Set(place, given) => refitted(Set(place, converted(given, ANY_TERM, s, set, "the field holds")), set); _ => set }
+	if not letter_field(field, record) { return set }
+	match set { Set(place, given) => refitted(Set(place, converted(given, ANY_TERM, s, set, FIELD_HOLDS)), set); _ => set }
 }
 # a receiver's field named bare in a method, `c`, as the Get `self.c` (core/analyze/scope.wap receiver_fields)
 receiver_field(name: Node) as Node := {
@@ -588,13 +581,14 @@ name_set_typed(n: Node, place: Node, value: Node, s: TypingState, f: TypeFrame, 
 # a counted loop, its place an int in the body
 for_typed(n: Node, place: Node, count: Node, body: Node, s: TypingState, f: TypeFrame) as Node := {
 	remembered(place, INT_TERM, s, f)
-	refitted(For(with_type(place, INT_TYPE), count, looped(body, s, f)), n)
+	refitted(For(with_type_of(place, INT_TERM), count, looped(body, s, f)), n)
 }
 
 # a variable's bare container kind as its open type, `a: map` a map<α1, α2> and `a: list` a list<α1>, as `{}` and `[]`
 # are: their uses settle the unknowns (wiki/map.md)
 opened(type: Term?, s: TypingState) as Term? := if type == LIST_TERM then list_type(unknown_type(s)) else if type == MAP_TERM then map_type(unknown_type(s), unknown_type(s)) else type
 NAME_HOLDS = "the name holds"
+FIELD_HOLDS = "the field holds"
 # a list's item or a record's field given a value of its type; the Set itself gives none
 item_set_typed(n: Node, read: Node, value: Node, s: TypingState, f: TypeFrame) as Node := {
 	place = field_held(read)
@@ -657,7 +651,6 @@ name_typed(n: Node, s: TypingState, f: TypeFrame, expected: Term?) as Node := {
 	if letter != ø { return if fact_of(letter!, DENOTES) != ø then letter! else name_typed(letter!, s, f, expected) }
 	if names_type_value(n, expected, s) { return type_value(type_term(n), n) }
 	if names_function(n) {
-		case = expected_case(n, expected, s)
 		if case != ø { return case_call_typed(case, case, [], s, f, expected) }
 		return if names_constant(n, expected, s) then call_typed(n, n, [], s, f, expected) else function_named_typed(n, expected, s)
 	}
@@ -669,7 +662,7 @@ name_typed(n: Node, s: TypingState, f: TypeFrame, expected: Term?) as Node := {
 		if place_key(defined_at(n)) in s.unset { f.late += [n] }
 	}
 	n = read_bound(n, f)
-	if type == ø and is_bound(n, DefinitionKind.Capture) { refused(n, "a named function inside a function reads the variables around it with closures, not yet; a function value `x => …` can") }
+	if type == ø and is_bound(n, DefinitionKind.Capture) { refused(n, "a named function inside a function reads no variables around it: a function value `x => …` does") }
 	as_found(n, with_type_of(n, type ?? refused(n, "this name is read before any value is given to it")), s, f)
 }
 # a global a function reads before the statement that gives it its value is read when the function is called

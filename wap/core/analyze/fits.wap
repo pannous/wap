@@ -46,7 +46,7 @@ joined_all(types: list, s: TypingState) as Term? := {
 	if types is empty { return ø }
 	folded = types.drop(1).fold(types#1, (a, b) => joined_settling(a, b, s))
 	if folded != ANY_TERM and not is_union(folded) { return folded }
-	types.find(holder => types.all(type => conversion(type, holder, s) in STATIC_CONVERSIONS)) ?? folded
+	types.find(holder => types.all(type => converts_freely(type, holder, s))) ?? folded
 }
 # the type that holds both: either when they are one, `T?` for a T and ø (or a T?), the type two shapes of it narrow,
 # the wider where one fits the other, else any, the dynamic type: `["a", 1]` is a list<any>; ø when either has none
@@ -75,7 +75,7 @@ parts_as_they_are(given: Term, wanted: Term, s: TypingState) as bool := {
 held_as_it_is(given: Term, wanted: Term, s: TypingState) as bool := match conversion(given, wanted, s) { Conversion.Same => yes; Conversion.Wrapped => not type_text(given) in BOXED_WORDS; _ => no }
 # the type of two where one fits the other: the wider, else their union; any while a type is still unknown, and for a
 # universe, which no union holds since levels do not include each other, `[Prop, Type]` a list<any> (wiki/universe.md)
-wider(a: Term, b: Term, s: TypingState) as Term := if conversion(b, a, s) in STATIC_CONVERSIONS then a else if conversion(a, b, s) in STATIC_CONVERSIONS then b else if [a, b].any(type => has_unknowns(type) or universe_level(type) != ø) then ANY_TERM else union_type([a, b])
+wider(a: Term, b: Term, s: TypingState) as Term := if converts_freely(b, a, s) then a else if converts_freely(a, b, s) then b else if [a, b].any(type => has_unknowns(type) or universe_level(type) != ø) then ANY_TERM else union_type([a, b])
 # the type a shape narrows, `Node` of `Define` or of `Fn?`; ø for any other type
 shape_base(type: Term) as Term? := narrowed_type(base_of_optional(type) ?? type)
 
@@ -157,12 +157,14 @@ field_wanted(field: Node, record: Node, found: list<text> = []) as Term? := { ty
 names_found(type: Term?, found: list<text>) as bool := type != ø and constants_in(type!).any(word => found.any(letter => letter == type_text(word)))
 # whether a type names one of a record's parameters, `T` of `item: T`, `a` of `left: a`
 names_parameter(type: Term?, record: Node) as bool := names_found(type, record_letters(record_declared(record)).map(letter => text(letter)))
+# whether a field is of one of its record's letters, `item: T`
+letter_field(field: Node, record: Node) as bool := is_parameter_of(written_type(declared_type(field)), record)
 # a value given to a field as the field's type has it in its holder, refused when it cannot get there; value is the
 # code that gave it
 # a field of a parameter's type holds any value, `item: T`, its value boxed once it fits its type in the holder
 field_checked(given: Node, field: Node, holder: Term, record: Node, value: Node, s: TypingState, wanted: Term? = ø) as Node := {
-	fitting = converted(given, wanted ?? field_type_in(field, holder, record) ?? field_type(field), s, value, "the field holds")
-	if is_parameter_of(written_type(declared_type(field)), record) then converted(fitting, ANY_TERM, s, value, "the field holds") else fitting
+	fitting = converted(given, wanted ?? field_type_in(field, holder, record) ?? field_type(field), s, value, FIELD_HOLDS)
+	if letter_field(field, record) then converted(fitting, ANY_TERM, s, value, FIELD_HOLDS) else fitting
 }
 # What `x as T` does where nothing is written (wiki/conversion.md "Fitting" and "Repacking"): checked is the cast,
 # every other way repacks; written, `x as T` is the maker T(x) ("Making").
@@ -177,6 +179,8 @@ field_checked(given: Node, field: Node, holder: Term, record: Node, value: Node,
 # shape is wanted, is chosen for at run time (core/analyze/dispatch.wap).
 enum Conversion { Same, Boxed, Read, Wrapped, Subtyped, Narrowed, Settled, Checked, Adapted, Held }
 STATIC_CONVERSIONS = [Conversion.Same, Conversion.Boxed, Conversion.Read, Conversion.Wrapped]
+# whether a value of the given type gets where the wanted one is without a run step
+converts_freely(given: Term?, wanted: Term?, s: TypingState) as bool := conversion(given, wanted, s) in STATIC_CONVERSIONS
 # a bool counted as 1 or 0 where a call's argument is an int, `true + true` 2, never where an int is declared
 # (wiki/Footguns.md "Booleans count as 1/0"), and the primitive that counts it
 COUNTING = "i64.extend_i32_u"
