@@ -375,8 +375,8 @@ library and no program proves them again; an edited certificate fails its signat
 D holds what the check read: a definition used opaquely by the hash of its type, one the kernel unfolded (computing
 through its body, `refl` on `f(2) == 4`) by the hash of its body too, and the axioms and levels used. So a proof about
 a pure function stays while the function's type stays, unless the proof computed through the body. A certificate
-applies where K, the hash of S and every hash of D are the ones found now; a changed kernel changes K and so retires
-every certificate. Without a certificate that applies, the statement is proved as it would be without one.
+applies where the hash of S and every hash of D are the ones found now. A new kernel retires none: what an older one
+accepted stays proved, and a kernel found unsound is retired by its hash, K, with every certificate it signed. Without a certificate that applies, the statement is proved as it would be without one.
 
 A certificate is as sound as the kernel run it records, so it rests on one kernel and one `nat` (one-type-world).
 
