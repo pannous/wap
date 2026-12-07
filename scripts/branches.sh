@@ -38,6 +38,14 @@ while read -r tree branch; do
 	else echo "  kept $branch  $tree: changed in the last $UNTOUCHED_MINUTES min or not clean"; fi
 done
 
+# a local branch no worktree holds, whose commits are all on main: nobody's work any more
+held=$(git worktree list --porcelain | awk '/^branch /{sub("refs/heads/", "", $2); print $2}')
+git for-each-ref --format='%(refname:short)' refs/heads | while read -r branch; do
+	[ "$branch" = main ] || grep -qx "$branch" <<<"$held" && continue
+	[ "$(unlanded "$branch")" = 0 ] && ! fresh "$branch" || continue
+	if [ -n "$remove" ]; then git branch -D "$branch" >/dev/null && echo "  removed $branch (no worktree)"; else echo "  $branch (no worktree)"; fi
+done
+
 echo "stale (older than $STALE_HOURS h, holding commits main lacks):"
 git for-each-ref --format='%(refname:short) %(committerdate:unix)' refs/heads refs/remotes/origin |
 while read -r ref stamp; do
