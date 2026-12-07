@@ -362,6 +362,27 @@ other than Lean's is refused by Lean, never trusted. A recursor is its type's `r
 one that does, is left out and named in a comment at the file's end. The JSON exporter and the second checker in
 parked/theory-second/ are replaced by it.
 
+## Proof certificates
+
+A module carries a list of certificates, one per proved law or condition, so a program using it needs no proof search.
+A certificate is the hash of the module's source, the hash of the kernel that checked it, and its proof term, or that
+term's hash in a store that gives terms by hash. Its statement is never read from it: the loader derives each
+statement from the module itself, so a certificate of another statement, however valid, proves nothing here. The
+kernel checks a certificate's term once, and the result is kept by (kernel hash, module hash); an edited module or
+another kernel has a new hash, and its certificates no longer apply.
+
+The scheme fails safe: a missing, stale or forged certificate leaves the obligation as it is without one, checked when
+the program runs with the effect Fail (wiki/type.md "Proved or checked"). A certificate only removes run checks, never
+adds trust. The trust base is the kernel and the hash.
+
+Two layers above it trade the kernel's check for something faster:
+- a signed attestation, "kernel K accepted statement S of module M", checked at once, trusting the signer's key;
+- a succinct proof (a STARK) that the kernel accepted the term, run in a zero-knowledge machine: anyone checks it in
+  milliseconds without the term and without trusting anyone; a changed bit of module, statement or certificate fails
+  it, and the term itself can stay private. Making one takes minutes to hours.
+
+A certificate is as sound as the kernel that checked it, so it rests on one kernel and one `nat` (one-type-world).
+
 ## Values whose type is open at the call
 
 Not the kernel's, but the typer's rules for a value whose type a call does not know:
