@@ -863,11 +863,11 @@ unless its line says so.
 | C63 | typer small shrinks | −20 | low-med | small |  |
 | C59 | a `while` round is read as statements.wap reads a block | −25 to −30 | high | big |  |
 | C60 | effects, flow, scope and recursion small shrinks | −45 | low-med | small |  |
-| C61 | holes, inductives, dispatch and the machinery: small shrinks | −40, types +4, extensions −2 | low-med | small | wap-worker-4 (the dead bullets) |
+| C61 | holes, inductives, dispatch and the machinery: small shrinks | −40, types +4, extensions −2 | low-med | small | wap-integrator-2 (simplify-safe; the dead bullets on dead-code) |
 | C55 | the `word {map}` retry goes | −12 | low | small, approved | wap-worker-4 |
 | C56 | reader small copies | −10 | low | small |  |
 | C57 | the file is part of the position | −6, one walk less per file | med | small |  |
-| C58 | rule engine small shrinks | −22 | low-med | small | wap-worker-4 (Fired) |
+| C58 | rule engine small shrinks | −22 | low-med | small | wap-integrator-2 (simplify-safe; Fired on dead-code) |
 | C47 | one lookup of a type's inductive facts | kernel −8, core −6, extensions −3 | low | small |  |
 | C48 | one "restore, even on a raise" word | kernel −9, core −10, types +5 | low-med | small, measure |  |
 | C50 | `alike` falls back to `same` | kernel −7, core −11 | low-med | small |  |
@@ -1398,9 +1398,8 @@ that stay: `recursors_made` types each recursor again, written cases are typed a
   file on purpose. **Tests**: errors, modules, reader, hello. **Size**: small.
 
 ### C58. Rule engine small shrinks
-- `Fired.fired` is never read (`class Fired` core/rules/stages.wap:48, `FIRED` :42, :202, :307); the
-  `.code ?? Block([])` at stages.wap:153 and declared.wap:21 cannot be ø: `rewritten_by` gives the Node
-  (extensions/usage/fix.wap:228 follows). −5.
+- On branch dead-code: `class Fired` and `FIRED` are gone, `rewritten_by` gives a Node, so the
+  `.code ?? Block([])` at stages.wap and declared.wap goes with them. −5.
 - A hole's kind is compared by spelling 11 times while matching (matcher.wap:53, :55, :127, :128, :145, :154,
   :162, :177; patterns.wap:95, :98; templates.wap:65): an `enum HoleKind` in the Matcher, decided when the
   pattern is compiled; faster on `of_shape`. −5. Needs S20.
@@ -1489,11 +1488,12 @@ recursion.wap alone; `block_scope` calls variables.wap's `defined_in`; `groups_o
 - `declaration_of(s) != ø and …declaration_name(declaration_of(s)!)` five times (declarations.wap:69, :195;
   extensions/wasm/modules.wap:159, :185, :256): `declared_name_of(statement)`; `defining_statement` asks
   `same_place` as compiler.wap:112 does. core −1, extensions −2.
-- `only` (stage.wap:487) has no caller; `fact_name` (stage.wap:138) is nodes.wap:91 `attribute_name`, and the `""`
-  branch of `with_facts_of` (:67) cannot run; declarations.wap:21 and :29 both `use core.type_notation`;
-  `LINES_JOINED` (dispatch.wap:306-312) joins lines a fact list holds; inductives.wap:72-73 `result`,
-  `result_open` have no reader; holes.wap:239 is never reached; `binders_opened`/`Opening` (inductives.wap:279)
-  is S48's fourth copy. −11.
+- On branch dead-code: `only` (stage.wap) without a caller, `fact_name` as nodes.wap `attribute_name`, the `""`
+  branch of `with_facts_of`, declarations.wap's second `use core.type_notation`. Left: `LINES_JOINED`
+  (dispatch.wap:306-312) joins lines a fact list holds; `binders_opened`/`Opening` (inductives.wap:279) is S48's
+  fourth copy. Stay: holes.wap:239's trailing `instance` (typing refuses a function giving a LawInstance when only
+  its loop's return gives one) and CaseTyped `result`, `result_open` (read by `is_open`, inductives.wap:236, :242).
+  −8.
 - For C6: "cannot tell which … it means" at fits.wap:150 and inductives.wap:303. For S40: `is_value`
   (declarations.wap:193, rules/lowering.wap:114), `continued` (language.wap:18, rules/lines.wap).
 - **Net**: core −40, types +4, extensions −2. **Tests**: theory_elaborate, theory_overloads, rules, typed_rules,
