@@ -478,4 +478,10 @@ check "the console keeps an overload of other parameter types" "$(printf '%s\n' 
 mkdir -p "$stage/since" && printf '%s\n' 'x=1+2' >"$stage/since/old.wap" && (cd "$stage/since" && git init -q && git add old.wap && git -c user.name=t -c user.email=t@t commit -qm old) && printf '%s\n' 'y=3+4' >>"$stage/since/old.wap"
 check "wap format check --since lists only the lines changed since the ref" "$(cd "$stage/since" && "$native_wap" format check --since HEAD old.wap 2>&1; echo $?)" "old.wap:2: layout: y = 3 + 4
 1"
+# a module used by its name, `use named_word`, is hashed as a quoted path is: its edit compiles the program anew
+check "a program is compiled anew when a module it uses by name changes" "$(cd "$stage" && printf '%s\n' 'named_word() as text := "hi"' >named_word.wap && printf '%s\n' 'use named_word' 'print named_word()' >naming.wap && "$native_wap" naming.wap && printf '%s\n' 'named_word() as text := "ho"' >named_word.wap && "$native_wap" naming.wap 2>&1)" "hi
+ho"
+# wap format writes an escape and a nul of a text as \e and \0, never the raw bytes
+printf '%s\n' 'x = "a\eb\0c"' >"$stage/escapes.wap"
+check "wap format keeps \e and \0 written as escapes" "$(cd "$stage" && "$native_wap" format escapes.wap 2>&1 | head -1)" 'x = "a\eb\0c"'
 exit $((failures > 0))
