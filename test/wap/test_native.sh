@@ -30,8 +30,10 @@ while n < 5 {
 	if n > 2 { k = k + 1 }
 }
 exit(k)' >/dev/null; echo $?)" "3"
-# the native wap (driver.wap, built by wap): `wap <program>` compiles with the wap.wasm beside it and runs the module
-native_wap=$(native_wap_built "$stage/bin")
+# the native wap (driver.wap, built by wap): `wap <program>` compiles with the wap.wasm beside it and runs the module;
+# the one compile.sh built once for the compiler under test, shared by every script, which a check copies before changing
+native_wap=$wap
+native_folder=$(dirname "$wap")
 printf '%s\n' 'print "Hello"' >"$stage/hello.wap"
 check "wap hello.wap prints Hello" "$(cd "$stage" && "$native_wap" hello.wap 2>&1)" "Hello"
 # the native wap's commands and options, one table (wap/extensions/native/commands.wap; card wap-help)
@@ -91,7 +93,7 @@ check "the console keeps a value for the lines after it" "$(printf '%s\n' 'x = 2
 \"ab\"
 \"abab\""
 # the compiler's machine code, written beside wap.wasm by the first run, read by the next ones
-check "the native wap keeps the compiler's machine code beside it" "$(ls "$stage/bin/wap-seed/" | grep -c '^wap-[0-9a-f]*\.cwasm$')" "1"
+check "the native wap keeps the compiler's machine code beside it" "$(ls "$native_folder/wap-seed/" | grep -c '^wap-[0-9a-f]*\.cwasm$')" "1"
 # a program run again unchanged runs from its machine code kept beside the compiler, never compiled; a change to a file
 # it uses compiles it again
 check "a program runs again from its kept machine code, compiled anew when a file it uses changes" "$(cd "$stage" && printf '%s\n' 'word() as text := "hi"' >used.wap && printf '%s\n' 'use "used.wap"' 'print word()' >using.wap && "$native_wap" using.wap && "$native_wap" using.wap && printf '%s\n' 'word() as text := "ho"' >used.wap && "$native_wap" using.wap 2>&1)" "hi
@@ -455,7 +457,7 @@ check "wap build --wasm --trim=none keeps the linked module whole, the default t
 check "a linked module names no folder to find modules in" "$(grep -c wap.library "$stage/linked/app.full.wasm")" "0"
 # a seed folder holding no wap source (notes/coc-plan.md "Modules without source"): the compiler reads none, its warm
 # state holds what it reads, and a library module compiled once is used by its name
-check "a seed folder holding no wap source compiles hello and a program using a library module" "$(rm -rf "$stage/sourceless" && cp -R "$stage/bin" "$stage/sourceless" && (cd "$stage/sourceless/wap-seed/lib" && "$native_wap" ../wap.wasm math.wap math.wasm >/dev/null 2>&1) && find "$stage/sourceless/wap-seed" -name '*.wap' -delete && cd "$stage" && printf '%s\n' 'print "Hello"' >sourceless_hello.wap && printf '%s\n' 'use math' 'print(gcd(12, 18))' >sourceless_math.wap && "$stage/sourceless/wap" sourceless_hello.wap 2>&1 && "$stage/sourceless/wap" sourceless_math.wap 2>&1)" "Hello
+check "a seed folder holding no wap source compiles hello and a program using a library module" "$(rm -rf "$stage/sourceless" && cp -R "$native_folder" "$stage/sourceless" && (cd "$stage/sourceless/wap-seed/lib" && "$native_wap" ../wap.wasm math.wap math.wasm >/dev/null 2>&1) && find "$stage/sourceless/wap-seed" -name '*.wap' -delete && cd "$stage" && printf '%s\n' 'print "Hello"' >sourceless_hello.wap && printf '%s\n' 'use math' 'print(gcd(12, 18))' >sourceless_math.wap && "$stage/sourceless/wap" sourceless_hello.wap 2>&1 && "$stage/sourceless/wap" sourceless_math.wap 2>&1)" "Hello
 6"
 # and builds a native executable: the types module's files as a native build reads them come from its warm state too
 check "a seed folder holding no wap source builds a native executable" "$(cd "$tree" && "$stage/sourceless/wap" build "$stage/sourceless_hello.wap" >/dev/null 2>&1 && "$stage/sourceless_hello" 2>&1)" "Hello"

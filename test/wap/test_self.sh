@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# The self-build, file by file: wap compiles one of its own
-# files, each alone, and the module it makes loads and runs. Source: warp-lead's self-build plan,
-# 2026-11-18. Run it with bash test/wap/test_self.sh; its modules run on the native wap on PATH
+# The self-build: the compiler wap makes of itself compiles programs, is a fixed point, and is as fast as main.
+# Each of wap's own files is checked by that build, which refuses a file using a word of a file it does not use.
+# Source: warp-lead's self-build plan, 2026-11-18. Run it with bash test/wap/test_self.sh; its modules run on the native wap on PATH
 source "$(dirname "$0")/compile.sh"
 root="$(cd -P "$(dirname "$0")/../.." && pwd -P)"
 # how many CPU seconds wap1 may take to compile wap's compiler
@@ -11,23 +11,7 @@ SELF_COMPILE_SECONDS=60
 SELF_COMPILE_INSTRUCTIONS=603913997799
 SLOWER_PERCENT=1
 
-# what loading the module wap makes of a file of wap's own says: "loads", or the compiler's or the run's error
-loaded() {
-	local module="$stage/$(basename "$1" .wap).wasm"
-	$wap "$compiler" "$root/$1" "$module" 2>&1 && $wap "$module" >/dev/null 2>&1 && echo loads
-}
-
-# every file of wap's own, but the compiler (stage 2 below compiles it whole), the files every program meets beside it
-# already, the types module's (compiled as a program, their words would be defined twice, which a program may not:
-# wiki/function.md, own-type-overloads, user 2026-11-23) and the native extension's programs, which run only built to
-# machine code (wap/extensions/native)
-NOT_ALONE=(wap/compiler.wap wap/nodes.wap)
-MET_OR_NATIVE=(-e '^wap/types/' -e '^wap/extensions/native/')
-files=($(cd "$root" && compiler_sources | grep -v -x -F "${NOT_ALONE[@]/#/-e}" | grep -v "${MET_OR_NATIVE[@]}"))
-for file in "${files[@]}"; do
-	check "wap compiles $file and the result loads" "$(loaded "$file")" "loads"
-done
-# Stage 2: the module wap makes of its own compiler, wap1, compiles programs, and they run; wap1's build of the
+# the module wap makes of its own compiler, wap1, compiles programs, and they run; wap1's build of the
 # compiler, wap2, is the same bytes, a fixed point; both are built once, their types beside them (compile.sh
 # compiler_built)
 wap2=$(compiler_built "$stage/self" 2)
