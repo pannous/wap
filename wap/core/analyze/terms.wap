@@ -153,7 +153,7 @@ parameters_entered(typed: TypedFunction, c: Checker, s: TypingState, by_key: map
 	names = parameter_nodes(typed)
 	for at in 1 to #typed.arguments {
 		before = fresh_reading(c, by_key, s).under(locals, names.take(at - 1).map(place_key))
-		locals += [entered(c, text(names#at), statement_held(declared_type(parameters_of(typed)#at), typed, before, s) ?? kernel_headed(place_type(parameters_named(settled_type(typed.arguments#at, s), locals))!, c, s))]
+		locals += [entered(c, text(names#at), statement_held(declared_type(parameters_of(typed)#at), typed, before, s) ?? entered_type(parameters_named(typed.arguments#at, locals), place_type, c, s))]
 	}
 	locals
 }
@@ -175,7 +175,7 @@ kernel_result(typed: TypedFunction, by_key: map<text, TypedFunction>, s: TypingS
 	call = call_written(typed.written!) ?? return ø
 	# reading the family's values enters the parameters, the checker among them
 	read = family_term(call, reading_frame(typed), () => parameters_reading(typed, by_key, s), s)
-	kernel_headed(read, typed.checker ?? refused(call#1, "${call#1}(…) is read before the parameters of ${typed.function.name} are"), s)
+	entered_type(read, as_written, typed.checker ?? refused(call#1, "${call#1}(…) is read before the parameters of ${typed.function.name} are"), s)
 }
 # each value given a family, read as the parameter it fills wants it: a bool function where a proposition-valued one is
 # wanted is the truths it states, `same_value` of `quotient(fraction, same_value)` (notes/coc-q1.md step 1)
@@ -218,9 +218,14 @@ place_function(family: Declaration, at: int, before: list<Term>, part: Term, s: 
 }
 # a written type as typing holds it: a family applied to values read as the kernel reads it, in typing's names
 # (wiki/proposition.md `Even(2 + 2)` is `Even(4)`); any other type as written
-type_read(written: Node, frame: TypeFrame, s: TypingState) as Term := if is_family_call(written) then typing_words(family_term(call_written(written)!, frame, () => frame_reading(frame, s), s)) else type_term(written)
+type_read(written: Node, frame: TypeFrame, s: TypingState) as Term := if is_family_call(written) then family_term(call_written(written)!, frame, () => frame_reading(frame, s), s) else type_term(written)
 # values read under the parameters of the function the frame types, under none outside one
 frame_reading(frame: TypeFrame, s: TypingState) as Entering := if frame.typed_function == ø then fresh_reading(environment_checker(), instances_keyed(s.functions), s) else parameters_reading(frame.typed_function!, instances_keyed(s.functions), s)
+# A typing type entered into the kernel, the one way a type becomes the kernel's: settled, read as the place wants it
+# (place_type a parameter's, kernel_domain a variable's, kernel_type a value's, as_written a family's term read
+# already), then headed (kernel_headed)
+entered_type(type: Term, read: (Term?) -> Term?, c: Checker, s: TypingState) as Term := kernel_headed(read(settled_type(type, s))!, c, s)
+as_written(type: Term?) as Term? := type
 # A type as the kernel reads it, on the checker its terms are read on: every kernel family applied in it, under its
 # binders and in its arguments too, is headed at the levels its arguments give (family_head), a function named at a
 # value place that function (place_function), a bool relation where a proposition is wanted its truths
@@ -332,7 +337,7 @@ binder_place(x: Entering, key: text) as int := {
 }
 # a type's name as a value, `Holds` of `same(Holds)`: the type it names as the kernel reads it; a type built of
 # parts, `a -> b`, holds its words as typing does, no binders, so it is no term here
-denoted_term(n: Node, x: Entering) as Term? := { type = place_type(fact_type(fact_of(n, DENOTES)) ?? return ø) ?? return ø; if is_word(type) then kernel_headed(type, x.c, x.s) else ø }
+denoted_term(n: Node, x: Entering) as Term? := { type = fact_type(fact_of(n, DENOTES)) ?? return ø; if is_word(place_type(type)) then entered_type(type, place_type, x.c, x.s) else ø }
 # a typed node's term, ø where it is not pure
 term_of(n: Node, x: Entering) as Term? := match n {
 	Number(value) => if kernel_value(n) != INT_TERM then ø else if fact_of(n, WHOLE_DIGITS) != ø then int_written(TYPES.environment, text_of(fact_of(n, WHOLE_DIGITS))!) else if value is int then int_numeral(TYPES.environment, value) else ø
@@ -364,7 +369,7 @@ argument_term(argument: Node, x: Entering) as Term? := term_of(argument, x) ?? m
 lambda_term(n: Node, x: Entering) as Term? := {
 	read = lambda_read(n, x) ?? return ø
 	if changes_in_place(instance_key(read.typed), effects_joined(x.s)) { return ø }
-	locals = (1 to #read.names).list().map(at => entered(x.c, text(read.names#at), kernel_headed(place_type(settled_type(read.typed.arguments#(at + 1), x.s))!, x.c, x.s)))
+	locals = (1 to #read.names).list().map(at => entered(x.c, text(read.names#at), entered_type(read.typed.arguments#(at + 1), place_type, x.c, x.s)))
 	lambdas(locals, term_of(read.body, x.under(locals, read.names.map(place_key))) ?? return ø)
 }
 # a function value as typing made it: its typed function, its parameters past the closure's, and its body
@@ -885,12 +890,12 @@ condition_proved(held: Term, x: Entering) as Term? := {
 }
 # a type as the kernel reads a variable's: a shape's word its parent's, a subtype by condition kept, so the provers read
 # its condition
-kernel_domain(type: Term) as Term := if subset_condition(type) == ø and narrowed_type(type) != ø then kernel_domain(narrowed_type(type)!) else place_type(type)!
+kernel_domain(type: Term?) as Term? := if subset_condition(type) == ø and narrowed_type(type) != ø then kernel_domain(narrowed_type(type)) else place_type(type)
 # a type as the kernel reads a value's: every typing type becomes a kernel term here, its families headed at their
 # levels on the checker its terms are of
-kernel_settled(type: Term, s: TypingState, c: Checker = environment_checker()) as Term := kernel_headed(place_type(settled_type(type, s))!, c, s)
+kernel_settled(type: Term, s: TypingState, c: Checker = environment_checker()) as Term := entered_type(type, place_type, c, s)
 kernel_value(n: Node) as Term? := kernel_type(value_type(n))
-# a value's type as the kernel reads it under a reading, its families headed (kernel_headed)
+# a value's type as the kernel reads it under a reading, as written: its letters are the reading's own
 value_headed(n: Node, x: Entering) as Term? := kernel_headed(kernel_value(n) ?? return ø, x.c, x.s)
 
 # Each subtype's condition, a definition of the parent's values named after the subtype, `int where it >= 0 holds`:
