@@ -1,0 +1,1 @@
+- Effects spelling: Lean-style `f(x): IO int` as an alias of `int ! IO` (≈0–3 core, a type word applied to a type), which is canonical? Recommended: both, `!` canonical. (discuss later, 12-07)
