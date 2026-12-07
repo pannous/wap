@@ -840,6 +840,8 @@ unless its line says so.
 | C35 | Entering's two lists are one | −4 | low-med | small | wap-worker-5 |
 | C36 | ids kept, not found again by text | −3 | low | small | wap-worker-5 |
 | C54 | match patterns lowered to tests and binds once | −30 to −50, kernel +2 | high | big, after C10 | wap-miner |
+| C62 | the kernel's texts statement is dead; state set once is no part of a take-back | kernel −45 to −52 | low | small |  |
+| C63 | typer small shrinks | −20 | low-med | small |  |
 | C59 | a `while` round is read as statements.wap reads a block | −25 to −30 | high | big |  |
 | C60 | effects, flow, scope and recursion small shrinks | −45 | low-med | small |  |
 | C61 | holes, inductives, dispatch and the machinery: small shrinks | −40, types +4, extensions −2 | low-med | small |  |
@@ -1475,6 +1477,41 @@ call's ranked candidates (C18); `Signature` is the record every stage after decl
 head of compiler.wap:14 says declare reads operated code where pipeline.wap:88 declares shaped code;
 declarations.wap:6-7 names `declares`/`declarations` facts nothing writes.
 
+### C62. The kernel's texts statement is dead; state set once is no part of a take-back
+- **Now**: `texts_declared` (kernel/numbers.wap:91-114) has no caller, so `e.texts` is never set: the class `Texts`
+  and `POINTS_LEVEL` (:85-87), `text_opened` (:116-121, always refusing), `as_case`'s Quoted arm (:368),
+  `Environment.texts` (environment.wap:188-189), its place in `Reach`, `mark` and `back_to` (:303, :310, :324),
+  `TEXTS` (:44) and two copies of "no numbers are declared" (:92, :117) serve nothing. `numbers`, `products` and
+  `quotients` are set once at setup (counting.wap:126, core/type_notation.wap:177, :182), yet `Reach` saves and
+  `back_to` restores them (environment.wap:302-306, :323-326).
+- **Becomes**: the texts statement goes; `Reach` holds only what a trial can change (shrinks bug 16).
+- **Net**: kernel −45 to −52. **Needs**: C39's decision; notes/theory.md's texts paragraph follows. **Tests**:
+  theory_values, theory_prelude_numbers, theory_quotients_wanted, law_runs, hello. **Size**: small.
+
+### C63. Typer small shrinks
+- `case_made` (core/analyze/fits.wap:118-127) loops to turn a `list<Term>` into a `list<Term?>`, which
+  `held_as_it_is` (:75) lets stand: two lines. −7; build with the seed's compiler first. C20 takes `case_made` later.
+- `distinct_instances` (letters.wap:95-110) resets and fills `s.functions` and `s.instances`; its caller
+  (types.wap:267-269) builds the same index again. It takes no list and gives nothing; `instance_indexed`
+  (types.wap:148) joins `instance_added`. −4, a pure shrink.
+- `type_keyed` (types.wap:737-740) is a `find`; `found_type` (:742) builds a Binding per Finding to call it. −3.
+- `walked_keeping` calls `given_held(given, kept, x)` three times (statements.wap:180, :188, :192) and makes three
+  fresh `ROUNDS_BINDER` locals (:190, :200, :228). −3 with S28; probe that one Local may stand in two abstractions.
+- `given_to` (statements.wap:130) has no caller; `is_hole` (rules/patterns.wap:76) is `is_hole_word`, written by
+  hand at shapes.wap:89, :140; shapes.wap:112 is `holes_in`. −2.
+- A source place is spelled four ways (shapes.wap:114, :172; emit/emitter.wap:304 `place_of_code`; errors.wap:84
+  and `declaration_place`): `place_text` in stage.wap. −1.
+- terms.wap:955 empties the obligations by popping: the types word `clear`. For S18: `"the field holds"` four
+  times (calls.wap:320, fits.wap:162, :163, types.wap:547) beside `NAME_HOLDS`.
+- For S40, one name with two meanings: `type_held` (fits.wap:89, declarations.wap:231), `item_type`
+  (recursion.wap:264, type_notation.wap:550), `walked`, `valued`, `ended`, `chosen`, `kept`, `held_keys`,
+  `checked_cast`, `shape_taken`, `case_bound`, `parameter_type` (calls.wap:936, erasure.wap:31, functions.wap:94).
+- **Net**: core −20. **Tests**: enum_page, proof_page, letters, binding, theory_statements, pattern_matching_page,
+  errors, hello. **Size**: small, a commit per bullet.
+
+Already one path, left: groups.wap's walk; `head_identified` beside `written_identified` (they differ on a call's
+head); the typer's state (41 fields, each read); emit/memory.wap's layout.
+
 ## Library (read once; outside the core focus)
 
 - **L1. One scanner in lib/text.wap.** `Cursor` (lib/text.wap:100-155, used by nothing) and `Scan` do one job;
@@ -1573,5 +1610,9 @@ Owner: wap-worker probes 1, 5, 6, 9, 12, 13, 19 and 23; the others are open.
     `s.dispatchers`: a shaped lambda or dispatcher may be placed unshaped.
 24. inductives.wap:243 raises plainly inside the `try`: a case giving another enum's type stops the compile where
     the kernel's own refusal (kernel/inductive.wap:162) leaves the enum assumed.
+25. A text literal reaching `as_case` (kernel/numbers.wap:368) is always refused "no texts are declared": probe a law
+    whose list recursor's subject is a text literal under `wap verify` (C62 decides the arm).
+26. recursion.wap:259's `item_type` takes the one argument of any type: a family of one index, `Even(n)`, may be
+    read as a list of `n` in a measured recursion.
 8. nodes.wap `code()` prints `2.0` as "2" where format.wap:34 adds ".0": an error quoting code shows another
    literal. format.wap:144 `is_word` tests `is_alpha` where the reader tests `is_glyph`.
