@@ -1,6 +1,6 @@
 # The native wap's compiled programs (driver.wap): a program's machine code kept beside wap.wasm (compiler.wap),
-# program-<hash>.cwasm by the hash of the compiler, the program's source and each file it uses or includes by a quoted
-# path, so a program run again unchanged runs at once, never compiled; a library module the compiler finds by its name
+# program-<hash>.cwasm by the hash of the compiler, the program's source and each file it uses or includes beside it,
+# so a program run again unchanged runs at once, never compiled; a library module the compiler finds by its name
 # changes only with an install, which removes every machine code (scripts/refresh-seed.sh)
 use foreign
 use extensions.native.c
@@ -8,9 +8,11 @@ use extensions.native.run
 use extensions.native.linking
 use extensions.native.compiler
 
-USE_MARK := "use \""
-INCLUDE_MARK := "include \""
+USE_MARK := "use "
+INCLUDE_MARK := "include "
 QUOTE := 34
+NEWLINE := 10
+MODULE_ENDING := ".wap"
 PROGRAM_CACHE := "program"
 # the real paths of the files hashed so far
 hashed_files: list<text> = []
@@ -53,16 +55,22 @@ bytes_hashed(hash: int, path: text, bytes: int, size: int): int := {
 	used = named_hashed(hash_of(hash, bytes, size), path, bytes, size, USE_MARK)
 	named_hashed(used, path, bytes, size, INCLUDE_MARK)
 }
-# the hash gone on over each file the bytes name in quotes after the mark, its path beside the file's
+# the hash gone on over each file the bytes name after the mark, beside the file's path: a quoted path, `use "a.wap"`,
+# or a module's name, `use helper`, `use shapes.round`, as the path of its file
 named_hashed(hash: int, path: text, bytes: int, size: int, mark: text): int := {
 	gone_on = hash
 	found = memmem(bytes, size, c_text(mark), byte_count(mark))
 	while found != 0 {
 		name = found + byte_count(mark)
-		quote = memchr(name, QUOTE, bytes + size - name)
-		if quote == 0 { return gone_on }
-		gone_on = sources_hashed(gone_on, beside(path, c_copied(name, quote - name)))
-		found = memmem(quote, bytes + size - quote, c_text(mark), byte_count(mark))
+		quoted = host_byte(name) == QUOTE
+		start = if quoted then name + 1 else name
+		ends = memchr(start, if quoted then QUOTE else NEWLINE, bytes + size - start)
+		end = if ends == 0 then bytes + size else ends
+		written = c_copied(start, end - start)
+		gone_on = sources_hashed(gone_on, beside(path, if quoted then written else module_path(written)))
+		found = memmem(end, bytes + size - end, c_text(mark), byte_count(mark))
 	}
 	gone_on
 }
+# the path of the file a module's name names, its dots folders: "shapes.round" is "shapes/round.wap"
+module_path(name: text): text := name.trim().split(" ")#1.replace(".", "/") + MODULE_ENDING

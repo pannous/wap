@@ -261,7 +261,7 @@ applied_type(type: Node, scope: Scope) as Node? := {
 			taken = items_of(parameters)
 			arguments = call.drop(1)
 			if #taken != #arguments { arguments_refused(type, text(call#1), taken) }
-			(1 to #taken).list().fold(body, (part, at) => parameter_written(part, text(parameter_name(taken#at)), argument_given(taken#at, arguments#at, text(call#1))))
+			parameters_written(body, taken.map(each => text(parameter_name(each))), (1 to #taken).map(at => argument_given(taken#at, arguments#at, text(call#1))))
 		}
 		_ => ø
 	}
@@ -274,9 +274,12 @@ applied_written(type: Node, scope: Scope) as Node? := with_fact(applied_type(typ
 argument_given(parameter: Node, argument: Node, name: text) as Node := if declared_type(parameter) != ø and universe_written(declared_type(parameter)!) == ø or is_type_written(argument) or argument is symbol then argument else refused(argument, "${name}'s ${text(parameter_name(parameter))} is a type, and this is a value")
 arguments_refused(at: Node, name: text, parameters: list) := refused(at, "${name} takes ${#parameters} arguments, ${parameters.map(parameter => text(parameter_name(parameter))).join(", ")}")
 # a parameter written in where the body names it: never a field's name after a dot, `it.n`, which is no parameter
-parameter_written(n: Node, name: text, value: Node) as Node := match n {
-	Get(subject, key) => refitted(Get(parameter_written(subject, name, value), key), n)
-	_ => if n is symbol and text(n) == name then value else refitted(with_parts(n, part => parameter_written(part, name, value)), n)
+parameter_written(n: Node, name: text, value: Node) as Node := parameters_written(n, [name], [value])
+# a type with each name written as its value at once, so a value naming another of the names stays as given: `firsts(B,
+# int)` of `type firsts(A, B) = list<A>` is list<B>
+parameters_written(n: Node, names: list<text>, values: list<Node>) as Node := match n {
+	Get(subject, key) => refitted(Get(parameters_written(subject, names, values), key), n)
+	_ => if n is symbol and names.contains(text(n)) then values#(names.index_of(text(n))) else refitted(with_parts(n, part => parameters_written(part, names, values)), n)
 }
 # An arm: the name its pattern holds a new variable of the arm, which its result sees; `_` and literals name none
 arm_bound(arm: Arm, scope: Scope, depth: int) as Node := match arm {
@@ -360,7 +363,7 @@ is_named(argument: Node) as bool := match argument { Key(name, Op.Colon, value) 
 # a field's name is a name; a key written as a value, `"${file}": x`, is read as any value is
 field_bound(field: Node, scope: Scope, depth: int) as Node := match field { Key(name, Op.Colon, value) => refitted(Key(if name is symbol then name else bound(name, scope, depth), Op.Colon, bound(value, scope, depth)), field); _ => refused(field, NOT_A_FIELD) }
 # the scope inside a loop's body, which runs again: a variable the program set before is read as it is now
-looped_scope(scope: Scope, depth: int) as Scope := Scope(scope.layers, scope.looped or depth == PROGRAM_DEPTH, scope.standard, scope.declaring)
+looped_scope(scope: Scope, depth: int) as Scope := Scope(scope.layers, scope.looped or depth == PROGRAM_DEPTH, scope.standard, scope.declaring, scope.letters)
 # a counted loop, its place a variable of its body
 for_bound(n: Node, place: Node, count: Node, body: Node, scope: Scope, depth: int) as Node := {
 	inner = within(looped_scope(scope, depth), assigned_variables(n, place, scope, depth))
