@@ -1538,8 +1538,7 @@ declarations.wap:6-7 names `declares`/`declarations` facts nothing writes.
   it calls `write`. core −6, extensions −7. Needs B27, S54. Tests: raise, errors, native, hello.
 - `Range` leaves `CORE_WORDS` once C4 lands (core/type_notation.wap:74, :114, :118, :123; one reader,
   analyze/data.wap:164). −3, with a seed refresh (the ids after it move). Tests: ranges, range_page.
-- `embedded("file")` is known by name in lowering (core/rules/lowering.wap:47, :78, :99-100) and defined nowhere:
-  `embedded(path: text): text := prim embedded(path)` in types/texts.wap, the emitter reading the file. −2.
+- `embedded("file")`: C66.
 - `is_plain` (analyze/fits.wap:359) lists four type names beside `BOXED_WORDS` (kernel/primitives.wap:61), which
   the same file reads at :75. 0; see bug 27.
 - `EQUAL_CHAIN_WORD` (core/stage.wap:312) belongs with its siblings in types/questions.wap:6-14. A constant in the
