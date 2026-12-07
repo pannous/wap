@@ -303,10 +303,9 @@ defaults_given(definition: Signature, count: int, s: TypingState, f: TypeFrame) 
 		as_wanted(typed_form(parameter_default(parameter), s, f, wanted), wanted, s)
 	})
 }
-# a map's own word, `m.keys`, beside its entries, `m.name`: a function of that name taking a map alone (wiki/map.md)
-map_word(key: Node, s: TypingState) as bool := definitions_named(text(key), s).any(definition => takes_count(definition, 1, s) and takes_map(parameters_in(definition, s)#1))
-# an any's own word, `e.message` of a caught value, before the field of a record of that name: a function taking an any alone
-any_word(key: Node, s: TypingState) as bool := definitions_named(text(key), s).any(definition => takes_count(definition, 1, s) and type_given(parameters_in(definition, s)#1) == ANY_TERM)
+# a value's own word, a function of that name taking one parameter as takes has it: a map's, `m.keys`, beside its
+# entries, `m.name` (wiki/map.md); an any's, `e.message` of a caught value, before the field of a record of that name
+own_word(key: Node, s: TypingState, takes: (Node) -> bool) as bool := definitions_named(text(key), s).any(definition => takes_count(definition, 1, s) and takes(parameters_in(definition, s)#1))
 takes_map(parameter: Node) as bool := {
 	type = type_given(parameter) ?? return no
 	type_word(type) == MAP_TYPE
@@ -316,15 +315,15 @@ takes_map(parameter: Node) as bool := {
 # Box<int>; inside generic code, where that type is still a letter, it stays the any it is
 field_read(read: Node, field: Node, holder: Term, record: Node, s: TypingState) as Node := {
 	type = field_type_in(field, holder, record)
-	if type == ø or has_letters(type) or not is_parameter_of(written_type(declared_type(field)), record) { return with_type_of(read, type) }
-	converted(with_type_of(read, ANY_TERM), type!, s, read, "the field holds")
+	if type == ø or has_letters(type) or not letter_field(field, record) { return with_type_of(read, type) }
+	converted(with_type_of(read, ANY_TERM), type!, s, read, FIELD_HOLDS)
 }
 # A value's part by a text key, `x.f`: a field of x's record type, a hole of x's declared pattern, else a call of the
 # function f that takes x alone, `f(x)`; a map's value by its key (core/analyze/data.wap); on an any or a union, the
 # field of whichever record holds it (core/analyze/dispatch.wap)
 part_typed(n: Node, typed: Node, key: Node, s: TypingState, f: TypeFrame, expected: Term?) as Node := {
-	if key_type(value_type(typed)) != ø and not map_word(key, s) { return entry_read_typed(n, typed, key, TEXT_TERM, s, f) }
-	reader = if value_type(typed) == ANY_TERM and not any_word(key, s) or union_field(value_type(typed), key, s) then field_dispatching(key, s) else ø
+	if key_type(value_type(typed)) != ø and not own_word(key, s, parameter => takes_map(parameter)) { return entry_read_typed(n, typed, key, TEXT_TERM, s, f) }
+	reader = if value_type(typed) == ANY_TERM and not own_word(key, s, parameter => type_given(parameter) == ANY_TERM) or union_field(value_type(typed), key, s) then field_dispatching(key, s) else ø
 	if reader != ø { return typed_form(named_call(reader.name, [reader], [typed], n, s), s, f, expected) }
 	record = record_named(s.records, value_type(typed))
 	field = if record == ø then ø else field_named(record, key)
@@ -734,7 +733,9 @@ implied_types(definition: Signature, s: TypingState) as list<list<Term?>> := {
 # whether a written parameter type is a letter or a function type, typed anew at each call
 typed_anew(definition: Signature, s: TypingState) as bool := definition.parameters.any(type => type != ø and not once_typed(type, s.records))
 # a definition's parameters' names as written
-parameter_names_of(definition: Signature, s: TypingState) as list<Node> := match s.defines.get(definition.key) { Define(name, parameters, body) => items_of(parameters).map(parameter => parameter_name(parameter)); _ => [] }
+parameter_names_of(definition: Signature, s: TypingState) as list<Node> := parameters_in(definition, s).map(parameter => declared_name(parameter))
+# the letters a definition's types are written in that no parameter binds, as `T` of `pick(T: Sort(u), x: T)` does
+unnamed_letters(definition: Signature, s: TypingState) as list<text> := { named = parameter_names_of(definition, s).map(name => text(name)); letters_written(definition).filter(letter => not named.contains(letter)) }
 # these parameter types filled by each definition of a called word that takes the types they hold and the ones it
 # takes where the call passes an untyped parameter; as they are where it passes none or no definition of the word
 # takes as many values (a function value's call, `g(x)`); a word's types as typing reaches it, the library's bound
@@ -775,9 +776,9 @@ fits(argument: Node, wanted: Term?, s: TypingState) as bool := {
 	way in STATIC_CONVERSIONS or way == Conversion.Held and not held_boxed(value_type(argument)) and held_trait(wanted!, s) == ø or counted(value_type(argument), wanted)
 }
 # the bare kinds of containers, whose item types a call may leave unknown: all but function
-CONTAINER_KINDS = [LIST_TYPE, MAP_TYPE, ENUM_TYPE]
+CONTAINER_KINDS = COLLECTION_WORDS + [ENUM_TYPE]
 # the bare words of a kind, which every value of the kind fits (core/analyze/fits.wap bare_fit)
-BARE_KINDS = [LIST_TYPE, MAP_TYPE, ENUM_TYPE, FUNCTION_WORD]
+BARE_KINDS = CONTAINER_KINDS + [FUNCTION_WORD]
 # a kind's bare word, or an optional of one: `list`, `enum?`
 names_bare_kind(type: Term?) as bool := {
 	word = base_or_self(type)
@@ -976,8 +977,8 @@ levelled_type(called: Node, s: TypingState) as Term? := {
 	if definition.parameters.any(type => type == ø) { refused(called, "${called}'s type at a level takes the type of each of its parameters: give each one its type") }
 	names = level_names(definition)
 	bound = levels_bound(names, written)
-	named = parameters_in(definition, s).map(parameter => text(declared_name(parameter)))
-	binders = letters_written(definition).filter(letter => not named.has(letter)).map(letter => Binding(letter, universe(written#1))) + (1 to #named).map(at => Binding(named#at, definition.parameters#at!))
+	named = parameter_names_of(definition, s).map(name => text(name))
+	binders = unnamed_letters(definition, s).map(letter => Binding(letter, universe(written#1))) + (1 to #named).map(at => Binding(named#at, definition.parameters#at!))
 	c = checker(TYPES.environment, [])
 	variables: list<Term> = []
 	for binder in binders {
