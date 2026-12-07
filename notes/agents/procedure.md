@@ -93,6 +93,8 @@ integrator applies and checks it on the user's Mac and pushes to main. The hando
 integrator's queue; a refused landing goes back to In progress with the reason as a note and you as Agent (`todo refuse`).
 A handoff builds on main only: a branch carrying another card's unlanded work is refused (`todo handoff`); wait
 for it to land, or build a different card.
+A handoff names one integrator: wap-integrator for theory and simplify-plan big items, wap-integrator-2 for small
+ones; the other takes it only when passed on.
 
 ## Done
 - A major feature ships with its wiki page updated and its test lines in the same task.
