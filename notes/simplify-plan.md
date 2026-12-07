@@ -46,7 +46,7 @@ Small items first (low risk, do now), then big ones. Within each block the best 
 | S15 | Scope copied by one helper | 0 | low | small |  |
 | S16 | typing-state set-up: constants and a wrapper | −4 | low | small | wap-worker-4 |
 | S17 | `with_type` takes a term | −1 | low | small | wap-worker-4 |
-| S18 | small duplicates in typing | −12 | low | small | wap-worker-4 |
+| S18 | small duplicates in typing | 0 | low | small | wap-worker-4 |
 | S19 | the compiler's options through `option_taken` | −3 | low | small | wap-worker-5 |
 | S20 | rule-engine small copies | −16 | low | small | wap-worker-5 |
 | S21 | dead Node and Op cases, dead emit names | −15 | low | small |  |
@@ -253,7 +253,8 @@ Small items first (low risk, do now), then big ones. Within each block the best 
 - "This field holds a letter of its record", four times: types.wap:546, calls.wap:319, fits.wap:163,
   matching.wap:225: `letter_field(field, record)`. 0.
 - `#` reached three ways in data.wap:148, :155, :167: all through `item_got`. −2.
-- "Is this the Error type", three ways: dispatch.wap:335 `is_error`, type_notation.wap:397, :505: one `ERROR_TERM`.
+- "Is this the Error type": dispatch.wap `is_error` asks the Node case that narrows to Node, type_notation.wap:397
+  builds the bare word: two terms, left apart (bug 29).
   −2.
 - `name_typed` computes `expected_case` twice (types.wap:652, :660); "names a variable" three times in
   matching.wap:68, :111, :225; `map_word`/`any_word` (calls.wap:307-309) differ by one test; `tested_places`
@@ -261,7 +262,8 @@ Small items first (low risk, do now), then big ones. Within each block the best 
 - Word lists that contain each other, built apart: `COLLECTION_WORDS` (type_notation.wap:88), `CONTAINER_KINDS`
   (calls.wap:778), `BARE_KINDS` (:780), `TYPE_WORDS` (type_notation.wap:147); `LEXICAL_KINDS` (calls.wap:42) in
   `VALUE_KINDS` (names.wap:68): each built from the smaller.
-- **Net**: core −12. **Tests**: records, enum_page, indexing_page, maps_page, errors, binding, universe_wanted.
+- **Net**: core 0 as built (the parameter-names bullet nets 0, `tested_places` left: no partition word); the gain is
+  one name per test. **Tests**: records, enum_page, indexing_page, maps_page, errors, binding, universe_wanted.
   **Size**: small; one commit per bullet.
 
 ### S19. The compiler's options through `option_taken`
@@ -1677,5 +1679,7 @@ Owner: wap-worker probes 1, 5, 6, 9, 12, 13, 19, 23 and 27; the others are open.
 27. `is_plain` (core/analyze/fits.wap:359) misses i32, i64 and float32, which `BOXED_WORDS` holds: probe
     `x: any = i32(5)`.
 28. `UNBUILT_SCOPES = ["package", "project"]` (core/analyze/declarations.wap:47, :90) refuses a form as unbuilt.
+29. `T??` builds its Error as the bare word (core/type_notation.wap:397) where `is_error` (dispatch.wap:337) wants
+    the Node case: `error_part` may not find the Error in an `int??`.
 8. nodes.wap `code()` prints `2.0` as "2" where format.wap:34 adds ".0": an error quoting code shows another
    literal. format.wap:144 `is_word` tests `is_alpha` where the reader tests `is_glyph`.
