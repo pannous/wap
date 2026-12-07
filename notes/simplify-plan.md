@@ -35,8 +35,8 @@ Small items first (low risk, do now), then big ones. Within each block the best 
 | S12 | one escape table, read both ways | −3 | low | small |  |
 | S13 | the standard-input path from the types module | −3 | low | small | wap-worker-4 |
 | S14 | one definer / several candidates, one helper | +2 | low | dropped | |
-| S51 | module-format constants once | −8 | low | small | wap-t4e-port |
-| S52 | rename's edits are fix's edits | −8 | low | small | wap-t4e-port |
+| S51 | module-format constants once | −8 | low | small | wap-t4e-port, done on module-format-once |
+| S52 | rename's edits are fix's edits | −8 | low | small | wap-t4e-port, done on module-format-once |
 | S50 | helpers only the provers use leave the kernel | −9 kernel | low | small |  |
 | S53 | types words written again in lib | −5 | low | small |  |
 | S15 | Scope copied by one helper | 0 | low | small |  |
@@ -47,9 +47,9 @@ Small items first (low risk, do now), then big ones. Within each block the best 
 | S20 | rule-engine small copies | −16 | low | small | wap-worker-5, holes_filled + SHAPES done on simplify-rules; True/False/Empty templates need the declared Records first (DEBT note); the unwrap variants save nothing |
 | S21 | dead Node and Op cases, dead emit names | −15 | low | small | wap-int-split |
 | S22 | brackets and separators spelled once | −15 | med | small |  |
-| S23 | two readers of a module's custom sections | −20 | low | small | wap-t4e-port |
-| S24 | LEB128 once | −6 | med | small | wap-t4e-port |
-| S25 | one address cast word | −4 | low | small | wap-t4e-port |
+| S23 | two readers of a module's custom sections | −20 | low | small | wap-t4e-port, done on module-format-once (extensions/wasm/sections.wap reads both) |
+| S24 | LEB128 once | −6 | med | small | wap-t4e-port, done on module-format-once; the dwarf reader's own LEB is left |
+| S25 | one address cast word | −4 | low | small | wap-t4e-port, partly done on module-format-once: the native duplicates only |
 | S26 | prover twins over Building and Sums | −17 | med | small | wap-int-split |
 | S27 | one reach over the call graph | −15 | med | small | wap-int-split |
 | S28 | measured recursion and `for` share the count walk | −20 | med | small, waits for the roadmap's fact-in-scope step |  |
