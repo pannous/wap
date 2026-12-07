@@ -88,6 +88,7 @@ when a task needs it: in wiki/. After a context swap, these files beat the hando
   beautiful, most general code (a library function over a general feature beats a rewrite plus core patches) and build
   that; if it needs a missing language feature, build or card the feature instead of a workaround. Recommended options
   in questions and plans are the elegant ones.
+- Avoid magic constants and strings, use enums!
 - Never repeat code: a list, condition, rule
   head or block written a second time becomes a name (a constant, a function, a rule word) used in both places. Before
   you commit, read your diff for copies (`scripts/repeated-code.sh <tree>` finds them); when the language can't name
