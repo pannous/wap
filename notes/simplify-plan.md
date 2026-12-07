@@ -840,6 +840,7 @@ unless its line says so.
 | C54 | match patterns lowered to tests and binds once | −30 to −50, kernel +2 | high | big, after C10 |
 | C59 | a `while` round is read as statements.wap reads a block | −25 to −30 | high | big |
 | C60 | effects, flow, scope and recursion small shrinks | −45 | low-med | small |
+| C61 | holes, inductives, dispatch and the machinery: small shrinks | −40, types +4, extensions −2 | low-med | small |
 | C55 | the `word {map}` retry goes | −12 | low | small, approved |
 | C56 | reader small copies | −10 | low | small |
 | C57 | the file is part of the position | −6, one walk less per file | med | small |
@@ -1439,6 +1440,39 @@ hole asking a compiler predicate. A hole whose type is a hole, `($v: $name)`, is
 Already one path, left: effects trusts the typer's chosen instance; the argument that shrinks is computed in
 recursion.wap alone; `block_scope` calls variables.wap's `defined_in`; `groups_of` is the one cycle finder.
 
+### C61. Holes, inductives, dispatch and the machinery: small shrinks
+- Walks that are `nodes_in(n).filter(…)` (core/stage.wap:94): `primitives_in` (emit/emitter.wap:88-91),
+  `hole_nodes` (rules/patterns.wap:173-176), `standard_named` (pipeline.wap:219). −6; measure `primitives_in`.
+- `holes_in` (analyze/holes.wap:161-167) and `names_binder` (:176-180) walk a term where
+  kernel/terms.wap:205 `free_variables` gives each free variable once. −9.
+- A map of lists appended under a key is written at rules/declared.wap:25-32, analyze/calls.wap:634-635,
+  language.wap:18 (`continued`) and :100-101, stage.wap:381, effects.wap:108, kernel/typing.wap:26,
+  kernel/environment.wap:370, extensions/prove/linear.wap:105: types words `grouped(items, key_of)` and
+  `added_under(m, key, items)`. core −7, types +4.
+- A case's found letters are worked out at bind from the scope (scope.wap:135-138), again from facts (the
+  `scope == ø` branch of `is_found_name`, inductives.wap:94, behind `case_letters` at fits.wap:152,
+  letters.wap:204, inductives.wap:70) and kept in `TYPES.found` (inductives.wap:200): bind writes them as a fact
+  on the case's name. −5 to −8, medium risk. Tests: proposition_page, enum_page, letters.
+- `s.dispatchers` and `s.lambdas` (types.wap:90-92) hold Defines `s.defines` holds; `dispatcher_retyped` updates
+  both (dispatch.wap:203-204): lists of keys. −2; ends bug 23.
+- `declaration_of(s) != ø and …declaration_name(declaration_of(s)!)` five times (declarations.wap:69, :195;
+  extensions/wasm/modules.wap:159, :185, :256): `declared_name_of(statement)`; `defining_statement` asks
+  `same_place` as compiler.wap:112 does. core −1, extensions −2.
+- `only` (stage.wap:487) has no caller; `fact_name` (stage.wap:138) is nodes.wap:91 `attribute_name`, and the `""`
+  branch of `with_facts_of` (:67) cannot run; declarations.wap:21 and :29 both `use core.type_notation`;
+  `LINES_JOINED` (dispatch.wap:306-312) joins lines a fact list holds; inductives.wap:72-73 `result`,
+  `result_open` have no reader; holes.wap:239 is never reached; `binders_opened`/`Opening` (inductives.wap:279)
+  is S48's fourth copy. −11.
+- For C6: "cannot tell which … it means" at fits.wap:150 and inductives.wap:303. For S40: `is_value`
+  (declarations.wap:193, rules/lowering.wap:114), `continued` (language.wap:18, rules/lines.wap).
+- **Net**: core −40, types +4, extensions −2. **Tests**: theory_elaborate, theory_overloads, rules, typed_rules,
+  overloading, dynamic, lambda_page, modules, hello. **Size**: small, a commit per bullet.
+
+Already one path, left: enum, class and structure enter the kernel by `record_cases`; a dispatcher's order is the
+call's ranked candidates (C18); `Signature` is the record every stage after declare reads. The stage list at the
+head of compiler.wap:14 says declare reads operated code where pipeline.wap:88 declares shaped code;
+declarations.wap:6-7 names `declares`/`declarations` facts nothing writes.
+
 ## Library (read once; outside the core focus)
 
 - **L1. One scanner in lib/text.wap.** `Cursor` (lib/text.wap:100-155, used by nothing) and `Scan` do one job;
@@ -1531,5 +1565,9 @@ recursion.wap alone; `block_scope` calls variables.wap's `defined_in`; `groups_o
 21. A lowercase letter works in a parameter's condition (scope.wap:409) and not as a value letter (:188, :437).
 22. `"·below"` is three constants of three meanings (kernel/counting.wap:48, courses.wap:23, recursion.wap:33);
     recursion.wap:139, :144, :191 write `"below"`, courses' `BELOW_VALUE`.
+23. shapes.wap:55 writes the shaped Define to `s.defines[key]`; types.wap:276 places the copies in `s.lambdas` and
+    `s.dispatchers`: a shaped lambda or dispatcher may be placed unshaped.
+24. inductives.wap:243 raises plainly inside the `try`: a case giving another enum's type stops the compile where
+    the kernel's own refusal (kernel/inductive.wap:162) leaves the enum assumed.
 8. nodes.wap `code()` prints `2.0` as "2" where format.wap:34 adds ".0": an error quoting code shows another
    literal. format.wap:144 `is_word` tests `is_alpha` where the reader tests `is_glyph`.
