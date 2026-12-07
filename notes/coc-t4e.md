@@ -1,6 +1,6 @@
 # T4e: types that take values
 
-coc-t4.md's T4e row: a type alias of value parameters, `vector(T, n: nat)`, `index(xs)`. Its arguments are found by
+coc-t4.md's T4e row: a type alias of value parameters, `vector(T, n: nat)`, `position(xs)`. Its arguments are found by
 unification and compared by computing. This plan also covers a subtype condition that calls a program's function,
 such as T5c3's `leaves`. Read on unify-typers 2b0e87be, with T4d1 (notes/coc-t4d.md) as the step it extends.
 
@@ -16,7 +16,7 @@ such as T5c3's `leaves`. Read on unify-typers 2b0e87be, with T4d1 (notes/coc-t4d
   - `vector(int, read_number())` refused.
 - subtype.md:76-96 "Types that take values":
   - `[1, 2, 3]` is a `vector(int, 3)`;
-  - `xs#i` with i an `index(xs)` needs no run check;
+  - `xs#p` with p a `position(xs)` needs no run check;
   - a type holding a sized list of itself (`class Quad { parts: vector(Quad, 4) }`,
     `enum Tree { leaf, node(children: vector(Tree, 2)) }`), where `node([leaf])` is refused.
 - No wiki page shows a condition over a program's function, such as `Tree where leaves(it) == 4`. It falls out of
@@ -50,7 +50,7 @@ such as T5c3's `leaves`. Read on unify-typers 2b0e87be, with T4d1 (notes/coc-t4d
 2. **A condition's other names are its function's first parameters.** After (1), a condition whose arguments
    are closed has only one name, `it`. Two kinds of name stay free in a condition:
    - a letter, the `n` of `dot(a: vector(number, n), …)`;
-   - an earlier parameter, the `xs` of `at(xs: list<T>, i: index(xs))`.
+   - an earlier parameter, the `xs` of `at(xs: list<T>, p: position(xs))`.
 
    How each stage handles them:
    - conditions_typed reads each free name that no definition binds as a parameter before `it`:
@@ -126,7 +126,7 @@ such as T5c3's `leaves`. Read on unify-typers 2b0e87be, with T4d1 (notes/coc-t4d
 
 **The spellings, in plain wap (types +6).** types/lists.wap has these, over int while nat is not in the preload:
 - `type vector(T, n: int) = list<T> where #it == n`;
-- `type index(xs: list) = int where 1 <= it and it <= #xs`;
+- `type position(xs: list) = int where 1 <= it and it <= #xs`;
 - `*(n: int, T: Type): Type := vector(T, n)`, an overload, so `3 * char` is `vector(char, 3)`.
 
 `3·char` is the same `*` if `·` is its alias in the operator table; the builder checks that. `char[3]` is also the
@@ -163,7 +163,7 @@ So T4e lands after T4d1, T4d2 and T4d3, and after unify-typers. It needs T5b1 on
 | test_type_wanted:48-49 | `at([5, 6], 2)` is 6 | 6 |
 | test_type_wanted:50 | `3 * char` is `vector(char, 3)` | the `*` overload, 7 |
 | test_subtype_wanted:22-23 | `[1, 2, 3] is vector(int, 3)` | 1-3 |
-| test_subtype_wanted:24-26 | `xs#(2 as index(xs))` is 20 | 1, 2, 6 (a run check, xs being a variable) |
+| test_subtype_wanted:24-26 | `xs#(2 as position(xs))` is 20 | 1, 2, 6 (a run check, xs being a variable) |
 | wap/test_type_wanted:6 | `dot([1, 2, 3], [4, 5])` refused by argument type | 4 |
 | wap/test_type_wanted:8 | `vector(int, read_number())` refused by effect | 8, after T5b1 |
 

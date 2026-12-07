@@ -125,7 +125,7 @@ used as types (`pattern Adult = {age: >= 18}`). Each is a subset type or a decla
 
 ```wap
 type vector(T, n: nat) = list<T> where #it == n
-type index(xs: list<T>) = nat where 1 <= it and it <= #xs
+type position(xs: list<T>) = nat where 1 <= it and it <= #xs
 type matrix(m: nat, n: nat) = vector(vector(number, n), m)
 
 dot(a: vector(number, n), b: vector(number, n)): number := sum(a .* b)
@@ -133,7 +133,7 @@ dot([1, 2, 3], [4, 5, 6])          // 32
 dot([1, 2, 3], [4, 5])             // refused: b is a vector(number, 2), dot takes two of one length
 append(a: vector(T, m), b: vector(T, n)): vector(T, m + n) := a + b
 multiply(a: matrix(m, n), b: matrix(n, p)): matrix(m, p) := …
-at(xs: list<T>, i: index(xs)): T := …       // the type of i names the argument before it
+at(xs: list<T>, p: position(xs)): T := …       // the type of i names the argument before it
 ```
 
 `T`, `m`, `n` and `p` are one-letter names nothing binds, so they are arguments the compiler finds from the others.
@@ -727,7 +727,7 @@ and wap verify proves it does; a recursion by a measure is Div in a build.
 ### 9.4 Covering
 
 Every `match` covers its cases or ends in `other`. An operation that cannot answer for every value says so in a
-condition of its parameter: `xs#i` takes an `index(xs)`, `a / b` a divisor that is not zero, `x!` a value that is
+condition of its parameter: `xs#p` takes a `position(xs)`, `a / b` a divisor that is not zero, `x!` a value that is
 not ø. The condition is an obligation of the caller: proved, or checked with the effect Fail (3.9). A run-time
 check is the library function that turns a decidable proposition into its proof or a raised error; no primitive is
 needed for it.
