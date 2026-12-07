@@ -145,6 +145,7 @@ Small items first (low risk, do now), then big ones. Within each block the best 
 - **Net**: core −10. **Tests**: conversion, data, subtype, errors, dynamic. **Size**: small.
 
 ### S4. The provers use the kernel's three ready proofs
+- **As built**: extensions/prove alone (`absurd`, `yes_proved` and four inline sites are the kernel's `refuted`, `yes_holds`); left: recursion.wap `at_most_yes`, linear.wap `truth_computed` and induction.wap:190, which hold no Building.
 - **Now**: extensions/prove/proofs.wap:45 `absurd` is kernel/counting.wap:174 `refuted`; proofs.wap:36 `yes_proved`
   is counting.wap:172 `yes_holds`; core/analyze/recursion.wap:234 `at_most_yes` is counting.wap:171 `at_most_holds`.
   "yes is yes" is also built inline in linear.wap:478 `truth_computed`, terms.wap:893, statements.wap:231,
@@ -154,6 +155,7 @@ Small items first (low risk, do now), then big ones. Within each block the best 
   **Tests**: theory_arithmetic, theory_measures, theory_statements. **Size**: small.
 
 ### S5. "Unfold until it fits" once, in the kernel's compute
+- **As built**: rewriting.wap `applied_alike` is goals.wap `unfolded_until`; `named_computed` (looks a step ahead) and `branch_in` (counts unfolds) are other steps. Open: core loops.wap `meaning` and the move into kernel/compute.
 - **Now**: core/analyze/loops.wap:110-114 `meaning`; extensions/prove/goals.wap:102-106 `unfolded_until`, :109-113
   `named_computed`; rewriting.wap:188-194 `applied_alike`; the same step inline at induction.wap:172 and
   kernel/equal.wap:29.
@@ -161,6 +163,7 @@ Small items first (low risk, do now), then big ones. Within each block the best 
 - **Net**: extensions −12, core −3, kernel +5. **Tests**: loops, theory_effects, theory_arithmetic. **Size**: small.
 
 ### S6. One "try and take back"
+- **As built**: extensions/prove alone (introduction.wap's two attempts use `kept_if`); `attempt` moving into holes.wap is core and open.
 - **Now**: core/analyze/holes.wap:190 `taken_back`, :197 `kept_if`; extensions/prove/goals.wap:136 `attempt`; by
   hand with `found_so_far`/`back_to` in unify.wap:27-30, :41-43, :58-62 and letters.wap:42;
   introduction.wap:37, :45 use `attempt(…) is not ø` for a yes or no.
@@ -169,6 +172,7 @@ Small items first (low risk, do now), then big ones. Within each block the best 
   **Tests**: theory_elaborate, theory_overloads. **Size**: small. See "Bugs to probe" 4.
 
 ### S7. One law-instance step in the provers
+- **As built**: one `instance_filled` for `applied_instance` and `law_instance`; `rewrite_at` stays (its "changes nothing" check runs inside the attempt).
 - **Now**: "make an instance, match it, every hole closed or its premise answered, fill, give up while open":
   extensions/prove/goals.wap:128-134 `applied_instance`; linear.wap:133-139 inside `law_instance`;
   rewriting.wap:159-165 `rewrite_at`. Only what is matched differs.
@@ -176,6 +180,7 @@ Small items first (low risk, do now), then big ones. Within each block the best 
 - **Net**: extensions −12. **Tests**: theory_arithmetic, theory_induction, proof_page, theory_verify. **Size**: small.
 
 ### S8. One per-layout table in the emitter
+- **As built**: about core −8, kernel +6 (a row class, four rows, a finder); f32 gets a zero (bug 5).
 - **Now**: the i32/i64/f32/f64 choice by hand in core/emit/equality.wap:27-31, wasm.wap:111-116 `default_of`,
   primitives.wap:37 `item_access`, values.wap:25, :49, host.wap:85, extensions/c/functions.wap:33.
 - **Becomes**: one table in kernel/opcodes.wap, a row per layout: its type byte, eq, load, store, zero, const.
@@ -316,6 +321,7 @@ Small items first (low risk, do now), then big ones. Within each block the best 
   **Size**: small.
 
 ### S26. Prover twins over Building and Sums
+- **As built**: blocked: linear.wap's zero is `natural(numeral 0)` and lean_int's `natural(·count_zero)`, compared with `same`; choosing one zero is a decision.
 - **Now**: `zero_of`, `complete`, `sound` in extensions/prove/integers/lean_int.wap:33-36 and linear.wap:466-470;
   `count_sums` (integers/counts.wap:47) and `int_sums` (linear.wap:456) build one Monoid; linear.wap:462-478 keeps
   its own `law`, `law_equated`, `added`, `minus_of`, `summed`, `int_stated`, `truth_computed`.
@@ -1225,6 +1231,7 @@ before it. What repeats is around it.
   wall time (a magnitude allocates); the interviewer. **Tests**: theory_arithmetic. **Size**: small.
 
 ### C43. One "held in any" in the emitter
+- **As built**: done, −13.
 - **Now**: `AnyHeld { test, taken }` with `any_held` (emit/emitter.wap:294-300) and `Held { type_index, taken }`
   with `held_in_any`, `held_value` (emit/functions.wap:71-86); "a box's field 0" inline at emitter.wap:299,
   functions.wap:78, equality.wap:87, primitives.wap:111 beside `box_opened`.
@@ -1239,11 +1246,13 @@ before it. What repeats is around it.
   **Tests**: enum_page, class_page, equality, matching, modules. **Size**: big. See "Bugs to probe" 12.
 
 ### C45. "Last place" is a parameter of `code`
+- **As built**: done, −9.
 - **Now**: `Frame.last_place` (emit/emitter.wap:133-135), read and reset at :150-151, and `code_at` (:245-248);
   `block_code`, `call_code`, `arm_code`, `return_code` and functions.wap:52 already pass `last`.
 - **Net**: core −6. **Tests**: functions_returns, loops, self. **Size**: small.
 
 ### C46. Emit small copies
+- **As built**: `passes` is live (`supertype_passes` recurses through it, `cast_down` calls that) and folds into the recursion; the section helpers (+1) and the field read by build (0) are dropped; `m, records` cannot be an Emission (values.wap sits below emitter.wap); the loop is done, −5.
 - `passes` (emit/functions.wap:122-124) has no caller but `supertype_passes`' own recursion (:126-129). −4.
 - The import entry written four times (emit/wasm.wap:209, :243, :264, :301), the tag type twice (:259, :264), three
   sections as `[id] + bytes_vector(bytes)` (:302, :303, :317): `raw_section`, `import_entry`, `tag_type`. −4.
