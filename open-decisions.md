@@ -1,1 +1,2 @@
 - Effects spelling: Lean-style `f(x): IO int` as an alias of `int ! IO` (≈0–3 core, a type word applied to a type), which is canonical? Recommended: both, `!` canonical. (discuss later, 12-07)
+- Negative counts (wiki/indexing.md, test_indexing_wanted): does a position wrap like an index (`xs#-1` the last item), or does only an index count from the end while a position stays 1…#xs? The wiki and the wanted lines say both wrap; the other reading drops `xs#-1` and its line. Either way the types stay nat until it is built. (open, 12-07)
