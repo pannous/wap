@@ -800,7 +800,7 @@ unless its line says so.
 |---|---|---|---|---|
 | C38 | count's and int's functions and laws are wap source | kernel −150, types +80 | high | big, interviewer |
 | C18 | one candidate table per call | −35 to −45 | high | big, approved |
-| C11 | a Define is a name given a Fn | 0 | high | declined |
+| C11 | a Fn is a Define with an internal name | −30 to −50 | high | big, approved, after C2 |
 | C27 | a family's values are read once, no stand-in words | −30 to −40 | high | big (with B5) |
 | C39 | binding a shortcut checks nothing twice | kernel −35 | high | small, a decision |
 | C10 | an If is a Case of two arms on a bool | −25 to −40 | high | big, approved |
@@ -838,7 +838,7 @@ unless its line says so.
 | C35 | Entering's two lists are one | −4 | low-med | small |
 | C36 | ids kept, not found again by text | −3 | low | small |
 | C54 | match patterns lowered to tests and binds once | −30 to −50, kernel +2 | high | big, after C10 |
-| C55 | the `word {map}` retry goes | −12 | low | small, a decision |
+| C55 | the `word {map}` retry goes | −12 | low | small, approved |
 | C56 | reader small copies | −10 | low | small |
 | C57 | the file is part of the position | −6, one walk less per file | med | small |
 | C58 | rule engine small shrinks | −22 | low-med | small |
@@ -936,12 +936,11 @@ unless its line says so.
 - **Net**: core −25 to −40. **Needs**: the speed measure (approved to build). **Tests**: the
   suite. **Size**: big.
 
-### C11. A Define is a name given a Fn
-- **Declined**: Define and Fn stay two forms; no worker takes this.
+### C11. A Fn is a Define with an internal name
 - **Now**: paired Define and Fn arms in 14 core files, about 35 arms (scope 4, variables 5, emit/erasure 4, emitter
   3, terms 3 and others).
-- **Becomes**: one of the two forms; the other is its spelling in lowering.
-- **Net**: core −30 to −50. **Needs**: the interviewer; C2. **Tests**: the suite. **Size**: big.
+- **Becomes**: Define alone: lowering writes a function value as a Define under an internal name (Lambda).
+- **Net**: core −30 to −50. **Needs**: C2 (approved to build; the card is define-lambda). **Tests**: the suite. **Size**: big.
 
 ### C12. One walk over the places a form hands its value on
 - **Now**: four functions each rebuild their own subset of the forms whose value is a part's value: `truth_of`
@@ -1341,7 +1340,7 @@ that stay: `recursors_made` types each recursor again, written cases are typed a
   wiki/significant-whitespace.md:7 reads `style {a: 1}` as two items; test/test_typed_rules.wap:22 wants
   `size_of {"a": 1}` as one call of a typed rule.
 - **Becomes**: the wiki's reading alone; the test line is written `size_of({"a": 1})`.
-- **Net**: core −12. **Needs**: a decision (one test line changes). **Tests**: typed_rules,
+- **Net**: core −12. **Needs**: nothing (approved; the test line is written with parentheses). **Tests**: typed_rules,
   significant_whitespace_page. **Size**: small.
 
 ### C56. Reader small copies
