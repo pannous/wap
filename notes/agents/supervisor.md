@@ -41,7 +41,7 @@ the team, crash resume), notes/roles.md (what the other roles do).
 ## Team
 - Start of day: `tmux ls | grep warp-` and ListAgents; missing services: `notes/agents/start.sh` (integrator,
   interviewer, fixer). At most three workers besides the integrator and the interviewer; no session runs on Fable or a 1M window: Fable only as the advisor subagent. Sessions start lean (claude-remote.sh: no MCP, no plugins).
-- Context: every session runs with the full auto-compact window (global settings, 300k); nobody
+- Context: every session runs with the full auto-compact window (global settings, 400k); nobody
   lowers it for the project. A low window only for a one-off session, which is closed when its task is done. Instead
   of shrinking context, retire long-running workers regularly at a card boundary (state on the card) and respawn them.
 - Leftovers in the main checkout (`git status --short` at every watch round and handover): integrate them in the same
@@ -133,7 +133,7 @@ no acknowledgements, no progress pings, no "on it"; a message needing no action 
 - Windows CI disabled: gh workflow disable windows; enable when Windows work resumes
 - Cloud landing suite: any push of land-cloud-<name> fires trig_011cmHALEcetTyXhmnbBcZjW (GitHub webhook): whole suite or `cloud-areas:` on Linux, one run per branch, several at once
 - Supervisor owns tasks: open tasks are board cards, kept by the supervisor; Progress page retired
-- Supervisor lean: delegate reads to Sonnet subagents; boss runs with CLAUDE_COMPACT=200000 (tmux boss), everyone else at the global 300k
+- Supervisor lean: delegate reads to Sonnet subagents; boss runs with CLAUDE_COMPACT=200000 (tmux boss), everyone else at the global 400k
 - Decisions as cards: boss writes a card per decision (wiki text + spec lines); workers pull, no relayed inbox lists
 - Ideas into notes: card count too high: ideas become a roadmap note line, not a card
 - Fast lane: tests-only or <20 core lines → wap-integrator-2; theory/bigger → wap-integrator
