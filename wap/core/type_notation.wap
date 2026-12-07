@@ -630,11 +630,13 @@ is_any_instance(type: Term) as bool := declared_by(type) != ø and parts_of(type
 # GUESS (T6a3's value reader): a declared type applied to values, `Even(double(n))`, or to types alone, `Decidable(True)`.
 # While typing, an argument that is no type stands as its code, as a subtype's condition does (the type is keyed by it);
 # terms.wap family_read reads the values under the function's parameters
-is_family_call(n: Node) as bool := { call = call_written(n) ?? return no; is_type_former(family_type(call#1)) and ((1 to #call - 1).list().any(at => takes_value(call#1, at)) or call.drop(1).all(item => is_type_written(item) or names_kernel_type(item))) }
+is_family_call(n: Node) as bool := { call = call_written(n) ?? return no; is_type_former(family_type(call#1)) and ((1 to #call - 1).list().any(at => takes_value(call, at)) or call.drop(1).all(item => is_type_written(item) or names_kernel_type(item))) }
 # whether a name is one the kernel declares in a universe, a type as written: `True`, a proposition
 names_kernel_type(item: Node) as bool := item is symbol and universe_level((declaration(TYPES.environment, text(item)) ?? return no).type) != ø
 # whether a family's argument place takes a value: its header's domain there is no universe (`nat` of `nat -> Prop`)
-takes_value(family: Node, at: int) as bool := header_takes_value(family_type(family) ?? return no, at)
+# whether a family call's argument at this place, counted as written, is a value: the header's place past the letters
+# the call leaves out
+takes_value(call: list<Node>, at: int) as bool := header_takes_value(family_type(call#1) ?? return no, #left_out(call) + at)
 header_takes_value(header: Term, at: int) as bool := {
 	domains = arrow_parts(header)
 	at < #domains and match domains#at.shape { Sort(level) => no; _ => yes }
@@ -707,7 +709,7 @@ is_unbound_call(n: Node?) as bool := match n ?? Empty { Call(head, items) => fac
 holds_unbound_call(n: Node) as bool := is_unbound_call(n) or (written_parts(n) ?? []).any(holds_unbound_call)
 # a value: an expression, or a name bound as a parameter or a value; any other name is no value, so a misspelt type is unknown as everywhere
 is_value_written(item: Node) as bool := not (is_type_written(item) or fact_of(item, DECLARED_BY) != ø or core_place(text(item)) != ø) and (not item is symbol or fact_of(item, DEFINED_AT) != ø)
-family_typed(call: list<Node>) as Term := family_read(call, index_term, type_term)!
+family_typed(call: list<Node>) as Term := family_read(call, index_term, type_term, (item, read) => if item is Number then INT_TERM else ø)!
 # a value in a family's argument place as typing holds it: a whole number as the kernel's numeral, any other value as a
 # word of its text; refused for a number with a fraction, which no index holds
 index_term(item: Node) as Term := match item { Number(value) => if value is int then int_numeral(TYPES.environment, value) else refused(item, "a family's index is a whole number or a value the program computes: ${item} has a fraction"); _ => if item is symbol and #text(item) > 1 then function_word(text(item)) else word_term("${item}") }
@@ -723,11 +725,27 @@ function_word_name(word: Term) as text? := {
 	key = (declared_at(TYPES.environment, constant_id(word)) ?? return ø).name
 	if key.starts_with(NAMED_FUNCTION_MARK) then constant_name(word) else ø
 }
-# a family call as the kernel holds it: its head applied to each argument, a value as `value` reads it, a type as `type` does
-# ø where a value is not read yet
-family_read(call: list<Node>, value: (Node) -> Term?, type: (Node) -> Term) as Term? := {
-	parts = (1 to #call - 1).list().map(at => if takes_value(call#1, at) then value(call#(at + 1)) else type(call#(at + 1)))
-	if parts.any(part => part == ø) then ø else type_built(family_word(call#1), parts.map(part => part!))
+# a family call as the kernel holds it: its head applied to each argument, a value as `value` reads it, a type as `type`
+# does, ø where a value is not read yet; a letter its header takes in front that the call leaves out, `T` of
+# `enum Same(a: T)`, is the type of the value written at that letter's place as `value_type` gives it from the value as
+# written and as read, `int` of `Same(1, 1)`, else the letter as written
+family_read(call: list<Node>, value: (Node) -> Term?, type: (Node) -> Term, value_type: (Node, Term) -> Term? = (item, read) => ø) as Term? := {
+	given = call.drop(1)
+	written = family_parameters(call)
+	letters = left_out(call)
+	typed_at = (letter: text) => (1 to #written).list().find(at => match written#at { Key(name, Op.Colon, type) => text(type) == letter; _ => no })
+	parts = (1 to #given).list().map(at => if takes_value(call, at) then value(given#at) else type(given#at))
+	if parts.any(part => part == ø) { return ø }
+	read = parts.map(part => part!)
+	filled = letters.map(letter => { at = typed_at(letter) ?? return word_term(letter); value_type(given#at, read#at) ?? word_term(letter) })
+	type_built(family_word(call#1), filled + read)
+}
+# the parameters a family's header writes
+family_parameters(call: list<Node>) as list<Node> := annotated_all(declared_by(family_word(call#1)) ?? Empty, PARAMETERS_ANNOTATION)
+# the letters a family's header takes in front that a call of it leaves out, `T` of `Same(1, 1)`
+left_out(call: list<Node>) as list<text> := {
+	letters = implicit_letters(family_parameters(call))
+	if letters is empty or #call - 1 + #letters == #arrow_parts(family_type(call#1)!) - 1 then letters else []
 }
 # a word the kernel means: a universe's, `Type`, anywhere, and a declaration of its own, the proposition `True`, where a
 # universe is wanted
