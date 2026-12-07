@@ -585,14 +585,15 @@ arm_expected(pattern: Node, subject: Node, f: TypeFrame, expected: Term?, s: Typ
 	id = pattern_constructor(pattern) ?? return expected
 	if place <= 0 { return expected }
 	held = parameters_locals(typed, s)#place
-	facts = block_of(TYPES.environment, head(held.domain), MATCH_RULE)
-	case = case_of(id, held.domain, facts)
+	member = block_member(held.domain) ?? return expected
+	facts = member_facts(member)
+	case = case_of(id, member, facts)
 	value = apply_all(case.value, variables(case.fields.map(field => entered(typed.checker!, NO_BINDER, field))))
 	# no by_key exists while typing: a result it cannot read without one leaves the arm at the unrefined type
 	at_case = replaced_by(kernel_result(typed, {}, s) ?? return expected, variable_id(held.variable), value)
 	# the subject's indices that are names are the case's in its arm: `b` is `a` under refl
 	here = indices_given(type_of(typed.checker!, value), facts)
-	from = indices_given(held.domain, facts)
+	from = indices_given(member, facts)
 	(1 to #from).list().fold(at_case, (type, at) => if variable_id(from#at) == 0 then type else replaced_by(type, variable_id(from#at), here#at))
 }
 # A case's constructor id names this declaration.
@@ -735,7 +736,8 @@ match_term(n: Node, subject: Node, arms: list, x: Entering) as Term? := {
 	over = if variable_id(major) == 0 then type else abstracted(type, variable_id(major))
 	/* a subject of a family at indices that are names, `h: Equal(T, a, b)`: the motive is over each of them too, so an
 	   arm proves the type at its case's indices; any other index gives no motive */
-	indices = if TYPES.enums.get(word_id(head(domain))) == ENUM_DEFINED then indices_given(domain, block_of(TYPES.environment, head(domain), MATCH_RULE)) else []
+	member = if TYPES.enums.get(word_id(head(domain))) == ENUM_DEFINED then block_member(domain) else ø
+	indices = if member == ø then [] else indices_given(member!, member_facts(member!))
 	if indices.any(index => variable_id(index) == 0) { return ø }
 	motive = indices.reverse.fold(lambda("_", domain, over), (inner, index) => lambda(NO_BINDER, type_of(x.c, index), abstracted(inner, variable_id(index))))
 	if motive == lambda("_", domain, type) and not alike { return ø }
@@ -751,7 +753,7 @@ match_term(n: Node, subject: Node, arms: list, x: Entering) as Term? := {
 }
 # the recursor on a value of a defined enum, a minor premise for each of its cases from the rows that reach it
 cases_read(rows: list<MatchRow>, major: Term, domain: Term, motive: Term, riding: (Term) -> Term?, x: Entering) as Term? := {
-	if TYPES.enums.get(word_id(domain)) != ENUM_DEFINED { return ø }
+	if TYPES.enums.get(word_id(head(domain))) != ENUM_DEFINED { return ø }
 	taken_apart_into(domain, motive, (id, r) => case_read(id, rows, r, riding, x, if variable_id(major) == 0 then ø else major), major, x)
 }
 /* The types a recursor takes motives for, their blocks' facts and the motives: the type taken apart, then each
@@ -762,19 +764,28 @@ class Recursed { types: list<Term>; blocks: list<InductiveFacts>; motives: list<
    where a case gives none, the type is one of several enums that name each other, or it takes parameters its
    containers are functions of */
 taken_apart_into(domain: Term, motive: Term, minor_for: (int, Recursed) -> Term?, major: Term, x: Entering) as Term? := {
-	facts = block_of(TYPES.environment, head(domain), MATCH_RULE)
+	member = block_member(domain) ?? return ø
+	facts = member_facts(member)
 	# a type of a generic function's letters is taken apart in each instance, where they are known
 	if has_letters(domain) or has_unknowns(domain) or #facts.block.types != 1 or facts.block.parameters != 0 and facts.nested is not empty {
 		return ø
 	}
-	r = Recursed([domain] + facts.nested, [facts] + facts.nested.map(container => block_of(TYPES.environment, head(container), MATCH_RULE)), [motive] + facts.nested.map(container => lambda("_", container, container)))
+	r = Recursed([member] + facts.nested, [facts] + facts.nested.map(member_facts), [motive] + facts.nested.map(container => lambda("_", container, container)))
 	again = (1 to #facts.nested).list().flat_map(place => r.blocks#(place + 1).cases#1.map(id => minor_of(id, ø, r, value => ø, x, (inside, value, fields) => value, place + 1)))
 	minors = facts.block.types#1.cases.map(case => minor_for(named_id(TYPES.environment, case.name)!, r)) + again
-	if minors.any(minor => minor == ø) then ø else recursor_through(domain, facts, r.motives#1, r.motives.drop(1) + minors.map(minor => minor!) + indices_given(domain, facts) + [major], x.c)
+	if minors.any(minor => minor == ø) then ø else recursor_through(member, facts, r.motives#1, r.motives.drop(1) + minors.map(minor => minor!) + indices_given(member, facts) + [major], x.c)
 }
 arm_pattern(arm: Arm) as Node := match arm { Arm(pattern, result) => pattern }
 # A pattern names this constructor, or ø for a name or `_`.
-pattern_constructor(pattern: Node) as int? := TYPES.constructors.get(place_key(fact_of(case_name(pattern), DEFINED_AT) ?? return ø))
+pattern_constructor(pattern: Node) as int? := block_case(TYPES.constructors.get(place_key(fact_of(case_name(pattern), DEFINED_AT) ?? return ø)) ?? return ø)
+# a case's constructor through the definition naming it: the kernel's refl of a program's enum of equality's shape
+block_case(id: int) as int := match declared_constructor(id).kind { Defined(value) => word_id(head(value)); _ => id }
+# a type unfolded to a member of its block, the kernel's Equal(int, a, b) of a program's `Equal(int, a, b)`; ø for a type of no block
+block_member(type: Term) as Term? := match (declared_at(TYPES.environment, word_id(head(type))) ?? return ø).kind {
+	Inductive(facts) => type
+	_ => block_member(unfolded(environment_checker(), type) ?? return ø)
+}
+member_facts(member: Term) as InductiveFacts := block_of(TYPES.environment, head(member), MATCH_RULE)
 /* A match as rows of patterns, one per value still to take apart, the first row that fits giving the result: an arm is
    a row of its pattern, a case's fields add their patterns in its place, `node(leaf, r)` the rows leaf and r. The names
    a row binds on the way are let-bound around its result */
