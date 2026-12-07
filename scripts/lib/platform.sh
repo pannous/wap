@@ -6,7 +6,7 @@ else slot_store=${WARP_COMPILER_STORE:-$HOME/.cache/warp/compilers}; fi
 # the integrator's landing trees, warp's and wap's: their runs may take one more job slot, which no other run takes, so
 # a landing never starves (a tree whose name only starts the same, integrate2, is no landing tree), and run all their
 # tests at once
-INTEGRATION_TREES=(/Volumes/Worktrees/integrate /Volumes/Worktrees/wap-land)
+INTEGRATION_TREES=(/Volumes/Worktrees/integrate /Volumes/Worktrees/wap-land /Volumes/Worktrees/integ-remerge /Volumes/Worktrees/bisect-records /Volumes/Worktrees/integ2 /Volumes/Worktrees/integ2c)
 # whether a run with this working folder and command line belongs to a landing tree
 landing_run() {
 	local tree
