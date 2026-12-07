@@ -804,7 +804,7 @@ unless its line says so.
 | C18 | one candidate table per call | −35 to −45 | high | big, approved | wap-int-split |
 | C11 | a Fn is a Define with an internal name | −30 to −50 | high | big, approved, after C2 | define-lambda (card) |
 | C27 | a family's values are read once, no stand-in words | −30 to −40 | high | big (with B5) |  |
-| C39 | binding a shortcut checks nothing twice | kernel −35 | high | small, a decision |  |
+| C39 | binding a shortcut checks nothing twice (with C62: kernel −80 to −87) | kernel −35 | high | small, decided |  |
 | C10 | an If is a Case of two arms on a bool | −25 to −40 | high | big, approved | wap-miner |
 | C40 | one function-value representation | −45 to −65 | med-high | big, a decision |  |
 | C19 | a lone narrowing goes through `converted` | −25 | med | small to big |  |
@@ -840,7 +840,7 @@ unless its line says so.
 | C35 | Entering's two lists are one | −4 | low-med | small | wap-worker-5 |
 | C36 | ids kept, not found again by text | −3 | low | small | wap-worker-5 |
 | C54 | match patterns lowered to tests and binds once | −30 to −50, kernel +2 | high | big, after C10 | wap-miner |
-| C62 | the kernel's texts statement is dead; state set once is no part of a take-back | kernel −45 to −52 | low | small |  |
+| C62 | the kernel's texts statement is dead; state set once is no part of a take-back (with C39) | kernel −45 to −52 | low | small, decided |  |
 | C63 | typer small shrinks | −20 | low-med | small |  |
 | C59 | a `while` round is read as statements.wap reads a block | −25 to −30 | high | big |  |
 | C60 | effects, flow, scope and recursion small shrinks | −45 | low-med | small |  |
@@ -1183,8 +1183,9 @@ before it. What repeats is around it.
   `axiom_free`, `theorem_fixes`, `computes_as`, `needed` (:155-178), called from counting.wap alone, check again a
   statement `shortcut_fixed` declared from that same statement, after `declared()` has checked the proofs.
 - **Becomes**: binding a shortcut after its theorems is one append.
-- **Net**: kernel −35. **Needs**: a decision: notes/theory.md still describes `numbers(…)` and `shortcut(…)` as
-  statements a user writes; if that form is wanted, the checks stay. **Tests**: theory, theory_arithmetic.
+- **Net**: kernel −35. **Decided**: no program writes `numbers(…)` or `shortcut(…)`; the prelude declares
+  numbers itself. The lines of test/wap/test_theory_numbers_wanted.wap that write them go with their
+  test/reds.txt entries, and notes/theory.md's paragraphs on them follow. **Tests**: theory, theory_arithmetic.
   **Size**: small.
 
 ### C40. One function-value representation
@@ -1485,7 +1486,7 @@ declarations.wap:6-7 names `declares`/`declarations` facts nothing writes.
   `quotients` are set once at setup (counting.wap:126, core/type_notation.wap:177, :182), yet `Reach` saves and
   `back_to` restores them (environment.wap:302-306, :323-326).
 - **Becomes**: the texts statement goes; `Reach` holds only what a trial can change (shrinks bug 16).
-- **Net**: kernel −45 to −52. **Needs**: C39's decision; notes/theory.md's texts paragraph follows. **Tests**:
+- **Net**: kernel −45 to −52. **Decided**: the texts statement goes, with C39; notes/theory.md's texts paragraph follows. **Tests**:
   theory_values, theory_prelude_numbers, theory_quotients_wanted, law_runs, hello. **Size**: small.
 
 ### C63. Typer small shrinks
