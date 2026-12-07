@@ -837,6 +837,13 @@ unless its line says so.
 | C22 | arity, placement, ranking and level filters once | −13 | low-med | small |
 | C35 | Entering's two lists are one | −4 | low-med | small |
 | C36 | ids kept, not found again by text | −3 | low | small |
+| C47 | one lookup of a type's inductive facts | kernel −8, core −6, extensions −3 | low | small |
+| C48 | one "restore, even on a raise" word | kernel −9, core −10, types +5 | low-med | small, measure |
+| C50 | `alike` falls back to `same` | kernel −7, core −11 | low-med | small |
+| C51 | one map and one sides reader for levels | kernel −4, core −6 | low | small, measure |
+| C49 | positivity and the hypothesis walk one telescope | kernel −6 | med-high | small, careful review |
+| C52 | kernel small shrinks | kernel −17, core −3 | low | small |
+| C53 | the provers' law index leaves the Environment | kernel −4, extensions +4 | low | small |
 | C16 | kernel primitive rows no `prim` writes | −3 kernel | low | small |
 | C17 | `s.fixed` is read off the definer | −2 | med | small |
 | C23 | an argument typed once | 0, speed | low | small |
@@ -1233,6 +1240,81 @@ Looked at and left: `form_typed`, the emitter's `code`, `block_term` and `term_o
 the 256 `?? return ø` chains are one expression each; `TypedFunction`, Candidate, Deferred, Dispatch, Obligation
 each hold other data.
 
+### The kernel's rules
+
+### C47. One lookup of a type's inductive facts
+- **Now**: `match ….kind { Inductive(facts) => facts; _ => … }` is written in `structure_facts`
+  (kernel/environment.wap:152-158), `block_of` (kernel/inductive.wap:236-239), `reflexive_case` (:270-273),
+  `inductive_facts` (kernel/nested.wap:91-94), core/analyze courses.wap:53-56, sizes.wap:22-25,
+  recursion.wap:103-104 and extensions/prove/introduction.wap:26-29. `reflexive_case(e, eq)` is
+  `case_constant(…, eq, 1)` (nested.wap:125), whose Checker is read for `.environment` alone; `container_cases`
+  (nested.wap:120-123) has one caller.
+- **Becomes**: one `inductive_facts(e, t)` in environment.wap; `block_of` is it `?? refused(…)`, `structure_facts`
+  a filter over it, `case_constant(e, type, place)` serves both.
+- **Net**: kernel −8, core −6, extensions −3. **Needs**: nothing; before B27, B28. **Tests**: theory,
+  theory_nested, theory_recursors_wanted. **Size**: small.
+
+### C48. One "restore, even on a raise" word
+- **Now**: save, try, on a raise restore and raise again, restore: `within_steps` (kernel/environment.wap:430-439),
+  `deeper` (:441-450), `elaborated_over` (core/analyze/holes.wap:64-71), types.wap:386-389, rules/typed.wap:44-48,
+  analyze/terms.wap:145 (`kept_if_given` is B11's).
+- **Becomes**: a types word `ensured(computation, restore)`.
+- **Net**: kernel −9, core −10, types +5. **Needs**: S6; the speed measure (`deeper` runs on every iota).
+  **Tests**: theory, theory_arithmetic. **Size**: small.
+
+### C49. Positivity and the induction hypothesis walk one telescope
+- **Now**: `positive` (kernel/inductive.wap:170-183) computes a field's type and recurses under each Π;
+  `judged` (kernel/recursors.wap:54-64) repeats the walk and shares its name with the Checker's field `judged`
+  (environment.wap:390).
+- **Becomes**: the walk (`telescope`) lives in inductive.wap; `positive` is three checks over its result: a domain
+  holding a block type is refused, a rest holding none is not recursive, `occurrence == 0` is refused.
+- **Net**: kernel −6. **Needs**: S48; a careful review (the trusted positivity check). **Tests**: theory_nested,
+  theory_recursors_wanted, theory. **Size**: small.
+
+### C50. `alike` falls back to `same`
+- **Now**: `equal_by_rules` tries `same` before `alike` (kernel/equal.wap:25), so `alike`'s Numeral (:64-67) and
+  Free (:68-71) arms repeat it; the unifier's `alike_made` (core/analyze/unify.wap:94-105: Numeral, Quoted, Free)
+  does too.
+- **Becomes**: `_ => same(a, b)` in both.
+- **Net**: kernel −7, core −11. **Needs**: nothing; a step of B21. **Tests**: theory, theory_elaborate.
+  **Size**: small.
+
+### C51. One map and one sides reader for levels
+- **Now**: `level_with` (kernel/terms.wap:71-77) and `level_filled` (core/analyze/holes.wap:111-120) are one
+  five-arm rebuild differing at Parameter; `level_open` (terms.wap:63-69), `level_parameters`
+  (kernel/levels.wap:89-95) and `level_parts` repeat the Max and Imax arms.
+- **Becomes**: `level_mapped(level, f)` and `level_sides(level)`, the level's `parts()`.
+- **Net**: kernel −4, core −6. **Needs**: B26; the speed measure (`level_open` runs in every `universe()`).
+  **Tests**: theory, universe_page. **Size**: small.
+
+### C52. Kernel small shrinks
+- `mentions(t, names)` (kernel/inductive.wap:199-203) has no caller; every call takes show.wap:92's. −5.
+- `Quotients.former` is never read and `.made` once (compute.wap:148): `kind is Quotient` on the head's
+  declaration answers it; `quotients_declared` asks `named_id(e, QUOTIENT)`. −5. Tests: theory_quotients_wanted.
+- `sort_level(c, computed(c, X))` six times in typing.wap (:94, :99, :102, :150, :189) and by hand at
+  inductive.wap:122-125: `sort_level` computes its term and takes the rule; `imax_level` (levels.wap:39) has one
+  caller. −5.
+- `field_of` (compute.wap:134-140) finds `case_fields` again by hand; `structure_eta` (equal.wap:130) and
+  `quotient_step` (compute.wap:148) each test head and argument count. −2.
+- core/analyze/terms.wap:761 `minor_of` and recursion.wap:106 `recursive_enum` compute the recursive fields
+  `InductiveFacts.recursive` holds. core −3.
+- Speed, no lines: `is_zero(simplified(l))` is `is_zero(l)` (typing.wap:124, :147, :190, every `equal`);
+  nested.wap:48 builds hypotheses to count binders where `binders_counted` (terms.wap:258) counts.
+- **Net**: kernel −17, core −3. **Tests**: theory, theory_universes, theory_structures. **Size**: small, a commit
+  per bullet.
+
+### C53. The provers' law index leaves the Environment
+- **Now**: `law_heads` and `laws_read` (kernel/environment.wap:205-208) are read and written by
+  extensions/prove/linear.wap:79-108 alone, which skips laws taken back by asking `declared_at` (:94).
+- **Becomes**: the index is the prover's own state.
+- **Net**: kernel −4, extensions +4. **Needs**: S50. **Tests**: theory_arithmetic. **Size**: small.
+
+Already one path in the kernel, left: one Declaration with a kind; one typing arm per shape; each computation rule
+written once (`computed`, `computed_folded`, `unfolded`, the lazy delta loop; iota; projections; quotients; K);
+mutual, nested and indexed blocks on one path; `level_same` (syntax) beside `levels_equal` (meaning). Double checks
+that stay: `recursors_made` types each recursor again, written cases are typed after the plain check,
+`declared_together`'s invariant, `closed()` before typing.
+
 ## Library (read once; outside the core focus)
 
 - **L1. One scanner in lib/text.wap.** `Cursor` (lib/text.wap:100-155, used by nothing) and `Scan` do one job;
@@ -1309,5 +1391,12 @@ each hold other data.
 13. `x.f` without parentheses enters at `call_chosen` (core/analyze/calls.wap:341) and skips `own_words`: `p.show`
     and `show(p)` may choose two definitions. A function value's instances made for an overload that loses stay in
     `s.functions` (`taken_back` rewinds holes only).
+14. `is_equality` (kernel/inductive.wap:268) catches every error without `refusal_only`: a fault in the trusted code
+    reads as "no equality"; core/analyze/inductives.wap:224 `equality_bound` does the same. It also rebuilds Equal's
+    terms at every `equation_of`.
+15. `field_of` (kernel/compute.wap:134-140) computes outside `deeper`: a deep chain of projections may overflow the
+    stack where iota says "gave up".
+16. `back_to` restores `numbers`, `texts`, `products` and `quotients`, not `integers`, `literals` or `bridges`:
+    right only while those are set outside a trial.
 8. nodes.wap `code()` prints `2.0` as "2" where format.wap:34 adds ".0": an error quoting code shows another
    literal. format.wap:144 `is_word` tests `is_alpha` where the reader tests `is_glyph`.
