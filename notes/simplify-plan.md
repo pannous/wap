@@ -855,11 +855,11 @@ unless its line says so.
 | C63 | typer small shrinks | −20 | low-med | small |  |
 | C59 | a `while` round is read as statements.wap reads a block | −25 to −30 | high | big |  |
 | C60 | effects, flow, scope and recursion small shrinks | −45 | low-med | small |  |
-| C61 | holes, inductives, dispatch and the machinery: small shrinks | −40, types +4, extensions −2 | low-med | small |  |
+| C61 | holes, inductives, dispatch and the machinery: small shrinks | −40, types +4, extensions −2 | low-med | small | wap-worker-4 (the dead bullets) |
 | C55 | the `word {map}` retry goes | −12 | low | small, approved | wap-worker-4 |
 | C56 | reader small copies | −10 | low | small |  |
 | C57 | the file is part of the position | −6, one walk less per file | med | small |  |
-| C58 | rule engine small shrinks | −22 | low-med | small |  |
+| C58 | rule engine small shrinks | −22 | low-med | small | wap-worker-4 (Fired) |
 | C47 | one lookup of a type's inductive facts | kernel −8, core −6, extensions −3 | low | small |  |
 | C48 | one "restore, even on a raise" word | kernel −9, core −10, types +5 | low-med | small, measure |  |
 | C50 | `alike` falls back to `same` | kernel −7, core −11 | low-med | small |  |
