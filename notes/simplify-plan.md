@@ -43,8 +43,8 @@ Small items first (low risk, do now), then big ones. Within each block the best 
 | S16 | typing-state set-up: constants and a wrapper | −4 | low | small | wap-worker-4 |
 | S17 | `with_type` takes a term | −1 | low | small | wap-worker-4 |
 | S18 | small duplicates in typing | 0 | low | small | wap-worker-4 |
-| S19 | the compiler's options through `option_taken` | −3 | low | small | wap-worker-5 |
-| S20 | rule-engine small copies | −16 | low | small | wap-worker-5 |
+| S19 | the compiler's options through `option_taken` | −3 | low | small | wap-worker-5, done on simplify-rules |
+| S20 | rule-engine small copies | −16 | low | small | wap-worker-5, holes_filled + SHAPES done on simplify-rules; True/False/Empty templates need the declared Records first (DEBT note); the unwrap variants save nothing |
 | S21 | dead Node and Op cases, dead emit names | −15 | low | small | wap-int-split |
 | S22 | brackets and separators spelled once | −15 | med | small |  |
 | S23 | two readers of a module's custom sections | −20 | low | small | wap-t4e-port |
@@ -64,12 +64,12 @@ Small items first (low risk, do now), then big ones. Within each block the best 
 | S31 | call-scoped letters and levels are parameters | −3 | med | small | wap-int-split (with C18) |
 | S32 | one trial of typing that leaves nothing behind | −3 | med | small | dropped |
 | S33 | `where script` is an annotation guard | −10 | med | small | wap-worker-5 |
-| S34 | sugar a plain word replaces | −8 sugar | low-med | small | wap-worker-5 |
-| S35 | enum helper rules with twin arms | −5 | med | small | wap-worker-5 |
-| S36 | `circumfix` is a row of the declaring table | −4 | low-med | small | wap-worker-5 |
-| S37 | typed lists in the cascade | −2 | low-med | small | wap-worker-5 |
-| S38 | the grammar is a parameter of the read | −5 | low | small | wap-worker-5 |
-| S39 | the script's shown value is a fact, not a Prim | −5 | low | small | wap-worker-5 |
+| S34 | sugar a plain word replaces | −8 sugar | low-med | small | skipped: one rule for `type of`/`effects of`/`axioms of` would match any `word of`; `to`/`..` as functions risk loops and the compiler's own source. trait/reflexivity aliases done on simplify-sugar (−4) |
+| S35 | enum helper rules with twin arms | −5 | med | small | skipped: −1 net at medium risk |
+| S36 | `circumfix` is a row of the declaring table | −4 | low-med | small | wap-worker-5, after a seed refresh: needs Fixity.Circumfix in the types module |
+| S37 | typed lists in the cascade | −2 | low-med | small | wap-worker-5, done on simplify-rules |
+| S38 | the grammar is a parameter of the read | −5 | low | small | skipped: language.grammar is read engine-wide, so passing it down is not small |
+| S39 | the script's shown value is a fact, not a Prim | −5 | low | small | skipped: the `@shown` annotation is lost on the compiled-module path, and it saves 0 lines |
 | S40 | same name, two meanings: renames | 0 | low | small |  |
 | S41 | comments that tell history, orphans, stale markers | −20 | none | small | wap-worker-4 |
 | S42 | scripts: dead ones, `.warp` names, warp paths | −80 scripts | low | small |  |
