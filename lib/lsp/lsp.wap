@@ -9,6 +9,7 @@ use path
 use url
 use lib.host.native_host.platform
 
+THIS_FILE := "lsp/lsp.wap"
 CHUNK_BYTES := 65536
 LENGTH_HEADER := "Content-Length: "
 LINE_END := "\r\n"
@@ -58,11 +59,12 @@ next_message(): map<text, any> := {
 	length = header.split(LINE_END).filter(line => line.starts_with(LENGTH_HEADER)).map(line => int(line[#LENGTH_HEADER ..].trim()))
 	parse_json(input_bytes(length[0])) as map<text, any>
 }
-# a message out; print's line break ends the body, which JSON allows, so it is counted in
-sent(message: map<text, any>) := {
+# a message as it goes out: its Content-Length counts the line break print ends the body with, which JSON allows
+framed(message: map<text, any>): text := {
 	body = to_json(message)
-	print LENGTH_HEADER + text(byte_count(body) + 1) + HEADER_END + body
+	LENGTH_HEADER + text(byte_count(body) + 1) + HEADER_END + body
 }
+sent(message: map<text, any>) := print framed(message)
 
 # the map a JSON object read is, at a key
 member(object: any, key: text): any := (object as map<text, any>)[key]
@@ -221,8 +223,14 @@ document_text(uri: text): text := documents.get(uri) ?? (try read(path_of(uri)) 
 path_of(uri: text): text := url_decode(if uri.starts_with(FILE_SCHEME) then uri[#FILE_SCHEME ..] else uri)
 uri_of(path: text): text := FILE_SCHEME + path.split("/").map(url_encode).join("/")
 
-while yes {
-	message = next_message()
-	result = answer(message)
-	if message.has("id") and message.has("method") { sent({"jsonrpc": "2.0", "id": message["id"], "result": result}) }
+# the server: each message read is answered, till the input ends or the client says exit
+language_server() := {
+	while yes {
+		message = next_message()
+		result = answer(message)
+		if message.has("id") and message.has("method") { sent({"jsonrpc": "2.0", "id": message["id"], "result": result}) }
+	}
 }
+
+# the program being run, not a module used by one
+if program.file.ends_with(THIS_FILE) { language_server() }
