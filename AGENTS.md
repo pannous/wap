@@ -53,8 +53,7 @@ wap <module.wasm> <program.wap> <out.wasm>   # a compiler module run by the nati
 ## Spec and tests
 - A test gives wap code and checks what it produces: the value, printed output, error, effect or CLI output. It pins
   only behavior we want, never a known flaw or a refusal. No tests of intermediates: parse trees, pass outputs, facts,
-  wasm bytes, internal APIs. Never modify a test to fix a problem without consulting; whoever meets an edge-case test
-  may remove it.
+  wasm bytes, internal APIs. Never modify a test to fix a problem without consulting.
 - Tests are spec only when backed by wiki
 - Tests are deduped without losing a distinct assertion.
 - The wiki is the holy specification: a rewrite of a wiki goes to the interviewer first, with the old and the new text for approval.
@@ -76,7 +75,7 @@ Never wait for user input: work until your task is done, then report. Talk to th
 sessions it names via SendMessage, not to the user, unless the user talks to you directly. A Supervisor message that
 relays an explicit user decision counts as the user's decision. Every question for the user, offers ("should I…?")
 included, goes to the interviewer via SendMessage with your recommendation, and you keep working: never an
-AskUserQuestion popup, never a question to the user in your own output. Minimize communication, output is rarely read.
+AskUserQuestion popup, never a question to the user in your own output.
 
 The fleet's role files in notes/agents/<role>.md). At night (until the user is back, usually 10:00) wap's notes/agents/night.md applies too: decide yourself, log, never wait.
 
@@ -138,7 +137,6 @@ when a task needs it: in wiki/. After a context swap, these files beat the hando
 - NO environment variables as an interface, configure exclusively via command-line options.
 
 ## Talking
-- If you notice ANYTHING in the process that can be optimized, escalate it to the supervisor immediately, or create a card!
 - One name per session, `wap-<role>`: claude.ai title, SendMessage address, tmux session. Address peers by it.
 - Swap notices ("Swap: … was replaced by me") get an EMPTY reply and are never reported to the user.
 - Never block: make smart reversible decisions yourself and keep working (an existing-test edit in its own
