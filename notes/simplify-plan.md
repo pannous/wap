@@ -28,10 +28,6 @@ Small items first (low risk, do now), then big ones. Within each block the best 
 | S46 | kernel twins: one name for one fold | −20 kernel | low | small |  |
 | S2 | "converts without a run step" is one predicate | +2 | low | small | wap-worker-4 |
 | S3 | one "made once" helper for six generated functions | −10 | low | small | wap-worker-4 |
-| S4 | the provers use the kernel's three ready proofs | −10 | low | small | wap-int-split |
-| S5 | "unfold until it fits" once, in the kernel's compute | −10 | low | small | wap-int-split |
-| S6 | one "try and take back" | −10 | low | small | wap-int-split |
-| S7 | one law-instance step in the provers | −12 | low | small | wap-int-split |
 | S8 | one per-layout table in the emitter | −12 | low | small | wap-int-split |
 | S9 | one "get or build and keep" in emit | −8 | low | small | wap-int-split |
 | S10 | constants written twice | −8 | low | small | wap-worker-4 |
@@ -143,41 +139,6 @@ Small items first (low risk, do now), then big ones. Within each block the best 
 - **Becomes**: `made_once(name, types, results, body, s) as Signature`, asked by name: `name_once` names the
   function anew under a fresh key at each place that asks, so a key finds nothing. Its body is a `list<Node>`.
 - **Net**: core −10. **Tests**: conversion, data, subtype, errors, dynamic. **Size**: small.
-
-### S4. The provers use the kernel's three ready proofs
-- **As built**: extensions/prove alone (`absurd`, `yes_proved` and four inline sites are the kernel's `refuted`, `yes_holds`); left: recursion.wap `at_most_yes`, linear.wap `truth_computed` and induction.wap:190, which hold no Building.
-- **Now**: extensions/prove/proofs.wap:45 `absurd` is kernel/counting.wap:174 `refuted`; proofs.wap:36 `yes_proved`
-  is counting.wap:172 `yes_holds`; core/analyze/recursion.wap:234 `at_most_yes` is counting.wap:171 `at_most_holds`.
-  "yes is yes" is also built inline in linear.wap:478 `truth_computed`, terms.wap:893, statements.wap:231,
-  bridges.wap, counts.wap, difference.wap.
-- **Becomes**: the three kernel functions take an `Environment`; about 20 call sites name them.
-- **Net**: extensions −8, core −2. **Needs**: the interviewer's nod for the kernel signature (a shrink).
-  **Tests**: theory_arithmetic, theory_measures, theory_statements. **Size**: small.
-
-### S5. "Unfold until it fits" once, in the kernel's compute
-- **As built**: rewriting.wap `applied_alike` is goals.wap `unfolded_until`; `named_computed` (looks a step ahead) and `branch_in` (counts unfolds) are other steps. Open: core loops.wap `meaning` and the move into kernel/compute.
-- **Now**: core/analyze/loops.wap:110-114 `meaning`; extensions/prove/goals.wap:102-106 `unfolded_until`, :109-113
-  `named_computed`; rewriting.wap:188-194 `applied_alike`; the same step inline at induction.wap:172 and
-  kernel/equal.wap:29.
-- **Becomes**: `unfolded_until(c, t, fits)` in kernel/compute.wap; each caller passes its test.
-- **Net**: extensions −12, core −3, kernel +5. **Tests**: loops, theory_effects, theory_arithmetic. **Size**: small.
-
-### S6. One "try and take back"
-- **As built**: extensions/prove alone (introduction.wap's two attempts use `kept_if`); `attempt` moving into holes.wap is core and open.
-- **Now**: core/analyze/holes.wap:190 `taken_back`, :197 `kept_if`; extensions/prove/goals.wap:136 `attempt`; by
-  hand with `found_so_far`/`back_to` in unify.wap:27-30, :41-43, :58-62 and letters.wap:42;
-  introduction.wap:37, :45 use `attempt(…) is not ø` for a yes or no.
-- **Becomes**: `attempt` lives in holes.wap, `kept_if` is its yes/no form, the hand-written ones call them.
-- **Net**: core −6, extensions −4. **Needs**: nothing; B11 later replaces the mechanism under it.
-  **Tests**: theory_elaborate, theory_overloads. **Size**: small. See "Bugs to probe" 4.
-
-### S7. One law-instance step in the provers
-- **As built**: one `instance_filled` for `applied_instance` and `law_instance`; `rewrite_at` stays (its "changes nothing" check runs inside the attempt).
-- **Now**: "make an instance, match it, every hole closed or its premise answered, fill, give up while open":
-  extensions/prove/goals.wap:128-134 `applied_instance`; linear.wap:133-139 inside `law_instance`;
-  rewriting.wap:159-165 `rewrite_at`. Only what is matched differs.
-- **Becomes**: `applied_instance(goal, made, fits)` gives the filled instance; each passes its `fits`.
-- **Net**: extensions −12. **Tests**: theory_arithmetic, theory_induction, proof_page, theory_verify. **Size**: small.
 
 ### S8. One per-layout table in the emitter
 - **As built**: about core −8, kernel +6 (a row class, four rows, a finder); f32 gets a zero (bug 5).
