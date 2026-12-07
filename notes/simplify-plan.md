@@ -795,6 +795,116 @@ Small items first (low risk, do now), then big ones. Within each block the best 
 - **Becomes**: the other nine written as enums in wap/types; `equality_bound` is the general "bound to the built-in
   one". **Net**: large, kernel and core. **Needs**: the interviewer; B6. **Size**: big.
 
+## Core
+
+Finds in wap/core and wap/kernel alone, sorted by net core lines saved. None is covered by a one-type-world step
+unless its line says so.
+
+| id | what | net core | risk | size |
+|---|---|---|---|---|
+| C1 | plain arms of bind and the definitions walk are the walker's default | −15 | low-med | small |
+| C2 | binding positions declared once per form | −15, kernel +5 | med | big, interviewer |
+| C3 | one path state for narrowings and rebindings | −12 | med | small |
+| C4 | `x[k]` is one word of the types module | −12, types +5 | med | small |
+| C5 | one unit of compile state per file | −10 | med | big |
+| C6 | refusals: one text per condition, a place on each | −8 | low | small |
+| C7 | a Definition holds its Signature | −8 | med | big, low gain |
+| C8 | the program's signature lists are one record | −6 | low | small |
+| C9 | `with_part` is `substituted` | −5 | low | small |
+
+### C1. Plain arms of bind and the definitions walk are the walker's default
+- **Now**: `form_bound` (core/analyze/scope.wap:76) has arms that only recurse: If (:94), Return (:99), Break and
+  Continue (:100-101), Item (:103), `List[…]` (:104), five atom arms (:110-114); seven of the 13 arms of
+  `definitions_made_by` (variables.wap:37-45) are `defined_in(<parts>)`. core/stage.wap:72-94 has the generic walker
+  (`rebuilt`, `with_parts`, `direct_parts`, `nodes_in`), which `definers_identified`, `erased_code` and `effects_in`
+  already end in.
+- **Becomes**: `form_parts(n)` and `form_rebuilt(n, f)` in stage.wap, a form's parts without its head symbol, as the
+  default arm; Prim, For, Case, Get and Call keep their own.
+- **Net**: core −15, +3 in stage.wap. **Tests**: binding, letters, loops, hello. **Size**: small.
+
+### C2. Binding positions declared once per form
+- **Now**: five walks each hard-code which parts of a form bind a name or open a scope: `definers_identified`
+  (core/analyze/definers.wap:33-37), `definitions_made_by` (variables.wap:31), `form_bound`'s Define, Fn, Set, For
+  and Case arms through `body_scope` and `looped_scope`, `effects_in`'s `Define => ø` (effects.wap:176), `names_it`'s
+  `Fn => no` (rules/lowering.wap:187).
+- **Becomes**: kernel/forms.wap marks the binder holes of each form; stage.wap gives `binders_of(n)` and
+  `scoped_parts(n)`; the walks read them.
+- **Net**: core −15, kernel +5. **Needs**: C1; the interviewer (kernel/forms.wap). **Tests**: binding, letters,
+  loops, pattern_page, theory. **Size**: big.
+
+### C3. One path state for narrowings and rebindings
+- **Now**: core/analyze/flow.wap:61-92 `parts_met`/`met` saves, restores and meets `f.bound`;
+  conditions.wap:45-51 `present_typed` saves and restores `f.present` by hand; conditions.wap:40 states for findings
+  the rule flow.wap:79 states for bindings (where one part alone finishes, its state goes on); `if_typed`
+  (conditions.wap:36) and `case_typed` (matching.wap:20, :54) compose both; an assignment drops findings at
+  types.wap:720 apart from flow.wap:47 `rebound`.
+- **Becomes**: a `Path { bound, present }` on the frame; `parts_met` keeps both.
+- **Net**: core −12. **Needs**: S32. **Tests**: optional, pattern_page, subtype, loops. **Size**: small to medium.
+
+### C4. `x[k]` is one word of the types module
+- **Now**: `item_typed` (core/analyze/data.wap:158-170) branches on a map's key type, a range (slice), an int (the
+  offset by one), then `#`; the words exist: `#` and `set` (types/list_items.wap:14, :16), `get`
+  (types/maps.wap:110).
+- **Becomes**: overloads `item(xs: list<T>, k: int)`, the text one, `item(m: map<K, V>, k: K)`, the slice, an `any`
+  one for keys known at run time; `item_typed` is one `word_called`.
+- **Net**: core −12, types +5. **Needs**: S18's `item_got`; part of B23's direction. **Tests**: indexing_page,
+  maps_page, ranges, string_page, the speed measure. **Size**: small.
+
+### C5. One unit of compile state per file
+- **Now**: `Language` (core/language.wap:50) keeps five maps by file (`grammars`, `operated`, `modules`, `lowered`,
+  `unparsed`), four keyed by the file as written and `modules` by its normalized path; `Operated` (:53) is already
+  a per-file memo of four stage outputs. Readers: pipeline.wap (24), extensions/warm.wap (4), rules/stages.wap:165,
+  extensions/wasm/modules.wap:178. `rules_of` (language.wap) is an if-chain over three rule lists.
+- **Becomes**: one `Unit` per normalized path with a slot per stage output; the rule lists one list by stage.
+- **Net**: core −13. **Needs**: B9, B12; a seed refresh (the warm state's shape). **Tests**: hello, self, modules,
+  native. **Size**: big. Stages as one fold: no gain, only three of them are Node to Node.
+
+### C6. Refusals: one text per condition, a place on each
+- **Now**: one text built in several places: "this function was never placed" (core/emit/functions.wap:44, :132,
+  :141); "…settles to …, which it cannot hold" (analyze/letters.wap:54, :67); "…narrows no type"
+  (analyze/shapes.wap:24, :138); "this name is read before any value is given to it" (types.wap:673 and
+  emit/places.wap:96, the emitter's unreachable once typing refuses). A refusal a user reads raised without a place:
+  inductives.wap:108, :243, :303; letters.wap:54, :67. Bare `raise` 29 times in core beside `refused(node, text)`.
+  Three "try …; yes catch no" sites (types.wap:411, calls.wap:191, fits.wap:183).
+- **Becomes**: one helper per repeated text; a user's refusal takes its Node; an internal one is `internal(why)`;
+  the three try sites use S32's `tried`.
+- **Net**: core −8. **Tests**: errors, enum_page, letters. **Size**: small.
+
+### C7. A Definition holds its Signature
+- **Now**: `Definition` (core/analyze/names.wap:13) is a lossy copy of `Signature` (core/bindings.wap:72):
+  `library_words` (scope.wap:67-71) turns `parameters` into a count and `result` into a level; scope.wap:361
+  rebuilds one field by field.
+- **Becomes**: `Definition { signature, depth, owner }`. **Net**: core −8 for 45 touched reads.
+  **Size**: big; take it only with B19.
+
+### C8. The program's signature lists are one record
+- **Now**: `typed_by_rules` (core/rules/typed.wap:31), `typed_program` (analyze/types.wap:237) and `typed_among`
+  (:240) pass up to six `list<Signature>` by position under names that change on the way.
+- **Becomes**: `Program { library, own, written, runs }`, built once in the pipeline. **Net**: core −6.
+  **Needs**: with S16. **Tests**: hello, modules. **Size**: small.
+
+### C9. `with_part` is `substituted`
+- **Now**: core/analyze/shapes.wap:129-134 `with_part(taken, hole, part)` copies core/stage.wap:80 `substituted`.
+- **Net**: core −5. **Needs**: with S20. **Tests**: pattern_page, subtype. **Size**: small.
+
+Looked at and left: `form_typed`, the emitter's `code`, `block_term` and `term_of` give each form its own action;
+the 256 `?? return ø` chains are one expression each; `TypedFunction`, Candidate, Deferred, Dispatch, Obligation
+each hold other data.
+
+## Library (read once; outside the core focus)
+
+- **L1. One scanner in lib/text.wap.** `Cursor` (lib/text.wap:100-155, used by nothing) and `Scan` do one job;
+  lib/xml.wap:14, :26-45 and lib/regex.wap:47-56 each keep a `Reader`; lib/ini.wap:23, toml.wap:15, yaml.wap:26
+  each define a "line N: why" raiser. One `Scanner` with `fail(message)` by line and column. lib −55. Tests: xml,
+  regex, json. Small to big.
+- **L2. Small copies.** The hex digit table in lib/text.wap:169, xml.wap:17, html.wap:43, url.wap:9 beside
+  math.wap:108 `BASE_DIGITS`; the escape table in html.wap:6 and markdown.wap:15; `vec_add`, `vec_sub`, `vec_scale`
+  (lib/geometry.wap:10-13) are `.+`, `.-`, `.*`, and lib/clustering.wap:153-155 has them again; `as_number`
+  (sorted.wap:10) and `number_of` (json_tools.wap:25); `min_count` (sound.wap:1151) is `min`; `indent_of`
+  (markdown.wap:22) and `leading_spaces` (yaml.wap:17); `is_digit_text` (markdown.wap:29) is `is_digit`;
+  `capitalized` in slugs.wap:57 and sound.wap:579; `sapply`, `lapply`, `vapply` in lib/R.wap one body. lib −35.
+  Small, one commit per file pair.
+
 ## Leave alone
 
 - The reader, the operator table and the rule engine's matcher and templates: one of each, small.
