@@ -87,7 +87,7 @@ Small items first (low risk, do now), then big ones. Within each block the best 
 | B5 | one unifier, one type reading (OTW, r1-one-unifier) | −350 | high | big |  |
 | B6 | records are blocks when declared (OTW 6) | −60 | med | big |  |
 | B7 | the GC list runtime in plain wap | ≈−5 to −10 | dropped: the raw helpers are 25 lines (lists.wap add, pop, slice, item get and set), their wap twin is as long; equality.wap's record, enum and list walks are per type, which plain wap could write only with a deriving mechanism it lacks |  |
-| B8 | the emitter reads types | −150 to −250 | med | big |  |
+| B8 | the emitter reads types | −150 to −250 | med | big, not audited |  |
 | B9 | one packed form of a compiled unit | ≈−15 extensions | dropped: the two writers already share file_entry and file_brought; the warm state's own entries (standard words, lowered modules, placed files) stay, only ≈15 lines of glue would go |  |
 | B10 | typing in one pass | −90 to −120 | high | big |  |
 | B11 | a persistent environment instead of take-backs | −86 | dropped: ids are log places never given twice, so a take-back marks, never drops; layering keeps taken_back and adds layered access to six maps (≈0 net, slower); the holes' trail has the same shape |  |
@@ -97,16 +97,16 @@ Small items first (low risk, do now), then big ones. Within each block the best 
 | B15 | conversions are declared functions | −5 (core −25, types +20) | dropped: under −10 by the plan's own figure, and it needs S2 and the subset structure |  |
 | B16 | one lookup for primitives | −20 | dropped: ≈−3, each `if` becomes one row; the builders are emitter functions the kernel cannot name |  |
 | B17 | int's operators declared once | −30 | med | big, waits for exact-int-run (after one-type-world) |  |
-| B18 | fact names are an enum | 0, speed | low | big |  |
+| B18 | fact names are an enum | 0, speed | low | big, not audited |  |
 | B19 | identity by number from bind on | −60 to −90 | high | big |  |
-| B20 | one runner for tests | −40 to −150 scripts | low | big |  |
+| B20 | one runner for tests | ≈−8 scripts | dropped: compile.sh ran, test_self.sh self_built_ran and test_native.sh native_ran are 3 lines each, one runner with a compiler or native option saves ≈8; the in-process `wap test` is a feature, no shrink |  |
 | B21 | the unifier and the kernel's equality share one walk | measured: core −57, kernel +8 (≈−49) | high | big, interviewer: alike_made (44 lines, a Quoted arm the kernel lacks), bodies_unified and eta_made go into kernel alike, bodies_equal and eta taking the part, level and domain comparers |  |
-| B26 | one rebuild of a term's parts in the kernel | −30 kernel | high | big, interviewer |  |
+| B26 | one rebuild of a term's parts in the kernel | measured: kernel ≈−14 | high | big, interviewer: placed_all, bound_from, with_levels lose their 5 rebuild arms each, rebuilt +9; contained and replaced enter a hypothesis per binder, a second shape (≈−8 with its own helper); a closure per part in the hottest walk |  |
 | B27 | the kernel names no library word | −45 kernel | high | big, interviewer |  |
 | B28 | the built-in types are enums of the types module | large | high | big, interviewer |  |
-| B22 | sum normal forms once | −40 | high | big |  |
-| B23 | core names no library word | 0 to −30 | high | big, a decision |  |
-| B24 | raw words and `use` read from declarations | −15 | med | big |  |
+| B22 | sum normal forms once | −40 | high | big, not audited |  |
+| B23 | core names no library word | 0 to −30 | high | big, not audited |  |
+| B24 | raw words and `use` read from declarations | −15 | med | big, not audited |  |
 | B25 | step notes of finished theory work | up to −3,800 notes | med | big, a decision |  |
 
 ## Small items
