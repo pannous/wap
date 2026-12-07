@@ -40,7 +40,7 @@ folder_built() {
 	local building=$1.$$
 	# each step run in the folder on relative paths, as a module names the files it was compiled from: two builds of one
 	# source are the same bytes wherever they ran; a failed build takes its own folder away
-	mkdir -p "$building" && wap_beside_copied "$tree" "$building" && (cd "$tree/wap" && cp -R "${WAP_SOURCE[@]}" "$building/") && (cd "$building" && steps_built "$2") || { rm -rf "$building"; return 1; }
+	mkdir -p "$building" && wap_beside_copied "$tree" "$building" && (cd "$tree/wap" && cp -R "${WAP_SOURCE[@]}" "$building/") && "$tree/scripts/job-slot.sh" bash "$tree/test/wap/compile.sh" "$building" "$2" "$1" || { rm -rf "$building"; return 1; }
 	placed "$building" "$1"
 	[ -f "$1/wap$2.wasm" ]
 }
@@ -59,6 +59,10 @@ steps_built() {
 }
 # a built file put in the tree whole, so a reader never sees half of it: a clone where the store shares its volume
 tree_copied() { cmp -s "$1" "$2" || { { cp -c "$1" "$2.$$" 2>/dev/null || cp "$1" "$2.$$"; } && mv "$2.$$" "$2"; }; }
+# run, not sourced, compile.sh <building folder> <n> <folder>: the build's steps alone, which folder_built runs in a
+# job slot (scripts/job-slot.sh; inside a run that holds one, in that slot), so every compiler build on the machine is
+# counted; a folder another build put in place while this one waited is kept
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then [ -f "$3/wap$2.wasm" ] || { cd "$1" && steps_built "$2"; }; exit; fi
 # the compiler under test: the module a test script is given as its first arguments, --compiler <module>
 # (test/wap/run.sh --stage passes one wap built of itself), else wap1, this tree's source compiled by the seed, built
 # once for each state of wap/, lib/ and the build steps (this file and scripts/lib/wap-beside.sh), and shared by every
