@@ -213,14 +213,19 @@ field_dispatching(key: Node, s: TypingState) as Signature? := {
 	if holders is empty { return ø }
 	held = held_field(holders#1, key)
 	name = name_for("${FIELD_MARK}${key}(${ANY_TYPE})", declared_name(held))
-	known = definition_keyed(place_key(name), s)
-	if known != ø { return known }
-	read = parameters_of(name, [ANY_TERM])#1
-	tried = holders.map(record => Choice([test_of(read, record_term(record), name, s)], placed_like(Get(read, key), name)))
-	dispatcher_made(name, [read], chained(tried, raised("${key}: no record of this value's type has this field", name, s), name), holders.map(record => written_type(declared_type(held_field(record, key)))), s)
+	made_once(name, [ANY_TERM], holders.map(record => written_type(declared_type(held_field(record, key)))), reads => {
+		tried = holders.map(record => Choice([test_of(reads#1, record_term(record), name, s)], placed_like(Get(reads#1, key), name)))
+		chained(tried, raised("${key}: no record of this value's type has this field", name, s), name)
+	}, s)
 }
 held_field(record: Node, key: Node) as Node := field_named(record, key) ?? refused(key, "the record holding this field has none")
 
+# a function the typing stage writes, made the first time its name is asked for: its parameters of these types, the
+# body built from them, giving these results
+made_once(name: Node, types: list, results: list<Term?>, body: (list) -> Node, s: TypingState) as Signature := definition_keyed(place_key(name), s) ?? {
+	reads = parameters_of(name, types)
+	dispatcher_made(name, reads, body(reads), results, s)
+}
 # a dispatching function's parameters, x1 …, one of each type, as its body reads them
 parameters_of(name: Node, types: list) as list := (1 to #types).map(at => {
 	parameter = name_for(PARAMETER_WORD + text(at), name)
@@ -294,11 +299,7 @@ raising(raised: Node, at: Node, s: TypingState) as Node := named_call(RAISE_WORD
 narrowed_call(n: Node, wanted: Term, at: Node, s: TypingState, before: list<Node> = []) as Node := {
 	name = name_once("${NARROWING_WORD}(${type_text(wanted, yes)}${before.map(read => ", " + type_text(value_type(read), yes)).join("")})", n, s)
 	# one for each shape and the types of the values its condition reads before it, wherever it is wanted
-	if definitions_named(text(name), s) is empty {
-		reads = parameters_of(name, [narrowed_type(wanted) ?? NODE_TERM, TEXT_TERM] + before.map(read => value_type(read)!))
-		body = placed_like(If(narrowing_test(reads#1, wanted, name, s, reads.drop(2)), reads#1, raising(reads#2, name, s)), name)
-		dispatcher_made(name, reads, body, [wanted], s)
-	}
+	made_once(name, [narrowed_type(wanted) ?? NODE_TERM, TEXT_TERM] + before.map(read => value_type(read)!), [wanted], reads => placed_like(If(narrowing_test(reads#1, wanted, name, s, reads.drop(2)), reads#1, raising(reads#2, name, s)), name), s)
 	line = obliged(at, n, wanted, s, before) ?? return with_type_of(n, wanted)
 	settling(word_called(n, text(name), [n, with_type(placed_like(Text(other_shape(wanted, at, s)), at), TEXT_TYPE)] + before, wanted, s), [line], n)
 }
@@ -323,12 +324,11 @@ lone_narrowing(candidates: list<Signature>, types: list, s: TypingState) as Sign
 # as an any's is (wiki/Error.md: no other variable holds an Error), one function for each pair of types
 unfailed_call(n: Node, given: Term, wanted: Term, s: TypingState) as Node := {
 	name = name_once("${UNFAILED_WORD}(${type_text(given, yes)}, ${type_text(wanted, yes)})", n, s)
-	if definitions_named(text(name), s) is empty {
-		read = parameters_of(name, [given])#1
+	made_once(name, [given], [wanted], reads => {
 		error = error_part(given)!
-		cast = type => with_type_of(placed_like(Prim(symbol(CHECKED_CAST), [read]), name), type)
-		dispatcher_made(name, [read], placed_like(If(narrowing_test(read, error, name, s), raising(cast(error), name, s), cast(wanted)), name), [wanted], s)
-	}
+		cast = type => with_type_of(placed_like(Prim(symbol(CHECKED_CAST), [reads#1]), name), type)
+		placed_like(If(narrowing_test(reads#1, error, name, s), raising(cast(error), name, s), cast(wanted)), name)
+	}, s)
 	word_called(n, text(name), [n], wanted, s)
 }
 error_part(type: Term) as Term? := union_parts(type).find(is_error)
