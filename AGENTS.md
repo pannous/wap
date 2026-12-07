@@ -36,7 +36,7 @@ core and kernel are semi-frozen: every change there goes to the interviewer (cur
   use it (the asking one included) and the core line count. A library or sample file that needs odd syntax is rewritten in plain wap, never the compiler widened for it! 
   `scripts/compiler-growth.sh <tree>` enforces this on every landing: it refuses a new rule or compiler file unless a commit message says `uses: <a>, <b>, <c>` (the three libraries) or `spec: wiki/<page>.md` (a form of the language itself).
 
-## How it compiles (notes/backbone.md "Stage languages")
+## How it compiles (the stage list at the head of wap/compiler.wap)
 read = parse → shape rules (stage 1) → declare → declaration rules (stage 2) → lower → bind → type, with kind rules (stage 3) → elaborate → emit → encode.
 A stage writes facts on nodes (core/stage.wap), never new holes. The Node: wap/nodes.wap
 
