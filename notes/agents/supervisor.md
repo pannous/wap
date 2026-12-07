@@ -47,6 +47,9 @@ the team, crash resume), notes/roles.md (what the other roles do).
 - Leftovers in the main checkout (`git status --short` at every watch round and handover): integrate them in the same
   turn without asking: run what they touch and commit as "(user)", or, when they cannot work, save a
   patch in data/stray/ and restore the file from HEAD. At most one line about it to the user, once.
+- Branches, once a day in an integration round: `scripts/branches.sh --remove` removes the trees and branches holding
+  nothing main lacks, and lists the stale ones (over a day old, holding commits main lacks); each goes to its owner to
+  land, card or delete.
 - New task: `notes/agents/start.sh worker <card> "<task in the user's words>"`. Reuse an idle worker of the same area
   (SendMessage it); an unrelated topic gets a fresh session named for it; a finished area's worker hands over and
   retires. Off-area quick cards go to wap-fixer.

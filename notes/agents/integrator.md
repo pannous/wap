@@ -179,3 +179,4 @@ measured on the merge with main, named in the merge message: the change's approv
 - Commitless card close: a card with no commit closes via `todo batch` done + evidence, never an empty commit
 - Remerge message from branch: rebuild "Merge <name> - <branch %s>"; copying an old merge %s duplicates the hook line
 - Landed check needs the tip: before done/delete: origin/main == HEAD and the branch tip is its ancestor; a stopped rebase leaves HEAD on main
+- Landing removes the tree: after the push, the landed branch's worktree goes too (`git worktree remove`, clean trees only), beside its local and remote branch

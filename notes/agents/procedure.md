@@ -7,7 +7,8 @@ others look things up here when a task needs them.
 - Every change, notes, wiki, scripts and tests included, in your own worktree, never in the shared main checkout
   /Users/me/dev/angles/wap: from it `cowtree add -b <card> /Volumes/Worktrees/<card> origin/main`, branch named as the
   card. Commit your own paths by name (`git commit -- <paths>`), then `git fetch --no-write-fetch-head origin main &&
-  git rebase --rebase-merges origin/main` (never `git pull`, never a stash). Hand the commit or patch to the
+  git rebase --rebase-merges origin/main` (never `git pull`, never a stash). A branch moves to a newer main by that rebase in place
+  and `git push --force-with-lease`, never as a copy under a new name (`-on-main`, `-2`): landed means gone. Hand the commit or patch to the
   integrator (Handoff), never push it onto main. Never touch
   /Volumes/Worktrees/wap (cowtree's donor) or the Integrator's trees. At most 2 open worktrees per worker, the one
   handed off and the one being built: hand off before opening another; waiting work is a plan on its card.
