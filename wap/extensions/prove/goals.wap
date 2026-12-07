@@ -19,14 +19,18 @@ PROVER_STEPS := 1000000
 # the provers answer, the laws its `by` names, which the provers try first, how many premises deep it lies, and, for
 # a goal of a `by`'s steps (steps.wap), the hole its proof answers
 class Goal { el: Elaboration; parameters: list<Term>; statement: Term; named: list<Declaration>; depth: int = 0; proof: Term? = ø }
+# the binders among a goal's parameters, what its proof is a function of: the proof a value read out of a subset
+# carries (carried_proofs) is a fact, no binder
+binders_among(parameters: list<Term>): list<Term> := parameters.filter(parameter => variable_id(parameter) != 0)
 
 # the goal a `by` proves (core/analyze/terms.wap by_term): the binders around it in scope, so a law over them is
 # applied at holes that may take them, its proof a hole of its own
 by_goal(el: Elaboration, by: ByHole): Goal := {
 	el.scope += by.context
-	Goal(el, by.context, by.type, [], proof: hole(el, BY_WORD, by.type))
+	Goal(el, by.context + carried_proofs(by.type), by.type, [], proof: hole(el, BY_WORD, by.type))
 }
-# a statement gone into: each parameter of its function type a binder in scope, the rest the goal
+# a statement gone into: each parameter of its function type a binder in scope, the rest the goal, knowing the
+# proofs the values it reads out of subsets carry
 goal_of(el: Elaboration, statement: Term, named: list<Declaration>): Goal := {
 	goal = Goal(el, [], statement, named)
 	while yes {
@@ -36,7 +40,10 @@ goal_of(el: Elaboration, statement: Term, named: list<Declaration>): Goal := {
 				goal.parameters += [parameter]
 				goal.statement = instantiated(body, parameter)
 			}
-			_ => return goal
+			_ => {
+				goal.parameters += carried_proofs(goal.statement)
+				return goal
+			}
 		}
 	}
 	goal
@@ -48,9 +55,10 @@ stated(equation: Equation, a: Term, b: Term): Term := apply_all(at_levels(equati
 reflexivity(c: Checker, equation: Equation, value: Term): Term := apply_all(at_levels(reflexive_case(c.environment, equation.equality), equation.levels), [equation.type, value])
 
 # A choice by a truth value: the function choosing, its parts at no and at yes, and the truth value deciding
-class TruthChoice { chooser: Term; at_no: Term; at_yes: Term; decided: Term }
-# t as a choice by a truth value, an `if`, ø where it computes to none
-truth_choice(c: Checker, t: Term): TruthChoice? := {
+class TruthChoice { chooser: Term; at_no: Term; at_yes: Term; decided: Term; given: list<Term> = [] }
+# t as a choice by a truth value, an `if`, ø where it computes to none; with `applied`, a choice of functions given
+# that many arguments, as a match's arms each given the premise that the truth is their case
+truth_choice(c: Checker, t: Term, applied: int = 0): TruthChoice? := {
 	choice = computed_folded(c, t)
 	recursor = match head(choice).shape {
 		Constant(name, levels, _) => name
@@ -59,9 +67,10 @@ truth_choice(c: Checker, t: Term): TruthChoice? := {
 	facts = recursor_facts(c.environment, recursor) ?? return ø
 	truths = c.environment.literals!
 	given = arguments(choice)
-	if not is_constant(facts.of, truths.truth) or #given != before_major(facts) + 1 { return ø }
+	major = before_major(facts) + 1
+	if not is_constant(facts.of, truths.truth) or #given != major + applied { return ø }
 	part = case => given#(facts.parameters + facts.motives + case_place(facts, case))
-	TruthChoice(apply_all(head(choice), given.take(#given - 1)), part(truths.no_case), part(truths.yes_case), given.last())
+	TruthChoice(apply_all(head(choice), given.take(major - 1)), part(truths.no_case), part(truths.yes_case), given#major, given.drop(major))
 }
 
 # the recursor the provers take a value apart by, of the enum its type names; ø for a type of no enum, of several

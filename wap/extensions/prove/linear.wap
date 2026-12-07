@@ -28,6 +28,7 @@ use core.analyze.unify
 use extensions.prove.goals
 use extensions.prove.rewriting
 use extensions.prove.introduction
+use extensions.prove.apart
 
 # how many rows the elimination holds before it gives up
 ROW_LIMIT := 400
@@ -70,12 +71,18 @@ by_linear_arithmetic(goal: Goal): Term? := {
 	atoms = (compared + relevant(s, given, compared).flat_map(bound_sides)).flat_map(side => atoms_of(s, side)).fold(NO_TERMS, with_new)
 	laws = (goal.named + laws_meeting(goal, s, atoms)).unique()
 	# the bounds alone first: the laws' instances widen the search, which then may give up where the bounds suffice
-	proved(s, bounds, wanted) ?? (if laws is empty then ø else proved(s, bounds + laws.flat_map(law => atoms.filter(atom => goal.named.contains(law) or triggered(goal, law, atom)).flat_map(atom => law_instance(goal, s, law, atom))), wanted))
+	proved(s, bounds, wanted) ?? (if laws is empty then ø else proved(s, bounds + laws.flat_map(law => atoms.filter(atom => goal.named.contains(law) or triggered(goal, law, atom)).flat_map(atom => law_instance(goal, s, law, atom))), wanted)) ?? from_absurd(s, given + facts, wanted)
 }
 # whether an atom is headed by the constant that heads a law's trigger, the only atoms its instance may match
 triggered(goal: Goal, law: Declaration, atom: Term): bool := {
 	e = goal.el.c.environment
 	(e.law_heads.get(constant_id(head(atom))) ?? []).contains(named_id(e, law.name) ?? 0)
+}
+# Hypotheses no values meet prove any goal: they bound `1 <= 0`, a truth computing to no, and no is never yes (apart.wap)
+from_absurd(s: Sums, bounds: list<Bound>, wanted: Term): Term? := {
+	one = int_numeral(s.c.environment, 1)
+	absurd = at_most_from(s, one, zero_of(s), generalized(s, bounds, one, zero_of(s)) ?? return ø)
+	apart(s.c, type_of(s.c, absurd), absurd, wanted)
 }
 # the laws in scope a goal's atoms may trigger, unnamed: the checked theorems and stated axioms (goals.wap proved_laws), each
 # kept where the head constant of its trigger heads one of the atoms; a law whose trigger is a bare hole is for `by` alone
@@ -307,7 +314,8 @@ eliminated(s: Sums, hypotheses: list<Bound>, t: Term, u: Term): Gap? := {
 	sources = refuted(rows, #unknowns) ?? return ø
 	common = sources.fold(0, divisor)
 	times = sources.map(source => source ÷ common)
-	if times[#bounds] != 1 { return ø }
+	# the goal's row once, or not at all where the hypotheses refute themselves and the goal's row says nothing
+	if times[#bounds] > 1 { return ø }
 	refuting = (0 upto total).map(at => times[at] * rows[at].number).fold(0, (sum, part) => sum + part)
 	used = (0 upto #bounds).flat_map(at => copies(bounds[at], times[at]))
 	kept = Part(int_numeral(s.c.environment, -refuting - 1), truth_computed(s))

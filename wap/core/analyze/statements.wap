@@ -35,13 +35,19 @@ class Flow { result: Term; returns: bool; exit: ((Entering) -> Term?)? = ø; nex
 # the names a statement assigns that are bound before it, each its binding's key, its name and its type now
 class Given { keys: list<text>; names: list<text>; types: list<Term> }
 # a condition a name given keeps: an obligation the value met after the statement giving it meets, at the name's place
-# among those given; dropped where a path calling on does not prove it of the name as it leaves it
+# among those given, its proof a binder of the join and the walk beside the name, given by each path calling on;
+# dropped where a path calling on does not prove it of the name as it leaves it
 class Invariant { meets: Obligation; at: int; dropped: bool = no }
 
-# a function's body: a block whose return gives the function's value, any other body its term
-body_term(body: Node, x: Entering, result: Term) as Term? := match unwrapped(body) {
-	Block(statements) => block_term(statements, x, Flow(result, yes), ø)
-	_ => term_of(body, x)
+# a function's body: a block whose return gives the function's value, any other body its term, each value of the
+# result's type: a body narrowed into a subtype result is read as the value narrowed, entering the subtype where each
+# path ends, with the proof made there; meets are the conditions its loops keep
+body_term(body: Node, x: Entering, result: Term, meets: list<Obligation> = []) as Term? := {
+	whole = settled_node(body) ?? body
+	match unwrapped(whole) {
+		Block(statements) => block_term(statements, x, Flow(result, yes, ø, ø, meets), ø)
+		_ => valued(whole, x, Flow(result, yes))
+	}
 }
 # A block's statements read in order, each under the bindings the ones before it leave. The block ends by calling
 # `ending` with the bindings it leaves; where there is none, its last statement gives the block's value
@@ -63,8 +69,13 @@ block_term(statements: list, x: Entering, flow: Flow, ending: ((Entering) -> Ter
 		_ => if rest is empty and ending == ø then valued(written, x, flow) else ø
 	}
 }
-# a value a path ends with, where it meets each obligation the block's value meets
-valued(n: Node, x: Entering, flow: Flow) as Term? := if flow.meets.all(meets => obligation_entered(Obligation(meets.line, n, meets.type, meets.within, ø, ø, meets.before), x.by_key, x.s, x)) then term_of(n, x) else ø
+# a value a path ends with: a function's fitted into its result, the value narrowed into it read itself; a block's
+# where it meets each obligation the block's value meets
+valued(n: Node, x: Entering, flow: Flow) as Term? := {
+	if not flow.returns { return if flow.meets.all(meets => obligation_entered(Obligation(meets.line, n, meets.type, meets.within, ø, ø, meets.before), x.by_key, x.s, x)) then term_of(n, x) else ø }
+	whole = settled_node(n) ?? n
+	fitted_into(term_of(whole, x) ?? return ø, value_headed(whole, x) ?? return ø, flow.result, x)
+}
 # an obligation on a block's value met where the block gives it: at each value a path ends with, under what the path
 # knows there, the names a statement gives the rest keeping the condition where every path proves it
 block_meets(obligation: Obligation, x: Entering) as bool := match unwrapped(obligation.argument) {
@@ -88,9 +99,8 @@ joined(statement: Node, rest: list, x: Entering, flow: Flow, ending: ((Entering)
 	given = given_of(statement, x) ?? return ø
 	kept_read(candidates(given, flow, x), keeping => {
 		held = given_held(given, keeping, x) ?? return ø
-		named = held.take(#given.keys)
-		join = lambdas(named, block_term(rest, x.under(held, held_keys(given, keeping)), flow, ending) ?? return ø)
-		let_keyed(x, JOIN_BINDER, JOIN_BINDER, pis(named, flow.result), join, inside => {
+		join = lambdas(held, block_term(rest, x.under(held, held_keys(given, keeping)), flow, ending) ?? return ø)
+		let_keyed(x, JOIN_BINDER, JOIN_BINDER, pis(held, flow.result), join, inside => {
 			called = inside.variables#(binder_place(inside, JOIN_BINDER))
 			split(inside, at => kept_given(called, keeping, given, at))
 		})
@@ -121,14 +131,14 @@ given_to(function: Term, given: Given, x: Entering) as Term := apply_all(functio
 given_values(given: Given, x: Entering) as list<Term> := given.keys.map(key => x.variables#(binder_place(x, key)))
 
 # the conditions the names given may keep: each obligation the value after them meets, of each name of its parent type
-candidates(given: Given, flow: Flow, x: Entering) as list<Invariant> := flow.meets.flat_map(meets => (1 to #given.keys).list().filter(at => equal(x.c, given.types#at, kernel_settled(meets.type, x.s))).map(at => Invariant(meets, at)))
+candidates(given: Given, flow: Flow, x: Entering) as list<Invariant> := flow.meets.flat_map(meets => (1 to #given.keys).list().filter(at => equal(x.c, given.types#at, kernel_headed(kernel_type(settled_type(meets.type, x.s))!, x.c, x.s))).map(at => Invariant(meets, at)))
 # a statement read keeping these conditions, read again without the ones a path dropped until it keeps every one
 kept_read(kept: list<Invariant>, read: (list<Invariant>) -> Term?) as Term? := {
 	found = read(kept)
 	if kept.any(each => each.dropped) then kept_read(kept.filter(each => not each.dropped), read) else found
 }
-# the names given entered as locals, then the conditions they keep as hypotheses over them: an obligation is only
-# proved, never a term's part, so a condition is the provers' fact, bound by no lambda
+# the names given entered as locals, then the conditions they keep as premises over them, bound beside the names by
+# the join and the walk and given their proofs where a path calls on
 given_held(given: Given, kept: list<Invariant>, x: Entering) as list<Local>? := {
 	named = given_locals(given, x.c)
 	inside = x.under(named, given.keys)
@@ -141,14 +151,15 @@ held_keys(given: Given, kept: list<Invariant>) as list<text> := given.keys + kep
 # by arithmetic, as a loop's measure is; ø where one is not, the condition dropped
 kept_given(function: Term, kept: list<Invariant>, given: Given, x: Entering) as Term? := {
 	values = given_values(given, x)
+	proofs: list<Term> = []
 	for each in kept {
 		statement = obligation_statement(each.meets, x, values#(each.at)) ?? return ø
-		if obligation_proof(statement, x, MEASURE_STEP) == ø {
+		proofs += [obligation_proof(statement, x, MEASURE_STEP) ?? {
 			each.dropped = yes
 			return ø
-		}
+		}]
 	}
-	apply_all(function, values)
+	apply_all(function, values + proofs)
 }
 
 # a choice's two parts by bool's recursor, each ending as given
@@ -171,15 +182,14 @@ walked_keeping(place: Node, count: Node, body: Node, x: Entering, flow: Flow, en
 	after = ending ?? return ø
 	held = given_held(given, kept, x) ?? return ø
 	keys = held_keys(given, kept)
-	named = held.take(#given.keys)
 	place_type = value_headed(place, x) ?? return ø
 	# the count as the lets before it give it, so the walk's premise and the round's range read the same terms
 	counted = x.lets_unfolded(term_of(count, x) ?? return ø)
 	total = apply(named_constant(UPS), counted)
 	c = x.c
 	e = TYPES.environment
-	walk = (k: Term) => pis(given_locals(given, c) + [entered(c, MEASURE_PREMISE, at_most_yes(k, total))], flow.result)
-	at_none = named + [entered(c, MEASURE_PREMISE, at_most_yes(named_constant(COUNT_ZERO), total))]
+	walk = (k: Term) => pis(given_held(given, kept, x)! + [entered(c, MEASURE_PREMISE, at_most_yes(k, total))], flow.result)
+	at_none = held + [entered(c, MEASURE_PREMISE, at_most_yes(named_constant(COUNT_ZERO), total))]
 	left = entered(c, ROUNDS_BINDER, named_constant(COUNT))
 	below = entered(c, WALK_BINDER, walk(left.variable))
 	round_held = given_held(given, kept, x)!
@@ -192,7 +202,7 @@ walked_keeping(place: Node, count: Node, body: Node, x: Entering, flow: Flow, en
 	finished = lambdas(at_none, after(x.under(held, keys)) ?? return ø)
 	k = entered(c, ROUNDS_BINDER, named_constant(COUNT))
 	recursor = named_constant(recursor_name(COUNT), [level_of(c, walk(k.variable))])
-	apply(kept_given(apply_all(recursor, [lambdas([k], walk(k.variable)), finished, lambdas([left, below] + round_held.take(#given.keys) + [premise], ran), total]), kept, given, x) ?? return ø, apply(named_constant(AT_MOST_SAME), total))
+	apply(kept_given(apply_all(recursor, [lambdas([k], walk(k.variable)), finished, lambdas([left, below] + round_held + [premise], ran), total]), kept, given, x) ?? return ø, apply(named_constant(AT_MOST_SAME), total))
 }
 # a round read with its place's range, 1 <= at <= n, as hypotheses, each where the provers prove it from the rounds
 # left; one not proved is left out, so an obligation it would prove stays checked when the program runs
@@ -200,8 +210,19 @@ ranged(x: Entering, place: Node, count: Term, read: (Entering) -> Term?) as Term
 	e = TYPES.environment
 	at = x.variables#(binder_place(x, binding_key(place)))
 	facts = [apply_all(named_constant(NOT_ABOVE), [int_numeral(e, 1), at]), apply_all(named_constant(NOT_ABOVE), [at, count])].map(fact => truth_stated(e, x.lets_unfolded(fact)))
-	premises = facts.filter(fact => measure_proved(fact, x) != ø).map(fact => entered(x.c, NO_BINDER, fact))
-	read(x.under(premises, premises.map(premise => NO_BINDER)))
+	premises: list<Local> = []
+	proofs: list<Term> = []
+	for fact in facts {
+		proof = measure_proved(fact, x)
+		if proof != ø {
+			premises += [entered(x.c, NO_BINDER, fact)]
+			proofs += [proof!]
+		}
+	}
+	found = read(x.under(premises, premises.map(premise => NO_BINDER))) ?? return ø
+	# a proof made in the round reads a fact of the range as its proof
+	for each in 1 to #premises { found = replaced_by(found, variable_id((premises#each).variable), proofs#each) }
+	found
 }
 # the proof that a count is at most its successor, by the count's recursor: at zero at_most computes to yes, at a
 # successor to the count before's

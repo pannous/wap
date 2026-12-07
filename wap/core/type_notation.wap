@@ -127,6 +127,11 @@ TEXT_TERM = core_word(TEXT_TYPE)
 NUMBER_TERM = core_word(NUMBER_TYPE)
 CODEPOINT_TERM = core_word(CODEPOINT_TYPE)
 BOOL_TERM = core_word(BOOL_TYPE)
+# the structure a subtype is and its one case (subsets_declared), and the mark naming its condition after the
+# subtype, `int where it >= 0 holds`
+SUBSET_WORD = "·Subset"
+SUBSET_CASE = "intro"
+CONDITION_HOLDS = " holds"
 ENUM_TERM = core_word(ENUM_TYPE)
 MAP_TERM = core_word(MAP_TYPE)
 FUNCTION_TERM = core_word(FUNCTION_WORD)
@@ -156,7 +161,7 @@ TYPE_WORDS = [CODEPOINT_TYPE, INT_TYPE, FLOAT_TYPE, NUMBER_TYPE, TEXT_TYPE, BOOL
 # function's key, as wap verify's laws do; ø where a refusal ends the compile; prove: what answers a `by`, the provers
 # wap verify gives; ø in a build, where a proof by laws gives no term and its function is assumed; proving: whether they
 # answer every step, as wap verify's do, so an obligation reading parameters is worth asking them)
-class TypeTerms { proving: bool = no; terms: list<Term> = []; places: map<int, list<int>> = {}; texts: map<int, text> = {}; environment: Environment = core_environment(); declared: map<int, Node> = {}; names: map<text, int> = {}; shared: map<int, bool> = {}; narrows: map<int, Term> = {}; functions: map<int, text> = {}; conditions: map<int, Node> = {}; failures: map<int, text> = {}; subsets: list<Term> = []; assumed: int = 0; defined: int = 0; effects: map<text, int> = {}; enums: map<int, text> = {}; constructors: map<text, int> = {}; refused: map<text, text>? = ø; found: map<int, list<text>> = {}; prove: ((ByHole) -> Term?)? = ø; rests: map<text, RefusedAt> = {}; reads: list<Read> = []; carried: map<text, ((text) -> Term?) -> Declaration> = {} }
+class TypeTerms { proving: bool = no; terms: list<Term> = []; places: map<int, list<int>> = {}; texts: map<int, text> = {}; environment: Environment = core_environment(); declared: map<int, Node> = {}; names: map<text, int> = {}; shared: map<int, bool> = {}; narrows: map<int, Term> = {}; functions: map<int, text> = {}; subtypes: map<int, Subtype> = {}; assumed: int = 0; defined: int = 0; effects: map<text, int> = {}; enums: map<int, text> = {}; constructors: map<text, int> = {}; refused: map<text, text>? = ø; found: map<int, list<text>> = {}; prove: ((ByHole) -> Term?)? = ø; rests: map<text, RefusedAt> = {}; reads: list<Read> = []; carried: map<text, ((text) -> Term?) -> Declaration> = {} }
 TYPES: TypeTerms = TypeTerms()
 # a function refused for a reason of its own, by its key, name and the module that declares it, where a chain of
 # refused callers ends (wap verify names it once, with its owner)
@@ -172,12 +177,37 @@ core_environment() as Environment := {
 	products_declared(e)
 	equality_declared(e)
 	logic_declared(e)
+	subsets_declared(e)
 	# the quotient of a type by a relation and its ways in and out (wiki/quotient.md)
 	quotients_declared(e, constant_of(e, EQUAL, []))
 	count_declared(e)
 	int_declared(e)
 	lists_declared(e)
 	e
+}
+# the structure a subtype is, its parent's values each with a proof that the condition holds of it (wiki/subtype.md):
+# `enum Subset(A: data, P: A -> bool): data { intro(value: A, proof: P(value) == yes) }`, its case written over its type
+subsets_declared(e: Environment) := {
+	header = pi("A", DATA_TERM, pi("P", pi("_", bound(0), BOOL_TERM), DATA_TERM))
+	intro = pi(SUBSET_WORD, header, pi("A", DATA_TERM, pi("P", pi("_", bound(0), BOOL_TERM), pi("value", bound(1), pi("proof", truth_stated(e, apply(bound(1), bound(0))), apply_all(bound(4), [bound(3), bound(2)]))))))
+	inductive_declared(e, InductiveBlock([], 2, [BlockType(SUBSET_WORD, header, [WrittenCase(case_constructed(SUBSET_WORD, SUBSET_CASE), intro)])]))
+}
+subset_structure() as Term := constant_of(TYPES.environment, SUBSET_WORD, [])
+# a type computing to a subset, `Subset(A, P)`: its parent A and condition P; ø for any other type
+subset_parts(type: Term, c: Checker) as list<Term>? := {
+	found = computed(c, type)
+	if is_constant(head(found), subset_structure()) then arguments(found) else ø
+}
+# the value a term reads out of a subset, `n` of `proj1 n`; ø for any other term
+subset_value(t: Term) as Term? := match t.shape {
+	Projection(structure, field, of) => if field == 1 and is_constant(structure, subset_structure()) then of else ø
+	_ => ø
+}
+# the proofs the values a term reads out of subsets carry, `proj2 n` of `proj1 n`: that each meets its condition
+carried_proofs(t: Term) as list<Term> := {
+	read = subset_value(t)
+	own = if read != ø and read!.loose == 0 then [projection(subset_structure(), 2, read!)] else []
+	own + parts(t).flat_map(carried_proofs)
 }
 # list's block, `list(T) { empty; item(first: T, rest: list(T)) }`, filling core's list word, so every list<T> the
 # kernel reads is that block and a list literal computes (analyze/terms.wap list_term); and its count, the kernel's
@@ -285,15 +315,27 @@ subset_term(parent: Term, condition: Node, name: text? = ø, failure: text? = ø
 	# so a declaration read before and after lowering, by its module's functions and by a program, is one type
 	shown = name ?? "${type_text(parent)} ${WHERE_WORD} ${condition_shown(condition)}"
 	key = "${type_text(parent)} ${WHERE_WORD} ${written_span(condition_of(condition)) ?? text(condition_of(condition))}${dependency_of(condition).map(each => " " + text(each) + ":" + text(declared_type(each) ?? Empty)).join(", ")}${if failure == ø then "" else " else " + failure!}"
-	# the kernel's subtype is its parent by definition: a value of it is one of the parent's, its condition a law's
-	# hypothesis (extensions/prove/laws.wap)
-	if not TYPES.environment.core.has(key) { declared(TYPES.environment, Declaration(key, [], DATA_TERM, Defined(parent)), yes) }
-	word = word_keyed(shown, key)
-	if not TYPES.conditions.has(word_id(word)) { TYPES.subsets.add(narrowing(word, parent)) }
-	TYPES.conditions[word_id(word)] = condition
-	if failure != ø { TYPES.failures[word_id(word)] = failure! }
-	narrowing(word, parent)
+	# the kernel's subtype is the subset of its parent's values meeting the condition; one reading other values is its
+	# parent by definition
+	if not TYPES.environment.core.has(key) { declared(TYPES.environment, Declaration(key, [], DATA_TERM, Defined(if dependency_of(condition) is empty then subset_assumed(parent, key) else parent)), yes) }
+	word = narrowing(word_keyed(shown, key), parent)
+	TYPES.subtypes[word_id(word)] = Subtype(word, condition, failure)
+	word
 }
+# the subset of a parent's values meeting a condition, `Subset(int, nat holds)`, its condition a function the kernel
+# assumes until it is entered (analyze/terms.wap condition_entered), so a value of it is a term while typing goes on
+subset_assumed(parent: Term, key: text) as Term := {
+	held = place_type(parent)!
+	condition = key + CONDITION_HOLDS
+	type = pi("_", held, BOOL_TERM)
+	id = axiom_added(TYPES.environment, condition, type, yes)
+	# an assumed function of data states nothing, so nothing resting on it names it (analyze/terms.wap instance_entered)
+	rests_on(TYPES.environment, id, [type], no)
+	apply_all(subset_structure(), [held, constant(id, condition, [])])
+}
+# a subtype as typing holds it: its word, the condition it holds and the failure it names
+class Subtype { word: Term; condition: Node; failure: text? }
+subtype_of(type: Term?) as Subtype? := if is_word(type) then TYPES.subtypes.get(word_id(type!)) else ø
 # a condition as written, or as the compiler holds one it made
 condition_shown(condition: Node) as text := written_span(condition_of(condition)) ?? code_shown(condition_of(condition))
 # what a condition's function gives, as written or lowered: `it > 0` of `it => it > 0`
@@ -307,9 +349,22 @@ condition_of(condition: Node) as Node := match condition {
 dependency_of(condition: Node) as list<Node> := items_of(fact_of(condition, DEPENDS) ?? return [])
 dependency_places(condition: Node) as list<int> := items_of(fact_of(condition, DEPENDS_AT) ?? return []).map(place => match place { Number(at) => at as int; _ => 0 })
 # the condition a subtype holds, the function of `it`; ø for any other type
-subset_condition(type: Term?) as Node? := if is_word(type) then TYPES.conditions.get(word_id(type!)) else ø
-# a type as the kernel holds it: a subtype as its parent
-kernel_type(type: Term?) as Term? := if type != ø and subset_condition(type) != ø then kernel_type(narrowed_type(type)) else type
+subset_condition(type: Term?) as Node? := (subtype_of(type) ?? return ø).condition
+# the type a value's term has in the kernel: each subtype in it its parent, `int?` of a `nat?`; a value in it, `f(n)`
+# of `Equal(int, f(n), 3)`, is as it was made, its arguments in the subtypes they were put into
+kernel_type(type: Term?) as Term? := if type == ø then ø else if subset_condition(type) != ø then kernel_type(narrowed_type(type)) else match type!.shape {
+	Apply(function, argument) => if builds_type(head_of(type!)) then apply(kernel_type(function)!, kernel_type(argument)!) else type
+	Pi(binder, domain, body) => pi(binder, kernel_type(domain)!, kernel_type(body)!)
+	_ => type
+}
+# whether an application makes a type: its head a type's former, typing's own word or no constant; a function's or a
+# case's makes a value
+builds_type(head: Term) as bool := {
+	type = (declared_at(TYPES.environment, constant_id(head)) ?? return yes).type
+	binders_counted(type) == 0 or is_type_former(type)
+}
+# the type of a place the kernel declares, a parameter, a result or a constant: a subtype it is kept, one inside it its parent
+place_type(type: Term?) as Term? := if subset_condition(type) != ø then type else kernel_type(type)
 # the type a shape's word narrows, `Node` of Define, ø for any other type
 narrowed_type(type: Term?) as Term? := if is_word(type) then TYPES.narrows.get(word_id(type!)) else ø
 # the place of a type in the table, entered the first time it is met
