@@ -26,7 +26,7 @@ Small items first (low risk, do now), then big ones. Within each block the best 
 |---|---|---|---|---|---|
 | S1 | dead functions, constants and exact twins in analyze and prove | −45 | none | small | wap-worker-4 |
 | S46 | kernel twins: one name for one fold | −20 kernel | low | small |  |
-| S2 | "converts without a run step" is one predicate | −8 | low | small | wap-worker-4 |
+| S2 | "converts without a run step" is one predicate | +2 | low | small | wap-worker-4 |
 | S3 | one "made once" helper for six generated functions | −10 | low | small | wap-worker-4 |
 | S4 | the provers use the kernel's three ready proofs | −10 | low | small | wap-int-split |
 | S5 | "unfold until it fits" once, in the kernel's compute | −10 | low | small | wap-int-split |
@@ -131,7 +131,8 @@ Small items first (low risk, do now), then big ones. Within each block the best 
 - **Now**: `conversion(…) in STATIC_CONVERSIONS` written 11 times: core/analyze/fits.wap:49, :78; calls.wap:574,
   :650, :775, :839; dispatch.wap:269; letters.wap:291, :312; data.wap:121; function_values.wap:110.
 - **Becomes**: `converts_freely(given, wanted, s)` beside the list in fits.wap.
-- **Net**: core −8. **Needs**: nothing; B15 then changes one place. **Tests**: conversion, overloading, functions.
+- **Net**: core +2 (the 11 calls change in place); the gain is one name. **Needs**: nothing; B15 then changes one
+  place. **Tests**: conversion, overloading, functions.
   **Size**: small.
 
 ### S3. One "made once" helper for six generated functions
@@ -139,7 +140,8 @@ Small items first (low risk, do now), then big ones. Within each block the best 
   `instance_from_map`; dispatch.wap:75-77 `dispatching_named`, :211-217 `field_dispatching`, :294-301
   `narrowed_call`, :324-331 `unfailed_call`; function_values.wap:168-171 `shape_taking`. "Already made" is asked by
   key in two of them and by name in four.
-- **Becomes**: `made_once(name, types, results, body, s) as Signature`, asked by key.
+- **Becomes**: `made_once(name, types, results, body, s) as Signature`, asked by name: `name_once` names the
+  function anew under a fresh key at each place that asks, so a key finds nothing. Its body is a `list<Node>`.
 - **Net**: core −10. **Tests**: conversion, data, subtype, errors, dynamic. **Size**: small.
 
 ### S4. The provers use the kernel's three ready proofs
@@ -194,7 +196,9 @@ Small items first (low risk, do now), then big ones. Within each block the best 
   `SLOT_TYPE` (emit/values.wap:107) is `INT_TYPE`; "Prop"/"Type" literal in kernel/show.wap:103 beside
   stage.wap:166-167; `',' or ';'` in parse/reader.wap:97 beside `SEPARATOR_CHARS`; the blanks in
   parse/layout.wap:129 beside `BLANKS` (parse/raw.wap:13).
-- **Becomes**: the one constant of the lowest layer that has it.
+- **Becomes**: the one constant of the lowest layer every reader sees: `DEFINE_SPELLING` and `ASSIGNMENT` in
+  core/stage.wap. Left: `TEXT_WORD` (parse/ sits below type_notation), `LARGEST_INT` (the text form), the kernel's
+  "Prop"/"Type" (the lowest layer has no constant to read).
 - **Net**: core −8. **Tests**: reader, operators, hello. **Size**: small.
 
 ### S11. Hex and base parsing once
