@@ -4,7 +4,8 @@
 # not there is said, never guessed.
 use foreign
 use extensions.native.c
-use core.sections
+use extensions.wasm.sections
+use core.emit.wasm
 use types.host
 use extensions.native.run
 use extensions.options
@@ -21,13 +22,6 @@ PART_SUFFIX := ".XXXXXX"
 SEED_ARCHIVE := "/seed.tar"
 # macOS's longest path, which dyld writes this executable's into
 PATH_BYTES := 1024
-# a wasm file: its magic and version before the sections; a custom section's id; a LEB128 byte's payload and its
-# continuation bit
-WASM_HEADER_BYTES := 8
-CUSTOM_SECTION := 0
-LEB_PAYLOAD := 128
-# the custom section of a module naming the folder of the library it imports by file name (extensions/wasm/modules.wap)
-LIBRARY_SECTION := "wap.library"
 
 # `wap build --wasm app.wap` (wiki/cli.md): app.mod.wasm the program as compiled, app.full.wasm it and every module it
 # imports by a .wasm name linked into one by Binaryen's wasm-merge, which needs no loader, app.wasm that one trimmed
@@ -55,55 +49,22 @@ module_path(name: text, importer: text): text := {
 	found ?? ""
 }
 
-# a module's bytes in the host's memory, their count, and where its custom section of a name starts, 0 where it has
-# none (or where there is no module)
-class Section { bytes: int, size: int, at: int }
-section_of(path: text, name: text): Section := {
-	size_at = host_block(8)
-	bytes = file_read(path, size_at)
-	if bytes == 0 then Section(0, 0, 0) else Section(bytes, long_at(size_at), section_at(bytes, long_at(size_at), name))
-}
-# the text of the module's custom section of that name; "" where it has none
-section_text(path: text, name: text): text := {
-	found = section_of(path, name)
-	if found.at == 0 { return "" }
-	content = leb_end(found.at + 1)
-	name_end = leb_end(content) + leb_at(content)
-	c_copied(name_end, section_end(found.at) - name_end)
-}
+# the text of the module's custom section of that name; "" where it has none (or where there is no module)
+section_text(path: text, name: text): text := custom_text(file_text(path), name)
 # the module at the path written again without its custom section of that name
 section_dropped(path: text, name: text) := {
-	found = section_of(path, name)
-	if found.at == 0 { return }
-	file = fopen(path, "wb")
-	fwrite(found.bytes, 1, found.at - found.bytes, file)
-	fwrite(section_end(found.at), 1, found.bytes + found.size - section_end(found.at), file)
-	fclose(file)
+	bytes = file_text(path)
+	place = custom_place(bytes, name) ?? return
+	file_written(path, "wb", bytes_between(bytes, 0, place.start) + bytes_between(bytes, place.end, byte_count(bytes)))
 }
 # the module at the path with a custom section of that name holding the text added at its end
-section_added(path: text, name: text, content: text) := {
-	payload = leb_bytes(byte_count(name)) + name.bytes + content.bytes
-	file = fopen(path, "ab")
-	for byte in [CUSTOM_SECTION] + leb_bytes(#payload) + payload { fputc(byte, file) }
+section_added(path: text, name: text, content: text) := file_written(path, "ab", bytes_text(custom_section(name, content.bytes)))
+# a text written to the file at the path, opened in fopen's mode
+file_written(path: text, mode: text, t: text) := {
+	file = fopen(path, mode)
+	fwrite(host_of(c_text(t)), 1, byte_count(t), file)
 	fclose(file)
 }
-# a number's unsigned LEB128 bytes
-leb_bytes(n: int): list<int> := if n < LEB_PAYLOAD then [n] else [n % LEB_PAYLOAD + LEB_PAYLOAD] + leb_bytes(n ÷ LEB_PAYLOAD)
-# where a module's custom section of that name starts, its id byte, among the module's bytes; 0 where it has none
-section_at(bytes: int, size: int, name: text): int := {
-	at = bytes + WASM_HEADER_BYTES
-	while at < bytes + size {
-		content = leb_end(at + 1)
-		if host_byte(at) == CUSTOM_SECTION and c_copied(leb_end(content), leb_at(content)) == name { return at }
-		at = section_end(at)
-	}
-	0
-}
-# where the section starting at `at` ends
-section_end(at: int): int := leb_end(at + 1) + leb_at(at + 1)
-# the unsigned LEB128 number at the host's address; where the bytes after it start
-leb_at(at: int): int := if host_byte(at) < LEB_PAYLOAD then host_byte(at) else host_byte(at) - LEB_PAYLOAD + LEB_PAYLOAD * leb_at(at + 1)
-leb_end(at: int): int := if host_byte(at) < LEB_PAYLOAD then at + 1 else leb_end(at + 1)
 # this executable's path (Linux's link, else macOS's dyld), its links followed (a link to it finds the wap-seed/ beside
 # the file itself, and WASI reads no path through a link to a place outside)
 executable_found(): text := {
@@ -111,7 +72,7 @@ executable_found(): text := {
 	if own == "" {
 		written = text_made(PATH_BYTES)
 		set_memory_word(SIZE_AT, PATH_BYTES)
-		_NSGetExecutablePath(written, host_of(pointer_at(SIZE_AT)))
+		_NSGetExecutablePath(written, host_of(c_address(SIZE_AT)))
 		own = realpath(written, 0)
 	}
 	own

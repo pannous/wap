@@ -7,6 +7,7 @@
 # nothing else of the file touched: comments and layout stay.
 use extensions.prove.laws
 use extensions.prove.options
+use extensions.usage.edits
 use core.stage
 use core.bindings
 use core.pipeline
@@ -17,7 +18,6 @@ PLACE_SEPARATOR := ":"
 DEFINITION_WORD := "definition"
 USE_WORD := "use"
 USAGE := "usage.wasm ${CommandOption.Seed} <seed folder> [${CommandOption.Rename} <new>] [${CommandOption.At} <file:line:col>] <word> <file>…"
-FAILED_EXIT := 1
 
 # a place a word is written: where, and the group of the definition it binds to
 class Span { file: text; line: int; column: int; definition: bool; group: text }
@@ -49,15 +49,8 @@ group_at(spans: list<Span>, word: text, place: text): text := {
 	if hit == ø { raise "${word} is not written at ${place}" }
 	hit!.group
 }
-# the file's text with the spans' words replaced, the last place first so none moves another
-renamed_text(content: text, spans: list<Span>, word: text, new: text): text := {
-	lines = content.split("\n")
-	for span in spans.sorted(by: span => -(span.line * 100000 + span.column)) {
-		line = lines#(span.line)
-		lines[span.line - 1] = line[.. span.column - 1] + new + line[span.column - 1 + #word ..]
-	}
-	lines.join("\n")
-}
+# a span's word replaced by the new one
+rename_fix(span: Span, word: text, new: text): Fix := Fix(span.line, span.column, span.line, span.column + #word, new)
 
 try {
 	taken_at = option_taken(args, [CommandOption.At])
@@ -84,7 +77,7 @@ try {
 		print groups.map(group => wanted.filter(span => span.group == group).map(span => "${placed(span)}: ${if span.definition then DEFINITION_WORD else USE_WORD}").join("\n")).join("\n\n")
 	} else {
 		if unread is not empty { raise "nothing renamed, as ${unread.join(" ")} could not be read" }
-		for file in wanted.map(span => span.file).unique { write(file, renamed_text(read(file), wanted.filter(span => span.file == file), word, taken_new.value)) }
+		for file in wanted.map(span => span.file).unique { write(file, fixed_text(read(file).split("\n"), wanted.filter(span => span.file == file).map(span => rename_fix(span, word, taken_new.value)))) }
 	}
 	if unread is not empty { exit(FAILED_EXIT) }
 } catch (refusal: text) { eprint refusal.message; exit(FAILED_EXIT) }

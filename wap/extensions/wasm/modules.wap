@@ -17,6 +17,7 @@ use core.emit.functions
 use kernel.opcodes
 use core.emit.wasm
 use core.sections
+use extensions.wasm.sections
 use core.emit.host
 use core.stage
 use core.paths
@@ -28,39 +29,30 @@ use core.pipeline
 use extensions.packed
 use extensions.warm
 
-# the bytes before the first section (magic and version)
-PREAMBLE_BYTES = 8
-# what a header line writes before its result type, and the high bit of a LEB128 byte, set on all but the last
+# what a header line writes before its result type
 RESULT_ARROW = " → "
-MORE_BYTES = 128
 # the ending of a source file
 SOURCE_ENDING = ".wap"
 # what a module's wap section writes for its own path, a file inside it after it (`<module>/host.wap`), and for the
 # name a host links it by (linked_name)
 MODULE_MARK = "<module>"
 LINKED_MARK = "<linked>"
-# the custom section holding the folder of the held modules a module imports by their file names
-LIBRARY_SECTION = "wap.library"
 # the entry of a module's wap section beside its files' that holds its kernel's declarations of the functions it
 # compiles once: [key: [[level, …], type, value], …] (kernel_entry)
 KERNEL_ENTRY = "<kernel>"
 ID_MARK = "#"
 FILE_MARK = "<file>"
 ROW_WORD = "row"
-# a law of a module's stamp (LAWS_SECTION, core/sections.wap): a statement line `law <name>: <function>`, and its verdict line `<name>: Proved`
-LAW_LINE = "law "
-LAW_SEPARATOR = ": "
+# a proved law's verdict line in a module's stamp (core/sections.wap LAW_LINE)
 LAW_VERDICT = LAW_SEPARATOR + "Proved"
 
 # the modules the compiler holds in its own bytes (the library, library.wap) by the path each stands for; each is
 # written once beside that path, named by its hash, where a host links it
 held_modules: map<text, text> = {}
-# a prime below 2^56, so a hash times 31 stays an int
-HELD_HASH_SIZE = 72057594037927931
 # a module's bytes: held, else read from its path
 module_read(path: text) as text := if held_modules.has(path) then held_modules[path] else read(path)
 # the file a held module is written to beside the path it stands for, named by its hash
-held_file(path: text) as text := path.replace(".wasm", "-${hashed(held_modules[path], HELD_HASH_SIZE)}.wasm")
+held_file(path: text) as text := path.replace(".wasm", "-${hashed(held_modules[path], HASH_RANGE)}.wasm")
 # the name a module importing the one at the path links it by, resolved now: a held module's file name, which the host
 # finds in the folder the importing module records (library_section), else the path
 linked_name(path: text) as text := if held_modules.has(path) then file_name(held_file(path)) else path
@@ -230,7 +222,7 @@ module_written(written: text, files: list<text>) as text := {
 	written
 }
 # the functions and values a module exports, each under its header line
-module_exports(m: WasmModule) as list<ModuleExport> := m.exports.flat_map(entry => item_export(WasmReader(bytes_text(entry), 0)))
+module_exports(m: WasmModule) as list<ModuleExport> := m.exports.flat_map(entry => item_export(BytesRead(bytes_text(entry))))
 line_place(statement: Node) as text := "${file_of(statement)}:${line_of(statement)}"
 # a file and the files it includes, in their order
 written_files(file: text) as list<text> := [file] + files_named(notation(read(file), file), INCLUDE_WORD).flat_map(written_files)
@@ -281,47 +273,13 @@ foreign_definition(path: text, header: text, claim: text) as text := {
 	"${head}${result} := prim foreign(${(["\"${path}\"", "\"${header}\""] + names).join(", ")})${if claim == "" then "" else " ! " + claim}"
 }
 
-# the text of a module's custom section of that name, "" when it has none
-custom_text(bytes: text, name: text) as text := {
-	r = WasmReader(bytes)
-	while r.at < byte_count(bytes) {
-		id = next_byte(r)
-		size = unsigned_read(r)
-		end = r.at + size
-		if id == CUSTOM_SECTION and name_read(r) == name { return bytes_between(bytes, r.at, end) }
-		r.at = end
-	}
-	""
-}
-# a module's bytes read from a place, and a function or value it exports: its header line and its kind
-class WasmReader { bytes: text; at: int = PREAMBLE_BYTES }
+# a function or value a module exports: its header line and its kind
 class ModuleExport { header: text; kind: int }
 # one export: its name, its kind and its index; kept when its name is a function's header line (main's is none) or a
 # value's
-item_export(r: WasmReader) as list<ModuleExport> := {
+item_export(r: BytesRead) as list<ModuleExport> := {
 	name = name_read(r)
-	kind = next_byte(r)
-	unsigned_read(r)
+	kind = byte_read(r)
+	leb_read(r)
 	if kind == FUNCTION_KIND and (name.contains("(") or name.contains(": ")) or kind == GLOBAL_KIND then [ModuleExport(name, kind)] else []
-}
-next_byte(r: WasmReader) as int := {
-	r.at += 1
-	byte_at(r.bytes, r.at - 1)
-}
-# an unsigned LEB128 number, 7 bits a byte, the low bits first
-unsigned_read(r: WasmReader) as int := {
-	value = 0
-	scale = 1
-	byte = next_byte(r)
-	while byte >= MORE_BYTES {
-		value += (byte - MORE_BYTES) * scale
-		scale *= MORE_BYTES
-		byte = next_byte(r)
-	}
-	value + byte * scale
-}
-name_read(r: WasmReader) as text := {
-	count = unsigned_read(r)
-	r.at += count
-	bytes_between(r.bytes, r.at - count, r.at)
 }

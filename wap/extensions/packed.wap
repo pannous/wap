@@ -4,6 +4,7 @@
 # LEB128, a float its bits as one; each text (a Text's value, a Symbol's name, a case's spelling) is written once and
 # referred to by its place after that. Data holds a runtime value no bytes can say: packing one is refused.
 use core.emit.wasm
+use extensions.wasm.sections
 use kernel.terms
 use core.stage
 use kernel.magnitude
@@ -139,15 +140,15 @@ leaf_text(n: Node) as text := match n {
 # ── unpacking ──
 
 # the bytes read so far, the texts and completed nodes met
-class Unpacker { blob: text; at: int; texts: list<text>; done: list<Node>; restored: (text) -> text }
+class Unpacker { read: BytesRead; texts: list<text>; done: list<Node>; restored: (text) -> text }
 
 # packed bytes as their node: `unpack(pack(n)) == n`; each Text's value as `restored` gives it back
 unpack(blob: text) as Node := unpack(blob, value => value)
-unpack(blob: text, restored: (text) -> text) as Node := node_unpacked(Unpacker{blob: blob, at: 0, texts: [], done: [], restored: restored})
+unpack(blob: text, restored: (text) -> text) as Node := node_unpacked(Unpacker{read: BytesRead(blob), texts: [], done: [], restored: restored})
 
 node_unpacked(u: Unpacker) as Node := {
-	tag = byte_read(u)
-	if tag == COPY_TAG { return u.done[number_unpacked(u, no)] }
+	tag = byte_read(u.read)
+	if tag == COPY_TAG { return u.done[leb_read(u.read)] }
 	n = node_of(u, tag)
 	u.done.add(n)
 	n
@@ -157,44 +158,27 @@ node_of(u: Unpacker, tag: int) as Node := {
 	if tag == EMPTY_TAG { return Empty }
 	if tag == TRUE_TAG { return True }
 	if tag == FALSE_TAG { return False }
-	if tag == INT_TAG { return Number(number_unpacked(u, yes)) }
-	if tag == FLOAT_TAG { return Number(bits_float(number_unpacked(u, yes))) }
+	if tag == INT_TAG { return Number(leb_read(u.read, yes)) }
+	if tag == FLOAT_TAG { return Number(bits_float(leb_read(u.read, yes))) }
 	if tag == TEXT_TAG { return Text(u.restored(text_unpacked(u))) }
 	if tag == SYMBOL_TAG { return Symbol(text_unpacked(u)) }
 	if tag == ERROR_TAG { return Error(node_unpacked(u)) }
 	if tag == KEY_TAG { op = text_unpacked(u) as Op; left = node_unpacked(u); return Key(left, op, node_unpacked(u)) }
 	if tag == LIST_TAG {
-		count = number_unpacked(u, no)
+		count = leb_read(u.read)
 		bracket = text_unpacked(u) as Bracket
 		separator = text_unpacked(u) as Separator
 		return List((0 ..< count).map(i => node_unpacked(u)), bracket, separator)
 	}
 	if tag == META_TAG { node = node_unpacked(u); return Meta(node, node_unpacked(u)) }
 	if tag == ALIAS_TAG { name = node_unpacked(u); return Alias(name, node_unpacked(u)) }
-	raise "packed: no node has the tag ${tag} at byte ${u.at - 1}"
-}
-
-byte_read(u: Unpacker) as int := {
-	if u.at >= byte_count(u.blob) { raise "packed: the bytes end inside a node" }
-	u.at += 1
-	byte_at(u.blob, u.at - 1)
-}
-
-# a LEB128 number; a signed one's last byte has its sign in bit 0x40
-number_unpacked(u: Unpacker, signed: bool) as int := {
-	n = 0
-	scale = 1
-	b = byte_read(u)
-	while b >= 0x80 { n += (b - 0x80) * scale; scale *= 0x80; b = byte_read(u) }
-	if signed and b >= 0x40 then n + (b - 0x80) * scale else n + b * scale
+	raise "packed: no node has the tag ${tag} at byte ${u.read.at - 1}"
 }
 
 text_unpacked(u: Unpacker) as text := {
-	place = number_unpacked(u, no)
+	place = leb_read(u.read)
 	if place < u.texts.length { return u.texts[place] }
-	length = number_unpacked(u, no)
-	t = bytes_between(u.blob, u.at, u.at + length)
-	u.at += length
+	t = name_read(u.read)
 	u.texts.add(t)
 	t
 }
