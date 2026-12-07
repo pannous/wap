@@ -95,8 +95,8 @@ Small items first (low risk, do now), then big ones. Within each block the best 
 | B13 | no prover in the build | 0 | closed: a build believes, verify proves | none |  |
 | B14 | law and proof handling leaves the rule stage | −35 core, +35 extensions | med | big |  |
 | B15 | conversions are declared functions | −25 core, +20 types | med | big |  |
-| B16 | one lookup for primitives | −20 | med | big |  |
-| B17 | int's operators declared once | −30 | med | big | wap-int-split |
+| B16 | one lookup for primitives | −20 | med | big, interviewer OK | wap-int-split |
+| B17 | int's operators declared once | −30 | med | big, waits for exact-int-run (after one-type-world) |  |
 | B18 | fact names are an enum | 0, speed | low | big |  |
 | B19 | identity by number from bind on | −60 to −90 | high | big |  |
 | B20 | one runner for tests | −40 to −150 scripts | low | big |  |
