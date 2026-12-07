@@ -344,12 +344,15 @@ term_of(n: Node, x: Entering) as Term? := match n {
 	Get(receiver, field) => field_term(receiver, field, x)
 	Key(head, Op.None, List(items, Bracket.Curly, separator)) => instance_term(n, items, x)
 	Call(called, arguments) => settled_term(n, x) ?? chain_term(called, arguments, x) ?? by_term(n, called, arguments, x) ?? recursive_called(called, arguments, x) ?? kernel_called(n, called, arguments, x, argument => argument_term(argument, x)) ?? items_called(n, called, arguments, x) ?? binder_called(called, arguments, x) ?? called_term(n, called, arguments, x, argument => argument_term(argument, x)) ?? case_term(n, constructor_called(called), arguments, x)
-	Prim(operation, arguments) => row_term(n, text(operation), arguments, x)
+	Prim(operation, arguments) => found_term(n, operation, arguments, x) ?? row_term(n, text(operation), arguments, x)
 	If(condition, then_part, else_part) => choice_term(n, condition, then_part, else_part, x)
 	Case(subject, arms) => choice_term(n, subject, truth_arm(arms, yes), truth_arm(arms, no), x) ?? match_term(n, subject, arms, x)
 	Block(statements) => block_term(statements, x, Flow(value_headed(n, x) ?? return ø, no), ø)
 	_ => ø
 }
+# a value a condition found of its own subtype, `x` read as a nat where `x >= 0` holds: the value itself, which the
+# kernel holds as the subtype's parent; ø for a boxed value's read
+found_term(n: Node, operation: Node, arguments: list, x: Entering) as Term? := if text(operation) == OPTIONAL_VALUE and kernel_value(arguments#1) == kernel_value(n) then term_of(arguments#1, x) else ø
 # a call of a function a binder holds, `f(x)` of `twice(f: (int) -> int, x: int)`: the binder applied to the arguments
 binder_called(called: Node, arguments: list, x: Entering) as Term? := terms_applied(binder_term(called, x) ?? return ø, arguments, x)
 # an argument of a call as a term: a function value, a lambda or a function's name, only there, where the call checks
@@ -558,14 +561,23 @@ choice_term(n: Node, condition: Node, at_yes: Node?, at_no: Node?, x: Entering) 
 	else_part = at_no ?? return ø
 	# each arm a function of its premise: a proof by cases, or a measured recursion's choice whose calls prove the fall
 	proved = is_proposition_typed(n)
-	arms = if proved or x.recursion != ø and x.recursion!.measured != ø then premised_arms(condition, then_part, else_part, x) else ø
-	if arms != ø { return if proved then cases_term(type, arms!) else premised_choice(type, arms!) }
-	guarded = if x.recursion == ø then ø else guard_read(n, condition, then_part, else_part, x)
+	premised = proved or x.recursion != ø and x.recursion!.measured != ø
+	guarded = if premised or x.recursion == ø then ø else guard_read(n, condition, then_part, else_part, x)
 	if guarded != ø { return guarded }
-	if kernel_value(then_part) != type or kernel_value(else_part) != type { return ø }
-	terms = [else_part, then_part, condition].map(part => term_of(part, x))
-	if terms.any(term => term == ø) then ø else recursor_applied(BOOL_TERM, lambda("_", BOOL_TERM, type), terms.map(term => term!), x.c)
+	if not premised and (kernel_value(then_part) != type or kernel_value(else_part) != type) { return ø }
+	# every arm is read under its premise, which a value entering a subtype there is proved by
+	arms = premised_arms(condition, then_part, else_part, x, (arm, inside) => term_of(arm, inside)) ?? return ø
+	if proved then cases_term(type, arms) else arms_chosen(type, arms, premised)
 }
+# a choice of arms read under their premises: each given its premise where one reads it or the choice is premised,
+# else bool's plain recursor of the arms
+arms_chosen(type: Term, arms: PremisedArms, premised: bool = no) as Term := {
+	at_no = unpremised(arms.at_no)
+	at_yes = unpremised(arms.at_yes)
+	if premised or at_no == ø or at_yes == ø then premised_choice(type, arms) else recursor_applied(BOOL_TERM, lambda("_", BOOL_TERM, type), [at_no!, at_yes!, arms.condition], arms.checker)
+}
+# an arm's body where it does not read its premise, ø where it does
+unpremised(arm: Term) as Term? := match arm.shape { Lambda(binder, domain, body) => if body.loose == 0 then body else ø; _ => ø }
 # `by f, g` in a proof: the proof TYPES.prove finds of the statement typing wanted here, from the laws it names, over
 # every binder around it; ø where nothing proves, a build's, so the function is assumed
 by_term(n: Node, called: Node, laws: list<Node>, x: Entering) as Term? := {
@@ -815,17 +827,14 @@ premised_choice(type: Term, arms: PremisedArms) as Term := {
 # a choice's condition read, and each arm a function of the premise that the condition is its case, on the checker
 # their binders are of
 class PremisedArms { condition: Term; at_no: Term; at_yes: Term; checker: Checker }
-premised_arms(condition: Node, at_yes: Node, at_no: Node, x: Entering) as PremisedArms? := {
+premised_arms(condition: Node, at_yes: Node, at_no: Node, x: Entering, read: (Node, Entering) -> Term?) as PremisedArms? := {
 	c = term_of(condition, x) ?? return ø
 	truths = TYPES.environment.literals!
-	PremisedArms(c, premised_arm(at_no, c, truths.no_case, x) ?? return ø, premised_arm(at_yes, c, truths.yes_case, x) ?? return ø, x.c)
+	PremisedArms(c, premised_read(c, truths.no_case, x, inside => read(at_no, inside)) ?? return ø, premised_read(c, truths.yes_case, x, inside => read(at_yes, inside)) ?? return ø, x.c)
 }
 bool_choice_type(n: Node, condition: Node) as Term? := if kernel_value(condition) == BOOL_TERM then kernel_value(n) else ø
 # whether a typed node is a proof: its type a proposition, lying in Prop
 is_proposition_typed(n: Node) as bool := in_prop(value_type(n))
-# an arm of a proof by a bool's cases: a function of the premise that the bool is the arm's case, the arm read with
-# the premise among the binders, where its `by` finds it
-premised_arm(arm: Node, condition: Term, case: Term, x: Entering) as Term? := premised_read(condition, case, x, inside => term_of(arm, inside))
 # a function of the premise that the condition is the case, its body read with the premise among the binders
 premised_read(condition: Term, case: Term, x: Entering, read: (Entering) -> Term?) as Term? := {
 	premise = entered(x.c, CASE_PREMISE, truths_equal(TYPES.environment, condition, case))
