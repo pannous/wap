@@ -28,6 +28,15 @@ wap_store_found() {
 	mount | grep -q " on $WAP_STORE_VOLUME " || { echo "wap: $WAP_STORE_VOLUME is not mounted: the compiler builds into this tree's data/, shared with no other tree" >&2; return 1; }
 	mkdir -p "$WAP_STORE" && (cd -P "$WAP_STORE" && pwd -P)
 }
+# the folder a tree's test runs go in, and its compilers where no store is, by its real path: a module's WASI follows no
+# link to an absolute path (data/ is often one, to a scratch volume)
+WAP_TREE_DATA=data/wap-tests
+wap_tree_data() { mkdir -p "$1/$WAP_TREE_DATA" && (cd -P "$1/$WAP_TREE_DATA" && pwd -P); }
+# wap_builds_found <tree>: where the tree's compilers are built: the store, else the tree's own data
+wap_builds_found() { wap_store_found || wap_tree_data "$1"; }
+# placed <built> <folder>: the built folder put in place whole by one rename, unless another build, in this tree or
+# another, put the folder there first: that one stays, the same bytes, and this one goes
+placed() { perl -e 'rename $ARGV[0], $ARGV[1] or exit 1' "$1" "$2" 2>/dev/null || rm -rf "$1"; }
 # how many test and census jobs run at once machine-wide, from every worktree: all cores but FREE_CORES, and no more
 # than the memory left after MEMORY_RESERVED holds at JOB_PEAK_MEMORY each (a compile of wap peaks at 3.2 GB), or
 # <store>/job-slots/count when present (43 parallel test runs of ten workers drove the load to 106)

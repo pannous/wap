@@ -13,6 +13,10 @@ WAP_SOURCE=(core compiler.wap)
 WAP_COMPILED=("${WAP_SOURCE[@]}" "${WAP_WARM##*/}")
 WAP_BESIDE=($(cd "$(dirname "${BASH_SOURCE[0]}")/../../wap" && ls | grep -vxF "${WAP_COMPILED[@]/#/-e}" | grep -v '\.wasm$'))
 WAP_LIBRARY=lib
+# the files of wap/ and the library a compiler build reads, by their endings, and how many hex digits of their hash name
+# the compiler built (wap_compiler_key)
+WAP_BUILD_INPUTS=(-name '*.wap' -o -name '*.warp' -o -name '*.c' -o -name '*.h' -o -name '*.sh' -o -name '*.awk')
+WAP_KEY_DIGITS=16
 # the library's proof vocabulary, read by `wap verify` only: a build does not compile `axiom`, `Prop` or `not p` as a
 # type, so wap_library_compiled names these skipped rather than compiling them
 WAP_LIBRARY_VERIFIED=(classical.wap logic.wap)
@@ -33,6 +37,14 @@ wap_linked() {
 		MINGW* | MSYS*) WAP_LINKED=(-L"$1/lib" -Wl,--whole-archive -lwarp_wasmtime -Wl,--no-whole-archive) ;;
 		*) WAP_LINKED=(-L"$1/lib" -lwarp_wasmtime -Wl,-rpath,'$ORIGIN/lib') ;;
 	esac
+}
+# wap_seed_found: the seed the native wap on PATH starts from, wap.wasm in the wap-seed/ beside it (scripts/refresh-seed.sh)
+wap_seed_found() { echo "$(dirname "$(readlink -f "$(command -v wap)")")/wap-seed/wap.wasm"; }
+# wap_compiler_key <tree> <seed>: the name of the compiler the seed builds from the tree, the first digits of the hash of
+# all the build reads: the seed, the build's steps (test/wap/compile.sh and this file) and the sources of wap/ and the
+# library, in the bytes' order, so a compiler built on one system is the one another finds (scripts/compiler-build.sh)
+wap_compiler_key() {
+	(cd "$1" && { cat "$2" test/wap/compile.sh scripts/lib/wap-beside.sh; find wap "$WAP_LIBRARY" \( "${WAP_BUILD_INPUTS[@]}" \) | LC_ALL=C sort | xargs cat; }) | shasum | cut -c1-$WAP_KEY_DIGITS
 }
 # wap_tools_built <tree> <compiler>: each tool compiled by that compiler, by the native wap on PATH, in its folder, so
 # the tool links the library module by its name beside it and the folder can move
