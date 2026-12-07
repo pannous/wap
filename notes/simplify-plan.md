@@ -1574,7 +1574,9 @@ declarations.wap:6-7 names `declares`/`declarations` facts nothing writes.
 - **Becomes**: the wiki section (`embedded("logo.svg")` is the file's text, read at compile time) and
   `embedded(path: text): text := prim embedded(path)` in the library, the emitter reading the file beside the
   source.
-- **Net**: core −4, types +2. **Tests**: texts. **Size**: small.
+- **Then** (the TODOs in the source): `RULES_FILE` in core/pipeline.wap becomes `embedded ./types/rules.wap`;
+  `LAWS_SECTION`'s data is `embedded wap.laws` where it is used, and core/sections.wap goes whole.
+- **Net**: core −4 and core/sections.wap, types +2. **Tests**: texts, rules, laws_page, hello. **Size**: small.
 
 ### C67. Every currency symbol is read one way
 - **Now**: the reader makes `€` a name character and `₹` an operator glyph (core/parse/atoms.wap:28-32, :244).
