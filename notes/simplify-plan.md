@@ -845,6 +845,8 @@ unless its line says so.
 | C36 | ids kept, not found again by text | −3 | low | small | wap-worker-5 |
 | C54 | match patterns lowered to tests and binds once | −30 to −50, kernel +2 | high | big, after C10 | wap-miner |
 | C62 | the kernel's texts statement is dead; state set once is no part of a take-back (with C39) | kernel −45 to −52 | low | small, decided |  |
+| C64 | the kernel's bool and Equal theorems are laws in wap/types | kernel −90, types +25 | high | big, interviewer |  |
+| C65 | library words core names: small moves | −13, extensions −7 | low-med | small |  |
 | C63 | typer small shrinks | −20 | low-med | small |  |
 | C59 | a `while` round is read as statements.wap reads a block | −25 to −30 | high | big |  |
 | C60 | effects, flow, scope and recursion small shrinks | −45 | low-med | small |  |
@@ -1514,6 +1516,43 @@ declarations.wap:6-7 names `declares`/`declarations` facts nothing writes.
 - **Net**: core −20. **Tests**: enum_page, proof_page, letters, binding, theory_statements, pattern_matching_page,
   errors, hello. **Size**: small, a commit per bullet.
 
+### C64. The kernel's bool and Equal theorems are laws in wap/types
+- **Now**: kernel/logic.wap:40-86 builds `false_elim`, `no_is_not_yes`, `yes_is_not_no`, `bool_cases` and
+  `negated` as terms by hand; kernel/equality.wap:97-137 `equal_symmetric`, `equal_transitive`, `equal_congruent`
+  (constants :14-16, `motive_of` :64). `·negated` is the types module's `not` (types/prelude.wap:168). B28 covers
+  the families alone.
+- **Becomes**: laws with proofs by match in types/equality.wap and types/questions.wap, entered as every law is; the
+  provers name them as now.
+- **Net**: kernel −90, types +25. **Needs**: C38 (kernel/counting.wap:174, :240, :286 use three of them at
+  set-up), B28, B6; a proof by match on an Equal proof (a dependent match on an indexed family), which no test or
+  wiki line shows; the interviewer. **Tests**: theory_logic, theory_arithmetic, theory_quotients_wanted.
+  **Size**: big.
+
+### C65. Library words core names: small moves
+- The uncaught raise names WASI: `RAISING_CALLS = ["fd_write", "proc_exit"]` (core/emit/host.wap:39, :92, :96,
+  emitter.wap:88), an iovec written in bytecode (extensions/native/memory.wap:17-22) that `write_failed`
+  (types/texts.wap:110-115) writes in wap, and `STDERR`, `RAISED_STATUS`, `IOVEC_ADDRESS`, `WRITTEN_ADDRESS`
+  (host.wap:16-31) beside types/host.wap:10, :11, :39 and types/texts.wap:25: the emitter calls one types word, as
+  it calls `write`. core −6, extensions −7. Needs B27, S54. Tests: raise, errors, native, hello.
+- `Range` leaves `CORE_WORDS` once C4 lands (core/type_notation.wap:74, :114, :118, :123; one reader,
+  analyze/data.wap:164). −3, with a seed refresh (the ids after it move). Tests: ranges, range_page.
+- `embedded("file")` is known by name in lowering (core/rules/lowering.wap:47, :78, :99-100) and defined nowhere:
+  `embedded(path: text): text := prim embedded(path)` in types/texts.wap, the emitter reading the file. −2.
+- `is_plain` (analyze/fits.wap:359) lists four type names beside `BOXED_WORDS` (kernel/primitives.wap:61), which
+  the same file reads at :75. 0; see bug 27.
+- `EQUAL_CHAIN_WORD` (core/stage.wap:312) belongs with its siblings in types/questions.wap:6-14. A constant in the
+  types module that core imports is B23's cheap road for `MISSING_WORD`, `NOT_WORD`, `TRUTHY`, `SET_WORD`,
+  `GETTER_WORD`, `PLUS`, `SLICE`, `RAISE_WORD` too.
+- For S21: `LIST_SLICE`, `NO_ITEM_LAYOUT` (core/emit/lists.wap:17, :19) have no reader. −2. For S51:
+  `INIT_EXPORT` (core/emit/functions.wap:18) and `TABLE_EXPORT` (kernel/opcodes.wap:56) are written again at
+  extensions/native/run.wap:69, :72. `SHAPES` (rules/patterns.wap:32) is `SHAPES_SAID.keys`
+  (rules/templates.wap:23).
+- **Net**: core −13, extensions −7. **Size**: small, a commit per bullet.
+
+The language's own names in core, left: the operators and keywords of the syntax; the annotation words core asks
+by role; the type notation's core words (C30); the Node shapes; fact names (B18) and generated names; the wasm
+format; the question and effect words imported from the types module; the kernel's axioms and refusal texts.
+
 Already one path, left: groups.wap's walk; `head_identified` beside `written_identified` (they differ on a call's
 head); the typer's state (41 fields, each read); emit/memory.wap's layout.
 
@@ -1619,5 +1658,8 @@ Owner: wap-worker probes 1, 5, 6, 9, 12, 13, 19 and 23; the others are open.
     whose list recursor's subject is a text literal under `wap verify` (C62 decides the arm).
 26. recursion.wap:259's `item_type` takes the one argument of any type: a family of one index, `Even(n)`, may be
     read as a list of `n` in a measured recursion.
+27. `is_plain` (core/analyze/fits.wap:359) misses i32, i64 and float32, which `BOXED_WORDS` holds: probe
+    `x: any = i32(5)`.
+28. `UNBUILT_SCOPES = ["package", "project"]` (core/analyze/declarations.wap:47, :90) refuses a form as unbuilt.
 8. nodes.wap `code()` prints `2.0` as "2" where format.wap:34 adds ".0": an error quoting code shows another
    literal. format.wap:144 `is_word` tests `is_alpha` where the reader tests `is_glyph`.
