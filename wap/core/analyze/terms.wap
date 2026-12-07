@@ -56,6 +56,7 @@ instances_entered(functions: list<TypedFunction>, s: TypingState, conditions: li
 	conditions_entered(conditions, by_key, s)
 	s.stated = stated_keys(by_key)
 	for typed in by_key.values() { instance_entered(typed, by_key, s) }
+	conditions_checked(conditions)
 	by_key
 }
 /* the definitions a law's statement calls, by their keys: what such a function computes is stated, so a call of any
@@ -990,22 +991,23 @@ conditions_typed(s: TypingState) as list<Condition> := {
 conditions_entered(conditions: list<Condition>, by_key: map<text, TypedFunction>, s: TypingState) := for condition in conditions {
 	condition_entered(condition, by_key, s)
 }
-condition_entered(condition: Condition, by_key: map<text, TypedFunction>, s: TypingState) := match condition.typed.define {
-	Define(name, parameters, body) => {
-		/* entered once: a condition typed again after it, as the census types each file's, finds it defined; a subtype's
-		   condition the kernel assumed while typing (type_notation.wap subset_assumed) is filled with its definition */
-		holds = condition_name(TYPES.environment, condition.type)!
-		if declaration(TYPES.environment, holds) != ø and assumed_id(TYPES.environment, holds) == ø { return }
-		keys = items_of(parameters).map(parameter => place_key(declared_name(parameter)))
-		reading = fresh_reading(environment_checker(), by_key, s)
-		parent = place_type(narrowed_type(condition.type))!
-		taken = dependency_of(subset_condition(condition.type)!).map(each => entered(reading.c, text(parameter_name(each)), written_type(declared_type(each))!))
-		checked = entered(reading.c, IT_WORD, parent)
-		# one calling what the kernel only assumes stays assumed: its subtype's values compute, no proof of it is made
-		value = term_of(body, reading.under(taken + [checked], keys)) ?? return
-		declared(TYPES.environment, Declaration(holds, [], pis(taken, pi("_", parent, BOOL_TERM)), Defined(lambdas(taken + [checked], value))))
+condition_entered(condition: Condition, by_key: map<text, TypedFunction>, s: TypingState) := {
+	/* entered once: a condition typed again after it, as the census types each file's, finds it defined; a subtype's
+	   condition the kernel assumed while typing (type_notation.wap subset_assumed) is filled with its function's constant */
+	holds = condition_name(TYPES.environment, condition.type)!
+	if declaration(TYPES.environment, holds) != ø and assumed_id(TYPES.environment, holds) == ø { return }
+	function = instance_entered(condition.typed, by_key, s) ?? return
+	# one calling what the kernel only assumes stays assumed: its subtype's values compute, no proof of it is made
+	if assumed_id(TYPES.environment, instance_key(condition.typed)) != ø { return }
+	declared(TYPES.environment, Declaration(holds, [], (declaration(TYPES.environment, instance_key(condition.typed))!).type, Defined(function)))
+}
+# a condition whose function the kernel defines is its subtype's holds: one left assumed beside it is a compiler bug
+conditions_checked(conditions: list<Condition>) := for condition in conditions {
+	holds = condition_name(TYPES.environment, condition.type)!
+	key = instance_key(condition.typed)
+	if assumed_id(TYPES.environment, holds) != ø and named_id(TYPES.environment, key) != ø and assumed_id(TYPES.environment, key) == ø {
+		raise "${holds} stays assumed though its function ${key} is defined"
 	}
-	_ => ø
 }
 # The kernel may take this many steps to compute one closed obligation.
 OBLIGATION_BUDGET := 100000
