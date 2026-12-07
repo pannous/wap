@@ -1,0 +1,62 @@
+#!/usr/bin/env wap
+# Concurrency in wap: no async keyword, no colored functions (wiki/async.md).
+# A function never says how it is called: the caller decides with `go`. A task stands in for its value,
+# `await` says where the program waits for it.
+use tasks
+use channels
+
+fetch_user(id: int): text := { sleep(300ms); "user ${id}" }
+fetch_posts(id: int): list<int> := { sleep(300ms); [id, id + 1] }
+
+# the same function, called plainly: it simply runs
+print fetch_user(1)                 # user 1
+
+# called in a go block: it runs on its own while the program goes on
+user = go { fetch_user(7) }
+posts = go { fetch_posts(7) }
+print "both started"
+# await waits here, about 300 ms after both started, not 600
+print await user                    # user 7
+print await posts                   # [7, 8]
+
+# the program waits for its go blocks before it ends
+go {
+	sleep(50ms)
+	print "from a go block"
+}
+
+# many tasks at once, their results in order
+square(x: int): int := { sleep(100ms); x * x }
+jobs = [go { square(i) } for i in 1 to 5]
+print await_all(jobs)               # [1, 4, 9, 16, 25]
+
+# a race: await_any gives the first task to finish
+slow = go { sleep(200ms); "slow" }
+quick = go { sleep(10ms); "quick" }
+print await_any([slow, quick])      # quick
+
+# a channel hands values between tasks: receive lets the tasks run until one sent
+gate = channel()
+go { sleep(10ms); gate.send("through the channel") }
+print gate.receive()                # through the channel
+
+# the same as a map, one task an item
+print parallel([1, 2, 3], square)   # [1, 4, 9]
+
+# tasks share the program's globals
+global done = no
+global count = 0
+go {
+	for i in 1 to 100 { count += 1 }
+	done = yes
+}
+# a task that waits until done holds
+counted = after { done } { count }
+print await counted                 # 100
+
+# a cancelled task falls back
+global never = no
+waiting = after { never } { "late" }
+cancel waiting
+print try await waiting else "cancelled"   # cancelled
+# from a go block
