@@ -366,8 +366,11 @@ parked/theory-second/ are replaced by it.
 
 wap keeps a certificate for each statement its kernel accepted, and never proves that statement again while nothing it
 rests on changed. A certificate is a record: the kernel of hash K accepted statement S, its proof resting on the
-definitions D. It is believed as the kernel's run is believed, the kernel being a wasm module the runtime runs as
-written (the run trust base above); no proof is checked again, and nothing cryptographic vouches for it.
+definitions D. It is signed by whoever checked it, wap's kernel or Lean (the second opinion
+below), with a key of ours; a certificate whose signature holds for a key we trust is believed, and its proof is
+never checked again. The kernel's run is believed as the run trust base above says: the runtime runs the kernel as
+written. So once a theory's laws are proved, the counts' laws in counting.wap say, their certificates travel with the
+library and no program proves them again; an edited certificate fails its signature.
 
 D holds what the check read: a definition used opaquely by the hash of its type, one the kernel unfolded (computing
 through its body, `refl` on `f(2) == 4`) by the hash of its body too, and the axioms and levels used. So a proof about
