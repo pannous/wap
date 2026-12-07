@@ -38,7 +38,7 @@ Small items first (low risk, do now), then big ones. Within each block the best 
 | S11 | hex and base parsing once | −8 | low | small |  |
 | S12 | one escape table, read both ways | −3 | low | small |  |
 | S13 | the standard-input path from the types module | −3 | low | small | wap-worker-4 |
-| S14 | one definer / several candidates, one helper | −5 | low | small | wap-worker-4 |
+| S14 | one definer / several candidates, one helper | +2 | low | dropped | |
 | S51 | module-format constants once | −8 | low | small | wap-t4e-port |
 | S52 | rename's edits are fix's edits | −8 | low | small | wap-t4e-port |
 | S50 | helpers only the provers use leave the kernel | −9 kernel | low | small |  |
@@ -220,6 +220,7 @@ Small items first (low risk, do now), then big ones. Within each block the best 
 - **Net**: core −3. **Tests**: hello, errors. **Size**: small.
 
 ### S14. One definer or several candidates, one helper
+- **Dropped**: built, the sites differ more than they share and the helper nets core +2.
 - **Now**: "one definer gives `DEFINED_AT`, several give `CANDIDATES`" built by hand at core/analyze/types.wap:643-644,
   modules.wap:59-60, scope.wap:538, dispatch.wap:285, function_values.wap:77, :178, :191, calls.wap:409.
 - **Becomes**: `function_named(word, at, definers)`.
