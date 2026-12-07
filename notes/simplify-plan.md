@@ -91,12 +91,12 @@ Small items first (low risk, do now), then big ones. Within each block the best 
 | B9 | one packed form of a compiled unit | −100 to −150 | med | big |  |
 | B10 | typing in one pass | −90 to −120 | high | big |  |
 | B11 | a persistent environment instead of take-backs | −86 | dropped: ids are log places never given twice, so a take-back marks, never drops; layering keeps taken_back and adds layered access to six maps (≈0 net, slower); the holes' trail has the same shape |  |
-| B12 | one compile value; hooks in one place | −40 | low | big | wap-int-split |
+| B12 | one compile value; hooks in one place | −40 | dropped: ≈0 net, the fields are read where no Language or Build is held (typing, errors' 12 callers) |  |
 | B13 | no prover in the build | 0 | closed: a build believes, verify proves | none |  |
 | B14 | law and proof handling leaves the rule stage | −35 core, +35 extensions | med | big |  |
 | B15 | conversions are declared functions | −25 core, +20 types | med | big |  |
 | B16 | one lookup for primitives | −20 | med | big |  |
-| B17 | int's operators declared once | −30 | med | big |  |
+| B17 | int's operators declared once | −30 | med | big | wap-int-split |
 | B18 | fact names are an enum | 0, speed | low | big |  |
 | B19 | identity by number from bind on | −60 to −90 | high | big |  |
 | B20 | one runner for tests | −40 to −150 scripts | low | big |  |
