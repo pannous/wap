@@ -11,6 +11,7 @@ use types.host
 use extensions.native.run
 use extensions.native.linking
 use core.sections
+use extensions.wasm.sections
 use extensions.native.compiler
 use extensions.native.console
 use extensions.native.programs
@@ -52,12 +53,8 @@ VERDICTS_TEMPLATE := "/wap-verdicts-XXXXXX.txt"
 VERDICTS_SUFFIX := ".txt"
 # the verify program's option naming where it writes the program's module, each law's trial caller exported for the
 # run (spelled the same in verify/options.wap)
-# the verify program's option naming where it writes each proved law's statement, `law <name>: <statement>`, which a
-# module's stamp carries after the verdicts (both spelled the same in prove/options.wap and prove/verify.wap)
-STATEMENT_START := "law "
 # `wap verify --lean <file.lean> <program.wap>`: the verify program's option naming where it writes what the kernel
 # accepted as a Lean file (spelled the same in prove/options.wap)
-VERDICT_SEPARATOR := ": "
 # how a verdict names the axioms it rests on (extensions/prove/verify.wap), and the kernel's folder in the seed
 # folder
 RESTS_ON := ", rests on "
@@ -91,7 +88,7 @@ command_line(): list<text> := {
 	addresses = text_address(text_made(4 * memory_word(ARGUMENT_COUNT_AT)))
 	args_get(addresses, text_address(text_made(memory_word(ARGUMENT_BYTES_COUNT_AT))))
 	words: list<text> = []
-	for i in 0 upto memory_word(ARGUMENT_COUNT_AT) { words.add(c_text_from(host_of(pointer_at(memory_word(addresses + 4 * i))))) }
+	for i in 0 upto memory_word(ARGUMENT_COUNT_AT) { words.add(c_text_from(host_of(c_address(memory_word(addresses + 4 * i))))) }
 	words
 }
 # the text, then the list's items from item `from` (from 1) on
@@ -272,24 +269,24 @@ laws_checked(program: text, lean: text = ""): LawsChecked := {
 	LawsChecked(shown + stamped, said, refused, held)
 }
 # the run's verdict lines, each trapped law's FAILED among them where its export stands, the program's order
-run_lines_with(lines: list<text>, trapped: list<Trapped>): list<text> := (0 upto #lines + 1).flat_map(at => trapped.filter(t => t.written == at).map(t => t.law + VERDICT_SEPARATOR + FAILED) + lines.drop(at).take(1))
+run_lines_with(lines: list<text>, trapped: list<Trapped>): list<text> := (0 upto #lines + 1).flat_map(at => trapped.filter(t => t.written == at).map(t => t.law + LAW_SEPARATOR + FAILED) + lines.drop(at).take(1))
 # the laws of a module the program uses, one of its own and not wap's (the library in the seed folder), by their
 # stamps, its section's lines; a module without the section was never checked, so its laws are Untested
 stamps_of(path: text): list<text> := {
 	stamps = section_text(path, LAWS_SECTION)
-	if stamps is empty then [path.split("/").last + VERDICT_SEPARATOR + UNTESTED] else lines_of(stamps).filter(line => not line.starts_with(STATEMENT_START))
+	if stamps is empty then [path.split("/").last + LAW_SEPARATOR + UNTESTED] else lines_of(stamps).filter(line => not line.starts_with(LAW_LINE))
 }
 # whether a proved law's statement, `law <name>: …`, is still of a Proved law once the run's verdicts joined the kernel's
 still_proved(statement: text, verdicts: list<text>): bool := {
-	law = statement[byte_count(STATEMENT_START) ..].split(VERDICT_SEPARATOR)#1
+	law = statement[byte_count(LAW_LINE) ..].split(LAW_SEPARATOR)#1
 	verdicts.map(verdict_read).compact().any(verdict => verdict.law == law and verdict.said.starts_with(PROVED))
 }
 # a law's verdict as `wap verify` prints it, `positive: Tested`
 class Verdict { law: text; said: text }
 # the verdict a line says, ø for a line that says none, a refusal
 verdict_read(line: text): Verdict? := {
-	parts = line.split(VERDICT_SEPARATOR)
-	said = parts.drop(1).join(VERDICT_SEPARATOR)
+	parts = line.split(LAW_SEPARATOR)
+	said = parts.drop(1).join(LAW_SEPARATOR)
 	if VERDICT_WORDS.any(word => said.starts_with(word)) then Verdict(parts#1, said) else ø
 }
 # the kernel's verdict of each law, and beside it the run's: a run that failed says so whatever the kernel says (a
@@ -300,7 +297,7 @@ verdicts_joined(kernel: list<text>, run: list<text>): list<text> := {
 	proved = kernel.map(verdict_read).compact()
 	tried = run.map(verdict_read).compact()
 	shown = tried.map(trial => Verdict(trial.law, verdict_beside(proved.find(verdict => verdict.law == trial.law), trial)))
-	(shown + proved.filter(verdict => not tried.any(trial => trial.law == verdict.law))).map(verdict => verdict.law + VERDICT_SEPARATOR + verdict.said)
+	(shown + proved.filter(verdict => not tried.any(trial => trial.law == verdict.law))).map(verdict => verdict.law + LAW_SEPARATOR + verdict.said)
 }
 verdict_beside(proved: Verdict?, tried: Verdict): text := if proved != ø and proved!.said.starts_with(PROVED) and tried.said.starts_with(FAILED) then tried.said + DISAGREEMENT else if proved is ø or tried.said.starts_with(FAILED) or proved!.said.starts_with(UNTESTED) or proved!.said == TESTED then tried.said else proved!.said
 # the lines of a text, its empty ones left out
