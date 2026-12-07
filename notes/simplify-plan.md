@@ -65,8 +65,8 @@ Small items first (low risk, do now), then big ones. Within each block the best 
 | S55 | Numbers reads the literals' truth | −6 kernel | med | small |  |
 | S54 | WASI calls declared one way | −9 types | med | small |  |
 | S30 | the function being typed, held once | −6 | med | small |  |
-| S31 | call-scoped letters and levels are parameters | −3 | med | small |  |
-| S32 | one trial of typing that leaves nothing behind | −3 | med | small |  |
+| S31 | call-scoped letters and levels are parameters | −3 | med | small | wap-int-split (with C18) |
+| S32 | one trial of typing that leaves nothing behind | −3 | med | small | dropped |
 | S33 | `where script` is an annotation guard | −10 | med | small | wap-worker-5 |
 | S34 | sugar a plain word replaces | −8 sugar | low-med | small | wap-worker-5 |
 | S35 | enum helper rules with twin arms | −5 | med | small | wap-worker-5 |
@@ -365,12 +365,14 @@ Small items first (low risk, do now), then big ones. Within each block the best 
 - **Net**: core −6. **Tests**: check, global_write, theory_statements. **Size**: small.
 
 ### S31. Call-scoped letters and levels are parameters
+- **As built**: folded into C18: dropping the two state fields alone threads levels and letters through seven signatures; C18's Candidate takes the written levels and letters where it binds them.
 - **Now**: `s.levels_written` and `s.letters_given` are written under `text(called)` at core/analyze/calls.wap:188-189,
   removed at :196-197, and read under `definition.name` at letters.wap:142, :172.
 - **Becomes**: parameters of `letters_bound` and `level_letters`, beside `denoted`; two state fields go.
 - **Net**: core −3. **Tests**: universe_wanted, theory. **Size**: small. See "Bugs to probe" 3.
 
 ### S32. One trial of typing that leaves nothing behind
+- **As built**: measured +1: `tried(s, step)` folds `trial_taken` and `trial_undone`, but the Trial class stays and `conforms` sets its key inside the step. Dropped.
 - **Now**: save, try, restore by hand at core/analyze/calls.wap:622-625 `conforms`, :701-703 `does_as`,
   types.wap:402-403 `law_tried`; `Trial` (calls.wap:709) keeps a part of the state.
 - **Becomes**: `tried(s, step)`, shaped like `settled_if` (letters.wap:32), keeping all of what a step can write.
