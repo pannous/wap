@@ -804,7 +804,7 @@ unless its line says so.
 
 | id | what | net core | risk | size | owner |
 |---|---|---|---|---|---|
-| C38 | count's and int's functions and laws are wap source | kernel −150, types +80 | high | big, interviewer |  |
+| C38 | count's and int's functions and laws are wap source | kernel −150, types +80 | high | big, approved | wap-fable-match (after C64's match) |
 | C18 | one candidate table per call | −35 to −45 | high | big, approved | wap-int-split |
 | C11 | a Fn is a Define with an internal name | −30 to −50 | high | big, approved, after C2 | define-lambda (card) |
 | C27 | a family's values are read once, no stand-in words | −30 to −40 | high | big (with B5) |  |
