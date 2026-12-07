@@ -796,7 +796,7 @@ unless its line says so.
 | C4 | `x[k]` is one word of the types module | −12, types +5 | med | small | wap-worker-4 |
 | C5 | one unit of compile state per file | −10 | med | big |  |
 | C31 | `type_text` is `show` with a naming hook | −10, kernel +3 | med | big (after B5) |  |
-| C14 | refusals of forms that cannot arrive | −9 | low | small | wap-worker-4 |
+| C14 | refusals of forms that cannot arrive | 0 (probe: no) | low | small | parked |
 | C43 | one "held in any" in the emitter | −8 | low | small | wap-int-split |
 | C6 | refusals: one text per condition, a place on each | −8 | low | small | wap-worker-4 |
 | C7 | a Definition holds its Signature | −8 | med | big, low gain |  |
@@ -961,8 +961,10 @@ unless its line says so.
   Case's arms are Arms), fits.wap:301 and emit/emitter.wap:217 `try_code` (a Try's handler is a Fn),
   emit/patterns.wap:33 `arms_code`, lowering.wap:61 `variable_named` (filtered at :55), emit/host.wap:49, :76,
   terms.wap:438; assertions that cannot fire at calls.wap:439, types.wap:332.
-- **Becomes**: deleted. **Net**: core −9. **Needs**: one probe that a form's declared hole types are enforced
-  where it is built. **Tests**: maps_page, records, class_page, try_wanted, hello. **Size**: small.
+- **Probe**: a match on Node must cover every form, `match n { Key(key, Op.Colon, value) => value }` is refused by
+  covering; the `_ =>` arms go only where the parameter is typed as the form (`entry: Key`, `handler: Fn`), which
+  moves the narrowing to each caller over a plain Node list. **Net**: 0 until the curly-list builders give
+  list<Key>, a Try's handler a Fn. **Parked** on that typing.
 
 ### C15. Small dead clauses and twins
 - `equated` (core/analyze/scope.wap:422): its `Key(…) if op as text == "=="` arm always gives ø, no `Op` spells `==`.
