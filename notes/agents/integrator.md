@@ -153,8 +153,8 @@ measured on the merge with main, named in the merge message: the change's approv
   takes it.
 - Push on Mac green; the cloud suite reports after the push, and its reds are fixed forward.
 - Cloud landings : beside the Mac's batch a second batch runs in the cloud. Split the queue: the cards
-  with the most tests go to the Mac, the others to the cloud. Push the merged batch as `land-cloud-<name>` and fire
-  the routine "wap landing suite (cloud)" (trig_011cmHALEcetTyXhmnbBcZjW); its report compares against branch cloud-baseline,
+  with the most tests go to the Mac, the others to the cloud. Push the merged batch as `land-cloud-<name>`: the push
+  starts the routine "wap landing suite (cloud)" (trig_011cmHALEcetTyXhmnbBcZjW); its report compares against branch cloud-baseline,
   and it saves its own results as `cloud-results/<name>`. A cloud-green batch lands like a Mac-green one: push its tip
   to main, make its results the baseline (`git push origin --delete cloud-baseline`, then `git push origin
   origin/cloud-results/<name>:refs/heads/cloud-baseline`: the hooks refuse a forced push) and delete the land-cloud and

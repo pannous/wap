@@ -34,6 +34,12 @@ others look things up here when a task needs them.
 - Tiers, cheapest first: test_hello.sh for every branch; the test_<area> files (test/test_<area>.wap,
   test/wap/test_<area>.sh) of what a change touches, in the background, as the worker's feedback; the whole run.sh
   (and --stage, the census ratchet) only by the integrator, or alone and niced after telling it.
+- Everything the cloud can run goes there. On the Mac a worker's tree runs one test at a time (run.sh); landing
+  trees keep every core. For more than a few areas, or the whole suite, push your branch as `land-cloud-<branch>`.
+  The push starts the routine "wap landing suite (cloud)", one run per branch, several at once. To run some areas
+  only, put a line `cloud-areas: <a> <b> …` in the tip's commit message. Read the report from
+  origin/cloud-results/<branch> (report.md, results.txt), then delete both branches. Speed and size (test_self,
+  census) stay on the Mac.
 - Tests that passed before and fail after your change: fix them or roll the change back. A core change may land with
   some tests red when a card names the red lines and how they get adjusted (`reds: <card>` in the merge message).
   test_hello and the seed stay green.

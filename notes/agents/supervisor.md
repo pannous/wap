@@ -131,7 +131,7 @@ no acknowledgements, no progress pings, no "on it"; a message needing no action 
 - Spawned session address: claude-remote.sh names wap-<name>; SendMessage, never tmux send-keys
 - tmux done times UTC: screen "done H:MM" is UTC, date is CET: subtract 1 h for idle time
 - Windows CI disabled: gh workflow disable windows; enable when Windows work resumes
-- Cloud landing suite: push a merge as a new land-cloud-<name>, fire trig_011cmHALEcetTyXhmnbBcZjW: whole suite on Linux beside the Mac's one heavy job
+- Cloud landing suite: any push of land-cloud-<name> fires trig_011cmHALEcetTyXhmnbBcZjW (GitHub webhook): whole suite or `cloud-areas:` on Linux, one run per branch, several at once
 - Supervisor owns tasks: open tasks are board cards, kept by the supervisor; Progress page retired
 - Supervisor lean: delegate reads to Sonnet subagents; boss runs with CLAUDE_COMPACT=200000 (tmux boss), everyone else at the global 300k
 - Decisions as cards: boss writes a card per decision (wiki text + spec lines); workers pull, no relayed inbox lists
