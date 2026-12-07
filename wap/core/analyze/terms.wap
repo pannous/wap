@@ -584,11 +584,16 @@ arm_expected(pattern: Node, subject: Node, f: TypeFrame, expected: Term?, s: Typ
 	place = parameter_nodes(typed).map(place_key).index_of(place_key(defined_at(subject)))
 	id = pattern_constructor(pattern) ?? return expected
 	if place <= 0 { return expected }
-	locals = parameters_locals(typed, s)
-	constructor = declared_constructor(id)
-	fields = domains_of(constructor.type).map(domain => entered(typed.checker!, NO_BINDER, domain))
+	held = parameters_locals(typed, s)#place
+	facts = block_of(TYPES.environment, head(held.domain), MATCH_RULE)
+	case = case_of(id, held.domain, facts)
+	value = apply_all(case.value, variables(case.fields.map(field => entered(typed.checker!, NO_BINDER, field))))
 	# no by_key exists while typing: a result it cannot read without one leaves the arm at the unrefined type
-	replaced_by(kernel_result(typed, {}, s) ?? return expected, variable_id(locals#place.variable), apply_all(constant(id, constructor.name, []), variables(fields)))
+	at_case = replaced_by(kernel_result(typed, {}, s) ?? return expected, variable_id(held.variable), value)
+	# the subject's indices that are names are the case's in its arm: `b` is `a` under refl
+	here = indices_given(type_of(typed.checker!, value), facts)
+	from = indices_given(held.domain, facts)
+	(1 to #from).list().fold(at_case, (type, at) => if variable_id(from#at) == 0 then type else replaced_by(type, variable_id(from#at), here#at))
 }
 # A case's constructor id names this declaration.
 declared_constructor(id: int) as Declaration := declared_at(TYPES.environment, id)!
@@ -704,11 +709,15 @@ recursor_applied(type: Term, motive: Term, arguments: list<Term>, c: Checker) as
 # (its block's facts read once by the caller)
 recursor_through(type: Term, facts: InductiveFacts, motive: Term, arguments: list<Term>, c: Checker) as Term := {
 	name = recursor_name(word_key(word_id(head(type))))
-	recursor = named_constant(name, (if facts.any_motive then [motive_level(motive, arguments.last, c)] else []) + constant_levels(head(type)))
+	recursor = named_constant(name, (if facts.any_motive then [level_of(c, beta(motive, arguments.drop(#arguments - #indices_given(type, facts) - 1)))] else []) + constant_levels(head(type)))
 	apply_all(apply(apply_all(recursor, parameters_given(type, facts)), motive), arguments)
 }
 # the arguments a type applies its block's parameters to, its indices left out
 parameters_given(type: Term, facts: InductiveFacts) as list<Term> := arguments(type).take(facts.block.parameters)
+# the indices a member of a family is at, `b` of Equal(T, a, b)
+indices_given(type: Term, facts: InductiveFacts) as list<Term> := arguments(type).drop(facts.block.parameters)
+# a motive at a value of its family: at the value's indices, then the value
+motive_at(motive: Term, value: Term, facts: InductiveFacts, c: Checker) as Term := beta(motive, indices_given(type_of(c, value), facts) + [value])
 /* the level of the universe a motive gives, the same at every value of its domain; a recursor reads it at its major
    premise, the last of its arguments */
 motive_level(motive: Term, value: Term, c: Checker) as Level := level_of(c, beta(motive, [value]))
@@ -724,7 +733,12 @@ match_term(n: Node, subject: Node, arms: list, x: Entering) as Term? := {
 	if not alike and not unwrapped(subject) is symbol { return ø }
 	major = term_of(subject, x) ?? return ø
 	over = if variable_id(major) == 0 then type else abstracted(type, variable_id(major))
-	if over == type and not alike { return ø }
+	/* a subject of a family at indices that are names, `h: Equal(T, a, b)`: the motive is over each of them too, so an
+	   arm proves the type at its case's indices; any other index gives no motive */
+	indices = if TYPES.enums.get(word_id(head(domain))) == ENUM_DEFINED then indices_given(domain, block_of(TYPES.environment, head(domain), MATCH_RULE)) else []
+	if indices.any(index => variable_id(index) == 0) { return ø }
+	motive = indices.reverse.fold(lambda("_", domain, over), (inner, index) => lambda(NO_BINDER, type_of(x.c, index), abstracted(inner, variable_id(index))))
+	if motive == lambda("_", domain, type) and not alike { return ø }
 	if domain == INT_TERM and alike and arms.any(arm => fact_of(arm_pattern(arm), INVERSE) != ø) {
 		return inverses_term(arms, major, type, x)
 	}
@@ -733,7 +747,7 @@ match_term(n: Node, subject: Node, arms: list, x: Entering) as Term? := {
 	if convoy != ø {
 		return apply(cases_read(rows_of(arms), major, domain, (convoy!).motive, (convoy!).riding, x) ?? return ø, (convoy!).premise)
 	}
-	cases_read(rows_of(arms), major, domain, lambda("_", domain, over), value => ø, x)
+	cases_read(rows_of(arms), major, domain, motive, value => ø, x)
 }
 # the recursor on a value of a defined enum, a minor premise for each of its cases from the rows that reach it
 cases_read(rows: list<MatchRow>, major: Term, domain: Term, motive: Term, riding: (Term) -> Term?, x: Entering) as Term? := {
@@ -756,7 +770,7 @@ taken_apart_into(domain: Term, motive: Term, minor_for: (int, Recursed) -> Term?
 	r = Recursed([domain] + facts.nested, [facts] + facts.nested.map(container => block_of(TYPES.environment, head(container), MATCH_RULE)), [motive] + facts.nested.map(container => lambda("_", container, container)))
 	again = (1 to #facts.nested).list().flat_map(place => r.blocks#(place + 1).cases#1.map(id => minor_of(id, ø, r, value => ø, x, (inside, value, fields) => value, place + 1)))
 	minors = facts.block.types#1.cases.map(case => minor_for(named_id(TYPES.environment, case.name)!, r)) + again
-	if minors.any(minor => minor == ø) then ø else recursor_through(domain, facts, r.motives#1, r.motives.drop(1) + minors.map(minor => minor!) + [major], x.c)
+	if minors.any(minor => minor == ø) then ø else recursor_through(domain, facts, r.motives#1, r.motives.drop(1) + minors.map(minor => minor!) + indices_given(domain, facts) + [major], x.c)
 }
 arm_pattern(arm: Arm) as Node := match arm { Arm(pattern, result) => pattern }
 # A pattern names this constructor, or ø for a name or `_`.
@@ -786,7 +800,7 @@ case_read(id: int, rows: list<MatchRow>, r: Recursed, riding: (Term) -> Term?, x
 	first = taken#1.patterns#1
 	fields = case_fields(first)
 	named = if pattern_constructor(first) == id and fields.all(field => pattern_constructor(field) == ø) then fields else ø
-	minor_of(id, named, r, riding, x, (inside, value, types) => rows_read(taken.map(row => opened(row, id, value, r.types#1, #types)), case_fields(value, #types), types, body_under(beta(r.motives#1, [value]), if riding(value) == ø then 0 else 1), if subject == ø then inside else valued(inside, subject!, value)))
+	minor_of(id, named, r, riding, x, (inside, value, types) => rows_read(taken.map(row => opened(row, id, value, r.types#1, #types)), case_fields(value, #types), types, body_under(motive_at(r.motives#1, value, r.blocks#1, inside.c), if riding(value) == ø then 0 else 1), if subject == ø then inside else valued(inside, subject!, value)))
 }
 /* a row past its first value, a case: the case's fields in its place, or as many `_` where a name fits any, the name
    bound to the case's value */
@@ -834,7 +848,7 @@ minor_of(id: int, given_names: list<Node>?, r: Recursed, riding: (Term) -> Term?
 	recursive = (1 to #fields).list().filter(at => place_held(fields#at, r.types, x) > 0)
 	field_locals = (1 to #fields).list().map(at => entered(x.c, text(names#at), fields#at))
 	value = apply_all(case.value, variables(field_locals))
-	hypothesis_locals = recursive.map(at => entered(x.c, NO_BINDER, apply(r.motives#place_held(fields#at, r.types, x), field_locals#at.variable)))
+	hypothesis_locals = recursive.map(at => entered(x.c, NO_BINDER, motive_at(r.motives#place_held(fields#at, r.types, x), field_locals#at.variable, r.blocks#place_held(fields#at, r.types, x), x.c)))
 	below = riding(value)
 	below_locals = if below == ø then [] else [entered(x.c, NO_BINDER, below!)]
 	locals = field_locals + hypothesis_locals + below_locals
