@@ -3,8 +3,7 @@
 A language feature outside the core is an **extension**, and the core names none. A rule extension is a rule file
 loaded like a module. An extension that needs code is a field of `Language` that the compiler's entry (compiler.wap)
 fills and the core walks: `readers` maps a file ending to its reader, so `use "m.wasm"` reads a compiled module
-through `readers[".wasm"]`. warp's static hook table (`class Extension`, extensions/extensions.warp) is the same idea,
-one row per extension; the hooks below are its fields.
+through `readers[".wasm"]`. The hooks below are its fields.
 
 Every field but `name` is optional. List fields and map fields of all rows are joined once into one row (`hooks()`):
 lists in row order, maps with a later row's entry winning. `passes`, `prescans` and `source_passes` are walked row by

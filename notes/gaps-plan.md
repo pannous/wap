@@ -1,6 +1,6 @@
 # The gaps plan: every place the playground and the samples wait on, closed by example
 
-notes/warp-to-wap.md lists each place where a tour example, a guide or primer snippet or a sample waits on a feature.
+A tour example, a guide or primer snippet or a sample waits on a feature in many places.
 This plan is the specification by example for closing them: each row gives the telling line of the place as it reads
 in wap as designed and the mechanism that makes it run. A place is named by its path in the samples repository, or as
 tour/, guide/, expert/ or primer/ and its name for a playground example or the snippets of a guide chapter. The whole

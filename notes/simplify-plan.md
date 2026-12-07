@@ -477,13 +477,10 @@ Small items first (low risk, do now), then big ones. Within each block the best 
 - **Net**: lib −15. **Size**: small.
 
 ### S45. Notes: the retired stage note, warp-era notes
-- notes/backbone.md is retired to notes/OLD, yet cited from about 30 places: AGENTS.md:39 (the user's file: the
-  interviewer), six tests (test/wap/test_hello.sh, test_self.sh, ratchet_census.sh, test/wap/test_types.wap,
-  test_operators.wap, test_modules.wap, test/test_types.wap), 15 compiler files (core/stage.wap, format.wap,
-  analyze, emit, parse, rules), five audit notes. One choice for all: the citations name the wiki page or the note
-  that holds the stage contract now.
-- Notes about warp's mechanisms: notes/warp-to-wap.md (432), notes/lib-rules.md (59), notes/lib_coverage.md (53,
-  its counts long past), notes/wiki_pages.md, notes/wasp-todo.md (232); one sentence in notes/extension-hooks.md:5.
+- The stage contract is the stage list at the head of wap/compiler.wap; AGENTS.md:39 cites a note that is retired
+  (the user's file, the user's edit).
+- notes/wiki_pages.md is the wiki workers' list that notes/agents/lead.md:8 and supervisor.md:86 send them to; it
+  goes when those two lines name its successor.
 - notes/agents/wap-owner.md has no row for analyze's effects, recursion, courses, unify, flow, inductives, sizes or
   the kernel's magnitude and counting, and lists parked files at :204.
 - notes/coc-plan.md 5.3 and notes/kernel-length.md carry counts far from the tree.
