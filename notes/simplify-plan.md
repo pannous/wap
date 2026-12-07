@@ -90,7 +90,7 @@ Small items first (low risk, do now), then big ones. Within each block the best 
 | B10 | typing in one pass | −90 to −120 | high | big |
 | B11 | a persistent environment instead of take-backs | −86 | med-high | big |
 | B12 | one compile value; hooks in one place | −40 | low | big |
-| B13 | no prover in the build | −160 or a smaller module | a decision | big |
+| B13 | no prover in the build | 0 | closed: a build believes, verify proves | none |
 | B14 | law and proof handling leaves the rule stage | −35 core, +35 extensions | med | big |
 | B15 | conversions are declared functions | −25 core, +20 types | med | big |
 | B16 | one lookup for primitives | −20 | med | big |
@@ -595,7 +595,7 @@ Small items first (low risk, do now), then big ones. Within each block the best 
   `while`, which calls the linear prover.
 - **Becomes**: the roots pull: an obligation, a law or `by`, a type reading a value, `effects of`, a `!` claim, a
   written module's exports. The entry is already recursive by key (terms.wap `callee_entered`).
-- **Net**: core −10, +15; the gain is compile time. **Needs**: nothing; unblocks B13. **Tests**: effects,
+- **Net**: core −10, +15; the gain is compile time. **Needs**: nothing. **Tests**: effects,
   theory_effects, modules, check, and the self-compile measure. **Size**: big.
 
 ### B4. One way a proved condition reaches a build (OTW 4)
@@ -675,13 +675,8 @@ Small items first (low risk, do now), then big ones. Within each block the best 
 - **Net**: core −40. **Tests**: the suite, census. **Size**: big, low risk, many files.
 
 ### B13. No prover in the build
-- **Now**: the plain compiler links no prover (compiler.wap uses none of extensions/prove), so `TYPES.prove` is ø in
-  a build and core/analyze/loops.wap:51 takes a loop of the counting shape as ending without its two measure goals
-  proved; only verify proves them. The recogniser itself (loops.wap, 163 lines) runs in every build.
-- **Becomes**: one answer for both doors, a language decision: a build answers Div for every `while` and verify
-  proves endings (loops.wap leaves the build's path, core −160 with B3), or a build's belief in the shape is said in
-  the wiki. See "Bugs to probe" 11.
-- **Net**: core up to −160. **Needs**: B3; the user. **Size**: big.
+- **Closed**: a build believes a loop of the counting shape ends and verify proves it (wiki/effects.md, Div;
+  test_effects.wap pins both doors). core/analyze/loops.wap stays in the build; nothing is removed.
 
 ### B14. Law and proof handling leaves the rule stage
 - **Now**: core/rules/stages.wap:156-194 `proofs_attached`, `law_proved`, `PROOF_WORD`, `LAW_WORD`.
@@ -804,17 +799,17 @@ unless its line says so.
 | id | what | net core | risk | size |
 |---|---|---|---|---|
 | C38 | count's and int's functions and laws are wap source | kernel −150, types +80 | high | big, interviewer |
-| C18 | one candidate table per call | −35 to −45 | high | big |
-| C11 | a Define is a name given a Fn | −30 to −50 | high | big, interviewer |
+| C18 | one candidate table per call | −35 to −45 | high | big, approved |
+| C11 | a Define is a name given a Fn | 0 | high | declined |
 | C27 | a family's values are read once, no stand-in words | −30 to −40 | high | big (with B5) |
 | C39 | binding a shortcut checks nothing twice | kernel −35 | high | small, a decision |
-| C10 | an If is a Case of two arms on a bool | −25 to −40 | high | big, interviewer |
+| C10 | an If is a Case of two arms on a bool | −25 to −40 | high | big, approved |
 | C40 | one function-value representation | −45 to −65 | med-high | big, a decision |
 | C19 | a lone narrowing goes through `converted` | −25 | med | small to big |
 | C41 | the integer fold of rows cannot fire | kernel −25 | med | small, probe first |
 | C28 | the kernel judges sorts; one "is a proposition" | −20 to −25 | med-high | big (B5, OTW 2) |
 | C1 | plain arms of bind and the definitions walk are the walker's default | −15 | low-med | small |
-| C2 | binding positions declared once per form | −15, kernel +5 | med | big, interviewer |
+| C2 | binding positions declared once per form | −15, kernel +5 | med | big, approved |
 | C29 | type accessors that are the kernel's | −14 | low | small |
 | C42 | `small_value` is `whole_value` | kernel −15 | high | small |
 | C30 | types compared as terms, not as printed text | −10 to −15 | med | big, site by site |
@@ -863,7 +858,7 @@ unless its line says so.
   `Fn => no` (rules/lowering.wap:187).
 - **Becomes**: kernel/forms.wap marks the binder holes of each form; stage.wap gives `binders_of(n)` and
   `scoped_parts(n)`; the walks read them.
-- **Net**: core −15, kernel +5. **Needs**: C1; the interviewer (kernel/forms.wap). **Tests**: binding, letters,
+- **Net**: core −15, kernel +5. **Needs**: C1 (approved to build). **Tests**: binding, letters,
   loops, pattern_page, theory. **Size**: big.
 
 ### C3. One path state for narrowings and rebindings
@@ -926,10 +921,11 @@ unless its line says so.
   fits.wap:247-248; types.wap:323, :328; terms.wap:357-358; recursion.wap:45, :55; emit/emitter.wap:158, :161.
   terms.wap already reads a bool Case as an If (`truth_arm`), conditions.wap:173 already builds a Case from an If.
 - **Becomes**: lowering writes `if` as the Case on bool; the emitter keeps a fast path for a bool subject.
-- **Net**: core −25 to −40. **Needs**: the interviewer (a kernel form goes); the speed measure. **Tests**: the
+- **Net**: core −25 to −40. **Needs**: the speed measure (approved to build). **Tests**: the
   suite. **Size**: big.
 
 ### C11. A Define is a name given a Fn
+- **Declined**: Define and Fn stay two forms; no worker takes this.
 - **Now**: paired Define and Fn arms in 14 core files, about 35 arms (scope 4, variables 5, emit/erasure 4, emitter
   3, terms 3 and others).
 - **Becomes**: one of the two forms; the other is its spelling in lowering.
@@ -1307,9 +1303,7 @@ each hold other data.
    `include "…"` lines only: after an edit of a module used as `use math`, `wap prog.wap` may run the stale module.
 10. extensions/c/functions.wap writes a `warp.c_functions` section the native wap never reads (about 25 lines); only
     the playground's host script may. Remove once that is checked.
-11. A build proves no loop measure: `TYPES.prove` is set by verify alone (extensions/prove/laws.wap:85), so
-    core/analyze/loops.wap:51 (`TYPES.prove == ø or …`) takes every loop of the counting shape as ending, and the
-    comment at terms.wap:36-37 says a plain compile's provers answer the measure step.
+11. Closed: a build believes a counting loop ends and verify proves it; that is the rule (wiki/effects.md).
 12. An enum case's tag is an index over every enum (core/emit/patterns.wap:170-173): a case made in a compiled
     module and matched in the program that uses it may get two numbers.
 13. `x.f` without parentheses enters at `call_chosen` (core/analyze/calls.wap:341) and skips `own_words`: `p.show`
