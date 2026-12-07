@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# The self-build, file by file (notes/backbone.md milestone 2, point 2): wap compiles one of its own
+# The self-build, file by file: wap compiles one of its own
 # files, each alone, and the module it makes loads and runs. Source: warp-lead's self-build plan,
 # 2026-11-18. Run it with bash test/wap/test_self.sh; its modules run on the native wap on PATH
 source "$(dirname "$0")/compile.sh"
 root="$(cd -P "$(dirname "$0")/../.." && pwd -P)"
-# how many CPU seconds wap1 may take to compile wap's compiler (milestone 2, notes/backbone.md)
+# how many CPU seconds wap1 may take to compile wap's compiler
 SELF_COMPILE_SECONDS=60
 # the instructions wap1 retires compiling wap's compiler, main's as measured (notes/speed.md), and how many percent
 # more a change may take: lower the ceiling when a landing measures less, raise it only with the change's OK
@@ -42,7 +42,7 @@ self_built_ran() {
 }
 check "the compiler wap makes of itself compiles a program that runs" "$(self_built_ran hello 'print "hello from wap"')" "hello from wap"
 check "wap built by itself is a fixed point: wap2 is wap1's bytes" "$(wap1_built && { cmp -s "$wap1" "$wap2" && echo same || echo differs; })" "same"
-# and compiles wap's compiler in under a minute (milestone 2, notes/backbone.md), its CPU seconds,
+# and compiles wap's compiler in under a minute, its CPU seconds,
 # so the machine's load leaves the measure alone
 # what the run retires is measured too, by the system's time
 measured="$stage/self/measured.txt"
