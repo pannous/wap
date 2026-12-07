@@ -31,15 +31,18 @@ use kernel.environment
 use kernel.show
 use kernel.terms
 
-USE_WORD = "use"
-INCLUDE_WORD = "include"
-EXPORT_WORD = "export"
 # on a program, the names it defines with `export`, each a Text (a used module's, the program exports them too)
 EXPORTS = "exports"
-# `use folder`: the source files beside the using file, by their endings; `use name`: the module of that name beside
-# the using file, else in the standard library's folder beside the compiler, its source, else the module compiled from
-# it (a seed folder holds no source)
-FOLDER_WORD = "folder"
+# the words that bring in or give out a module's words: `use name`, `include "path"`, `export f(…) := …`
+enum ModuleWord {
+	Use = "use",
+	Include = "include",
+	Export = "export",
+	# `use folder`: the source files beside the using file, by their endings; `use name`: the module of that name beside
+	# the using file, else in the standard library's folder beside the compiler, its source, else the module compiled from
+	# it (a seed folder holds no source)
+	Folder = "folder"
+}
 SOURCE_ENDINGS = [".wap", ".warp"]
 MODULE_ENDINGS = SOURCE_ENDINGS + [".wasm"]
 # the scopes wiki/use.md names that are not built yet
@@ -61,21 +64,21 @@ unexported(statement: Node) as Node? := match statement {
 	_ => ø
 }
 export_stripped(head: Node) as Node? := match head {
-	List(items, Bracket.None, Separator.Space) => if #items == 2 and items#1 == symbol(EXPORT_WORD) then items#2 else ø
+	List(items, Bracket.None, Separator.Space) => if #items == 2 and items#1 == symbol(text(ModuleWord.Export)) then items#2 else ø
 	Key(left, op, right) => Key(export_stripped(left) ?? return ø, op, right)
 	_ => ø
 }
 exported_names(program: Node) as list<Node> := top_level_statements(program).map(unexported).filter(statement => statement != ø).map(statement => Text(text(declaration_name(declaration_of(statement!)!))))
 # the files a program's `use` lines name, each once however often named, resolved against its own folder: plain
 # notation, readable before any stage
-used_files(program: Node) as list := files_named(program, USE_WORD).unique
+used_files(program: Node) as list := files_named(program, ModuleWord.Use).unique
 # the files a program's statements `word "path"` name, in order, each resolved against the folder of its statement;
 # a name too stands for the file a build reads in its place (paths.wap in_place), as a path does
-files_named(program: Node, word: text) as list<text> := {
+files_named(program: Node, word: ModuleWord) as list<text> := {
 	files = []
 	for statement in top_level_statements(program) {
 		file = file_of(statement) ?? file_of(program) ?? "."
-		named = phrase_part(statement, word)
+		named = phrase_part(statement, text(word))
 		if named is text { files += [used_path(file, text(named))] }
 		if named != ø and not named is text { files += words_named(dotted_words(named!)!, statement, file).map(in_place) }
 	}
@@ -87,7 +90,7 @@ words_named(words: list<text>, statement: Node, file: text) as list<text> := {
 	if #words > 1 { return [dotted_module(words, statement, file)] }
 	word = words#1
 	if UNBUILT_SCOPES.contains(word) { refused(statement, "use ${word} is not built yet: write use folder, or use \"path\"") }
-	if word == FOLDER_WORD then folder_sources(file) else [module_named(word, statement, file)]
+	if ModuleWord.Folder == word then folder_sources(file) else [module_named(word, statement, file)]
 }
 # every source file beside a file, by name, that file and hidden ones left out (wiki/use.md "folder, package and
 # project scope"); a file of inline code stands in the working folder
@@ -132,7 +135,7 @@ sources_named(name: text, folder: text) as list<text> := named_in(name, folder, 
 named_in(name: text, folder: text, listed: list<text>) as list<text> := MODULE_ENDINGS.filter(ending => listed.contains(name + ending)).map(ending => normalized_path(folder + "/" + name + ending)).take(1)
 
 # `use "path"`: a statement that brings in a module, no code
-is_use(statement: Node) as bool := phrase_part(statement, USE_WORD) != ø
+is_use(statement: Node) as bool := phrase_part(statement, text(ModuleWord.Use)) != ø
 # whether code runs a statement of its own, beside its declarations and uses: a file that runs none is a library
 runs_statements(code: Node) as bool := top_level_statements(code).any(statement => declaration_of(statement) == ø and not is_use(statement))
 # what follows the word of a phrase `word "text"` or `word name`: a use's path or name, an include's path, a rule's
