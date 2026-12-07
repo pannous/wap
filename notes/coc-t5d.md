@@ -1,6 +1,6 @@
 # T5d, statements and loops: the plan's starting points (parked)
 
-Parked while the two typers are unified (card unify-typers); the table in the shape of coc-t5b.md is still to be
+Parked while the two typers are unified (card unify-typers); its table of landable steps is still to be
 written. What it builds on, read on main ccf63462:
 
 - **What a write means is decided** (coc-plan.md 9.5, test/test_sharing.wap, user 2026-11-27 write-meaning): lists,

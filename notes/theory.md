@@ -42,8 +42,11 @@ The files use each other freely: computing, equality and typing call one another
 - `Level`: `Zero`, `Successor(of)`, `Max(left, right)`, `Imax(left, right)`, `Parameter(name)`.
 - `Term`, a class: `shape`, and what the walkers need at hand: `hash`, `loose` (how many binders around it its loose
   variables reach), `holds_free`, `holds_parameter`. A rule matches on `t.shape`: `Bound(index)`, `Free(id)`,
-  `Sort(level)`, `Constant(name, levels)`, `Apply(function, argument)`, `Lambda(binder, domain, body)`,
-  `Pi(binder, domain, body)`, `LetIn(binder, type, value, body)`, `Numeral(value)`, `Projection(structure, field, of)`.
+  `Sort(level)`, `Constant(name, levels, id)`, `Apply(function, argument)`, `Lambda(binder, domain, body)`,
+  `Pi(binder, domain, body)`, `LetIn(binder, type, value, body)`, `Numeral(value)` (a count up to i64's largest),
+  `Large(value)` (a count past it), `Quoted(value)` (a text literal), `Projection(structure, field, of)`. A constant
+  is its declaration's id, the declaration's place in the environment's log; its name is a hint for showing, as a
+  binder's is, and no rule reads it.
 - A term is built only by `bound`, `free`, `universe`, `constant`, `apply`, `apply_all`, `lambda`, `pi`, `let_in`,
   `numeral`, `projection`, which fill in the hash and the rest; never by `Term(…)`. `PROP`, `type_at(level)`.
 - `head(t)`, `arguments(t)`: a chain of applications taken apart. `parts(t)`: the terms t is made of, in order.
@@ -178,6 +181,18 @@ The files use each other freely: computing, equality and typing call one another
   words from environment.wap, then one sentence saying what was found, its terms shown with `shown`. Nothing is
   printed and nothing else is raised. A new rule gets its name in environment.wap.
 - **Nothing is guessed.** The kernel finds no level, no argument and no conversion. What is missing is a refusal.
+- **Declarations by id.** The kernel finds every declaration, the facts of blocks and recursors, the bindings and
+  the axioms a declaration rests on by id, and reads no name it is given. Which id a written name means is the
+  typer's question: the module's own names, then the names it sees from outside. So two modules may each declare
+  one name, each one's uses meaning its own.
+- **One take-back.** Every attempt that may be given up (a refused statement, a template's try, a prover that finds
+  nothing) runs through `kept_if_given`. A declaration taken back keeps its id, which is never given again, so a
+  term still naming it is refused as `unknown name`, never read as a later declaration.
+- **A block names itself through free variables.** A block's cases name its types before they are declared, so the
+  block arrives with its types as free variables of the checker; on acceptance each gets its id and its constant
+  replaces the variable in every case and recursor.
+- **Only the rules judge.** Only typing.wap's rule functions make a `Checked(term, type)`, one judgement per rule
+  applied; scripts/compiler-growth.sh refuses a `Checked(` made anywhere else.
 - **Results kept by term.** A result is kept (`remember`) for the life of the checker, one declaration: `computed`
   keeps it for a term without free variables, `type_of` and `equal` for any term, since a free variable is never
   made twice. A hypothesis's type is filled as it is read (`Checker.filled_in`, set by core/analyze/holes.wap):
@@ -260,6 +275,25 @@ bound, divide needs equal. The rules these statements refuse by are `numbers` (a
 is not the wanted one, a second numbers statement) and `shortcut` (a function's type, a theorem's statement, an
 axiom rested on, a function bound already or needed and not bound).
 
+## What core enters into the kernel
+
+core/analyze/terms.wap and inductives.wap write a program's typed definitions as kernel terms. The rules they keep:
+- **`if` is bool's recursor.** The kernel has no `if` of its own: `if c then a else b` is bool's recursor with a
+  constant motive, the arm at no first. `and`, `or`, `not` and `implies` lower to `if` before typing, so they reach
+  the kernel and the provers as the same case split.
+- **An axiom is a definition without a body.** `axiom choice: Prop` is typed by its written type alone and enters
+  the kernel by the path every typed definition takes, as an Axiom; it is no statement of its own kind. Reached when
+  the program runs, it traps, and it brings no effect, so a proof that uses one stays pure.
+- **`==` reads as Equal only through a bridge.** In a proposition's place, `l == r` is `Equal(T, l, r)` only where
+  T has a bridge, the two theorems proving that its `==` decides Equal; any other bool `b` is `b == yes`. Floats
+  have none (`y == y` is no at NaN), nor does a class with its own `==`, so the reading is a choice of form and never
+  a plausible wrong verdict.
+- **What stays core's.** int's bridge and its step theorems can be stated in wap, but their proofs reach below int
+  into the count, which has no wap name, so core declares them. Equal and refl are the kernel's own
+  (kernel/equality.wap), never declared again by a library.
+- **An index computes without its own block.** An indexed family's index may not call one of its own block's
+  constructors (induction-induction): they are made after its cases, so such an index is refused at the case.
+
 ## The door
 
 `wap verify program.wap` (wap/extensions/prove/verify.wap, run as `verify.wasm --seed <seed folder> program.wap` by
@@ -278,6 +312,22 @@ A law whose function the kernel only assumes is refused, naming the first functi
 only assumes. A refusal is printed in its law's place; the first refusal of the program ends the run. The run fails
 when a law does. test/wap/test_theory_verify.wap gives programs and compares what the door says.
 
+- **Only the proof commands load the provers.** A plain compile never loads wap/extensions/prove, so it knows no
+  verdict: it keeps every run check and every Fail, even where a proved law would cover them. Only `wap verify` (and
+  its aliases) proves, lists and drops what is proved.
+- **A hypothesis is tried first.** The law run takes its binders from typing's split: a binder whose type lies in
+  Prop is a hypothesis and gets no trial value, since a rewrite rule cannot tell a statement from a type. A trial
+  computes each hypothesis before the conclusion, and one that computes to no holds without running it: `h: b != 0`
+  guards `a / b`, so the run never divides by zero.
+- **A proof calls only proved laws.** A law that is only Tested or Untested is the bool function of its binders, and
+  a proof calling it proves nothing: it is refused `by unproved law`.
+- **An obligation is a law of its function.** A condition left to the run states, for every value of the enclosing
+  function's parameters, that the condition holds of the argument: law_statement's form, with the condition's `it`
+  replaced by the argument's term. The door proves the program's laws first, so they are facts, then each
+  obligation; a proved one is not listed. Each one left is a warning in the common form
+  `line 2:1: it > 0 is checked when the program runs: x: int where it > 0 = n` (the place, the condition, the code
+  quoted), and `--strict` refuses the first: `refused by unproved condition: …`.
+
 ## The run trust base
 
 What runs is believed where the kernel cannot see it (notes/coc-plan.md 9.7, 10.2). The kernel judges a program's
@@ -291,6 +341,7 @@ joined only by these beliefs, kept small:
 | int's host rows, `i64.add` … `i64.ge_s` on two ints | defined as their meanings, `·sum`, `·not_above` … (counting.wap `INT_MEANINGS`) | the machine's operation | it computes what the meaning does, below the wrap: one past 2^63 wraps where the kernel's int does not |
 | any other host row | an opaque constant `prim <operation> <types>` that computes by the host's operation (kernel/compute.wap `row_step`) | the machine's operation | what the operation does |
 | a text literal | its code points | wap's text | |
+| a recursive function | the course of its match, or its measure's bounded recursion | its statements as written | both compute the same; the law run tests it, and no `.unfolds` theorem is built |
 
 A function the kernel only assumes (it writes, raises or acts) is an axiom, and a law naming it is refused
 (extensions/prove/laws.wap), so no belief about its effects enters a proof.
@@ -310,6 +361,23 @@ other than Lean's is refused by Lean, never trusted. A recursor is its type's `r
 `structure` so projections read by place, a host operation an axiom. A declaration holding a text literal, or using
 one that does, is left out and named in a comment at the file's end. The JSON exporter and the second checker in
 parked/theory-second/ are replaced by it.
+
+## Values whose type is open at the call
+
+Not the kernel's, but the typer's rules for a value whose type a call does not know:
+- **A trait value carries its instance.** Boxed into a trait (`x as shape`, an item of a `list<shape>`), a value is
+  held with the record of its type's words (sugar/records.wap). The instance travels with the value, so it works
+  across a module boundary, where a compiled library meets types it has never seen; a union of the conforming types
+  would need the whole program.
+- **A trait parameter stays static.** A parameter of trait type is typed anew for each type given, so a static call
+  never builds an instance; only a value place (`list<shape>`, a field, a variable) holds the trait's held class.
+- **An any carries no instance.** An any is the trait of no words: boxing a `list<int>` into one cannot know which
+  generic words will be called on it. A call on it dispatches over the types boxed anywhere in the program, a set
+  that grows while typing runs (core/analyze/dispatch.wap).
+- **No list is seen as boxed items.** A `list<int>` is never viewed as a `list<any>`: under the wasm layout the view
+  is a copy, and a write through it would be lost.
+- **A generic record has one layout.** One struct per record, whatever its letters: a field whose type is a letter is
+  laid out as an any, boxed on writing and read back at the use's type.
 
 ## Costs
 

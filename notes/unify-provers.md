@@ -286,8 +286,8 @@ equals_complete(a: int, b: int, h: Equal(int, a, b)): Equal(bool, equal_integers
 ```
 
 Their proofs go through the hidden count (count_equals_sound, difference_equal, parts_back), so int_declared
-declares both, as checked theorems, never axioms, and `e.integers` names them. T6a3a (notes/coc-t6a.md "How wap
-source states a proposition") gives the statements a wap spelling, `h: (a == b) == yes` against `a == b`, but
+declares both, as checked theorems, never axioms, and `e.integers` names them. T6a3a (notes/theory.md "What core
+enters into the kernel") gives the statements a wap spelling, `h: (a == b) == yes` against `a == b`, but
 the proofs stay core's. The same function serves any enum whose `==` decides it (bool's own `==`
 included), so it is written once over the type and its equality function.
 

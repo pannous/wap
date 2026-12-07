@@ -1,10 +1,10 @@
 # T6a4: proofs by cases and induction, nat's included
 
-coc-t6a.md's T6a4 row covers a proof written as a match: a dependent motive, the theorem's own call on a field as its
+coc-plan.md's T6a4 row covers a proof written as a match: a dependent motive, the theorem's own call on a field as its
 hypothesis, and a match missing a case refused by covering. This plan adds what the types module's nat needs on top:
 nat is `int where it >= 0` over int-takes' `int = natural(n: ·count) | negative(n: ·count)`, so a proof over nat
-meets int's negative arm, which no program writes. It builds on T5c3 (notes/coc-t5c3.md) and T5c4
-(notes/coc-t5c4.md). Read on int-takes 911f0e56.
+meets int's negative arm, which no program writes. It builds on the structural recursion of
+core/analyze/recursion.wap and the guard reading over int's cases (core/analyze/terms.wap). Read on int-takes 911f0e56.
 
 ## Two kinds of nat in the tests
 

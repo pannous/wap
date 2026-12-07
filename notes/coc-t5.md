@@ -51,8 +51,10 @@ T5 is done when:
 - **T5g compiled libraries.** wap build --wasm already stamps a module's law verdicts (test_law_runs:20-24, the stamps
   section). T5g adds the declarations the kernel accepted, with their erased bodies. That is the warm state's section
   reader, about 150 in extensions/wasm, core 0.
-  - It is also where C2's A (instances) and C4 come back (coc-c2.md, decided B).
-  - It is where a plain build could use proofs from a module's stamps (coc-v3.md (3)).
+  - It is also where trait instances cross a module boundary (notes/theory.md "Values whose type is open at the
+    call").
+  - It is where a plain build could use proofs from a module's stamps (notes/theory.md "The door": a plain compile
+    keeps every run check).
   - A class's closure comes with T5e, where a class becomes a structure: until then no class reaches the kernel
     (core/analyze/inductives.wap enums_entered enters only records with cases), so no proof uses a class's recursor.
     From T5e on, a verdict whose proof uses a class's recursor lists that class's closure among the things it rests

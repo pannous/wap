@@ -1,9 +1,8 @@
 # T6a1 and T6a2, re-read on unify-typers
 
-coc-t6a.md's rows T6a1 (proofs of bool laws) and T6a2 (hypotheses and connectives) were planned before
+coc-plan.md's rows T6a1 (proofs of bool laws) and T6a2 (hypotheses and connectives) were planned before
 unify-typers took the theory's reader out. This note is what those rows become on unify-typers 2b0e87be, plus
-t6a3a's propositions (t6a3a 3cbeccc5, landing onto it). The rows' wiki passages, their test lines and the table
-"The 19 statements T6a1 holds" in coc-t6a.md stay as written. What changes is where the code goes and what is
+t6a3a's propositions (t6a3a 3cbeccc5, landing onto it). What changes is where the code goes and what is
 already there.
 
 ## What unify-typers already holds
@@ -37,8 +36,8 @@ The proof is checked where the statement is made, in verify. Core gains nothing 
    - `refl`: `Equal.refl` at the statement's left side, which the kernel checks by computing;
    - `by a, b`: `proof_found` with the named laws as `named`;
    - `chain`: each line's step proved by its `by` from the line before, joined by `equal_transitive`;
-   - a call of a law: its instance as a fact for the provers, rule H in coc-t6a.md;
-   - `assume`: V1 (notes/coc-v1.md part 2). Its rule must come before `law($head := $proof) => ()`.
+   - a call of a law: its instance as a fact for the provers;
+   - `assume`: the law declared as an axiom of its own name, marked as an assume. Its rule must come before `law($head := $proof) => ()`.
 
    The kernel's `declared` checks each resulting theorem (typing.wap:169). A wrong one is refused by value type.
    verify about +35.
@@ -71,8 +70,6 @@ have landed.
 - T6a2's (3) with T6a6.
 - V1 shares `assume` with T6a1. Whichever lands first writes the rule, and the other uses it.
 
-The red lines stay as coc-t6a.md's rows list them:
-- the 19 statements of T6a1, of which 3 are green with T6a1 alone;
-- T6a2's 13 lines.
+The red lines are test/reds.txt's, for test_theory_connectives and test_proof_wanted.
 
 The builder confirms each line against the run of the tree before counting it.

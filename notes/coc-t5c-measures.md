@@ -1,7 +1,7 @@
 # T5c5, recursion that ends by a measure: how it is built
 
-coc-plan.md 9.3 step 2. A recursive function that is not structural (coc-t5c3.md) and follows no guard on its count
-(coc-t5c4.md) ends where a natural number computed from its arguments falls at every call. The default is the sum of
+coc-plan.md 9.3 step 2. A recursive function that is not structural (core/analyze/recursion.wap) and follows no guard on
+its count ends where a natural number computed from its arguments falls at every call. The default is the sum of
 the arguments' sizes; `decreasing m` after the body names another. That it falls is an obligation for the provers. The
 term recurses structurally on a bound for the measure, so it computes in the kernel as fast as the function
 recurses. Where no measure falls, or the provers find no proof, the function stays Div and runs as written (9.3

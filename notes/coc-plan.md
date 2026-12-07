@@ -415,7 +415,7 @@ declaration:
 - **quotient**: which type is the equality (6.6);
 - **texts**: a text literal is the kernel's second literal, typed by the library's function from a list of code
   points; where a rule asks for a constructor it opens into that function applied to the list of its code points,
-  each a number, as Lean's string literal does (`texts(text_of, list.empty, list.item)`, notes/coc-t2.md). The
+  each a number, as Lean's string literal does (`texts(text_of, list.empty, list.item)`, notes/theory.md). The
   kernel has two literals, the natural number and the text;
 - **conversions, instances, the computation type, decidable conditions**: declarations of the types module that the
   elaborator's general mechanisms read (section 8); spellings such as `T where c`, `T?` and `if` reach library
@@ -984,13 +984,13 @@ step, measured against the step before; more goes to the user.
 |---|---|---|
 | T1 one table of primitives | wap/kernel/primitives.wap holds one row per host operation: its name, the wasm types it takes and gives, its builder; the emitter finds an operation by one lookup, and the Prim(shown) mark goes into the row; a `runs(…)` body is a `prim` of that table, checked against its row (9.7), and no wap spelling of a host operation is typed or checked | `runs(add, prim i64.add(m, n))` accepted, a body of the wrong width refused naming the row; the trust base listed by a command from the `runs(…)` declarations |
 | T1b the emitter decides nothing it can be told | the text routines are written in wap, once for both builds, and the emitter calls the library's words it needs by the kernel's list of runtime words; the type words' value layouts are rows of T1's table; a build that keeps its values in the memory reads its own text and list files by its layout's row. The branches on such a build are build strategies, not row values (GC structs or C structs in the memory, call_ref or a table, struct.get or a load): they go to T5's erasure stage. The list words stay emitter helpers (card lists-once-in-wap) | every test as before; a value layout changed in its row alone, no emitter line touched |
-| T2 the kernel inside | the kernel (terms, levels, typing, equality, computing, inductive types, recursors, quotients, the environment, show) moves from wap/extensions/theory into wap/kernel; its typing becomes rule functions that each make one `Checked(term, type)`, checked as the paragraph above says; the environment keeps declarations by id and is persistent: checking a declaration gives a new environment or a refusal, so a refused statement needs no rollback and a name's text is only how it is shown; kernel numbers are i64 with an overflow check (6.7); the door `wap check` stays in the extension and uses wap/kernel; the theory census (its statement floor and time ratio in test/wap/ratchet_census.sh) retires, the typing census guards from here on, over wap/kernel too, its size ceiling raised by the kernel's measured nodes; how it is built: notes/coc-t2.md | the K and L test files green through the compiler's kernel; `2 + 2 == 4` by `refl`; a shortcut whose result passes 2^63 does not fire; two modules that declare the same name both accepted, each one's uses meaning its own (format.wap's `Side`); `--stage 2` a fixed point |
+| T2 the kernel inside | the kernel (terms, levels, typing, equality, computing, inductive types, recursors, quotients, the environment, show) moves from wap/extensions/theory into wap/kernel; its typing becomes rule functions that each make one `Checked(term, type)`, checked as the paragraph above says; the environment keeps declarations by id and is persistent: checking a declaration gives a new environment or a refusal, so a refused statement needs no rollback and a name's text is only how it is shown; kernel numbers are i64 with an overflow check (6.7); the door `wap check` stays in the extension and uses wap/kernel; the theory census (its statement floor and time ratio in test/wap/ratchet_census.sh) retires, the typing census guards from here on, over wap/kernel too, its size ceiling raised by the kernel's measured nodes; its rules: notes/theory.md | the K and L test files green through the compiler's kernel; `2 + 2 == 4` by `refl`; a shortcut whose result passes 2^63 does not fire; two modules that declare the same name both accepted, each one's uses meaning its own (format.wap's `Side`); `--stage 2` a fixed point |
 | TM one environment per module | each module is read with its own environment, built from the modules it `use`s: the language record splits into the language, the tables kept per file, one compile's caches and the build; an operator, alias, rule or phrase word declared in a file applies from its declaration on, in that file and in the files that use it, never in a file read later that does not; a file's text is scanned once, not three times for its uses; the restart after a standard module is brought in goes (notes/audit/2026-11-25-2.md R1) | a rule declared in one file does not fire in a file that does not use it; an operator used above its declaration in the same file is refused; `--stage 2` a fixed point |
 | T3 numbers and arguments found | the typer's types are kernel terms, one representation, compared by computing and shown as notation only in messages and `format`; analyze's readers of the notation read terms. analyze types each function once: a recursive function's header is typed first, an assignment of another type is a new binding, and the retypings and the fresh start on a retype go, since a discarded round would leave checked judgements behind (the dispatcher's restart goes with T6, the restart for a standard module brought in with T5). A kind rule's output is typed in place, at the node's position, as that node, and never fires on its own output. analyze types numbers through the kernel: a numeral has the type its place wants, else `int`; `i32` and `i64` the wrapping words; `#xs` an `int`; letters and `_` found by unification (E1); the readings typing chose stay the compile's table, keyed by the source place `format` prints. Until T5 a function analyze typed enters the kernel as an opaque constant by its signature, counted by the census as assumed; the numbers prelude is read in the explicit spelling | `0 - 3` is -3; `#xs - 1` is -1 on an empty list; `type of 3` is `int`; `identity(3)` and `identity(int)`; a recursive function's result is written, or found once its other arm gives the type, else refused with the fix-it naming it; a kind rule's error names the line of the phrase it rewrote |
 | T4 subtypes | `where`, `type X < T`, the declared conversions; `nat` is `int where it >= 0`; an obligation proved by computing or by facts in scope, else a check with the effect Fail (E4, 3.2, 3.3, 3.9) | `d: char = "a"` accepted and `d: char = "ab"` refused by `condition`; `char` is `text where #it == 1` and nothing else; `effects of` a function with a check left is Fail |
 | T5u unions (before T5a) | `A or B` (also `A \| B`, written `or`) is a sum type, flat, without order or repeats, `T or ø` being `T?`; its value is boxed as an `any`'s, so a part converts into the union as into any (Boxed) and the union narrows to a part by its `is` test (Narrowed, T4's check); unlike types join to their union; a call on a union picks each case's definition when the program runs, a case with none refused; `T or Error` is a failable value: `failed` is `is Error`, and narrowing an Error out raises it. Steps T5u1 types, T5u2 calls, T5u3 failable; T5a (definitions and pure expressions as kernel terms) follows, and T4d waits for T5a | the lines of wiki/type.md "Optional values and unions"; `type of [1, "a"]` is `list<int or text>`; `describe(s)` picks by the case; `r failed` of a `T or Error` |
 | T5 definitions, statements and inductive types | enums, classes, functions, `match`, blocks, variables, loops and exits become kernel declarations and terms as analyze types them (E2, E5's statements, E6, E7); classes take type arguments; a compiled library carries its declarations as the kernel accepted them (13); the erasure stage chooses the build's strategies. Steps T5a to T5g: notes/coc-t5.md | a `match` that misses a case is refused by `covering`; `effects of fact` is Pure; `effects of` a `while` without a measure is Div and it still runs; `speak` over a list of an animal and a dog picks each one's method |
-| T6 laws, effects and instances | a law is a theorem; effects are facts and a proof refuses an impure function; traits are structures and instances come from overloads (E3, E5's effects, P1, P2). Steps T6a1 to T6a6: notes/coc-t6a.md; T6a7, V, C and Q1: "T6 after T6a3a" below | `law double(3) == 6` Proved; `wap check` proves a law from two earlier laws; a proof using an impure function refused naming the chain; `sort` on a class without `compare` refused naming the trait |
+| T6 laws, effects and instances | a law is a theorem; effects are facts and a proof refuses an impure function; traits are structures and instances come from overloads (E3, E5's effects, P1, P2). Steps T6a1 to T6a6: notes/coc-t6a12.md, notes/coc-t6a4.md, notes/coc-t6a6.md; T6a7, V, C and Q1: "T6 after T6a3a" below | `law double(3) == 6` Proved; `wap check` proves a law from two earlier laws; a proof using an impure function refused naming the chain; `sort` on a class without `compare` refused naming the trait |
 | T7 the theory extension retires | what is left of wap/extensions/theory goes: its run door and its prelude, whose words now live once in wap/types; the provers (P3, P4), the second opinion (K7), the export, the arithmetic proofs and the door `wap check` live in wap/extensions/proof, which only `wap check` and proofs load | every test as before; `wap check` and the second opinion from wap/extensions/proof; the trust base listed by a command |
 | T8 exact int (steps T8a to T8c: "T8" below) | a whole literal past i64 reads as an int; i64 and i32 are wrapping refinements of int; an `int` is stored as i32 or i64 where computing or a fact in scope shows it fits, else as a big number from a library only the programs that need it load | `2 ^ 62 * 4` prints 18446744073709551616; a loop counter stays an i64 and the benchmarks keep their guardrails |
 
@@ -1039,34 +1039,34 @@ native, outside the compiler's count unless it is emit). A plan's own file has t
 | T4c char | coc-t4.md | −10 | | +30 | |
 | conversions-declared: a conversion is a declared function (audit 2026-11-28 R3) | notes/audit/2026-11-28.md R3; builds on T4c's `@read` pairs (origin/t4c, prelude.wap `@read text(c: char)`) | about −25 | | +30 | |
 | T4e types that take values | coc-t4e.md | +74 | +6 | +4 | |
-| T5b1 effects | coc-t5b.md | +120 | +10 | +1 | |
-| T5b2 enums, T5b3 bool | coc-t5b.md | +75 | −12 | | |
-| T5b4 match | coc-t5b4.md | +46 | | | |
-| T5b5 the recursor | coc-t5b4.md | +14 (the lookup) | | +3, and the enum recursor as a sugar rule on t5c4 (c055162e) in place of core +47 | |
-| T5c1 ending | coc-t5c.md | +30 | | | |
-| T5c3 structural terms | coc-t5c3.md | +80 | | | |
-| T5c4 whole numbers | coc-t5c4.md | +60 (the guards +45, the inverse patterns +12, nat's recursor +3; (1)-(2) not built) | +5 | +5 | |
+| T5b1 effects | — | +120 | +10 | +1 | |
+| T5b2 enums, T5b3 bool | — | +75 | −12 | | |
+| T5b4 match | — | +46 | | | |
+| T5b5 the recursor | — | +14 (the lookup) | | +3, and the enum recursor as a sugar rule on t5c4 (c055162e) in place of core +47 | |
+| T5c1 ending | — | +30 | | | |
+| T5c3 structural terms | — | +80 | | | |
+| T5c4 whole numbers | — | +60 (the guards +45, the inverse patterns +12, nat's recursor +3; (1)-(2) not built) | +5 | +5 | |
 | T5f erasure | coc-t5.md | | | | emit +50 |
 | T5g compiled libraries | coc-t5.md | 0 | | | wasm +150 |
 | kernel-length | kernel-length.md | | −55, and about −37 dead | | |
 | T6a1 proofs | coc-t6a12.md | +10 | | | verify +35, extension +3 |
 | T6a2 hypotheses (what is left) | coc-plan.md (below) | 0 | 0 | 0 | extension +2, prove +4, verify −35 |
 | T6a3 indexed families | coc-plan.md (below) | +70 | 0 | 0 | |
-| generic records with T6a3's parameters | coc-generic-records.md | its plan's | | | |
+| generic records with T6a3's parameters | — | its plan's | | | |
 | T6a4 cases and induction | coc-t6a4.md | +92 | 0 (apart's builder moved, net 0) | | |
 | T6a1b `by` as a term | coc-plan.md (below) | +12 | | | verify −30 |
-| T6a5 False, Exists | coc-t6a.md | +29 | | +2 | |
+| T6a5 False, Exists | — | +29 | | +2 | |
 | T6a6 the logic in wap/types | coc-t6a6.md | +3 to +7 | +8 | +26 | sugar −2 |
-| T6a7 universes | coc-t6a7.md | +61 | | | |
-| V1 verdicts | coc-v1.md, coc-plan.md (below) | +7 | | +2 | verify +26, extension +1 |
-| V2 `wap check` | coc-v2.md | +4 | | | native +2 |
-| V3 proved laws as facts | coc-v3.md | −6 | | | check +25, prove +15, verify +4, native +3 |
-| C1 traits (C1a) | coc-c1.md | +13 | | +19 | |
-| C2 trait values (A, instances written by the trait's class rule) | coc-c2.md | +19 | | sugar +7 | emit 0 |
-| C1b structures | coc-c2.md | +22, with V3 or Q1 | | | |
-| C4 generic dispatch | coc-c4.md | −12 (the rounds stay; their whole-program retype goes) | | | |
+| T6a7 universes | — | +61 | | | |
+| V1 verdicts | coc-plan.md (below) | +7 | | +2 | verify +26, extension +1 |
+| V2 `wap check` | — | +4 | | | native +2 |
+| V3 proved laws as facts | — | −6 | | | check +25, prove +15, verify +4, native +3 |
+| C1 traits (C1a) | — | +13 | | +19 | |
+| C2 trait values (A, instances written by the trait's class rule) | — | +19 | | sugar +7 | emit 0 |
+| C1b structures | — | +22, with V3 or Q1 | | | |
+| C4 generic dispatch | — | −12 (the rounds stay; their whole-program retype goes) | | | |
 | Q1 quotients | coc-q1.md | +37 | | +27 | prove +5 |
-| T7 the extension retires | coc-t7.md | 0 (moves) | | | native +12 |
+| T7 the extension retires | — | 0 (moves) | | | native +12 |
 | T8a the reader | coc-t8.md | +12 | +2 | | |
 | T8b machine words | coc-t8.md, coc-plan.md (below) | +1 | | +15 | |
 | T8b-k the words' kernel part | coc-plan.md (below) | 0 | +18 | | prove +110 |
@@ -1075,7 +1075,7 @@ native, outside the compiler's count unless it is emit). A plan's own file has t
 
 ### T6 after T6a3a: laws everywhere, traits and instances
 
-T6a3, T6a4, T6a5 and T6a6 are planned in notes/coc-t6a.md; T6a7 is the first row below. The rest of T6 is two
+T6a4 is planned in notes/coc-t6a4.md and T6a6 in notes/coc-t6a6.md; T6a7 is the first row below. The rest of T6 is two
 tracks, V (verdicts of laws) and C (traits), which share no file, and a row of wap/types after C1, Q1 (quotients).
 Each step is one builder, on the careful path when it changes a value layout (C2) and on the normal path
 otherwise. Line estimates are for the compiler (core, kernel, types, sugar); the proof extension's lines
