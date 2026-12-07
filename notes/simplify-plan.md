@@ -837,6 +837,11 @@ unless its line says so.
 | C22 | arity, placement, ranking and level filters once | −13 | low-med | small |
 | C35 | Entering's two lists are one | −4 | low-med | small |
 | C36 | ids kept, not found again by text | −3 | low | small |
+| C54 | match patterns lowered to tests and binds once | −30 to −50, kernel +2 | high | big, after C10 |
+| C55 | the `word {map}` retry goes | −12 | low | small, a decision |
+| C56 | reader small copies | −10 | low | small |
+| C57 | the file is part of the position | −6, one walk less per file | med | small |
+| C58 | rule engine small shrinks | −22 | low-med | small |
 | C47 | one lookup of a type's inductive facts | kernel −8, core −6, extensions −3 | low | small |
 | C48 | one "restore, even on a raise" word | kernel −9, core −10, types +5 | low-med | small, measure |
 | C50 | `alike` falls back to `same` | kernel −7, core −11 | low-med | small |
@@ -1315,6 +1320,77 @@ mutual, nested and indexed blocks on one path; `level_same` (syntax) beside `lev
 that stay: `recursors_made` types each recursor again, written cases are typed after the plain check,
 `declared_together`'s invariant, `closed()` before typing.
 
+### The reader and the rule engine
+
+### C54. Match patterns lowered to tests and binds once
+- **Now**: the walk over a pattern (a name, a case with parts, a list with a rest, a literal, an inverse) is written
+  for typing (core/analyze/matching.wap:66-123 `pattern_typed`, `list_pattern_typed`, `case_pattern_typed`) and
+  for emitting (core/emit/patterns.wap:44-133 `names_any`, `field_parts`, `item_part`, `shape_test`,
+  `pattern_test`, `names_held`, `seen`). `fits_any` (matching.wap:191) and `names_any` (emit/patterns.wap:44) are
+  one body. The coverage walk (`unmatched`, matching.wap:128-183) is a third and stays.
+- **Becomes**: typing writes each arm as a test, its binds and its result (a tag test, an unwrap and a list count
+  as Prims; the rest Get, Set and calls), in the one choice form C10 leaves; emit/patterns.wap keeps no pattern
+  logic.
+- **Net**: core −30 to −50, kernel +2. **Needs**: C10, B8. **Covered**: OTW 7 (match-on-kernel-cases) reads the
+  same patterns; do this with it. **Tests**: matching, matching_lists, pattern_matching_page, enum, theory.
+  **Size**: big. The `fits_any` twin (−1) goes at once.
+
+### C55. The `word {map}` retry goes
+- **Now**: a word followed by a map is tried again as one call in `parted_rewritten` (core/rules/typed.wap:63-71),
+  `parted_map` (core/analyze/lowering.wap:91, :119-121), `PARTED` (bindings.wap:16-18) and types.wap:336.
+  wiki/significant-whitespace.md:7 reads `style {a: 1}` as two items; test/test_typed_rules.wap:22 wants
+  `size_of {"a": 1}` as one call of a typed rule.
+- **Becomes**: the wiki's reading alone; the test line is written `size_of({"a": 1})`.
+- **Net**: core −12. **Needs**: a decision (one test line changes). **Tests**: typed_rules,
+  significant_whitespace_page. **Size**: small.
+
+### C56. Reader small copies
+- A comment's start is tested at core/parse/reader.wap:63-64, layout.wap:133 and raw.wap:75: `comment_at`.
+- `r.line += 1; r.line_start = …` at layout.wap:106-107, reader.wap:133, atoms.wap:161-162, raw.wap:43:
+  `line_passed(r, at)`.
+- The bracket depth scan of `bracket_end` (lexemes.wap:35-47) is written again in `phrase_text` (raw.wap:60-64):
+  one scan taking a stop test.
+- `written_fields` (core/analyze/lowering.wap:157) is `row_items` (core/stage.wap:492) applied to its items.
+- `hex_read`, `hex_number` (atoms.wap:123-128, :233) read `0x` alone: a table of prefix and base with S11 reads
+  `0b101` too (test_hex_wanted.wap:10). 0 lines.
+- **Net**: core −10. **Needs**: S10, S37. **Tests**: reader, comments_page, significant_whitespace_page,
+  interpolation. **Size**: small.
+
+### C57. The file is part of the position
+- **Now**: position and file are stamped together in `placed_like` (core/stage.wap:43-49) and `moved_to` (:51-54);
+  the reader's `filed` (core/parse/reader.wap:37-41) walks the whole tree to add the file; `positioned_like`
+  copies line and column alone.
+- **Becomes**: the Reader holds the file and `added()` stamps it; `positioned_like` copies it.
+- **Net**: core −6 and one walk less per file. **Needs**: `left_by` (core/rules/stages.wap:82) keeps the reading
+  file on purpose. **Tests**: errors, modules, reader, hello. **Size**: small.
+
+### C58. Rule engine small shrinks
+- `Fired.fired` is never read (`class Fired` core/rules/stages.wap:48, `FIRED` :42, :202, :307); the
+  `.code ?? Block([])` at stages.wap:153 and declared.wap:21 cannot be ø: `rewritten_by` gives the Node
+  (extensions/usage/fix.wap:228 follows). −5.
+- A hole's kind is compared by spelling 11 times while matching (matcher.wap:53, :55, :127, :128, :145, :154,
+  :162, :177; patterns.wap:95, :98; templates.wap:65): an `enum HoleKind` in the Matcher, decided when the
+  pattern is compiled; faster on `of_shape`. −5. Needs S20.
+- Six leaf arms of lowering (core/analyze/lowering.wap:68-73) each give `n`: one default arm, as C1. −5.
+- `PATTERN_HOLES` is the `$` holes of `PATTERN_TAKEN` (patterns.wap:199, read :217, scope.wap:296);
+  `DEPENDS_AT` is each `DEPENDS` item's place among the parameters (bindings.wap:88, type_notation.wap:354-355). −4.
+- Twins for S10: `CASE_DOT` (patterns.wap:38) and `CASE_MARK` (type_notation.wap:107); `"=>"` as `RULE_ARROW`
+  (stages.wap:30), `FUNCTION_ARROWS` (lowering.wap:182) and `ALIAS_ARROWS#1` (operator_table.wap:17);
+  `PROOF_WORD` (stages.wap:160) and `PROOF_ANNOTATION` (stage.wap:112); the comment at lowering.wap:17-18 says
+  `->` writes a function value. −3.
+- Six "until nothing changes" loops (stages.wap:304, declared.wap:23, letters.wap:81, dispatch.wap:172,
+  effects.wap:231): one `until_settled(step, limit)` with one refusal. −3, and every loop has a limit.
+- `Matcher.declarations` is the language's list captured at compile and changed in place by
+  `declared_rewritten` (declared.wap:18): `matches` takes the language. 0.
+- **Net**: core −22. **Tests**: rules, typed_rules, declaration_page, pattern_page, hello. **Size**: small, a
+  commit per bullet.
+
+Already one path, left: the three rule stages (one walker, one `rule_applied`, one matcher, one termination check;
+the stage of a hole is the Matcher's); law patterns and text holes reuse the matcher and the reader; reserved words
+are read off the rules. Lowering as rules gives no lines now: it needs alternation in a pattern (which also ends
+the copies at sugar/definitions.wap:31-34, :59-60 and sugar/records.wap:134), a template that writes a fact and a
+hole asking a compiler predicate. A hole whose type is a hole, `($v: $name)`, is what sugar/types.wap:9-10 lacks.
+
 ## Library (read once; outside the core focus)
 
 - **L1. One scanner in lib/text.wap.** `Cursor` (lib/text.wap:100-155, used by nothing) and `Scan` do one job;
@@ -1398,5 +1474,7 @@ that stay: `recursors_made` types each recursor again, written cases are typed a
     stack where iota says "gave up".
 16. `back_to` restores `numbers`, `texts`, `products` and `quotients`, not `integers`, `literals` or `bridges`:
     right only while those are set outside a trial.
+17. A block comment alone on a deeper line may open an empty block (core/parse/layout.wap:133 skips no `/*`).
+18. `declared_rewritten` (core/rules/declared.wap:23) repeats while names grow, with no round limit.
 8. nodes.wap `code()` prints `2.0` as "2" where format.wap:34 adds ".0": an error quoting code shows another
    literal. format.wap:144 `is_word` tests `is_alpha` where the reader tests `is_glyph`.
