@@ -40,10 +40,18 @@ made_equal(el: Elaboration, a: Term, b: Term) as bool := {
 	right = computed_folded(el.c, b)
 	if same(left, right) { return yes }
 	if is_hole(el, head(left)) or is_hole(el, head(right)) { return hole_made_equal(el, left, right) }
+	k = unifying(el)
 	kept = found_so_far(el)
-	if alike_made(el, left, right) { return yes }
+	if alike(el.c, left, right, k) { return yes }
 	back_to(el, kept)
-	if eta_made(el, left, right) or eta_made(el, right, left) { return yes }
+	# Try the kernel's rules for proofs and for unlike shapes; a term that is ill-typed as it stands is no match.
+	ruled = try {
+		proofs_equal(el.c, left, right, k) or unlike_equal(el.c, left, right, k)
+	} catch (e: text) {
+		mismatch(e.message)
+	}
+	if ruled { return yes }
+	back_to(el, kept)
 	# For two unlike heads, unfold the later-declared one, as in the kernel's equality check.
 	left_place = unfolding_place(el.c, left)
 	right_place = unfolding_place(el.c, right)
@@ -77,66 +85,9 @@ function_answered(el: Elaboration, applied: Term, other: Term) as bool := {
 	h = unanswered(el, head(applied)) ?? return no
 	answered(el, h, closed_filled(el, other, arguments(applied), yes))
 }
-# For eta equality, apply a function and a term that is not a function to the same fresh variable.
-eta_made(el: Elaboration, function: Term, other: Term) as bool := match function.shape {
-	Lambda(binder, domain, body) => {
-		if is_function(other) { return no }
-		variable = hypothesis(el.c, binder, filled(el, domain))
-		unified(el, instantiated(body, variable), apply(other, variable))
-	}
-	_ => no
-}
 
-# Check whether two terms have the same shape and their parts can be made equal.
-alike_made(el: Elaboration, a: Term, b: Term) as bool := match a.shape {
-	Sort(level) => match b.shape {
-		Sort(other) => levels_unified(el, level, other)
-		_ => no
-	}
-	Numeral(value) => match b.shape {
-		Numeral(other) => value == other
-		_ => no
-	}
-	Quoted(value) => match b.shape {
-		Quoted(other) => value == other
-		_ => no
-	}
-	Free(id) => match b.shape {
-		Free(other) => id == other
-		_ => no
-	}
-	Constant(name, levels, id) => match b.shape {
-		Constant(other, other_levels, other_id) => id == other_id and #levels == #other_levels and ((1) .. #levels + 1).all(at => levels_unified(el, levels#at, other_levels#at))
-		_ => no
-	}
-	Lambda(binder, domain, body) => match b.shape {
-		Lambda(other_binder, other_domain, other_body) => bodies_unified(el, binder, domain, body, other_domain, other_body)
-		_ => no
-	}
-	Pi(binder, domain, body) => match b.shape {
-		Pi(other_binder, other_domain, other_body) => bodies_unified(el, binder, domain, body, other_domain, other_body)
-		_ => no
-	}
-	Projection(structure, field, of) => match b.shape {
-		Projection(other_structure, other_field, other_of) => field == other_field and unified(el, of, other_of)
-		_ => no
-	}
-	Apply(function, argument) => match b.shape {
-		Apply(other_function, other_argument) => {
-			given = arguments(a)
-			others = arguments(b)
-			alike_made(el, head(a), head(b)) and #given == #others and ((1) .. #given + 1).all(at => unified(el, given#at, others#at))
-		}
-		_ => no
-	}
-	_ => no
-}
-# Make the domains of two binders equal, then make their bodies equal under one fresh variable.
-bodies_unified(el: Elaboration, binder: text, domain: Term, body: Term, other_domain: Term, other_body: Term) as bool := {
-	if not unified(el, domain, other_domain) { return no }
-	variable = hypothesis(el.c, binder, filled(el, domain))
-	unified(el, instantiated(body, variable), instantiated(other_body, variable))
-}
+# The unifier's comparer for the kernel's walk makes parts and levels equal and fills a binder's domain.
+unifying(el: Elaboration) as Comparer := Comparer((c, a, b) => unified(el, a, b), (a, b) => levels_unified(el, a, b), t => filled(el, t))
 
 /* Answer a hole with a term that names neither the hole nor a binder and whose type can be made the hole's
    type, or when both are universes: a type answers a hole standing for a type at any level, and the kernel's entry
