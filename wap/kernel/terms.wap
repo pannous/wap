@@ -1,10 +1,10 @@
-/* The terms of wap's theory, what the kernel checks (notes/coc-plan.md 6.1; this folder's files and what each gives
-   the others: notes/theory.md). A term is complete: no hole, no overload, no argument left out.
+/* These are the terms of wap's theory, which the kernel checks (notes/coc-plan.md 6.1; this folder's files and what
+   each gives the others: notes/theory.md). A term is complete: no hole, no overload, no argument left out.
 
-   Variables are locally nameless: a variable bound inside a term is an index, counting the binders between it and
-   its own from 0, and a binder the kernel has gone into is a free variable with an id (environment.wap `local`).
-   A binder's name is a hint for showing a term and never read by a rule: two terms that differ in names only are the
-   same term.
+   Variables are locally nameless: an index counts the binders between a bound variable and its own, starting at 0.
+   A binder the kernel is inside is a free variable with an id (environment.wap `local`).
+   A binder's name helps show a term; no rule reads it. Two terms that differ only in names are
+   the same term.
 
    Each term keeps what its walkers would else compute again and again: its hash, how many binders around it its
    loose variables reach (0: none), whether it holds a free variable and whether it holds a level parameter. So a
@@ -12,14 +12,14 @@
 
 use kernel.magnitude
 
-/* a hash is a small int, its low HASH_BITS bits; a hash and the next part mixed by FNV's prime, each factor masked
-   first, so the product stays below 2^54 and its low bits are a wrapping product's; a name's hash, of fewer bits, whose
-   step times 31 (types/maps.wap hashed) stays small too */
+/* A hash is a small int, limited to its low HASH_BITS bits. Mixing a hash with the next part uses FNV's prime and
+   masks each factor first, so the product stays below 2^54 and its low bits match a wrapping product's. A name's hash
+   has fewer bits, so its step times 31 (types/maps.wap hashed) stays small too. */
 HASH_BITS := 30
 HASH_MASK := (1 << HASH_BITS) - 1
 HASH_FACTOR := 16777619
 NAME_HASHES := 16777216
-# what each kind of level and term starts its hash with
+# Each kind of level and term starts its hash with its own value.
 LEVEL_ZERO_HASH := 1
 LEVEL_SUCCESSOR_HASH := 2
 LEVEL_MAX_HASH := 3
@@ -42,8 +42,8 @@ mixed(hash: int, more: int) as int := ((hash xor more) & HASH_MASK) * HASH_FACTO
 
 # --- levels
 
-/* A universe level (6.2): a natural number once its parameters are given. Imax(left, right) is 0 where right is 0,
-   else the larger of the two */
+/* A universe level (6.2) is a natural number once its parameters are given. Imax(left, right) is 0 when right is 0,
+   and otherwise the larger of the two. */
 enum Level {
 	Zero
 	Successor(of: Level)
@@ -59,7 +59,7 @@ level_hash(level: Level) as int := match level {
 	Imax(left, right) => mixed(mixed(LEVEL_IMAX_HASH, level_hash(left)), level_hash(right))
 	Parameter(name) => mixed(LEVEL_PARAMETER_HASH, hashed(name, NAME_HASHES))
 }
-# whether a level names a parameter
+# A level is open if it names a parameter.
 level_open(level: Level) as bool := match level {
 	Zero => no
 	Successor(of) => level_open(of)
@@ -67,7 +67,7 @@ level_open(level: Level) as bool := match level {
 	Imax(left, right) => level_open(left) or level_open(right)
 	Parameter(name) => yes
 }
-# a level with each of the named parameters replaced by the level at its place; another parameter stays
+# Replace each named parameter with the level at its place; leave other parameters unchanged.
 level_with(level: Level, names: list<text>, levels: list<Level>) as Level := match level {
 	Zero => level
 	Successor(of) => Successor(level_with(of, names, levels))
@@ -75,40 +75,40 @@ level_with(level: Level, names: list<text>, levels: list<Level>) as Level := mat
 	Imax(left, right) => Imax(level_with(left, names, levels), level_with(right, names, levels))
 	Parameter(name) => { at = names.index_of(name); if at > 0 then levels#at else level }
 }
-# the level n steps above a level: `level_above(Zero, 2)` is the level 2
+# Find the level n steps above a level: `level_above(Zero, 2)` is the level 2.
 level_above(level: Level, steps: int) as Level := if steps <= 0 then level else level_above(Successor(level), steps - 1)
 
 # --- terms
 
 enum Shape {
-	# a variable bound in the term, by the number of binders between it and its own
+	# A variable bound in the term, indexed by the number of binders between it and its own.
 	Bound(index: int)
-	# a binder the kernel is inside of
+	# A binder the kernel is inside.
 	Free(id: int)
 	# Prop is Sort(Zero), Type(u) is Sort(Successor(u))
 	Sort(level: Level)
-	/* a declaration at its level arguments: the declaration is its id, the place in the environment's log; the name
-	   is a hint for showing, as a binder's is, never read by a rule */
+	/* A declaration at its level arguments: its id is its place in the environment's log. Like a binder's name, its
+	   name helps show it; no rule reads the name. */
 	Constant(name: text, levels: list<Level>, id: int)
 	Apply(function: Term, argument: Term)
 	# `(x: domain) => body`
 	Lambda(binder: text, domain: Term, body: Term)
-	# the function type `(x: domain) -> body`
+	# The function type `(x: domain) -> body`.
 	Pi(binder: text, domain: Term, body: Term)
 	# `{ x: type = value; body }`
 	LetIn(binder: text, type: Term, value: Term, body: Term)
-	# a count below 2^63, a literal (6.7)
+	# A count literal below 2^63 (6.7).
 	Numeral(value: int)
 	# a count from 2^63 on, the other spelling of a count literal: numbers.wap `count_literal` makes it, only there
 	Large(value: Magnitude)
 	# a text, the other literal: the texts statement's function of the list of its code points (5.4)
 	Quoted(value: text)
-	# a field of a structure value, counted from 1; the structure is its type's constant
+	# A field of a structure value, counted from 1; the structure is its type's constant.
 	Projection(structure: Term, field: int, of: Term)
 }
 class Term { shape: Shape; hash: int; loose: int; holds_free: bool; holds_parameter: bool }
 
-# how far the loose variables of a binder's body reach outside the binder
+# Find how far the loose variables of a binder's body reach outside the binder.
 outside(body: Term) as int := max(body.loose - 1, 0)
 
 bound(index: int) as Term := Term(Bound(index), mixed(BOUND_HASH, index), index + 1, no, no)
@@ -127,7 +127,7 @@ projection(structure: Term, field: int, of: Term) as Term := Term(Projection(str
 
 # the universe of propositions, and the universe of data at a level: `type_at(Zero)` is Type
 PROP := universe(Zero)
-# the level of Type, the universe of data: what a function into data, or a truth's type, lives at
+# This is the level of Type, the universe of data, where a function into data or a truth's type lives.
 TYPE_LEVEL := Successor(Zero)
 type_at(level: Level) as Term := universe(Successor(level))
 /* the words a universe is written with: Prop is Sort(0), Type is Sort(1), Type(n) is Sort(n + 1), and a level's
@@ -138,7 +138,7 @@ INT_WORD := "int"
 INT_CASES := ["natural", "negative"]
 int_case(at: int) as text := "${INT_WORD}.${INT_CASES#at}"
 
-# a function applied to its arguments, the first one first
+# Apply a function to its arguments, starting with the first.
 apply_all(function: Term, arguments: list<Term>) as Term := arguments.fold(function, (applied, argument) => apply(applied, argument))
 # a constant's name, levels and id; of any other term none, and the id 0, which no declaration has
 constant_name(t: Term) as text := match t.shape {
@@ -153,21 +153,21 @@ constant_id(t: Term) as int := match t.shape {
 	Constant(name, levels, id) => id
 	_ => 0
 }
-# a constant at other levels
+# Give a constant other levels.
 at_levels(t: Term, levels: list<Level>) as Term := constant(constant_id(t), constant_name(t), levels)
-# whether a term is this constant, at whatever levels
+# Check whether a term is this constant, at any levels.
 is_constant(t: Term, other: Term) as bool := constant_id(t) != 0 and constant_id(t) == constant_id(other)
-# the binders' names of a function type, in order
+# Find the names of a function type's binders, in order.
 binder_names(type: Term) as list<text> := match type.shape {
 	Pi(binder, domain, body) => [binder] + binder_names(body)
 	_ => []
 }
-# what a type gives after its binders: of `(n: nat) -> list(n)`, list(n)
+# Find what a type gives after its binders: of `(n: nat) -> list(n)`, list(n).
 result_of(type: Term) as Term := match type.shape {
 	Pi(binder, domain, body) => result_of(body)
 	_ => type
 }
-# what a chain of applications applies, and its arguments, the first one first: of `f(a)(b)`, f and [a, b]
+# Find what a chain of applications applies and its arguments, in order: of `f(a)(b)`, f and [a, b].
 head(t: Term) as Term := match t.shape {
 	Apply(function, argument) => head(function)
 	_ => t
@@ -184,7 +184,7 @@ arguments(t: Term) as list<Term> := {
 	found.reverse()
 }
 
-# the terms a term is made of, in the order it holds them
+# Find the terms a term is made of, in the order it holds them.
 parts(t: Term) as list<Term> := match t.shape {
 	Apply(function, argument) => [function, argument]
 	Lambda(binder, domain, body) => [domain, body]
@@ -193,7 +193,7 @@ parts(t: Term) as list<Term> := match t.shape {
 	Projection(structure, field, of) => [of]
 	_ => []
 }
-# the constants a term names, each once, in the order they first stand, a projection's structure too
+# Find each constant a term names, including a projection's structure, in the order it first appears.
 constants_in(t: Term) as list<Term> := {
 	found: map<int, Term> = {}
 	constants_gathered(t, found)
@@ -204,7 +204,7 @@ constants_gathered(t: Term, found: map<int, Term>) := match t.shape {
 	Projection(structure, field, of) => { found[constant_id(structure)] = structure; constants_gathered(of, found) }
 	_ => { for part in parts(t) { constants_gathered(part, found) } }
 }
-# the free variables a term holds, each once, in the order they first stand
+# Find each free variable a term holds, in the order it first appears.
 free_variables(t: Term) as list<int> := if not t.holds_free then [] else match t.shape {
 	Free(id) => [id]
 	_ => parts(t).flat_map(free_variables).unique()
@@ -212,9 +212,9 @@ free_variables(t: Term) as list<int> := if not t.holds_free then [] else match t
 
 # --- substitution
 
-/* The body of a binder with the binder's variable replaced by a value: of `(x: A) => b`, b with x := value. The
-   value holds no loose variable (the kernel goes under a binder by a free variable, environment.wap `local`), so
-   nothing in it is shifted */
+/* Replace a binder's variable in its body with a value: of `(x: A) => b`, b with x := value. The value holds no
+   loose variable (the kernel goes under a binder by a free variable, environment.wap `local`), so the substitution
+   does not shift anything in it. */
 instantiated(body: Term, value: Term) as Term := {
 	if value.loose > 0 { raise "the kernel instantiates with closed values only, this one has a loose variable" }
 	placed(body, 0, value)
@@ -232,8 +232,8 @@ placed(t: Term, depth: int, value: Term) as Term := {
 	}
 }
 
-/* The body under several binders with all their variables replaced at once, the outermost binder's value first: of
-   `(x: A) => (y: B) => b`, b with x := values#1 and y := values#2. No value holds a loose variable */
+/* Replace the variables of several binders in their body at once, with the outermost binder's value first: of
+   `(x: A) => (y: B) => b`, b with x := values#1 and y := values#2. No value holds a loose variable. */
 instantiated_all(body: Term, values: list<Term>) as Term := {
 	if values.any(value => value.loose > 0) {
 		raise "the kernel instantiates with closed values only, one of these has a loose variable"
@@ -253,13 +253,13 @@ placed_all(t: Term, depth: int, values: list<Term>) as Term := {
 	}
 }
 
-# the id of a free variable
+# Find the id of a free variable.
 variable_id(variable: Term) as int := match variable.shape {
 	Free(id) => id
 	_ => 0
 }
 
-# how many binders a Π holds in a row, `(a: A) -> (b: B) -> C` two
+# Count the binders a Π holds in a row; `(a: A) -> (b: B) -> C` holds two.
 binders_counted(type: Term) as int := match type.shape {
 	Pi(binder, domain, body) => 1 + binders_counted(body)
 	_ => 0
@@ -271,11 +271,11 @@ body_under(t: Term, binders: int) as Term := if binders <= 0 then t else match t
 	Pi(binder, domain, body) => body_under(body, binders - 1)
 	_ => t
 }
-# a function type after the arguments given to its first places
+# Find a function type after the arguments given to its first places.
 after_arguments(callee: Term, given: list<Term>) as Term := instantiated_all(body_under(callee, #given), given)
 
-/* A term as the body of a binder: the free variable of that id becomes the binder's variable. The term holds no
-   loose variable */
+/* Make a term the body of a binder: the free variable of that id becomes the binder's variable. The term holds no
+   loose variable. */
 abstracted(t: Term, id: int) as Term := bound_from(t, 0, id)
 # A binder the recursor is built under: its name, its type, and the free variable that stands for it
 class Local { binder: text; domain: Term; variable: Term }
@@ -286,7 +286,7 @@ abstracted_over(binders: list<Local>, body: Term, function: bool) as Term := bin
 })
 pis(binders: list<Local>, body: Term) as Term := abstracted_over(binders, body, no)
 lambdas(binders: list<Local>, body: Term) as Term := abstracted_over(binders, body, yes)
-# a term with the free variable of that id replaced by a value
+# Replace the free variable of that id in a term with a value.
 replaced_by(t: Term, id: int, value: Term) as Term := instantiated(abstracted(t, id), value)
 bound_from(t: Term, depth: int, id: int) as Term := {
 	if not t.holds_free { return t }
@@ -301,8 +301,8 @@ bound_from(t: Term, depth: int, id: int) as Term := {
 	}
 }
 
-/* A term with each of the named level parameters replaced by the level at its place: a constant's type or value at
-   the levels a use gives it */
+/* Replace each named level parameter in a term with the level at its place: a constant's type or value at
+   the levels a use gives it. */
 with_levels(t: Term, names: list<text>, levels: list<Level>) as Term := {
 	if names is empty or not t.holds_parameter { return t }
 	match t.shape {
@@ -319,7 +319,7 @@ with_levels(t: Term, names: list<text>, levels: list<Level>) as Term := {
 
 # --- sameness
 
-# Whether two levels are written alike; whether they are equal as numbers is levels.wap's levels_equal
+# Check whether two levels are written alike; levels.wap's levels_equal checks their equality as numbers.
 level_same(a: Level, b: Level) as bool := match a {
 	Zero => match b { Zero => yes; _ => no }
 	Successor(of) => match b { Successor(other) => level_same(of, other); _ => no }
@@ -333,10 +333,10 @@ level_same(a: Level, b: Level) as bool := match a {
 	}
 	Parameter(name) => match b { Parameter(other) => name == other; _ => no }
 }
-# two lists of one length whose items at each place pass the test
+# Check that two lists have the same length and their items at each place pass the test.
 pairwise(a: list<T>, b: list<T>, test: (T, T) -> bool) as bool := #a == #b and ((1) .. #a + 1).all(at => test(a#at, b#at))
 
-# Whether two terms are the same tree, binder names aside. Definitional equality, which computes, is equal.wap's
+# Check whether two terms are the same tree, apart from binder names. equal.wap computes definitional equality.
 same(a: Term, b: Term) as bool := a.hash == b.hash and same_shape(a.shape, b.shape)
 same_shape(a: Shape, b: Shape) as bool := match a {
 	Bound(index) => match b { Bound(other) => index == other; _ => no }

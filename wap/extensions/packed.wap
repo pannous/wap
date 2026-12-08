@@ -1,8 +1,8 @@
-/* Packed notation: a Node as compact bytes and back, so a compiler loads its rule tables and signatures without
-   reading their source again (wap#42, notes/compile_inputs.md). A node is its tag byte, then its parts in order, a
-   subtree written once: every later copy of it is a back reference to the node completed at that place. Numbers are
-   LEB128, a float its bits as one; each text (a Text's value, a Symbol's name, a case's spelling) is written once and
-   referred to by its place after that. Data holds a runtime value no bytes can say: packing one is refused. */
+/* Packed notation represents a Node as compact bytes and back, so a compiler loads its rule tables and signatures
+   without reading source (wap#42, notes/compile_inputs.md). A node has a tag byte followed by its parts in order. Each
+   subtree is written once; later copies refer back to the node completed at that place. Numbers use LEB128, and a float
+   uses its bits as one; each text (a Text's value, a Symbol's name, a case's spelling) is written once and later
+   referenced by its place. Data holds a runtime value that bytes cannot represent, so packing it is refused. */
 use core.emit.wasm
 use extensions.wasm.sections
 use kernel.terms
@@ -21,13 +21,13 @@ KEY_TAG := 8
 LIST_TAG := 9
 META_TAG := 10
 COPY_TAG := 12
-# a subtree not written yet
+# A subtree that has not been written.
 NOT_DONE := -1
 
 # ── packing ──
 
-/* what packing knows of the tree beforehand, its nodes in written order: the subtree each one is (equal subtrees one
-   id) and how many nodes it holds; then what is written: the bytes, each text's place, each subtree's place among the completed ones */
+/* The packer records each node in written order, its subtree id (shared by equal subtrees), and the number of nodes
+   it holds. It also records the bytes, each text's place, and each subtree's place among the completed ones. */
 class Packer {
 	subtree: list<int>
 	size: list<int>
@@ -40,7 +40,7 @@ class Packer {
 	written: (text) -> text
 }
 
-# a node as packed bytes: `pack(n)`; each Text's value written as `written` gives it (a path made relative, say)
+# `pack(n)` packs a node as bytes; `written` supplies each Text's value (a path made relative, say).
 pack(n: Node) as text := pack(n, value => value)
 pack(n: Node, written: (text) -> text) as text := {
 	p = Packer{ subtree: [], size: [], ids: {}, bytes: [], texts: {}, done: [], completed: 0, at: 0, written: written }
@@ -50,7 +50,7 @@ pack(n: Node, written: (text) -> text) as text := {
 	bytes_text(p.bytes)
 }
 
-# a node's subtree id, its children's first: equal subtrees, the same id
+# A node's subtree id follows its children's ids; equal subtrees share an id.
 identified(p: Packer, n: Node) as int := {
 	slot = p.subtree.length
 	p.subtree.add(0)
@@ -62,7 +62,7 @@ identified(p: Packer, n: Node) as int := {
 	p.ids[key]
 }
 
-# a node written: its tag and parts, or a reference to the copy completed before
+# A packed node contains its tag and parts, or a reference to an earlier completed copy.
 node_packed(p: Packer, n: Node) := {
 	id = p.subtree[p.at]
 	if p.done[id] != NOT_DONE {
@@ -94,7 +94,7 @@ node_packed(p: Packer, n: Node) := {
 number_packed(p: Packer, n: int) := bytes_added(p, unsigned(n))
 bytes_added(p: Packer, more: list<int>) := { for b in more { p.bytes.add(b) } }
 
-# a text by its place, a new one by its length and bytes after the place it takes
+# A text is written by its place; a new text also has its length and bytes written after its place.
 text_packed(p: Packer, t: text) := {
 	if p.texts.has(t) { return number_packed(p, p.texts[t]) }
 	p.texts[t] = #p.texts
@@ -118,7 +118,7 @@ tag_of(n: Node) as int := match n {
 	_ => raise "packed: a Data node holds a runtime value, which bytes cannot say"
 }
 
-# the nodes a node holds, in written order (a pattern sees through Meta, so Meta comes first in each match here)
+# A node holds these nodes in written order (a pattern sees through Meta, so Meta comes first in each match here).
 parts_of(n: Node) as list<Node> := match n {
 	Meta(node, data) => [node, data]
 	Error(node) => [node]
@@ -127,7 +127,7 @@ parts_of(n: Node) as list<Node> := match n {
 	_ => []
 }
 
-# what tells a node apart beside its tag and parts
+# This text distinguishes a node besides its tag and parts.
 leaf_text(n: Node) as text := match n {
 	Meta(node, data) => ""
 	Number(value) => number_text(value)
@@ -140,10 +140,10 @@ leaf_text(n: Node) as text := match n {
 
 # ── unpacking ──
 
-# the bytes read so far, the texts and completed nodes met
+# The unpacker records the bytes read, the texts, and the completed nodes.
 class Unpacker { read: BytesRead; texts: list<text>; done: list<Node>; restored: (text) -> text }
 
-# packed bytes as their node: `unpack(pack(n)) == n`; each Text's value as `restored` gives it back
+# `unpack(pack(n)) == n`; `restored` supplies each Text's value when unpacking.
 unpack(blob: text) as Node := unpack(blob, value => value)
 unpack(blob: text, restored: (text) -> text) as Node := node_unpacked(Unpacker{
 	read: BytesRead(blob)
@@ -190,10 +190,10 @@ text_unpacked(u: Unpacker) as text := {
 
 # ── kernel terms ──
 
-/* A kernel term as a Node that packs (extensions/wasm/modules.wap carries a module's definitions so), each shape a list
-   of its word and its parts: `[apply, f, a]`. A constant is written by its name, a Text, so packing writes it as
-   `written` gives it, and read back as `resolved` finds that name's constant where it is read. A term with a free
-   variable is no declaration's and is refused
+/* A kernel term becomes a Node that packs (extensions/wasm/modules.wap carries a module's definitions so). Each shape
+   is a list of its word and parts: `[apply, f, a]`. A constant is written by its name, a Text, so packing writes it
+   as `written` gives it, and `resolved` finds the constant for that name where it is read. A term with a free
+   variable belongs to no declaration and is refused.
    TODO (card enum-values-as-lists) packing reads any enum value by its case and fields, so this pair goes */
 term_node(t: Term) as Node := match t.shape {
 	Bound(index) => shaped_node("bound", [Number(index)])
@@ -218,7 +218,7 @@ level_node(level: Level) as Node := match level {
 	Parameter(name) => shaped_node("parameter", [Symbol(name)])
 }
 shaped_node(word: text, parts: list<Node>) as Node := List([Symbol(word)] + parts, Square, Comma)
-# a term_node read back, each constant the one `resolved` gives for its name
+# `node_term` reads a term_node, using `resolved` to find each constant by name.
 node_term(n: Node, resolved: (text) -> Term) as Term := {
 	parts = items_of(n).drop(1)
 	term = (at: int) => node_term(parts#at, resolved)
@@ -248,5 +248,5 @@ node_level(n: Node) as Level := {
 		_ => raise "packed: no level is written ${n}"
 	}
 }
-# the word a shaped node is written by: a list's first item, a lone word itself
+# A shaped node's word is a list's first item, or a lone word itself.
 node_word(n: Node) as text := match n { List(items, bracket, separator) => text(items#1); _ => text(n) }

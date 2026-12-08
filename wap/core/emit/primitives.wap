@@ -1,9 +1,9 @@
-/* The primitives the emitter performs (wap/types/prelude.wap): where warp ends and wasm or the host begins.
+/* The emitter performs these primitives (wap/types/prelude.wap) where warp ends and wasm or the host begins.
 
-   Input: a Prim's operation and the code of its arguments; output: the code of the operation. Only the types module
+   The input is a Prim's operation and its arguments' code; the output is the operation's code. Only the types module
    writes a Prim, as the body of a built-in (wap/types/prelude.wap), so each operation here is named once, in the
-   definition that gives it a warp signature. An operation that needs more than a few instructions is a helper
-   function of the module, emitted once. */
+   definition that gives it a warp signature. The emitter emits an operation that needs more than a few instructions
+   as a helper function of the module, once. */
 
 use folder
 use kernel.opcodes
@@ -13,22 +13,22 @@ use core.errors
 use core.stage
 use core.type_notation
 
-# a helper's early end: unless the test on the stack is yes, the helper gives no
+# A helper gives no early unless the test on the stack is yes.
 NO_UNLESS_YES = I32_EQZ + if_block(i32_const(0) + RETURN)
 
-# The operations a helper function of the module performs: operation → the function that builds the helper
+# These operations use a helper function of the module: operation → the function that builds the helper.
 HELPERS = {
 	"memory_held": memory_holding_function
 	"raise_text": raising_function
 	"raise_value": value_raising_function
 	"case_name": case_naming_function
 }
-# the lists a map holds, not copied: its keys and its values, an entry the same place in both, and its slots
+# A map holds its keys and values in lists without copying them, with each entry in the same place, and holds its slots.
 MAP_FIELDS = { "map_keys_held": MAP_KEYS, "map_values_held": MAP_VALUES, "map_slots_held": MAP_SLOTS }
 
-/* The operations on a text's bytes, each by the wasm types it takes and gives and its instructions, as a host
-   operation's row (kernel/primitives.wap): an int given where it takes an i32 is wrapped to one, an i32 it gives extended
-   to an int; an operand of another type than it takes is refused */
+/* Each operation on a text's bytes has the wasm types it takes and gives and its instructions, like a host
+   operation's row (kernel/primitives.wap). An int given where it takes an i32 is wrapped to one; an i32 it gives is
+   extended to an int. An operand of another type than it takes is refused. */
 item_loaded(type: list<int>) as WasmOperation := WasmOperation([I32], [type], instruction(item_access(type).load, [2, 0]))
 item_stored(type: list<int>) as WasmOperation := WasmOperation([I32, type], [], instruction(item_access(type).store, [2, 0]))
 text_operations(p: Emission) as map<text, WasmOperation> := {
@@ -40,10 +40,10 @@ text_operations(p: Emission) as map<text, WasmOperation> := {
 		"array.copy": WasmOperation([text, I32, text, I32, I32], [], instruction(ARRAY_COPY, [bytes, bytes]))
 	}
 }
-/* the code of an operation of wasm types: as many operands as it takes, each int it takes as an i32 wrapped, its
-   instructions, then the value it gives as its definition writes it: an i32 as an int extended, another of its own type
-   (the extension is the declared mirror of the operand's wrap: wap's host words read every i32 as an int); one giving
-   nothing written never, `exit`, ends there */
+/* The code of an operation of wasm types takes its operands, wrapping each int it takes as an i32, then runs its
+   instructions and gives the value as its definition writes it: an i32 extended as an int, or another type unchanged
+   (the extension mirrors the operand's wrap: wap's host words read every i32 as an int). An operation that gives
+   nothing and is written never, `exit`, ends there. */
 wasm_called(form: Node, arguments: list<Code>, operation: WasmOperation, p: Emission) as Code := {
 	if #arguments != #operation.takes {
 		refused(form, "this primitive takes ${#operation.takes} operands, not ${#arguments}")
@@ -55,12 +55,12 @@ wasm_called(form: Node, arguments: list<Code>, operation: WasmOperation, p: Emis
 }
 
 case_numbered(enum: Term, p: Emission) as list<int> := tagged(p.m) + i32_const(declared_tag(cases_of(record_named(p.records, enum) ?? raise("${type_text(enum)} is no enum"))#1, p)) + I32_SUB + I64_EXTEND_I32_U
-/* the code of a primitive: its arguments, then its instruction or a call of its helper, giving the value its
-   built-in's definition writes */
+/* A primitive's code runs its arguments, then its instruction or a call of its helper, giving the value its
+   built-in's definition writes. */
 primitive_code(form: Node, operation: Node, arguments: list<Code>, p: Emission) as Code := {
 	name = text(operation)
 	operands = arguments.flat_map(argument => argument.instructions)
-	# the value the operands and these instructions after them give
+	# The operands and these instructions give this value in sequence.
 	ending = instructions => Code(typed_layout(form, p), operands + instructions)
 	if Missing == name { return ending(missing_tested(p.m)) }
 	if HELPERS.has(name) { return helper_called(form, operands, name, HELPERS[name], p) }
@@ -90,12 +90,12 @@ primitive_code(form: Node, operation: Node, arguments: list<Code>, p: Emission) 
 	if operations.has(name) { return wasm_called(form, arguments, operations[name], p) }
 	refused(form, "no primitive of this name")
 }
-# a host operation's row, an imported function's with the call of its import
+# A host operation's row calls the import when the function is imported.
 host_performed(name: text, p: Emission) as WasmOperation := {
 	row = PRIMITIVES[name]
 	if is_imported(row) then WasmOperation(row.takes, row.gives, instruction(CALL, [host(p, name)])) else row
 }
-# the plain value a box holds
+# A box holds this plain value.
 boxed_operand(form: Prim) as Node := match form { Prim(operation, given) => given#1 }
 first_operand_type(form: Prim) as Term := match form {
 	Prim(operation, given) => if given is empty then refused(form, "this primitive takes an operand") else type_of(given#1)
@@ -106,17 +106,17 @@ first_operand_type(form: Prim) as Term := match form {
    an any's value as an any, `x!` of an any (an any? is an any), is the any itself, missing raising. A class's value a
    test found of an extension is cast to it */
 optional_value(form: Node, p: Emission) as list<int> := if layout_of(first_operand_type(form), p.m, p.records) == ANYREF then (if typed_layout(form, p) == ANYREF then REF_AS_NON_NULL else held_value(type_of(form), form, p)) else (if base_of_optional(first_operand_type(form)) == ø then [] else present(p) + box_opened_of(type_of(form), p)) + cast_down(layout_of(first_operand_type(form), p.m, p.records) ?? [], typed_layout(form, p), p)
-# a reference to a struct cast to one of its subtypes' references, nothing for any other two types
+# A reference to a struct is cast to a reference to one of its subtypes; any other two types need no cast.
 cast_down(given: list<int>, wanted: list<int>, p: Emission) as list<int> := if is_reference(given) and supertype_passes(wanted, given, p.m) then REF_CAST_NULL + heap_of(wanted) else []
-# a plain value of a type word, `int`, put in its box, and the value a box on the stack holds
+# A plain value of a type word, `int`, goes in its box; a box on the stack gives its value.
 box_made(word: text, p: Emission) as list<int> := struct_made([WORD_LAYOUTS[word]], () => box_index(p.m, word), p)
 box_opened(word: text, p: Emission) as list<int> := if p.m.memory != ø then item_loaded(WORD_LAYOUTS[word]).code else instruction(STRUCT_GET, [box_index(p.m, word), 0])
-# a value of this type taken out of its box, nothing for a type whose values are boxed by no word
+# A value of this type comes out of its box; a type whose values are boxed by no word needs nothing.
 box_opened_of(type: Term, p: Emission) as list<int> := box_opened(boxed_word(type) ?? return [], p)
-/* an optional on the stack known to be there, trapping where it is ø: GC's non-null reference, or in the memory its
-   address, which a helper tests */
+/* An optional on the stack is known to be there and traps when it is ø: GC uses a non-null reference, or memory uses
+   its address, which a helper tests. */
 present(p: Emission) as list<int> := if p.m.memory != ø then helper_call(p, text(Missing), q => added_function(q.m, [I32], [I32], [], local_get(0) + I32_EQZ + if_block(UNREACHABLE) + local_get(0))) else REF_AS_NON_NULL
-# the code of a primitive its helper function performs
+# A primitive's helper function performs this code.
 helper_called(form: Node, operands: list<int>, key: text, build: (Emission) -> int, p: Emission) as Code := finished(Code(typed_layout(form, p), operands + helper_call(p, key, build)))
 /* the wasm type of the value a primitive gives, [] when its definition writes none, NEVER when it never finishes
    a test of an any for a type: for each type whose values pass it (type_notation.wap passing_types), a char's for a
@@ -126,47 +126,47 @@ boxed_test(form: Node, operands: list<int>, type: Term, p: Emission) as Code := 
 	if #types == 1 { return Code(typed_layout(form, p), operands + type_tested(type, form, p)) }
 	helper_called(form, operands, "is ${type_text(type, yes)}", q => passing_test_function(types, form, q), p)
 }
-# the test of the any on the stack for one type: a class's by its struct and tag, any other's by its struct or box
+# The test of the any on the stack uses a class's struct and tag, or another type's struct or box.
 type_tested(type: Term, at: Node, p: Emission) as list<int> := {
 	record = record_named(p.records, type)
 	if record != ø and cases_of(record!) is empty then helper_call(p, "is ${place_key(record_declared(record!))}", q => class_test_function(record!, q)) else held_in_any(type, at, p).test
 }
-# the test of an any for any of these types, its local 0 the value
+# The test of an any for any of these types holds the value in local 0.
 passing_test_function(types: list<Term>, at: Node, p: Emission) as int := added_function(p.m, [ANYREF], [I32], [], types.flat_map(each => local_get(0) + type_tested(each, at, p)) + types.drop(1).flat_map(each => I32_OR))
-/* the test of an any for a class: its struct, then its tag, the class's or one of a class extending it. Its locals: 0
-   the value, 1 its tag */
+/* The test of an any for a class checks its struct, then its tag, for the class or one extending it. Its locals: 0
+   holds the value, 1 its tag. */
 class_test_function(record: Record, p: Emission) as int := {
 	type = struct_of(record, p.m, p.records)
 	tags = kin(record, p.records).map(class_tag)
 	tag_is = tags.flat_map(tag => local_get(1) + i32_const(tag) + I32_EQ) + tags.drop(1).flat_map(tag => I32_OR)
 	added_function(p.m, [ANYREF], [I32], [I32], local_get(0) + heap_instruction(REF_TEST, type) + IF + I32 + local_get(0) + heap_instruction(REF_CAST_NULL, type) + tagged(p.m) + local_set(1) + tag_is + ELSE + i32_const(0) + END)
 }
-# a class and the classes extending it, at any depth
+# A class and the classes extending it at any depth.
 kin(record: Record, records: Records) as list<Record> := [record] + records.items.filter(each => class_extended(each) != ø and record_named(records, type_term(class_extended(each)!)) == record).flat_map(each => kin(each, records))
-# the helper function of an operation, added by `build` the first time
+# The operation's helper function is added by `build` the first time.
 helper(p: Emission, operation: text, build: (Emission) -> int) as int := made_once(p.helpers, operation, () => {
 	index = build(p)
 	named_function(p.m, index, operation)
 	index
 })
-# a call of the helper function of an operation
+# This calls the operation's helper function.
 helper_call(p: Emission, operation: text, build: (Emission) -> int) as list<int> := instruction(CALL, [helper(p, operation, build)])
-# a call of one of the types library's functions the emitter calls itself (kernel/primitives.wap RUNTIME_WORDS)
+# This calls one of the types library's functions that the emitter calls itself (kernel/primitives.wap RUNTIME_WORDS).
 runtime_call(p: Emission, word: text) as list<int> := instruction(CALL, [p.helpers.get(word) ?? refused(Text(word), "the types library defines no such function")])
 
-# the body run for each count from 0 while it stays below the limit, the count in that local
+# The body runs for each count from 0 while it stays below the limit, with the count in that local.
 counted(local: int, limit: list<int>, body: list<int>) as list<int> := {
 	count = local_get(local)
 	i32_const(0) + local_set(local) + looped(count + limit + I32_GE_U + instruction(BRANCH_IF, [1]) + body + count + i32_const(1) + I32_ADD + local_set(local) + instruction(BRANCH, [0]))
 }
 
-/* a slice's new array of an array type in local 3: `count` (local 2) items copied from the array `source` gives, from
-   the place `from` (local 1), both ints */
+/* A slice's new array of an array type in local 3 copies `count` (local 2) items from the array `source` gives, from
+   the place `from` (local 1), both ints. */
 slice_copied(array: int, source: list<int>) as list<int> := int_local(2) + instruction(ARRAY_NEW_DEFAULT, [array]) + local_set(3) + local_get(3) + i32_const(0) + source + int_local(1) + int_local(2) + instruction(ARRAY_COPY, [array, array])
-# an int local as an i32
+# An int local is represented as an i32.
 int_local(slot: int) as list<int> := local_get(slot) + I32_WRAP_I64
-/* The helper giving a case's name by its tag, among the cases of every enum the program declares (patterns.wap
-   tag_of). Its local: 0 the case. */
+/* The helper gives a case's name by its tag, among the cases of every enum the program declares (patterns.wap
+   tag_of). Its local 0 holds the case. */
 case_naming_function(p: Emission) as int := {
 	cases = p.records.items.flat_map(cases_of)
 	named = (1 to #cases).flat_map(at => local_get(0) + tagged(p.m) + i32_const(at - 1) + I32_EQ + if_block(text_literal(text(case_name(cases#at)), p.m).instructions + RETURN))

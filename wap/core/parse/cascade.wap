@@ -1,17 +1,17 @@
-/* Pass 2 of the reader (core/parse/reader.wap): tokens → notation by the separator cascade, the loosest separator
-   splitting first, glued runs, keys, typed holes, `@annotations` and duplicate keys warned. */
+/* Pass 2 of the reader (core/parse/reader.wap) turns tokens → notation with the separator cascade, splitting at the
+   loosest separator first. It handles glued runs, keys, typed holes, `@annotations` and duplicate key warnings. */
 
 use folder
 use core.stage
 
 # ── pass 2: the separator cascade ───────────────────────────────────────────────────────────────────────────────────
 
-# the whole text: one item, the list of its items, or Empty
+# The whole text becomes one item, a list of its items, or Empty.
 built(tokens: list<Lexeme>) as Node := level_node(body_read(tokens, 0).parts)
 
 class Body { parts: list<Lexeme>; at: int }
 
-# the tokens from `at` up to the closing bracket, a bracket's own list made of each inner bracket
+# The tokens from `at` up to the closing bracket include a list for each inner bracket.
 body_read(tokens: list<Lexeme>, at: int) as Body := {
 	parts: list<Lexeme> = []
 	while at < tokens.length and tokens[at].kind != Close {
@@ -37,10 +37,10 @@ body_read(tokens: list<Lexeme>, at: int) as Body := {
 	Body{ parts: parts, at: at }
 }
 
-# a bracket's list: its items split by the loosest separator inside; duplicate keys in `{…}` warned of
+# A bracket's list splits its items at the loosest separator inside and warns about duplicate keys in `{…}`.
 bracket_list(parts: list<Lexeme>, opener: Lexeme) as Node := {
 	items = level_items(parts)
-	# `()` is Empty; `[]` and `{}` keep their bracket, an empty list and an empty map (wiki/node.md)
+	# `()` is Empty; `[]` and `{}` keep their brackets as an empty list and an empty map (wiki/node.md).
 	if items is empty and opener.bracket == Bracket.Round { return Empty }
 	separator = if items.length > 1 then loosest_separator(parts) else Separator.None
 	written = placed(List(items, opener.bracket, separator), opener.line, opener.column)
@@ -54,7 +54,7 @@ bracket_list(parts: list<Lexeme>, opener: Lexeme) as Node := {
 
 listed(items: list, bracket: Bracket, separator: Separator) as Node := positioned_like(List(items, bracket, separator), items#1)
 
-# the loosest separator among the parts, Space between two unglued atoms, None for a glued run
+# The loosest separator among the parts is Space between two unglued atoms and None for a glued run.
 loosest_separator(parts: list<Lexeme>) as Separator := {
 	found = Separator.None
 	for i in (0) .. parts.length {
@@ -65,7 +65,7 @@ loosest_separator(parts: list<Lexeme>) as Separator := {
 	found
 }
 
-# the items of a level: the parts split by their loosest separator, each piece read one level tighter
+# The items of a level split at their loosest separator; each piece is read one level tighter.
 level_items(parts: list<Lexeme>) as list<Node> := {
 	separator = loosest_separator(parts)
 	if separator == Separator.None { return if parts.length == 0 then [] else [glued_run(parts)] }
@@ -74,10 +74,10 @@ level_items(parts: list<Lexeme>) as list<Node> := {
 	annotated(pieces.map(piece => level_node(piece)))
 }
 
-# a level as one node: Empty, its one item, or the list of its items
+# A level becomes one node: Empty, its one item, or the list of its items.
 level_node(parts: list<Lexeme>) as Node := phrase_of(level_items(parts), loosest_separator(parts))
 
-# the parts between the separators of this kind, the tighter separators kept inside each piece
+# The parts between separators of this kind keep tighter separators inside each piece.
 pieces_between(parts: list<Lexeme>, separator: Separator) as list<list<Lexeme>> := {
 	pieces: list<list<Lexeme>> = []
 	piece: list<Lexeme> = []
@@ -93,7 +93,7 @@ pieces_between(parts: list<Lexeme>, separator: Separator) as list<list<Lexeme>> 
 	pieces
 }
 
-# the glued runs of a phrase: a new run at each part with a blank before it
+# A phrase starts a new glued run at each part with a blank before it.
 runs_of(parts: list<Lexeme>) as list<list<Lexeme>> := {
 	runs: list<list<Lexeme>> = []
 	run: list<Lexeme> = []
@@ -128,18 +128,18 @@ cut_run(runs: list<list<Lexeme>>, at: int) as list<list<Lexeme>> := {
 	if key < 0 or is_typed_hole(run) or not (operator_run(runs, at - 1) or operator_run(runs, at + 1)) { return [run] }
 	[run[(0) .. key], [run[key]], run[(key + 1) .. run.length]].filter(piece => piece is not empty)
 }
-# the first key of a run after its first part; -1 for none
+# The first key of a run follows its first part; -1 means there is none.
 first_key(run: list<Lexeme>) as int := {
 	for key in (1) .. run.length { if run[key].kind == LexemeKind.Key { return key } }
 	-1
 }
 
-/* Keys split by looseness: `=` and `:=` before `:`, so `x: int = 3` is (x: int) = 3 and `f(x): int := e` gives
-   f(x): int the body e; among keys alike the first splits (typed declarations) */
+/* Keys split by looseness: `=` and `:=` come before `:`, so `x: int = 3` is (x: int) = 3 and `f(x): int := e` gives
+   f(x): int the body e. Among keys alike, the first splits (typed declarations). */
 KEY_LOOSENESS = { ":": 1, "=": 2, ":=": 2 }
 key_looseness(op: Op) as int := KEY_LOOSENESS[op as text]
 
-# the run of a phrase at its loosest key, -1 for none: a key between blanks (never the first run), or ending its run
+# The run with the loosest key, or -1 for none: a key between blanks (never the first run), or ending its run.
 splitting_run(runs: list<list<Lexeme>>) as int := {
 	found = -1
 	for i in (0) .. runs.length {
@@ -152,10 +152,10 @@ splitting_run(runs: list<list<Lexeme>>) as int := {
 }
 
 is_hole_word(n: Node) as bool := match n { Symbol(name) => name.starts_with(HOLE_SIGN) and #name > 1; _ => no }
-# a run that is a hole and its colon, `$c:`
+# A typed hole run contains a hole and its colon, `$c:`.
 is_typed_hole(run: list<Lexeme>) as bool := run.length == 2 and run.last.op == Op.Colon and is_hole_word(run[0].node)
 
-# each hole's colon given the item after it as its type
+# Each hole's colon gives it the following item as its type.
 holes_typed(items: list) as list := {
 	typed = []
 	for item in items {
@@ -166,7 +166,7 @@ holes_typed(items: list) as list := {
 untyped_hole(n: Node) as bool := match n { Key(hole, Op.Colon, Empty) => is_hole_word(hole); _ => no }
 hole_of(n: Node) as Node := match n { Key(hole, op, value) => hole; _ => n }
 
-# the items as one node: Empty for none, the item for one, else their list without brackets, by this separator
+# The items become one node: Empty for none, the item for one, or their list without brackets, using this separator.
 phrase_of(items: list, separator: Separator) as Node := if items.length == 0 then Empty else if items.length == 1 then items#1 else listed(items, Bracket.None, separator)
 
 /* A run without blanks: `x:40` and `a=1` split at their loosest key, the first of alike ones; a head glued to a bracket is the glue key
@@ -191,14 +191,14 @@ glued_run(run: list<Lexeme>) as Node := {
 	phrase_of(nodes, Separator.None)
 }
 
-# an operator written as glyphs, `+` `..` `#`: no head a bracket can glue to
+# An operator written as glyphs, `+` `..` `#`, is not a head that a bracket can glue to.
 is_operator(n: Node) as bool := match n { Symbol(name) => is_glyph(name#1); _ => no }
 
 keyed(key: Node, op: Op, value: Node) as Node := positioned_like(Key(key, op, value), key)
 
 # ── annotations: `@name` and `@name(args)` belong to the item after them, leading a phrase to the whole phrase ──
 
-# a phrase led by annotations is that phrase annotated: `@runs a + b`, `@final enum E {…}`, `@primitive f(x) := …`
+# A phrase led by annotations is annotated: `@runs a + b`, `@final enum E {…}`, `@primitive f(x) := …`.
 phrase_annotated(runs: list<list<Lexeme>>) as list<Node> := {
 	led = runs.index_where(run => not is_annotation(glued_run(run))) - 1
 	items = annotated(spaced(runs[(max(led, 0)) .. runs.length]))
@@ -219,14 +219,14 @@ annotated(items: list) as list := {
 	result + waiting
 }
 
-# `@name…` glued, or a phrase of them
+# An annotation is a glued `@name…`, or a phrase of them.
 is_annotation(n: Node) as bool := match n {
 	List(items, Bracket.None, Separator.None) => items.length > 1 and items#1 == Symbol("@")
 	List(items, Bracket.None, Separator.Space) => items.all(is_annotation)
 	_ => no
 }
 
-# what an annotation says, without its `@`
+# An annotation's content excludes its `@`.
 annotation_of(n: Node) as Node := match n {
 	List(items, Bracket.None, Separator.None) => phrase_of(items[(1) .. items.length], Separator.None)
 	List(items, Bracket.None, Separator.Space) => listed(items.map(annotation_of), Bracket.None, Separator.Space)
@@ -250,11 +250,11 @@ with_duplicates_warned(written: Node, items: list) as Node := {
 	written
 }
 
-/* the program's statements: lines, `;` statements, or the one statement; a run
-   within the run (`a; b` on a line of many, or the two statements a rule wrote) gives its own */
+/* The program's statements are its lines, `;` statements, or its one statement; a run
+   within the run (`a; b` on a line of many, or the two statements a rule wrote) gives its own statements. */
 top_level_statements(program: Node) as list<Node> := match program {
 	List(items, Bracket.None, separator) => if is_run(separator) then items.flat_map(top_level_statements) else [program]
 	_ => [program]
 }
-# the separators of statements: lines and `;`
+# Statement separators are lines and `;`.
 is_run(separator: Separator) as bool := separator == Newline or separator == Semicolon

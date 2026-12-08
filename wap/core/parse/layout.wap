@@ -1,13 +1,13 @@
-/* Pass 1 of the reader (core/parse/reader.wap): text → tokens for structure, the brackets (type lists `<…>` included),
-   separators and indentation, an indented block read as `{…}` glued to the line before. */
+/* Pass 1 of the reader (core/parse/reader.wap) turns text into tokens for brackets (including type lists `<…>`),
+   separators and indentation. It reads an indented block as `{…}` glued to the line before it. */
 
 use folder
 use core.stage
 use core.type_notation
 
-# Separators, tightest first; glue (no blank) is tighter than all of them
+# Separators go from tightest to loosest; glue (no blank) is tighter than all of them.
 SEPARATOR_ORDER := [Separator.None, Separator.Space, Comma, Semicolon, Tab, Newline]
-# the characters that separate items, and their separators
+# These characters separate items, and these are their separators.
 SEPARATOR_CHARS := ",;"
 SEPARATORS_WRITTEN := [Comma, Semicolon]
 BRACKETS := [Bracket.Round, Square, Bracket.Curly]
@@ -50,16 +50,16 @@ type_list_follows(r: Reader) as bool := {
 	r.angle_closers.add(close)
 	yes
 }
-# where a list of types starting at `at` ends, -1 where it holds something else
+# A list of types starting at `at` ends here, or -1 if it holds something else.
 type_list_end(r: Reader, at: int) as int := {
 	at = type_end(r, at)
 	while at >= 0 and peek_at(r, at) == "," { at = type_end(r, past_blank(r, at + 1)) }
 	at
 }
-# the place after a blank at `at`, else `at`
+# A blank at `at` ends here; otherwise the position is `at`.
 past_blank(r: Reader, at: int) as int := if peek_at(r, at) == " " then at + 1 else at
-/* where one type starting at `at` ends: a word with its glued type list, or `(types) -> type`, either with an
-   optional mark or a rest mark; -1 for none */
+/* A type starting at `at` ends here: a word with its glued type list, or `(types) -> type`, either with an
+   optional mark or a rest mark. The result is -1 if there is no type. */
 type_end(r: Reader, at: int) as int := {
 	end = bare_type_end(r, at)
 	if end >= 0 and slice_of(r, end, min(end + #REST_MARK, r.n)) == REST_MARK { return end + #REST_MARK }
@@ -81,7 +81,7 @@ bare_type_end(r: Reader, at: int) as int := {
 	if inside < 0 or peek_at(r, inside) != ANGLE_CLOSE then (-1) else inside + 1
 }
 
-# a separator; two in a row are one, the looser
+# Two separators in a row become one: the looser of the two.
 separated(r: Reader, separator: Separator, width: int) := {
 	last = last_token(r)
 	if last != ø and last.kind == LexemeKind.Separator {
@@ -115,9 +115,9 @@ new_line(r: Reader) := {
 	r.line_atom = ø
 	r.blank = yes
 	line_told(r)
-	# an empty line, a run of them one
+	# A run of empty lines counts as one empty line.
 	if peek(r, 0) == "\n" and (r.comments is empty or r.comments.last != "") { pending(r, "") }
-	# inside a bracket an operator ending its line continues the row as a comma does: `f(a, (k) =>⏎\tk)` one function
+	# Inside a bracket, a trailing operator continues the row like a comma: `f(a, (k) =>⏎\tk)` is one function.
 	if r.opened.length > 0 and not r.opened.last.indented { return if ends_in_operator(r) then ø else separated_line(r) }
 	indentation(r)
 }
@@ -126,11 +126,11 @@ separated_line(r: Reader) := {
 	last = last_token(r)
 	if last != ø and last.kind != LexemeKind.Open and not ends_in_comma(last) { separated(r, Newline, 0) }
 }
-# a comma at a line's end continues its row: `[⏎\t1, 2,⏎\t3, 4,⏎]` is one list of four, `[1, 2⏎3, 4]` two rows
+# A comma at a line's end continues its row: `[⏎\t1, 2,⏎\t3, 4,⏎]` is one list of four, `[1, 2⏎3, 4]` two rows.
 ends_in_comma(last: Lexeme) as bool := last.kind == LexemeKind.Separator and last.separator == Comma
 
-/* The indentation of the next line that holds code (empty lines and comment lines change nothing): a deeper one
-   opens a block `{` glued to the line before, a shallower one closes blocks down to its level */
+/* The next line that holds code sets the indentation (empty lines and comment lines change nothing): a deeper line
+   opens a block `{` glued to the line before it; a shallower line closes blocks down to its level. */
 indentation(r: Reader) := {
 	start = r.at
 	while r.at < r.n and BLANKS.contains(r.code[r.at]) { r.at += 1 }
@@ -142,20 +142,20 @@ indentation(r: Reader) := {
 	}
 	written = slice_of(r, start, r.at)
 	if not indent_consistent(r, written) { return ø }
-	# the first line's indentation is the text's margin: a pasted, indented text reads as if it had none
+	# The first line's indentation sets the text's margin, so pasted, indented text reads as if it had none.
 	if r.margin < 0 { r.margin = written.length }
 	depth = written.length - r.margin
 	if depth < 0 { return failed(r, "this line is indented less than the first line") }
 	outer = indent_level(r)
-	/* an operator ending its line continues its phrase onto a line indented deeper: `total = 1 +⏎\t2` (as warp's
-	   trailing-operator-indent) */
+	/* An operator ending its line continues its phrase onto a line indented deeper: `total = 1 +⏎\t2` (as warp's
+	   trailing-operator-indent). */
 	if depth > outer and ends_in_operator(r) {
 		r.blank = yes
 		return ø
 	}
 	if depth > outer {
 		r.indents.add(depth)
-		# glued to the line before, but a key's value after `:=`, `:` or `=` at the line's end, as if written after a blank
+		# The block glues to the prior line; after `:=`, `:` or `=` there, it is a key's value after a blank.
 		last = last_token(r)
 		r.blank = last != ø and last.kind == LexemeKind.Key
 		bracket_opened(r, "{", 0)
@@ -170,17 +170,17 @@ indentation(r: Reader) := {
 	separated_line(r)
 }
 
-# the last token so far is an operator glyph, `+` or `->`, but not one glued after its operand, `x!`
+# The last token is an operator glyph, `+` or `->`, unless it is glued after its operand, `x!`.
 ends_in_operator(r: Reader) as bool := {
 	last = last_token(r) ?? return no
 	operator_token(last) and not (last.glued and not operator_token(r.tokens[r.tokens.length - 2]))
 }
 operator_token(t: Lexeme) as bool := t.kind == LexemeKind.Atom and is_operator(t.node)
 
-# the depth of the innermost indented block, 0 outside all
+# The innermost indented block has this depth; outside all blocks, the depth is 0.
 indent_level(r: Reader) as int := if r.indents.length > 0 then r.indents.last else 0
 
-# tabs or spaces, one of them throughout the text
+# Indentation uses either tabs or spaces throughout the text.
 indent_consistent(r: Reader, written: text) as bool := {
 	if written == "" { return yes }
 	if r.indent_char == "" { r.indent_char = written[0] }
