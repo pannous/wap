@@ -6,6 +6,7 @@
    own extent only: comments and layout stay. `--check` lists the changes, `file:line: fix: <the line fixed>`, and exits
    1 if any, as `wap format check` does */
 use extensions.prove.options
+use extensions.prove.laws
 use extensions.usage.edits
 use kernel.forms
 use core.stage
@@ -39,10 +40,12 @@ CLOSERS := ")]}"
 CLOSER_OF: map<text, text> = { "(": ")", "[": "]", "{": "}" }
 WORD_CHARACTERS := "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_"
 
-/* the nodes the rules made, outermost first, out of the code the shape stage's own walk rewrote (stages.wap
-   rewritten_by): each carries its rule (fact RULE) and stands where the code it replaced was, the code its holes took
-   keeping their places */
-made_by_rules(n: Node) as list<Node> := if fact_of(n, RULE) != ø and written_of(n) != ø then [n] else direct_parts(n).flat_map(made_by_rules)
+/* the nodes these rules made, outermost first, out of the code the shape stage's own walk rewrote (stages.wap
+   rewritten_by) or the type walk typed (core/rules/typed.wap): each carries its rule (fact RULE) and stands where the
+   code it replaced was, the code its holes took keeping their places; what the compiler's own rules made is passed by */
+made_by_rules(n: Node, rules: list<text>) as list<Node> := if fact_of(n, RULE) != ø and written_of(n) != ø and rules.contains("${fact_of(n, RULE)!}") then [n] else direct_parts(n).flat_map(part => made_by_rules(part, rules))
+# the rules held, each as written
+rules_written(rules: Rules) as list<text> := rules.by_head.keys.flat_map(head => rules.by_head[head]).map(rule => "${rule.written}")
 /* what a rule's pattern writes before its first hole and after its last, which the code it made does not hold:
    `twice` of `rule twice $x => $x + $x`, `squared` of `rule $x squared`, `list<` and `>` of `rule list<$item>` (the
    fact RULE holds the pattern after the rule word, or the whole rule) */
@@ -206,12 +209,15 @@ try {
 	canonical = canonical_named(read_notation(language, rule_file))
 	rules_loaded(language, program_operated(language, rule_file))
 	rules = rules_of_stage(language, SHAPE_STAGE)
+	# a rule asking a type fires as the file is typed, the rule file's rules beside the compiler's
+	typed = rules_written(rules_of_stage(language, TYPED_STAGE))
+	typing = Typing(wap_folder, if typed is empty then "" else rule_file, typed)
 	changed = no
 	refused = no
 	# Report each file the compiler refuses and continue fixing the others.
 	for file in folder.rest {
 		try {
-			if file_fixed(language, rules, canonical, file, checking) { changed = yes }
+			if file_fixed(language, rules, canonical, file, checking, typing) { changed = yes }
 		} catch (refusal: text) {
 			eprint refusal.message
 			refused = yes
@@ -220,11 +226,15 @@ try {
 	if refused or checking and changed { exit(FAILED_EXIT) }
 } catch (refusal: text) { eprint refusal.message; exit(FAILED_EXIT) }
 
+# the typed rules of a rule file and the wap folder a file is typed in; no rule file where it has none
+class Typing { wap_folder: text; rule_file: text; rules: list<text> }
+# what the typed rules made of a file, not of the library it uses
+typed_made(typing: Typing, file: text) as list<Node> := if typing.rule_file == "" then [] else made_by_rules(program_typed(typing.wap_folder, file, rules: typing.rule_file).typed, typing.rules).filter(made => file_of(written_of(made)!) == file)
 # whether the rules change the file, written in place or, when checking, each changed line listed
-file_fixed(language: Language, rules: Rules, canonical: list<text>, file: text, checking: bool) as bool := {
+file_fixed(language: Language, rules: Rules, canonical: list<text>, file: text, checking: bool, typing: Typing) as bool := {
 	lines = read(file).split("\n")
 	code = program_operated(language, file)
-	made = made_by_rules(rewritten_by(language, rules, code)).map(made => fix_of(lines, made, language))
+	made = (made_by_rules(rewritten_by(language, rules, code), rules_written(rules)) + typed_made(typing, file)).map(made => fix_of(lines, made, language))
 	notation = read_notation(language, file)
 	fixes = made + ((if canonical.contains(CANONICAL_WORDS) then alias_fixes(notation) else []) + (if canonical.contains(CANONICAL_USES) then use_fixes(notation, file) else [])).filter(alias => not made.any(fix => fix.line <= alias.line and alias.line <= fix.end_line))
 	if fixes is empty { return no }

@@ -128,3 +128,11 @@ printf 'use "gone.wap"\n' >"$project/mixed/a_refused.wap"
 printf 'use "../shapes/round/circle.wap"\nprint(area(1))\n' >"$project/mixed/b_kept.wap"
 check "apply says why the compiler refuses a file, still fixes the others and fails" "$(run_in_project apply uses.wap mixed | grep -c -e '^cannot read mixed/gone.wap$' -e '^exit 1$'; head -1 "$project/mixed/b_kept.wap")" "2
 use shapes.round.circle"
+# a rule asking a type fires where the file is typed: the int's site changes, the float's stays
+printf 'rule $x: int * 2 => $x + $x\n' >"$project/typed.wap"
+printf 'n = 3\nx = 1.5\nprint(n * 2)   # an int\nprint(x * 2)\n' >"$project/doubled.wap"
+check "apply of a typed rule changes a site by its type and leaves a site of another type alone" "$(run_in_project apply typed.wap doubled.wap; cat "$project/doubled.wap")" "exit 0
+n = 3
+x = 1.5
+print(n + n)   # an int
+print(x * 2)"
