@@ -27,6 +27,8 @@ CERTIFIED_HASHES := 18014398509481984
 CERTIFIED_PREFIX := "·certified "
 # A function's file, written by its path, ends so.
 SOURCE_SUFFIX := ".wap"
+# A name holds the wap folder's path as this mark, so another tree reads it as its own.
+WAP_FOLDER_MARK := "@wap/"
 # A constant whose name alone means another in the scope read is written after the name of the scope it is seen from.
 CORE_SCOPE := "@core "
 # A declaration's certificate is asked for by its bytes after this mark, a question's never so.
@@ -141,16 +143,15 @@ running_id(e: Environment, lasting: text) as int? := {
 	named_id(e, running_name(lasting))
 }
 file_lasting(name: text) as text := {
-	at = byte_index_of(name, ID_MARK) ?? return name
-	if not is_digits(name[0 .. at]) { return name }
-	path = sources_read.keys#int(name[0 .. at])
-	"${if path.starts_with(CERTIFICATES.folder) then path[byte_count(CERTIFICATES.folder) ..] else path}${name[at ..]}"
+	at = byte_index_of(name, ID_MARK)
+	numbered = at != ø and is_digits(name[0 .. at!])
+	(if numbered then sources_read.keys#int(name[0 .. at!]) + name[at! ..] else name).replace(CERTIFICATES.folder, WAP_FOLDER_MARK)
 }
 running_name(lasting: text) as text := {
-	at = byte_index_of(lasting, ID_MARK) ?? return lasting
-	path = lasting[0 .. at]
-	if not path.ends_with(SOURCE_SUFFIX) { return lasting }
-	"${file_number(if path.starts_with("/") then path else CERTIFICATES.folder + path)}${lasting[at ..]}"
+	name = lasting.replace(WAP_FOLDER_MARK, CERTIFICATES.folder)
+	at = byte_index_of(name, ID_MARK) ?? return name
+	path = name[0 .. at]
+	if path.ends_with(SOURCE_SUFFIX) then "${file_number(path)}${name[at ..]}" else name
 }
 /* The lemmas the provers declared, in this search or an earlier one, that a writing names, and the ones they name,
    in the order they were declared. */
@@ -204,13 +205,15 @@ kind_word(kind: DeclarationKind) as text := match kind {
 # The certificates of the declarations the kernel let in since it was last asked, each checked again naming what it rests on.
 declarations_certified(e: Environment) := {
 	for d in CERTIFICATES.checking {
-		if declaration(e, d.name) != ø {
+		# Only a declaration the kernel let in is certified, never one it refused whose name another holds.
+		asked = declaration_asked(e, d)
+		there = declaration(e, d.name)
+		if there != ø and declaration_asked(e, there!) == asked {
 			c = checker(e, d.levels)
 			c.named = {}
 			type_of(c, d.type)
 			value = unfolding(d)
 			if value != ø { equal(c, type_of(c, value!), d.type) }
-			asked = declaration_asked(e, d)
 			names: map<int, bool> = c.named!
 			rests = names.keys().sorted()
 			CERTIFICATES.written.add(Certificate(hashed(asked, CERTIFIED_HASHES), asked, "", [], rests.filter(id => not names[id]).map(id => rest_node(e, id, no)), rests.filter(id => names[id]).map(id => rest_node(e, id, yes))))
