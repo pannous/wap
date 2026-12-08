@@ -130,11 +130,7 @@ call_typed(n: Node, called: Node, arguments: list, s: TypingState, f: TypeFrame,
 	/* a function's name among arguments no definition takes takes the rest, `sin cos 0` is sin(cos(0)) (wiki/call.md)
 	   (a call writing a level gives its arguments as written, the types of letters among them: implicit_typed) */
 	reading = if fact_of(called, LEVEL_WRITTEN) == ø then nested_read(n, called, placed, candidates, s) else ø
-	if reading != ø {
-		hint(warning_of(n, "the parameter counts read it as ${call_shown(reading!)}"))
-		typed_readings[reading_key(called)] = reading!
-		return typed_form(reading!, s, f, expected)
-	}
+	if reading != ø { hint(warning_of(n, "the parameter counts read it as ${call_shown(reading!)}")); typed_readings[place_of(called)] = reading!; return typed_form(reading!, s, f, expected) }
 	receiver = fact_of(called, RECEIVER)
 	held = if by_count is empty and receiver != ø then value_type(typed_form(receiver, s, f, ø)) else ø
 	if held != ø and candidates.any(definition => takes_count(definition, #placed + 1, s) and definition.parameters#1 ?? EMPTY_TERM == held) {
@@ -196,21 +192,38 @@ letters_written(definition: Signature) as list<text> := definition.parameters.fl
    is print(sin(cos(0))) (wiki/call.md), said whole in one note */
 nested_read(n: Node, called: Node, placed: list, candidates: list<Signature>, s: TypingState) as Node? := {
 	at = (1 to #placed - 1).find(at => names_function(placed#at) and candidates.any(definition => takes_count(definition, at, s))) ?? return ø
-	rest = refitted(Call(placed#at, placed[at ..]), placed#at)
+	rest = with_facts_of(refitted(Call(placed#at, placed[at ..]), placed#at), n)
 	if candidates.any(definition => takes_count(definition, #placed, s)) then ø else refitted(Call(called, placed.take(at - 1) + [nested_read(rest, placed#at, placed[at ..], scoped_definitions(placed#at, s).flat_map(scope => scope), s) ?? rest]), n)
 }
+# Code read with an operator's call inside it that the other reading takes apart, `type of 7 ÷ 2` and `area circle * 2`
+# (core/stage.wap IN_NO_ORDER): the reading whose types fit is taken, a braceless call's whole extent where both do;
+# operators in no order both fitting are refused, naming both (wiki/operator.md "Operators in no order")
+readings_typed(n: Node, s: TypingState, f: TypeFrame, expected: Term?) as Node? := {
+	spelling = text(fact_of(n, IN_NO_ORDER) ?? fact_of(n, CALL_EXTENT) ?? return ø)
+	inner = direct_parts(n).find(part => match part { Call(called, operands) => text(called) == spelling and #operands == 2; _ => no }) ?? return ø
+	other = regrouped(n, inner) ?? return ø
+	failed: text? = ø
+	typed = try form_typed(n, s, f, expected) catch (e: text) { failed = e.message; n }
+	if failed != ø {
+		taken = reading_typed(other, s, f, expected) ?? raise failed!
+		typed_readings[place_of(n)] = written_readings(n)#1
+		return taken
+	}
+	if fact_of(n, IN_NO_ORDER) != ø and reading_typed(other, s, f, expected) != ø { refused(n, "this reads two ways; fix: " + written_readings(n).map(item => text_of(item)!).join(" or ")) }
+	typed
+}
+# a reading typed, ø where its types do not fit
+reading_typed(reading: Node, s: TypingState, f: TypeFrame, expected: Term?) as Node? := try typed_form(reading, s, f, expected) catch (e: text) { ø }
+# the two readings of code as written (core/stage.wap READINGS_WRITTEN)
+written_readings(n: Node) as list<Node> := match fact_of(n, READINGS_WRITTEN) { List(items, bracket, separator) => items; _ => [] }
 # the readings typing decided, by the word that leads the code they read: `wap format` prints them (format.wap)
 typed_readings: map<text, Node> = {}
-reading_key(head: Node) as text := place_of(head) + "${head}"
-# The call is written with parentheses, as in `sin(cos(0))`.
-call_shown(n: Node) as text := match n {
-	Call(called, arguments) => "${called}(${arguments.map(call_shown).join(", ")})"
-	_ => "${n}"
-}
-/* A call of the definition chosen among these scopes for typed arguments, each fitted as its parameter takes it, a
-   left-out one given its default; a call made without a frame, word_called, types its defaults on their own
-   (the levels the call writes and the types it gives its letters, `identity[1](text, "a")`, are its definitions' only
-   while it chooses among them and fits its arguments, never the body's calls: letters.wap letters_bound) */
+# a call as it is written with parentheses, `sin(cos(0))`
+call_shown(n: Node) as text := match n { Call(called, arguments) => "${called}(${arguments.map(call_shown).join(", ")})"; _ => "${n}" }
+# A call of the definition chosen among these scopes for typed arguments, each fitted as its parameter takes it, a
+# left-out one given its default; a call made without a frame, word_called, types its defaults on their own
+# (the levels the call writes and the types it gives its letters, `identity[1](text, "a")`, are its definitions' only
+# while it chooses among them and fits its arguments, never the body's calls: letters.wap letters_bound)
 call_chosen(n: Node, called: Node, scopes: list, given: list, expected: Term?, s: TypingState, f: TypeFrame?, levels: list<Level> = [], letters: list<Binding> = []) as Node := {
 	s.levels_written[text(called)] = levels
 	s.letters_given[text(called)] = letters
