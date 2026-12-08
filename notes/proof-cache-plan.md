@@ -37,6 +37,21 @@ checks what it hands back.
 - **Cost**: extensions/prove about +30 lines (one file), core 0, kernel 0.
 - **Gain**: up to the search's 50% of the theory scripts, less the check of each proof handed back (a few percent).
 
+### Measured (branch proof-cache-measure, parked)
+
+Built as above: the proof kept by `--proofs <folder>` (wap verify passes `<seed>/proofs`), its lemmas the provers
+declared on the way kept with it and declared again first. On the 171 programs: no verdict changed, but verify took
+192 s without kept proofs and 440 s with them, cold and warm alike. In one program (`add`, no loop or law of its own):
+
+- every question is the library's: 12 quiet ones, a loop's measure or a condition, 0.7 s of the run's 1.4 s, the same
+  in every program;
+- writing a proof (term_node, then packed) takes 3 to 5 times its search: proofs of linear arithmetic pack to 35 KB;
+- a hit (read, rebuilt, checked) takes about as long as the search it saves (45 ms against 50 ms);
+- the kernel's hash as the key is not a run's to the next: a hit skips a search, and the ids after it move.
+
+So a kept proof pays only once it is written and read far faster than through Nodes, and the search verify repeats is
+the library's, the same each time: what the library's certificates (step two) carry, proved once per module.
+
 ## 3. Step two, trust: signed certificates
 
 What notes/theory.md "Proof certificates" describes; its speed gain is the 2% above, its point is that a library's
