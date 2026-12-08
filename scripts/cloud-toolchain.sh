@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/cloud-toolchain.sh: wap's toolchain on a Linux x86_64 box (a Claude cloud run, notes/cloud-toolchain.md): the
-# prebuilt archive of warp (with `wap` beside it), wasmtime and wabt (.github/workflows/cloud-toolchain.yml) unpacked
+# prebuilt archive of warp (with `wap` beside it), wasmtime, wabt and llvm-dwarfdump (.github/workflows/cloud-toolchain.yml) unpacked
 # under /opt, `cc` as clang (wap's C needs -std=gnu23, which Ubuntu's gcc lacks), PATH set for login shells, then the
 # seed wap-seed.lock of the checkout names, beside the native wap, where the tests find it (scripts/refresh-seed.sh).
 # Each part is installed once: a second run checks them in a second and fetches only a seed its checkout's lock changed.
@@ -18,7 +18,9 @@ OPTIONAL_PACKAGES=(rsync)
 LOCK=wap-seed.lock
 SEED_ASSETS=(wap.wasm wap-seed-beside.tar.gz)
 # the folders on PATH, first first: bin/ holds cc, so clang wins over gcc
-PATH_FOLDERS=("$ROOT/bin" "$ROOT/warp" "$ROOT/wasmtime" "$ROOT/wabt/bin")
+PATH_FOLDERS=("$ROOT/bin" "$ROOT/warp" "$ROOT/wasmtime" "$ROOT/wabt/bin" "$ROOT/llvm/bin")
+# a command of each part of the archive: a box missing one (a snapshot of an older archive) installs the archive anew
+ARCHIVE_COMMANDS=(warp/warp wasmtime/wasmtime wabt/bin/wasm2c llvm/bin/llvm-dwarfdump)
 
 usage() { sed -n '2,8s/^# \{0,1\}//p' "$0"; }
 fail() { echo "cloud-toolchain: $*" >&2; exit 1; }
@@ -36,6 +38,9 @@ packages_installed() {
 	wanted=($(missing "${OPTIONAL_PACKAGES[@]}"))
 	[ ${#wanted[@]} -eq 0 ] || echo "cloud-toolchain: no ${wanted[*]} (apt-get could not install it): scripts/refresh-seed.sh needs it" >&2
 }
+
+# whether every part of the archive is installed, and PATH for it
+toolchain_present() { local command; for command in "${ARCHIVE_COMMANDS[@]}"; do [ -x "$ROOT/$command" ] || return 1; done; [ -f "$PROFILE" ]; }
 
 # the archive unpacked over the root, cc as clang, PATH for every login shell
 toolchain_installed() {
@@ -71,7 +76,7 @@ esac
 [ $# -le 1 ] || { usage >&2; fail "at most one argument: the wap checkout whose $LOCK names the seed"; }
 [ "$(id -u)" -eq 0 ] || fail "run as root (sudo): it installs into $ROOT, $PROFILE and apt packages"
 [ "$(uname -sm)" = "Linux x86_64" ] || fail "the archive is for Linux x86_64, not $(uname -sm)"
-[ -x "$ROOT/warp/warp" ] && [ -f "$PROFILE" ] || { packages_installed; toolchain_installed; }
+toolchain_present || { packages_installed; toolchain_installed; }
 if [ $# -eq 1 ]; then
 	checkout=$(cd "$1" && pwd) || fail "no checkout at $1"
 	seed_installed "$checkout"

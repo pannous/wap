@@ -17,6 +17,8 @@ env:
   # warp, whose wasmtime library the native wap links, and the wasmtime command, pinned so an archive is the one tested
   WARP: v1.15.0
   WASMTIME: v51.0.1
+  # llvm-dwarfdump, from LLVM's own release: one older than 19 reads no module with wasm GC types, and a box's apt gives 18
+  LLVM: 20.1.8
   # the archive's root as installed (scripts/cloud-toolchain.sh ROOT), its name and the release that carries it
   ROOT: /opt/wap-toolchain
   ARCHIVE: wap-cloud-toolchain-linux-x86_64.tar.gz
@@ -45,6 +47,14 @@ jobs:
       run: |
         gh release download "$WASMTIME" --repo bytecodealliance/wasmtime --pattern "wasmtime-$WASMTIME-$ARCH-linux.tar.xz" --dir "$RUNNER_TEMP"
         mkdir "$ROOT/wasmtime" && tar -xJf "$RUNNER_TEMP/wasmtime-$WASMTIME-$ARCH-linux.tar.xz" -C "$ROOT/wasmtime" --strip-components=1
+    - name: llvm-dwarfdump, with the LLVM library it links, if any
+      run: |
+        gh release download "llvmorg-$LLVM" --repo llvm/llvm-project --pattern "LLVM-$LLVM-Linux-X64.tar.xz" --dir "$RUNNER_TEMP"
+        llvm_unpacked() { tar -xJf "$RUNNER_TEMP/LLVM-$LLVM-Linux-X64.tar.xz" -C "$ROOT/llvm" --strip-components=1 --wildcards "$@"; }
+        mkdir -p "$ROOT/llvm" && llvm_unpacked '*/bin/llvm-dwarfdump'
+        ! ldd "$ROOT/llvm/bin/llvm-dwarfdump" | grep -q libLLVM || llvm_unpacked '*/lib/libLLVM.so*'
+        rm "$RUNNER_TEMP/LLVM-$LLVM-Linux-X64.tar.xz"
+        ! ldd "$ROOT/llvm/bin/llvm-dwarfdump" | grep 'not found'
     - name: wabt
       run: |
         git clone -q https://github.com/WebAssembly/wabt "$RUNNER_TEMP/wabt" && cd "$RUNNER_TEMP/wabt"
@@ -53,7 +63,7 @@ jobs:
         cmake --build build --parallel && cmake --install build
     - name: the archive
       run: |
-        test -x "$ROOT/warp/warp" && "$ROOT/wasmtime/wasmtime" --version; "$ROOT/wabt/bin/wasm2c" --version
+        test -x "$ROOT/warp/warp" && "$ROOT/wasmtime/wasmtime" --version && "$ROOT/llvm/bin/llvm-dwarfdump" --version; "$ROOT/wabt/bin/wasm2c" --version
         tar -czf "$RUNNER_TEMP/$ARCHIVE" -C / "${ROOT#/}"
         ls -l "$RUNNER_TEMP/$ARCHIVE"
     - name: the release
@@ -63,6 +73,7 @@ jobs:
           - warp ${{ env.WARP }}
           - wasmtime ${{ env.WASMTIME }}
           - wabt ${{ env.WABT_COMMIT }}
+          - llvm-dwarfdump ${{ env.LLVM }}
           Built from ${{ github.sha }} (${{ github.ref_name }}).
       run: |
         gh release view "$RELEASE" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
@@ -77,4 +88,4 @@ jobs:
     steps:
     - uses: actions/checkout@v4
     - run: sudo bash scripts/cloud-toolchain.sh "$PWD"
-    - run: . /etc/profile.d/wap-toolchain.sh && cc -std=gnu23 -x c -c /dev/null -o /dev/null && bash test/wap/test_hello.sh
+    - run: . /etc/profile.d/wap-toolchain.sh && cc -std=gnu23 -x c -c /dev/null -o /dev/null && llvm-dwarfdump --version | grep -F "$LLVM" && bash test/wap/test_hello.sh

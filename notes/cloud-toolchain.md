@@ -8,11 +8,14 @@ the pre-release `cloud-toolchain` on pannous/wap, which `.github/workflows/cloud
   `wap`, a host that runs wap's modules until the tests build the tree's own native wap (test/wap/compile.sh)
 - `/opt/wap-toolchain/wasmtime/`: the wasmtime command (scripts/lib/wap-host.sh)
 - `/opt/wap-toolchain/wabt/`: wasm2c from wabt's source at `WABT_COMMIT`, with its runtime and headers
+- `/opt/wap-toolchain/llvm/bin/llvm-dwarfdump`: from LLVM's release at `LLVM`, as test_debug reads a debug module's
+  line table with it and LLVM before 19 reads no module with wasm GC types (Ubuntu 24.04's apt gives 18)
 - `/opt/wap-toolchain/bin/cc`: clang, as wap's C is gnu23, which Ubuntu's gcc lacks
 - `/opt/wap-toolchain/warp/wap-seed/`: the seed `wap-seed.lock` names, never in the archive
 - `/etc/profile.d/wap-toolchain.sh`: those folders on PATH for every login shell
 
-Each part is installed once. A second run checks them in a hundredth of a second and fetches only a seed the
+Each part is installed once. A second run checks them (a box whose snapshot lacks a part the archive now has
+installs the archive anew) in a hundredth of a second and fetches only a seed the
 checkout's lock changed. clang is required: a box without it takes it from apt or fails. rsync, which only
 `scripts/refresh-seed.sh` uses, comes from apt where the box's network reaches Ubuntu's mirrors and is otherwise
 named in a warning.
@@ -70,5 +73,5 @@ from the seed, and that build is the start-up cost of every run, whatever the to
 
 The workflow runs by hand, and on a push that changes it or the script. A new archive follows a change of a pin in
 the workflow: `WABT_COMMIT` (with windows.yml's), `WARP` (when wap links a newer warp's wasmtime library) or
-`WASMTIME`. A new seed never needs one. After a new archive, an environment takes it at its next snapshot; the
+`WASMTIME` or `LLVM`. A new seed never needs one. After a new archive, an environment takes it at its next snapshot; the
 snapshot is rebuilt when the setup script changes, and about weekly.
