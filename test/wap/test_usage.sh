@@ -114,7 +114,7 @@ x = 2
 if x > 1: print x   # small"
 printf 'f(a: list<int>):int:=1 // one\n' >"$project/laid.wap"
 check "format rules applies the rule file, then lays the whole file out" "$(run_in_project format rules style.wap laid.wap; cat "$project/laid.wap")" "exit 0
-f(a: [int]): int := 1 # one"
+f(a: [int]) as int := 1 # one"
 printf 'x  =  1 // one\n' >"$project/slashed.wap"
 check "fix turns a // comment into a # comment, as the layout does" "$(run_in_project fix slashed.wap; cat "$project/slashed.wap")" "exit 0
 x = 1 # one"
