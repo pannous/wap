@@ -54,7 +54,7 @@ wap_tools_built() {
 	tree=$(cd "$1" && pwd -P) || return 1
 	for tool in "${WAP_TOOLS[@]}"; do
 		module=${tool%%:*} building=${tool%%.wasm:*}.$$.wasm
-		[ -f "$(dirname "$2")/$module" ] || (cd "$(dirname "$2")" && wap "${2##*/}" "$tree/${tool#*:}" "$building" >&2 && mv -f "$building" "$module") ||
+		[ -f "$(dirname "$2")/$module" ] || (cd "$(dirname "$2")" && wap_ran "${2##*/}" "$tree/${tool#*:}" "$building" >&2 && mv -f "$building" "$module") ||
 			{ rm -f "$(dirname "$2")/$building"; echo "wap-beside: ${tool#*:} did not compile" >&2; return 1; }
 	done
 }
