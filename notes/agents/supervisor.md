@@ -151,6 +151,9 @@ no acknowledgements, no progress pings, no "on it"; a message needing no action 
   (kernel_task paging). The machine has 10 cores, shared with the user's apps. While the 1-minute load is over 20 or the
   Mac swaps, no new heavy run starts (a suite, the census, an `--alone` measure): landings' hellos go first, and the
   heavy runs queue after them. One `--alone` measure runs machine-wide at a time.
+- Task list, every integration round: tick off what landed on main or closed on the board since the last round, set
+  the next one in progress, and add what a message or a decision made new, so the user's list in the IDE matches the
+  fleet's state.
 - Old processes, once a day and whenever the load stays high with no run to explain it: `ps -eo pid,ppid,etime,%cpu,rss,command`
   for the fleet's leftovers. These are wap and test runs whose parent is gone (ppid 1), runs in a worktree or data folder
   that no longer exists, job-slot waiters of finished runs, and monitors or shells of ended sessions, each older than its
