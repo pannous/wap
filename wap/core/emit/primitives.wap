@@ -31,17 +31,22 @@ MAP_FIELDS = { "map_keys_held": MAP_KEYS, "map_values_held": MAP_VALUES, "map_sl
    extended to an int. An operand of another type than it takes is refused. */
 item_loaded(type: list<int>) as WasmOperation := WasmOperation([I32], [type], instruction(item_access(type).load, [2, 0]))
 item_stored(type: list<int>) as WasmOperation := WasmOperation([I32, type], [], instruction(item_access(type).store, [2, 0]))
-/* A text is a view (values.wap text_type), so each operation reads its array at its start: a helper function made
-   the first time a program uses it, its operands in locals from 0. A write to a text other texts share copies its
-   bytes first. */
-text_operation(name: text, p: Emission) as WasmOperation? := {
+/* A text is a view (values.wap text_type), so each operation reads its array at its start. A read, the hot path, is
+   in place, its operands held in locals of the function it is in; a rarer operation is a helper function made the
+   first time a program uses it, its operands in locals from 0. A write to a text other texts share copies its bytes
+   first. */
+text_operation(name: text, p: Emission, f: Frame) as WasmOperation? := {
 	text = text_layout(p.m)
 	bytes = bytes_type(p.m)
 	made = (takes: list<list<int>>, gives: list<list<int>>, body: list<int>) => WasmOperation(takes, gives, helper_call(p, name, q => added_function(q.m, takes, gives, [], body)))
 	match name {
 		"ref.eq" => WasmOperation([text, text], [I32], REF_EQ)
-		"array.len" => made([text], [I32], text_field(0, TEXT_COUNT_AT, p))
-		"array.get_u" => made([text, I32], [I32], text_field(0, TEXT_BYTES_AT, p) + text_place(0, 1, p) + instruction(ARRAY_GET_U, [bytes]))
+		"array.len" => WasmOperation([text], [I32], instruction(STRUCT_GET, [text_type(p.m), TEXT_COUNT_AT]))
+		"array.get_u" => {
+			held = operand_held(f, text)
+			at = operand_held(f, I32)
+			WasmOperation([text, I32], [I32], local_set(at) + local_set(held) + text_field(held, TEXT_BYTES_AT, p) + text_place(held, at, p) + instruction(ARRAY_GET_U, [bytes]))
+		}
 		"array.new_default" => made([I32], [text], local_get(0) + instruction(ARRAY_NEW_DEFAULT, [bytes]) + text_of_bytes(p.m, local_get(0)))
 		"array.set" => made([text, I32, I32], [], text_owned(0, p) + text_field(0, TEXT_BYTES_AT, p) + text_place(0, 1, p) + local_get(2) + instruction(ARRAY_SET, [bytes]))
 		"array.copy" => made([text, I32, text, I32, I32], [], text_owned(0, p) + text_field(0, TEXT_BYTES_AT, p) + text_place(0, 1, p) + text_field(2, TEXT_BYTES_AT, p) + text_place(2, 3, p) + local_get(4) + instruction(ARRAY_COPY, [bytes, bytes]))
@@ -49,6 +54,8 @@ text_operation(name: text, p: Emission) as WasmOperation? := {
 		_ => ø
 	}
 }
+# An operand an in-place operation holds in a local, one per layout in a function, as it is read right after it is set
+operand_held(f: Frame, layout: list<int>) as int := (placed_by_key(f.slots, "operand held as ${layout}") ?? slotted(f, "operand held as ${layout}", layout)).index
 # A field of the text in a local, and the place in its array of the byte at the offset in another local.
 text_field(local: int, field: int, p: Emission) as list<int> := local_get(local) + instruction(STRUCT_GET, [text_type(p.m), field])
 text_field_set(local: int, field: int, value: list<int>, p: Emission) as list<int> := local_get(local) + value + instruction(STRUCT_SET, [text_type(p.m), field])
@@ -90,7 +97,7 @@ case_numbered(enum: Term, p: Emission) as list<int> := {
 }
 /* A primitive's code runs its arguments, then its instruction or a call of its helper, giving the value its
    built-in's definition writes. */
-primitive_code(form: Node, operation: Node, arguments: list<Code>, p: Emission) as Code := {
+primitive_code(form: Node, operation: Node, arguments: list<Code>, p: Emission, f: Frame) as Code := {
 	name = text(operation)
 	operands = arguments.flat_map(argument => argument.instructions)
 	# The operands and these instructions give this value in sequence.
@@ -122,7 +129,7 @@ primitive_code(form: Node, operation: Node, arguments: list<Code>, p: Emission) 
 		return wasm_called(form, arguments, taking, p)
 	}
 	if ItemBytes == name { return ending(DROP + i64_const(layout_bytes(item_layout(first_operand_type(form), p)))) }
-	operation = text_operation(name, p)
+	operation = text_operation(name, p, f)
 	if operation != ø { return wasm_called(form, arguments, operation!, p) }
 	refused(form, "no primitive of this name")
 }
