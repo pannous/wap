@@ -1,7 +1,7 @@
 # Never prove again what didn't change: plan
 
-For the user's approval. Nothing is built yet. Measured on main e5e27de plus the letter-cycle fix (letters-substituted-once),
-on the Mac at a load around 6.
+Per-module signed certificates, built in the steps of section 5. The measurements of section 1 are of main e5e27de plus
+the letter-cycle fix (letters-substituted-once), on the Mac at a load around 6.
 
 ## 1. Where `wap verify`'s time goes
 
@@ -73,7 +73,9 @@ proved laws travel with it and no program proves them again.
 - **Where it lives** (the user's decision): a compiled module's certificates in a custom section beside its `wap`
   section (core/emit/wasm.wap:307 WAP_SECTION); a library source's in a generated, committed `lib/<name>.certs`,
   written only by `wap verify`; uncommitted work's in the build store (/Volumes/Worktrees/Build/wap-store, else the
-  tree's data/), by hash; never in the source.
+  tree's data/), by hash; never in the source. The types module is the library every program gets, typed in every
+  verify (the questions of `add.wap` are all its own), so its sources' certificates are committed the same way, one
+  `<name>.certs` beside each `wap/types/<name>.wap`, read beside whichever source a verify types.
 - **Signing** (checked on the Mac): ed25519 with `ssh-keygen -Y sign -n wap-certificate`, `ssh-keygen -Y verify` against
   an allowed-signers file; a changed byte fails. OpenSSH 10.5 is on the Mac; Apple's /usr/bin/openssl (LibreSSL) has no
   ed25519, Homebrew's OpenSSL 4.1 has it, so ssh-keygen is the tool. The private key lives on the Mac only,
@@ -118,3 +120,13 @@ Each step lands on its own after the all-clear, with its measure in the commit. 
    library's in a generated, committed lib/<name>.certs written by `wap verify` only, uncommitted work's in the build
    store. A question a used module's certificate answers is neither searched nor checked. Measure: the 171 programs
    with the library's certificates against none; the goal is the library's share (`add`: 0.7 s of 1.4 s) gone.
+   How it goes together:
+   - One signature per file, not per certificate: `ssh-keygen -Y verify` takes 20 ms on 270 KB. The native wap checks
+     the signatures (the verify program runs no commands) and hands the verify program only the files whose signature
+     holds, `--certificates <file>`.
+   - A certificate is written only by `scripts/certify.sh` on the Mac: the types module verified alone first, every
+     certificate it makes into `wap/types/types.certs`; then each library in the order its uses give, the certificates
+     before it loaded, so what it adds is its own, into `lib/<name>.certs`. No question has to say which module asked it.
+   - D is found once, when a certificate is made: the closed proof checked again by a checker that keeps `named`, each
+     dependency kept as its name, the hash of its type's bytes and, where it was computed by, of its value's. A
+     certificate applies where every one still hashes the same; any other is left, and the question searched.
