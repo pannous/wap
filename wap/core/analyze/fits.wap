@@ -72,7 +72,7 @@ parts_as_they_are(given: Term, wanted: Term, s: TypingState) as bool := {
 }
 # whether a list's item is as it is where its wanted part is: the same, or an optional holding the value itself,
 # unboxed, a text in a list<text?> (wiki/subtype.md: text is a subtype of text?), never an int in a list<int?>
-held_as_it_is(given: Term, wanted: Term, s: TypingState) as bool := match conversion(given, wanted, s) { Conversion.Same => yes; Conversion.Wrapped => not type_text(given) in BOXED_WORDS; _ => no }
+held_as_it_is(given: Term, wanted: Term, s: TypingState) as bool := match conversion(given, wanted, s) { Conversion.Same => yes; Wrapped => not type_text(given) in BOXED_WORDS; _ => no }
 # the type of two where one fits the other: the wider, else their union; any while a type is still unknown, and for a
 # universe, which no union holds since levels do not include each other, `[Prop, Type]` a list<any> (wiki/universe.md)
 wider(a: Term, b: Term, s: TypingState) as Term := if converts_freely(b, a, s) then a else if converts_freely(a, b, s) then b else if [a, b].any(type => has_unknowns(type) or universe_level(type) != ø) then ANY_TERM else union_type([a, b])
@@ -178,7 +178,7 @@ field_checked(given: Node, field: Node, holder: Term, record: Node, value: Node,
 # The conversions a choice of overloads asks for, the static ones, never check: an any argument, or a Node where a
 # shape is wanted, is chosen for at run time (core/analyze/dispatch.wap).
 enum Conversion { Same, Boxed, Read, Wrapped, Subtyped, Narrowed, Settled, Checked, Adapted, Held }
-STATIC_CONVERSIONS := [Conversion.Same, Conversion.Boxed, Conversion.Read, Conversion.Wrapped]
+STATIC_CONVERSIONS := [Conversion.Same, Boxed, Conversion.Read, Wrapped]
 # whether a value of the given type gets where the wanted one is without a run step
 converts_freely(given: Term?, wanted: Term?, s: TypingState) as bool := conversion(given, wanted, s) in STATIC_CONVERSIONS
 # a bool counted as 1 or 0 where a call's argument is an int, `true + true` 2, never where an int is declared
@@ -195,7 +195,7 @@ conversion(given: Term?, wanted: Term?, s: TypingState) as Conversion? := {
 	# two universes fit at one level; one whose level holds a parameter or a hole, `Sort(u)`, is left to the kernel's
 	if universe_level(given) != ø and universe_level(wanted) != ø and [given, wanted].any(universe => level_number(universe_level(universe)!) == ø) { return Conversion.Same }
 	# a function value of its own type where a function type is wanted, or an unknown holding function values
-	if function_value_parts(given) != ø and (s.members.has(variable_id(wanted)) or adapted_name(given, base_of_optional(wanted) ?? wanted, s) != ø) { return Conversion.Adapted }
+	if function_value_parts(given) != ø and (s.members.has(variable_id(wanted)) or adapted_name(given, base_of_optional(wanted) ?? wanted, s) != ø) { return Adapted }
 	# a shape's value is a value of the type it narrows: a Record where a Node is
 	narrows = narrowed_type(given)
 	if narrows != ø and conversion(narrows, wanted, s) == Conversion.Same { return Conversion.Same }
@@ -212,10 +212,10 @@ conversion(given: Term?, wanted: Term?, s: TypingState) as Conversion? := {
 	narrowing = narrowed_type(wanted)
 	# a read reaches a condition's narrowing, never a shape's: a value read as a shape's parent is of a case known while
 	# compiling, so nothing is left to test, a text read as its Node is a Text and never an Error
-	if narrowing != ø and conversion(given, narrowing!, s) in (if subset_condition(wanted) == ø then [Conversion.Same, Conversion.Narrowed] else [Conversion.Same, Conversion.Narrowed, Conversion.Read]) { return Conversion.Narrowed }
-	if boxed_fit(given, wanted, s.reads) { return Conversion.Boxed }
-	if subtype_base(wanted, s.records) == given { return Conversion.Subtyped }
-	if narrowed_part(given, wanted, s) != ø { return Conversion.Narrowed }
+	if narrowing != ø and conversion(given, narrowing!, s) in (if subset_condition(wanted) == ø then [Conversion.Same, Narrowed] else [Conversion.Same, Narrowed, Conversion.Read]) { return Narrowed }
+	if boxed_fit(given, wanted, s.reads) { return Boxed }
+	if subtype_base(wanted, s.records) == given { return Subtyped }
+	if narrowed_part(given, wanted, s) != ø { return Narrowed }
 	optional = base_of_optional(wanted)
 	if reads_as(optional ?? wanted, given, s) { return Conversion.Read }
 	# a list whose items read as the wanted items, `["x", "n"]` of chars where a list<text> is, by a read that keeps the
@@ -223,15 +223,15 @@ conversion(given: Term?, wanted: Term?, s: TypingState) as Conversion? := {
 	if given_item != ø and wanted_item != ø and reads_as(wanted_item!, given_item!, s) and read_keeps(given_item!, wanted_item!, s) { return Conversion.Read }
 	# an optional where one is wanted whose value is as it is: a list<int>? where a list? is
 	if optional != ø and base_of_optional(given) != ø and conversion(base_of_optional(given), optional, s) == Conversion.Same { return Conversion.Same }
-	if optional != ø and (given == EMPTY_TERM or conversion(given, optional, s) == Conversion.Same) { return Conversion.Wrapped }
-	if (has_unknowns(given) or has_unknowns(wanted)) and binds(wanted, given, s) { return Conversion.Settled }
+	if optional != ø and (given == EMPTY_TERM or conversion(given, optional, s) == Conversion.Same) { return Wrapped }
+	if (has_unknowns(given) or has_unknowns(wanted)) and binds(wanted, given, s) { return Settled }
 	# where a trait's held class is wanted, `@holds(shape)` on its name, a value is boxed by the class's maker, which
 	# refuses a type lacking a word of the trait (wap/sugar/records.wap)
 	if given != ANY_TERM and held_trait(wanted, s) != ø { return Conversion.Held }
 	# a list whose items go into an any or come out of one is made by its type's word, each item converted: a
 	# list<number> or a list<text> where a list<any> is (wiki/subtype.md), and a list<any> where a list<number> is,
 	# each item checked
-	if given_item != ø and wanted_item != ø and type_word(given) == type_word(wanted) and conversion(given_item, wanted_item, s) in [Conversion.Same, Conversion.Boxed, Conversion.Checked] { return Conversion.Held }
+	if given_item != ø and wanted_item != ø and type_word(given) == type_word(wanted) and conversion(given_item, wanted_item, s) in [Conversion.Same, Boxed, Conversion.Checked] { return Conversion.Held }
 	# two settled types the kernel holds equal are one, `P(f)` and `P((x: Prop) => f(x))` (wiki/universe.md); a subtype
 	# is a word of its own there: a list<int> is no list<nat>
 	if not has_unknowns(given) and not has_unknowns(wanted) and kernel_equal(given, wanted) { return Conversion.Same }
@@ -242,7 +242,7 @@ conversion(given: Term?, wanted: Term?, s: TypingState) as Conversion? := {
 # an int's as a float, does not
 read_keeps(given: Term, wanted: Term, s: TypingState) as bool := (read_found(given, wanted, s.reads) ?? return yes).passes
 # the trait a held class holds, ø for any other type
-held_trait(type: Term, s: TypingState) as Node? := annotated(record_declared(record_named(s.records, type) ?? return ø), Annotation.HeldTrait)
+held_trait(type: Term, s: TypingState) as Node? := annotated(record_declared(record_named(s.records, type) ?? return ø), HeldTrait)
 # typed code as the wanted type has its value, its conversion written: an unknown settled, a character read as its
 # text, an any's value checked by `prim cast`, typed the wanted type, at the code's place; refused at `at` when it
 # cannot get there, naming the place that wants it, `the field holds a`
@@ -268,10 +268,10 @@ converted(n: Node, wanted: Term, s: TypingState, at: Node, place: text, before: 
 	if same_family_member(given, wanted, s) { return with_type_of(n, wanted) }
 	# a function value converts by its function, typed for the wanted function type
 	way = conversion(given, wanted, s) ?? rule_refused(at, VALUE_TYPE, "this gives ${type_text(given)}, ${place} ${type_text(wanted)}" + (if counted(given, wanted) then ": a bool counts as 1 or 0 only in a call, write it `as int`" else ""))
-	if way == Conversion.Settled { settles(given, wanted, s) }
-	if way == Conversion.Narrowed and law_closes(wanted, n, before, s) { return with_type_of(n, wanted) }
+	if way == Settled { settles(given, wanted, s) }
+	if way == Narrowed and law_closes(wanted, n, before, s) { return with_type_of(n, wanted) }
 	# a choice is of a narrowing where each of its arms is: `match n { zero => 1; successor(k) => k }` a nat where 1 and k are
-	if way == Conversion.Narrowed {
+	if way == Narrowed {
 		tails = at_tails(n, part => converted(part, wanted, s, at, place, before))
 		return if tails != ø then with_type_of(tails!, wanted) else narrowing_converted(n, given, wanted, s, at, place, before)
 	}
@@ -291,7 +291,7 @@ same_family_member(given: Term, wanted: Term, s: TypingState) as bool := {
 	if not is_type_former((declared_at(TYPES.environment, constant_id(head(given))) ?? return no).type) { return no }
 	equal(checker(TYPES.environment, []), kernel_settled(given, s), kernel_settled(wanted, s))
 }
-checked_cast(n: Node, wanted: Term) as Node := with_type_of(placed_like(Prim(symbol(text(Primitive.Cast)), [n]), n), wanted)
+checked_cast(n: Node, wanted: Term) as Node := with_type_of(placed_like(Prim(symbol(text(Cast)), [n]), n), wanted)
 # code giving no value gives ø wherever a value is wanted, `answer(f())` and `y: int? = f()` of an f giving nothing;
 # a call whose result is not known yet waits
 empty_given(code: Node) as Node := if value_type(code) != ø or jumps(code) or has_fact(code, RESULT_UNKNOWN) then code else with_type_of(placed_like(Block([code, with_type_of(Empty, EMPTY_TERM)]), code), EMPTY_TERM)
@@ -299,9 +299,9 @@ empty_given(code: Node) as Node := if value_type(code) != ø or jumps(code) or h
 # into an optional is of the optional, whatever form gives it: `if c then ø else ø` an int? where one is wanted
 repacked(n: Node, way: Conversion, wanted: Term, s: TypingState) as Node := match way {
 	Conversion.Read => as_read(n, base_of(wanted), s)
-	Conversion.Boxed => boxed(boxing_noted(n, wanted, s), wanted)
-	Conversion.Wrapped => if value_type(n) == EMPTY_TERM then empty_as(n, wanted) else boxed(n, wanted)
-	Conversion.Adapted => function_converted(n, wanted, s)
+	Boxed => boxed(boxing_noted(n, wanted, s), wanted)
+	Wrapped => if value_type(n) == EMPTY_TERM then empty_as(n, wanted) else boxed(n, wanted)
+	Adapted => function_converted(n, wanted, s)
 	Conversion.Held => word_called(n, type_word(wanted), [n], wanted, s)
 	_ => n
 }
@@ -355,7 +355,7 @@ extends_class(given: Term, wanted: Term, records: Records) as bool := {
 # `int or Error`, an int to the nat of a nat?; ø for none
 narrowed_part(given: Term, wanted: Term, s: TypingState) as Term? := {
 	parts = if is_union(wanted) then union_parts(wanted) else [base_of_optional(wanted) ?? return ø]
-	parts.find(part => conversion(given, part, s) == Conversion.Narrowed)
+	parts.find(part => conversion(given, part, s) == Narrowed)
 }
 # any value where any is wanted, an int or a float where a number is, a part of a union, or a narrower union, where it is:
 # every value passing as the given type passes as the wanted one, a number's where a union holds int and float
