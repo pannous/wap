@@ -5,15 +5,13 @@ wap=$(command -v wap) || { echo "no native wap on PATH: scripts/refresh-seed.sh 
 tree="$(cd -P "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 source_compiler="$tree/wap/compiler.wap"
 source "$tree/scripts/lib/wap-beside.sh"
-# the folder builds and runs go in, by its real path: a module's WASI follows no link to an absolute path (data/ is often
-# one, to a scratch volume)
-data="$(mkdir -p "$tree/data/wap-tests" && cd -P "$tree/data/wap-tests" && pwd -P)"
-# the compilers built, one folder each by the hash of their inputs, in the store every tree shares, else in the tree's
-# data/ (scripts/lib/platform.sh)
 source "$tree/scripts/lib/platform.sh"
-store=$(wap_store_found) || store=$data
+# the folder runs go in, and the compilers built, one folder each named by their inputs (wap_compiler_key), in the store
+# every tree shares, else in the tree's data/ (scripts/lib/platform.sh)
+data=$(wap_tree_data "$tree") || exit 1
+store=$(wap_builds_found "$tree")
 # wap's seed, wap built by itself, beside the native wap with its types module and kernel (scripts/refresh-seed.sh)
-seed="$(dirname "$(readlink -f "$wap")")/wap-seed/wap.wasm"
+seed=$(wap_seed_found)
 [ -f "$seed" ] || { echo "no wap seed at $seed: scripts/refresh-seed.sh --wap installs it" >&2; exit 2; }
 # wap's compiler built by itself <n> times into <folder>, a folder holding it already kept; prints the module, or the
 # failed step's error. A module reads its types module beside itself (the host reads no link out of a folder): wap0.wasm
@@ -44,9 +42,6 @@ folder_built() {
 	placed "$building" "$1"
 	[ -f "$1/wap$2.wasm" ]
 }
-# placed <built> <folder>: the built folder put in place whole by one rename, unless another build, in this tree or
-# another, put the folder there first: that one stays, the same bytes, and this one goes
-placed() { perl -e 'rename $ARGV[0], $ARGV[1] or exit 1' "$1" "$2" 2>/dev/null || rm -rf "$1"; }
 # the compilers of folder_built, in the folder: wap0 is the seed's, holding no library and no warm state; each next one
 # is the one before's, holding the library and warm state that one writes beside the source (scripts/lib/wap-beside.sh)
 steps_built() {
@@ -57,8 +52,10 @@ steps_built() {
 		compiler=wap$n.wasm
 	done
 }
-# a built file put in the tree whole, so a reader never sees half of it: a clone where the store shares its volume
-tree_copied() { cmp -s "$1" "$2" || { { cp -c "$1" "$2.$$" 2>/dev/null || cp "$1" "$2.$$"; } && mv "$2.$$" "$2"; }; }
+# a built file put in the tree whole, so a reader never sees half of it
+tree_copied() { cmp -s "$1" "$2" || { cloned "$1" "$2.$$" && mv "$2.$$" "$2"; }; }
+# cloned <file or folder> <new path>: a copy, a clone where the volume makes one (APFS, as the store shares the trees')
+cloned() { cp -c -R "$1" "$2" 2>/dev/null || { rm -rf "$2" && cp -R "$1" "$2"; }; }
 # run, not sourced, compile.sh <building folder> <n> <folder>: the build's steps alone, which folder_built runs in a
 # job slot (scripts/job-slot.sh; inside a run that holds one, in that slot), so every compiler build on the machine is
 # counted; a folder another build put in place while this one waited is kept
@@ -69,15 +66,22 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then [ -f "$3/wap$2.wasm" ] || { cd "$1" && s
 # script of every tree
 if [ "$1" = --compiler ]; then compiler="$2"; shift 2
 else
-	sources=$(cd "$tree" && { cat "$seed" test/wap/compile.sh scripts/lib/wap-beside.sh; find wap "$WAP_LIBRARY" \( -name '*.wap' -o -name '*.warp' -o -name '*.c' -o -name '*.h' -o -name '*.sh' -o -name '*.awk' \) | sort | xargs cat; } | shasum | cut -c1-16)
-	compiler=$(compiler_built "$store/wap1-$sources" 1) || { echo "wap1: $compiler" >&2; exit 1; }
+	compiler=$(compiler_built "$store/wap1-$(wap_compiler_key "$tree" "$seed")" 1) || { echo "wap1: $compiler" >&2; exit 1; }
 fi
+# the compiler's seed folder, beside it: the compiler as wap.wasm, what it reads beside itself and the tools, all
+# portable, built once, which every native wap built for it copies (scripts/compiler-build.sh carries it elsewhere)
+seed_folder="$(dirname "$compiler")/wap-seed"
+seed_folder_built() {
+	[ -d "$seed_folder" ] && return
+	mkdir -p "$seed_folder.$$" && (cd "$(dirname "$compiler")" && cp -R "${WAP_BESIDE[@]}" "$WAP_LIBRARY" "$seed_folder.$$/") && cp "$compiler" "$seed_folder.$$/wap.wasm" && wap_tools_built "$tree" "$seed_folder.$$/wap.wasm" || { rm -rf "$seed_folder.$$"; return 1; }
+	placed "$seed_folder.$$" "$seed_folder"
+}
 # native_wap_built <folder> [--standalone]: the tree's native wap (wap/extensions/native/driver.wap) built into the
-# folder, bin/wap with the compiler under test beside it as its seed and wasmtime's library, the seed built into it too
+# folder, bin/wap with a copy of the compiler's seed folder beside it and wasmtime's library, the seed built into it too
 # with --standalone (build.sh); prints its path or the build's error
 native_wap_built() {
 	wap_linked "$1"
-	mkdir -p "$1/wap-seed" "$1/lib" && (cd "$(dirname "$compiler")" && cp -R "${WAP_BESIDE[@]}" "$WAP_LIBRARY" "$1/wap-seed/") && cp "$compiler" "$1/wap-seed/wap.wasm" && wap_tools_built "$tree" "$1/wap-seed/wap.wasm" \
+	seed_folder_built && mkdir -p "$1/lib" && cloned "$seed_folder" "$1/wap-seed" \
 		&& cp "$(cd -P "$(dirname "$wap")/lib" && pwd -P)"/libwarp_wasmtime.* "$1/lib/" \
 		&& "$tree/wap/extensions/native/build.sh" ${2-} "$1/wap-seed/wap.wasm" "$tree/wap/extensions/native/driver.wap" "$1/wap" "${WAP_LINKED[@]}" >"$1/build.log" 2>&1 \
 		|| { echo "the tree's native wap did not build: $(tail -3 "$1/build.log")" >&2; return 1; }
