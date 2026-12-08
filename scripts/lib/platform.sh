@@ -25,7 +25,7 @@ WAP_STORE=$WAP_STORE_VOLUME/Build/wap-store
 # wap_store_found: the store's real path; elsewhere than a Mac there is none, and a Mac without its volume says so
 wap_store_found() {
 	[ "$(uname)" = Darwin ] || return 1
-	mount | grep -q " on $WAP_STORE_VOLUME " || { echo "wap: $WAP_STORE_VOLUME is not mounted: the compiler builds into this tree's data/, shared with no other tree" >&2; return 1; }
+	/sbin/mount | grep -q " on $WAP_STORE_VOLUME " || { echo "wap: $WAP_STORE_VOLUME is not mounted: the compiler builds into this tree's data/, shared with no other tree" >&2; return 1; }
 	mkdir -p "$WAP_STORE" && (cd -P "$WAP_STORE" && pwd -P)
 }
 # the folder a tree's test runs go in, and its compilers where no store is, by its real path: a module's WASI follows no
