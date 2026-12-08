@@ -1,6 +1,7 @@
 /* The types module defines wap's Node, its single notation for data and code (AGENTS.md "Layers",
    warp's notes/first_principles.md), and plain warp words for a node's position and facts and a symbol by its name. A
-   Meta node's data is the list [line, column, facts…]. A list's items are typed list<Node>. */
+   Meta node's data is its Metadata: where it was written and the facts stages learned. A list's items are typed
+   list<Node>. */
 
 enum Node {
 	True
@@ -14,6 +15,7 @@ enum Node {
 	List(items: list<Node>, bracket: Bracket, separator: Separator)
 	Data(value: any)
 	Meta(node: Node, data: Node)
+	Metadata(line: int, column: int, facts: list<Node>)
 }
 
 /* The operators a node carries, each its own value:
@@ -37,10 +39,6 @@ enum Bracket { Curly, Square, Round, Less, None }
 # A list's separator gives `Separator.Comma as text` as ",".
 enum Separator { Space, Comma, Semicolon, Newline, Tab, None }
 
-# A Meta node's data holds its line and column at these positions, followed by its facts.
-META_LINE := 1
-META_COLUMN := 2
-META_FACTS := 3
 # A node marked with facts but written nowhere has line 0 and no position.
 NO_LINE := 0
 # A Data node uses this text because its value has no text of its own type.
@@ -53,10 +51,10 @@ symbol(name: text) as Node := Symbol(name)
 @read Node(t: text) as Node := Text(t)
 
 # These functions give the position of n, or ø for a node without a position.
-line_of(n: Node) := written_part(n, META_LINE)
-column_of(n: Node) := written_part(n, META_COLUMN)
-written_part(n: Node, place: int) := match n {
-	Meta(node, List(data, bracket, separator)) => if int_in(data#META_LINE) == NO_LINE then ø else int_in(data#place)
+line_of(n: Node) := written_part(n, (line, column) => line)
+column_of(n: Node) := written_part(n, (line, column) => column)
+written_part(n: Node, part: (int, int) -> int) as int? := match n {
+	Meta(node, Metadata(line, column, facts)) => if line == NO_LINE then ø else part(line, column)
 	_ => ø
 }
 # This function gives the int a node holds, or ø for any other node.
@@ -65,25 +63,23 @@ int_in(n: Node) as int? := match n {
 	_ => ø
 }
 # This function gives n its position and keeps its facts.
-positioned(n: Node, line: int, column: int) as Node := Meta(unwrapped(n), meta_data(line, column, attributes_of(n)))
+positioned(n: Node, line: int, column: int) as Node := Meta(unwrapped(n), Metadata(line, column, attributes_of(n)))
 
 # These functions give the facts on n and add or replace a named fact: `type: int` replaces `type: text`.
 attributes_of(n: Node) as list<Node> := match n {
-	Meta(node, List(data, bracket, separator)) => facts_in(data)
+	Meta(node, Metadata(line, column, facts)) => facts
 	_ => []
 }
-# A Meta's facts follow its line and column in its data.
-facts_in(data: list<Node>) as list<Node> := data[META_FACTS - 1 ..]
 with_attribute(n: Node, fact: Node) as Node := {
 	kept = without_attribute(n, attribute_name(fact))
 	match kept {
-		Meta(node, List(data, bracket, separator)) => Meta(node, List(data + [fact], bracket, separator))
-		_ => Meta(kept, meta_data(NO_LINE, NO_LINE, [fact]))
+		Meta(node, Metadata(line, column, facts)) => Meta(node, Metadata(line, column, facts + [fact]))
+		_ => Meta(kept, Metadata(NO_LINE, NO_LINE, [fact]))
 	}
 }
 # This function removes the named fact from n, or returns n itself when it holds none.
 without_attribute(n: Node, name: text) as Node := match n {
-	Meta(node, List(data, bracket, separator)) => if not attributes_of(n).any(held => fact_named(held, name)) then n else Meta(node, List(data.take(META_FACTS - 1) + facts_in(data).filter(held => not fact_named(held, name)), bracket, separator))
+	Meta(node, Metadata(line, column, facts)) => if not facts.any(held => fact_named(held, name)) then n else Meta(node, Metadata(line, column, facts.filter(held => not fact_named(held, name))))
 	_ => n
 }
 # This function checks a fact's name; `type: int` has the name type.
@@ -96,7 +92,6 @@ unwrapped(n: Node) as Node := match n {
 	Meta(node, data) => node
 	_ => n
 }
-meta_data(line: int, column: int, facts: list<Node>) as Node := List([Number(line), Number(column)] + facts, Square, Comma)
 
 /* A node's text as warp's runtime prints it (core/runtime/show.warp node_text): a word, a text or a character itself,
    a number its digits, a key `a: 1`, `f(x)`, `a+b`, `a and b`, a list between its brackets, its items as code */
@@ -112,6 +107,7 @@ text(n: Node) as text := match n {
 	List(items, bracket, separator) => opening(bracket) + items.map(code).join(separator_text(separator)) + closing(bracket)
 	Data(value) => DATA_TEXT
 	Meta(node, data) => text(node)
+	Metadata(line, column, facts) => text(List([Number(line), Number(column)] + facts, Square, Comma))
 }
 # The `is` narrows the number to an int or a float, so each arm picks its own text overload.
 number_text(value: number) as text := if value is int then text(value) else text(value)
