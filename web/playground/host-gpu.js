@@ -12,7 +12,7 @@
 
 const GPU_ENTRY_POINT = "main";
 const GPU_BINDING = 0;
-// what a shader that does not compile is said as, natively too (lib/host/native_host/gpu.warp shader_failure)
+// what a shader that does not compile is said as, natively too (lib/host/native/gpu.warp shader_failure)
 const SHADER_SUBJECT = "the shader: ";
 // `@group(0) @binding(1) var<storage, read_write> ys: array<f32>`: its binding, name and element type (src/graphics/gpu.rs STORAGE_ARRAY)
 const STORAGE_ARRAY = /@binding\((\d+)\)(?:\s*@group\(\d+\))?\s*var(?:<\s*storage\s*(?:,\s*(\w+)\s*)?>)?\s+(\w+)\s*:\s*array<(\w+)/g;
@@ -20,7 +20,7 @@ const STORAGE_ARRAY = /@binding\((\d+)\)(?:\s*@group\(\d+\))?\s*var(?:<\s*storag
 const ELEMENT_ARRAYS = { i32: Int32Array, u32: Uint32Array, f16: Uint16Array };
 const HALF_FEATURE = "shader-f16";
 const HALVES_ENABLED = "enable f16";
-// said where the GPU lacks it, as natively (lib/host/native_host/gpu.warp NO_HALVES)
+// said where the GPU lacks it, as natively (lib/host/native/gpu.warp NO_HALVES)
 const VEC4F_BYTES = 16;
 const NO_HALVES = "this GPU offers no f16 (WebGPU's shader-f16), which the shader's enable f16 needs";
 const WORD_BYTES = 4; // WebGPU writes, copies and binds buffers in whole 4-byte words
@@ -33,11 +33,11 @@ const VERTEX_ENTRY_POINT = "warp_full_image";
 const TRIANGLE_CORNERS = 3;
 // a shader with a vertex stage of its own draws `values.instances` quads, each its 4 corners
 // (vertex_index 0 to 3) as a triangle strip, blended over what the quads before drew (instance_index 0 first), as
-// lib/host/native_host/gpu.warp draws them
+// lib/host/native/gpu.warp draws them
 const OWN_VERTEX_STAGE = /@vertex\s+fn\s+(\w+)/;
 const QUAD_CORNERS = 4;
 const INSTANCES_NAME = "instances";
-// values.indices is a uint32 index buffer, not a storage array. values.depth attaches depth32float (lib/host/native_host/gpu.warp)
+// values.indices is a uint32 index buffer, not a storage array. values.depth attaches depth32float (lib/host/native/gpu.warp)
 const INDICES_NAME = "indices";
 const DEPTH_NAME = "depth";
 const INDIRECT_NAME = "indirect";
@@ -72,12 +72,12 @@ const PREVIOUS_FUNCTION = "warp_previous";
 const PREVIOUS_FRAME_BINDING = 1;
 // paint's lists of more than 4 numbers or of vectors: each a read-only storage array of its own from this binding on, as
 // long as it is, `values.mesh` in the shader the array warp_values_mesh
-// (lib/host/native_host/gpu.warp STORAGE_BINDING)
+// (lib/host/native/gpu.warp STORAGE_BINDING)
 const STORAGE_BINDING = 2;
 const STORAGE_PREFIX = "warp_values_";
 // a picture among paint's values (width, height, pixels 0xAARRGGBB, one without an alpha byte opaque) is a texture
 // `values.<name>` names, from this binding on; the samplers a shader names after it, as compute.toys names them
-// (lib/host/native_host/gpu.warp PICTURE_BINDING, SAMPLERS)
+// (lib/host/native/gpu.warp PICTURE_BINDING, SAMPLERS)
 const PICTURE_BINDING = 16;
 const SAMPLER_BINDING = 24;
 const PICTURE_PREFIX = "warp_picture_";
@@ -349,7 +349,7 @@ async function gpuRendered({ shader, width, height, values, canvas }) {
 }
 
 // the WGSL declaring `values` (appended, so the shader's line numbers stay the user's) and the uniform's bytes, laid out
-// as WGSL aligns its members (lib/host/native_host/gpu.warp values_laid_out); its lists of more than 4 numbers or of
+// as WGSL aligns its members (lib/host/native/gpu.warp values_laid_out); its lists of more than 4 numbers or of
 // vectors as storage arrays [{name, numbers}], 4 numbers a vec4f
 // EZAT version 1: zlib RGBA8. The value is `file#id#sha256`, the same file the native host reads.
 const ATLAS_MAGIC = 0x54415a45;
@@ -669,7 +669,7 @@ const gpuModule = (device, shader) => compiledOnce(compiledModules, shader, () =
 
 // the shader's module; one that does not compile throws why and where, `the shader: why at line:column`: a shader
 // block's place in the program, as the program placed its text (lib/prelude.warp shader_words), as natively
-// (lib/host/native_host/gpu.warp shader_failure); why in the browser's words (Chrome's Tint, Firefox's naga)
+// (lib/host/native/gpu.warp shader_failure); why in the browser's words (Chrome's Tint, Firefox's naga)
 async function checkedModule(device, shader) {
 	const module = device.createShaderModule({ code: shader });
 	const problems = (await answeredWithin(module.getCompilationInfo(), "compilation report", GPU_WORK_WAIT_MS)).messages.filter(message => message.type === "error");
@@ -1247,7 +1247,7 @@ addHostPart({
 			if (entries?.some(([, value]) => isGpuList(value))) return computedInPlace(code, entries, workgroups);
 			const cells = gpuCells(numbers)?.slice();
 			if (cells) {
-				// changed in place, as natively (lib/host/native_host/gpu.warp array_left): the list itself is the value
+				// changed in place, as natively (lib/host/native/gpu.warp array_left): the list itself is the value
 				const length = cells.length; // counted before the job: handing the copy to the task Worker empties it
 				const left = gpuJob("gpu_kernel", { shader: code, numbers: cells, workgroups: Number(workgroups) }, [cells.buffer], gpuElements(code));
 				gpuCellsKept(numbers, left.subarray(0, length));

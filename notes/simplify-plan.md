@@ -407,7 +407,7 @@ Small items first (low risk, do now), then big ones. Within each block the best 
   `escaped` (parse/atoms.wap:217, types/texts.wap:417); `line_told` (parse/raw.wap:17, pipeline.wap:69); `failed`
   (parse/lexemes.wap:74, nodes.wap:189).
 - In lib: `value_text` (lib/template.wap:126, lib/toml.wap:154); two classes `Version` (lib/semver.wap,
-  lib/version.wap); `finished()` in lib/frames.wap, lib/host/native_host.wap, lib/timers.wap.
+  lib/version.wap); `finished()` in lib/frames.wap, lib/host/native.wap, lib/timers.wap.
 - **Becomes**: one of each pair renamed with `wap rename`, the fleet told. **Net**: 0. **Tests**: the suite.
   **Size**: small each; batch them between landings so no branch rebases over a rename.
 
@@ -449,7 +449,7 @@ Small items first (low risk, do now), then big ones. Within each block the best 
 - **Net**: test scripts −45. **Tests**: drawing, sound, guarded, job_slot. **Size**: small. B20 is the large form.
 
 ### S44. lib: a stale twin, an unused file, words defined twice
-- lib/webview.warp (5 lines) has its wap twin lib/host/native_host/webview.wap: delete.
+- lib/webview.warp (5 lines) has its wap twin lib/host/native/webview.wap: delete.
 - lib/fast_math.wap (10 lines): no `use`, no test, no wiki page.
 - The three name clashes of S40.
 - **Net**: lib −15. **Size**: small.

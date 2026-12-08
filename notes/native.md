@@ -35,7 +35,7 @@ warp-host-fixer; this file is the inventory.
 - A lib module's function as the callback C calls: lib/callbacks.wap's `export c_callback_fired` is no wap form, and a
   used module's functions are not exported (SDL, sqlite, audio need it).
 - C structs by value larger than a register, and all-float ones (HFA: raylib's Vector2); out-pointers are answered (native-imports).
-- The host words of warp's lib/host/native_host (3400 lines), needed once lib's window, sound, gpu and webview
+- The host words of warp's lib/host/native (3400 lines), needed once lib's window, sound, gpu and webview
   modules are wap: window (host_window_layer, host_pixels_shown, host_shader_painted, host_shader_shown,
   host_text_coverage, host_value, host_value_set), sound and MIDI (host_sound_played, host_sound_file_decoded,
   host_sound_file_played, host_sound_voice_joined, host_sound_voice_kept, host_sound_voice_back, host_midi_ports,
@@ -43,7 +43,7 @@ warp-host-fixer; this file is the inventory.
   host_gpu_picture_sized, host_gpu_computed, host_gpu_fields, host_gpu_fields_format, host_gpu_pass_recorded),
   webview (host_webview_page_text), C calls awaited (host_foreign_call, host_foreign_await, host_foreign_pending),
   the run's life (host_run_ended, host_waited, host_export, host_owns).
-- The gpu words are wap (lib/host/native_host/gpu.wap, compiled only, never run: no window, gpu or sound program
+- The gpu words are wap (lib/host/native/gpu.wap, compiled only, never run: no window, gpu or sound program
   runs). They still need: a guard `{ return }` before a closing assignment (seven functions refused, a typing bug), a
   list of numbers crossing as its cells (`memcpy(…, source: cells<i32>, …)`), window.wap's `global window` seen by
   the modules that use it, and window.wap's value functions (mouse_x, mouse_y, mouse_down, mouse_wheel,
