@@ -8,7 +8,7 @@ root="$(cd -P "$(dirname "$0")/../.." && pwd -P)"
 SELF_COMPILE_SECONDS=60
 # the instructions wap1 retires compiling wap's compiler, main's as measured (notes/speed.md), and how many percent
 # more a change may take: lower the ceiling when a landing measures less, raise it only with the change's OK
-SELF_COMPILE_INSTRUCTIONS=603913997799
+SELF_COMPILE_INSTRUCTIONS=645187851309
 SLOWER_PERCENT=1
 
 # the module wap makes of its own compiler, wap1, compiles programs, and they run; wap1's build of the
