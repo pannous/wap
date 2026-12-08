@@ -151,6 +151,10 @@ no acknowledgements, no progress pings, no "on it"; a message needing no action 
   (kernel_task paging). The machine has 10 cores, shared with the user's apps. While the 1-minute load is over 20 or the
   Mac swaps, no new heavy run starts (a suite, the census, an `--alone` measure): landings' hellos go first, and the
   heavy runs queue after them. One `--alone` measure runs machine-wide at a time.
+- Cloud workers: a Mac-free card (procedure.md, Handoff) goes to a cloud session, started as a cloud routine run or
+  from a claude.ai project thread, the brief posted on the card's issue (`gh issue comment`); `todo take <card>
+  <session>` sets its Agent. Its handoff comment goes to wap-integrator-2. While the Mac is loaded, cloud workers come
+  first.
 - Task list, every integration round: tick off what landed on main or closed on the board since the last round, set
   the next one in progress, and add what a message or a decision made new, so the user's list in the IDE matches the
   fleet's state.
