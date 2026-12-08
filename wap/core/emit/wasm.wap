@@ -35,9 +35,11 @@ class WasmModule {
 	tag_module: text = ""
 	tag_imports: list<list<int>> = []
 	/* the functions values refer to, once each, in their order in the module's slots; the global holding the first
-	   slot, -1 until one is referred to; the function filling them at start, -1 when none is */
+	   slot, -1 until one is referred to; the instructions building the module's constants at start; the function running
+	   both at start, -1 when there is none */
 	referenced: list<int> = []
 	slots_from: int = -1
+	constants_built: list<int> = []
 	start: int = -1
 	/* types known by a name, each its index; the names whose type is being built; the indices reserved for names
 	   that referred back to themselves while the recursion group holding them is still open */
@@ -300,10 +302,18 @@ function_reference(m: WasmModule, index: int) as list<int> := {
 	if m.slots_from < 0 { m.slots_from = added_global(m, I32, MUTABLE, i32_const(0)) }
 	instruction(GLOBAL_GET, [m.slots_from]) + i32_const(index_where(m.referenced, each => each == index) - 1) + I32_ADD
 }
-/* the start of a module referring to functions: the shared table grown by their count, its old size the first slot
-   of theirs, set from the one passive segment naming them */
-slots_taken(m: WasmModule) := if m.referenced {
-	m.start = added_function(m, [], [], [], REF_NULL + FUNCREF + i32_const(#m.referenced) + TABLE_GROW + [0] + instruction(GLOBAL_SET, [m.slots_from]) + instruction(GLOBAL_GET, [m.slots_from]) + i32_const(0) + i32_const(#m.referenced) + TABLE_INIT + [0, 0])
+/* A global of that type holding a constant: built once at start by the instructions, which a constant expression could
+   not hold (a text copied from its segment), so it is mutable to wasm alone: its index */
+constant_built(m: WasmModule, type: list<int>, instructions: list<int>) as int := {
+	index = added_global(m, type, MUTABLE, default_of(type))
+	m.constants_built += instructions + instruction(GLOBAL_SET, [index])
+	index
+}
+/* the start of a module: for the functions it refers to, the shared table grown by their count, its old size the
+   first slot of theirs, set from the one passive segment naming them; then its constants built */
+started(m: WasmModule) := {
+	slots = if m.referenced then REF_NULL + FUNCREF + i32_const(#m.referenced) + TABLE_GROW + [0] + instruction(GLOBAL_SET, [m.slots_from]) + instruction(GLOBAL_GET, [m.slots_from]) + i32_const(0) + i32_const(#m.referenced) + TABLE_INIT + [0, 0] else []
+	if slots or m.constants_built { m.start = added_function(m, [], [], [], slots + m.constants_built) }
 }
 # Check whether the module uses the memory and table of the compiled library it reads.
 shares_library(m: WasmModule) as bool := m.imported_functions.any(function => function.module == m.tag_module)
