@@ -9,7 +9,7 @@
 # runs its command through it (scripts/job-slot.sh): on 2026-11-22 one runaway wap reached 90 GB on this 32 GB Mac
 # and the out-of-memory killer took the terminal down with it
 set -uo pipefail
-MEMORY_CAP_GB=12        # a wap test, compile or census peaks under 2 GB
+MEMORY_CAP_GB=8         # one slot's budget: a wap compile peaks at 3.6 GB, its 3 GB GC heap full; past it runs away
 TIME_CAP_SECONDS=1800   # one process's CPU seconds: the longest, wap1 compiling wap's compiler, takes about two minutes
 WALL_FACTOR=4           # a process alive this many times the time cap is hung, whatever CPU it used
 SAMPLE_SECONDS=1
