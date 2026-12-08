@@ -38,7 +38,7 @@ say() { echo "install: $(date '+%F %T') $*"; }
 if [ "${1-}" = --staged ]; then
 	scratch=$2
 	command -v wasm2c >/dev/null || { echo "no wasm2c on PATH: no native wap is built" >&2; exit 1; }
-	cd "$TREE" && source test/wap/compile.sh || exit 1
+	cd "$TREE" && source test/wap/compile.sh && wap=$(tools_built) || exit 1
 	bin=$(dirname "$wap")
 	folder=$(dirname "$bin")
 	standalone=$folder/standalone

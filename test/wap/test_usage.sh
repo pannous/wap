@@ -4,8 +4,8 @@
 # those places. Run it with bash test/wap/test_usage.sh
 source "$(dirname "$0")/compile.sh"
 [ -n "${wap:-}" ] && command -v wasm2c >/dev/null || { echo "⊘ no wasm2c: skipped"; exit 0; }
-# the tree's native wap compile.sh built once for the compiler under test
-native_wap=$wap
+# the tree's native wap compile.sh built once for the compiler under test, its tools beside it (tools_built)
+native_wap=$(tools_built) || exit 1
 project="$stage/project"
 mkdir -p "$project"
 cat >"$project/a.wap" <<'WAP'

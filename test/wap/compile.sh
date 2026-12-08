@@ -68,13 +68,25 @@ if [ "$1" = --compiler ]; then compiler="$2"; shift 2
 else
 	compiler=$(compiler_built "$store/wap1-$(wap_compiler_key "$tree" "$seed")" 1) || { echo "wap1: $compiler" >&2; exit 1; }
 fi
-# the compiler's seed folder, beside it: the compiler as wap.wasm, what it reads beside itself and the tools, all
-# portable, built once, which every native wap built for it copies (scripts/compiler-build.sh carries it elsewhere)
+# the compiler's seed folder, beside it: the compiler as wap.wasm and what it reads beside itself, all portable, built
+# once, which every native wap built for it copies (scripts/compiler-build.sh carries it elsewhere); the tools join it
+# when a script first runs one (tools_built)
 seed_folder="$(dirname "$compiler")/wap-seed"
 seed_folder_built() {
 	[ -d "$seed_folder" ] && return
-	mkdir -p "$seed_folder.$$" && (cd "$(dirname "$compiler")" && cp -R "${WAP_BESIDE[@]}" "$WAP_LIBRARY" "$seed_folder.$$/") && cp "$compiler" "$seed_folder.$$/wap.wasm" && wap_tools_built "$tree" "$seed_folder.$$/wap.wasm" || { rm -rf "$seed_folder.$$"; return 1; }
+	mkdir -p "$seed_folder.$$" && (cd "$(dirname "$compiler")" && cp -R "${WAP_BESIDE[@]}" "$WAP_LIBRARY" "$seed_folder.$$/") && cp "$compiler" "$seed_folder.$$/wap.wasm" || { rm -rf "$seed_folder.$$"; return 1; }
 	placed "$seed_folder.$$" "$seed_folder"
+}
+# tools_built: the native wap with the tools beside it (scripts/lib/wap-beside.sh WAP_TOOLS), for a script that runs
+# them (`wap verify`, `wap usage`): each compiled the first time a script asks, into the compiler's seed folder, which
+# every native wap built from then on copies, and copied beside this one; prints the native wap. With no wasm2c the
+# installed wap runs the modules, its own tools beside it
+tools_built() {
+	local module
+	command -v wasm2c >/dev/null || { echo "$wap"; return; }
+	wap_tools_built "$tree" "$seed_folder/wap.wasm" || return 1
+	for module in "${WAP_TOOLS[@]%%:*}"; do tree_copied "$seed_folder/$module" "$(dirname "$compiler")/$module" || return 1; done
+	echo "$wap"
 }
 # native_wap_built <folder> [--standalone]: the tree's native wap (wap/extensions/native/driver.wap) built into the
 # folder, bin/wap with a copy of the compiler's seed folder beside it and wasmtime's library, the seed built into it too

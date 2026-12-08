@@ -46,13 +46,16 @@ wap_seed_found() { echo "$(dirname "$(readlink -f "$(command -v wap)")")/wap-see
 wap_compiler_key() {
 	(cd "$1" && { cat "$2" test/wap/compile.sh scripts/lib/wap-beside.sh; find wap "$WAP_LIBRARY" \( "${WAP_BUILD_INPUTS[@]}" \) | LC_ALL=C sort | xargs cat; }) | shasum | cut -c1-$WAP_KEY_DIGITS
 }
-# wap_tools_built <tree> <compiler>: each tool compiled by that compiler, by the native wap on PATH, in its folder, so
-# the tool links the library module by its name beside it and the folder can move
+# wap_tools_built <tree> <compiler>: each tool not yet beside that compiler compiled by it, by the native wap on PATH,
+# in its folder, so the tool links the library module by its name beside it and the folder can move; each put in place
+# whole, so two runs building at once never read half a tool
 wap_tools_built() {
-	local tool tree
+	local tool tree module building
 	tree=$(cd "$1" && pwd -P) || return 1
 	for tool in "${WAP_TOOLS[@]}"; do
-		(cd "$(dirname "$2")" && wap "${2##*/}" "$tree/${tool#*:}" "${tool%%:*}" >&2) || { echo "wap-beside: ${tool#*:} did not compile" >&2; return 1; }
+		module=${tool%%:*} building=${tool%%.wasm:*}.$$.wasm
+		[ -f "$(dirname "$2")/$module" ] || (cd "$(dirname "$2")" && wap "${2##*/}" "$tree/${tool#*:}" "$building" >&2 && mv -f "$building" "$module") ||
+			{ rm -f "$(dirname "$2")/$building"; echo "wap-beside: ${tool#*:} did not compile" >&2; return 1; }
 	done
 }
 # wap_seed_linked <seed> <folder>: the seed linked into the folder as its wap.wasm, its machine code beside it, so run

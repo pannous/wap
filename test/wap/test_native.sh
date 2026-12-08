@@ -31,8 +31,9 @@ while n < 5 {
 }
 exit(k)' >/dev/null; echo $?)" "3"
 # the native wap (driver.wap, built by wap): `wap <program>` compiles with the wap.wasm beside it and runs the module;
-# the one compile.sh built once for the compiler under test, shared by every script, which a check copies before changing
-native_wap=$wap
+# the one compile.sh built once for the compiler under test, shared by every script, which a check copies before changing,
+# its tools beside it (tools_built)
+native_wap=$(tools_built) || exit 1
 native_folder=$(dirname "$wap")
 printf '%s\n' 'print "Hello"' >"$stage/hello.wap"
 check "wap hello.wap prints Hello" "$(cd "$stage" && "$native_wap" hello.wap 2>&1)" "Hello"
