@@ -8,8 +8,8 @@
      x += 1             → (Call = x (Call + x 1))      a compound assignment of the table, its spelling a fact
 
    Reads: notation, whose phrases are space lists and glued runs (separator None) with operators as Symbols. Writes:
-   the same notation with each operator application a Call of its canonical spelling. An unrelated mix, a chain of a
-   group that refuses chaining, or an operator key the table lacks is refused. */
+   the same notation with each operator application a Call of its canonical spelling. A chain of a group that refuses
+   chaining, or an operator key the table lacks, is refused. */
 
 use folder
 use core.errors
@@ -250,7 +250,7 @@ operator_after_operand(language: Language, token: Spaced, next: Spaced?) as Use?
 in_brackets(read: Node, bracket: Bracket) as Node := {
 	if bracket == Bracket.None { return read }
 	match read {
-		List(items, Bracket.None, Separator.Space) => List(items, bracket, Separator.Space)
+		List(items, Bracket.None, Separator.Space) => refitted(List(items, bracket, Separator.Space), read)
 		_ => List([read], bracket, Separator.None)
 	}
 }
@@ -267,7 +267,8 @@ phrase_items(n: Node) as list := match n { List(items, Bracket.None, Separator.S
 rule_word(language: Language, n: Node) as bool := n is symbol and (language.grammar.phrase_words.leading.has(spelling_written(n)) or language.grammar.phrase_words.inner.has(spelling_written(n)))
 
 /* Before an incoming operator waits, every pending one that binds tighter is applied. Two of one group apply by its
-   grouping; two groups with no relation are refused, as is a chain of a group that refuses chaining. */
+   grouping; a chain of a group that refuses chaining is refused, and of two groups with no relation the later binds
+   first, typing choosing between the readings. */
 arrive(language: Language, incoming: Use, operands: list<Node>, pending: list<Use>) := {
 	while pending is not empty and applies_first(language, pending.last, incoming) {
 		applied(language, pending.pop(), operands)
@@ -285,8 +286,10 @@ applies_first(language: Language, waiting: Use, incoming: Use) as bool := {
 		return grouping in [Grouping.Left, Chained]
 	}
 	if binds_tighter(language, waiting.group, incoming.group) { return yes }
-	if binds_tighter(language, incoming.group, waiting.group) { return no }
-	refused(incoming.written, shown(waiting) + " and " + shown(incoming) + " have no precedence between them: add brackets")
+	# a braceless call takes the operator after it into its last argument, and an operator in no order with another
+	# leaves it inside: each remembers it, as typing tries the other reading too
+	if waiting.group == juxtaposition_group or not binds_tighter(language, incoming.group, waiting.group) { waiting.mixed = incoming.spelling }
+	no
 }
 
 shown(use: Use) as text := if use.spelling == "" then "juxtaposition" else use.spelling
@@ -302,13 +305,18 @@ two_sided(language: Language, spelling: text) as bool := group_of(language, spel
 # the operator applied to its operands on the stack: a Call of its canonical spelling, or a phrase for juxtaposition
 applied(language: Language, use: Use, operands: list<Node>) := {
 	right = operands.pop()
-	if use.fixity != Fixity.Infix {
-		operands.add(placed_like(Call(symbol(use.spelling), one_sided(language, use, right)), use.written))
-		return
+	left = if use.fixity == Fixity.Infix then operands.pop() else right
+	built = if use.fixity != Fixity.Infix then placed_like(Call(symbol(use.spelling), one_sided(language, use, right)), use.written) else if use.spelling == "" then juxtaposed(left, right, separator_of(use)) else placed_like(chained_call(language, use, left, right) ?? infix_call(language, use.spelling, left, right), use.written)
+	operands.add(if use.mixed == "" or rule_word(language, phrase_items(built)#1) then built else with_fact(with_fact(built, if use.spelling == "" and not braceless(language, right) then CALL_EXTENT else IN_NO_ORDER, symbol(use.mixed)), READINGS_WRITTEN, built))
+}
+/* a braceless call's argument that ends in another braceless call, `square 3 + square 3`, reads two ways as operators
+   in no order do (wiki/Footguns.md "Braceless argument extent") */
+braceless(language: Language, n: Node) as bool := match n {
+	Call(called, operands) => operands is not empty and match operands.last {
+		List(items, Bracket.None, Separator.Space) => items is not empty and not rule_word(language, items#1)
+		_ => no
 	}
-	left = operands.pop()
-	if use.spelling == "" { operands.add(juxtaposed(left, right, separator_of(use))); return }
-	operands.add(placed_like(chained_call(language, use, left, right) ?? infix_call(language, use.spelling, left, right), use.written))
+	_ => no
 }
 /* a comparison after a comparison, `a < b < c`, is one chain, comparison_chain(a, <, b, <, c), the middle value computed
    once (sugar/conditions.wap); a bracketed comparison, `(a < b) < c`, stays one value */
