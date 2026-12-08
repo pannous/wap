@@ -136,3 +136,8 @@ n = 3
 x = 1.5
 print(n + n)   # an int
 print(x * 2)"
+# a typed rule's site written as other code the compiler reads it as, `s == ø` as missing(s), is replaced whole
+printf 'rule missing($x: text?) => not $x\n' >"$project/truthy.wap"
+printf 'f(s: text?, n: int?) as bool := s == ø or n == ø   # both\n' >"$project/tested.wap"
+check "apply of a typed rule replaces the whole site the compiler read it from, a site of another type kept" "$(run_in_project apply truthy.wap tested.wap; cat "$project/tested.wap")" "exit 0
+f(s: text?, n: int?) as bool := not s or n == ø   # both"
