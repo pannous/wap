@@ -1,6 +1,6 @@
-# The variables of the binding analysis (core/analyze/scope.wap): which variable each assignment gives a value to, a
-# new one of its block or one it already sees, in the order the code is written, and the late reads of the program's
-# variables a function must declare.
+/* The variables of the binding analysis (core/analyze/scope.wap): which variable each assignment gives a value to, a
+   new one of its block or one it already sees, in the order the code is written, and the late reads of the program's
+   variables a function must declare. */
 
 use folder
 use core.errors
@@ -9,8 +9,8 @@ use core.bindings
 use core.type_notation
 use kernel.forms
 
-# The variables a Block names without a value (VARIABLES, core/rules/lowering.wap): `let x` a new one of the block,
-# `global x` the program's x, which the block then reads and changes as its own
+/* The variables a Block names without a value (VARIABLES, core/rules/lowering.wap): `let x` a new one of the block,
+   `global x` the program's x, which the block then reads and changes as its own */
 named_variables(block: Node, scope: Scope, depth: int) as list<Definition> := fact_items(block, VARIABLES).map(naming => named_variable(naming, scope, depth))
 named_variable(naming: Node, scope: Scope, depth: int) as Definition := match naming {
 	Key(name, Op.Colon, kind) => if is_kind_word(kind, Global) then Definition(text(name), Global, program_variable(name, scope).definer, depth) else Definition(text(name), local_kind(depth), name, depth)
@@ -21,8 +21,8 @@ program_variable(name: Node, scope: Scope) as Definition := named_in(scope, text
 # the definitions of the program and the library, the ones `global x = …` sees
 program_scope(scope: Scope) as Scope := scope_of(every_definition(scope).filter(definition => definition.depth <= PROGRAM_DEPTH))
 
-# The definitions a Block makes: each function it defines, and each name it gives a value to that this function does
-# not see yet. Nested Blocks and functions keep theirs; a Set inside another form (an If's branch) is the Block's.
+/* The definitions a Block makes: each function it defines, and each name it gives a value to that this function does
+   not see yet. Nested Blocks and functions keep theirs; a Set inside another form (an If's branch) is the Block's. */
 defined_in(statements: list, scope: Scope, depth: int) as list<Definition> := {
 	made = []
 	for statement in statements { made += definitions_made_by(statement, within(scope, made), depth) }
@@ -37,20 +37,22 @@ definitions_made_by(n: Node, scope: Scope, depth: int) as list<Definition> := ma
 	# any other form's parts, in order; a binder holds names and patterns, never a definition
 	_ => defined_in(form_parts(n) ?? [], scope, depth)
 }
-# The variable an assignment makes: a new one for `let x = …` and for a name its function sees no variable of;
-# none for `global x = …`, the program's, for a variable its function has, or for one its file declared `global x`. A name that is a variable of the
-# program or of a function around, defined before it, reads two ways, so the assignment is refused naming both; one
-# defined only later is no variable yet, so the assignment makes its own.
+/* The variable an assignment makes: a new one for `let x = …` and for a name its function sees no variable of;
+   none for `global x = …`, the program's, for a variable its function has, or for one its file declared `global x`. A name that is a variable of the
+   program or of a function around, defined before it, reads two ways, so the assignment is refused naming both; one
+   defined only later is no variable yet, so the assignment makes its own. */
 assigned_variables(set: Node, place: Node, scope: Scope, depth: int) as list<Definition> := {
 	declared = declares_global(set)
-	if not place is symbol or (declared and depth != PROGRAM_DEPTH) { return [] }
+	if not place is symbol or declared and depth != PROGRAM_DEPTH { return [] }
 	name = text(place)
 	if not is_kind_word(fact_of(set, ASSIGNS), DefinitionKind.Local) {
 		if seen_in_function(name, scope, depth) { return [] }
 		outer = outer_variable(name, scope, depth)
 		# a variable the program declared `global x` is written by a plain `x = …` in any function of its file
 		if outer != ø and has_fact(outer.definer, ASSIGNS) and file_of(outer.definer) == file_of(place) { return [] }
-		if outer != ø and written_before(outer.definer, place) { refused(place, "this could change the ${outer.kind} ${name} (line ${line_of(outer.definer)}:${column_of(outer.definer)}) or make a new variable here: write `let ${name} = …` for a new one" + global_reading(outer, name)) }
+		if outer != ø and written_before(outer.definer, place) {
+			refused(place, "this could change the ${outer.kind} ${name} (line ${line_of(outer.definer)}:${column_of(outer.definer)}) or make a new variable here: write `let ${name} = …` for a new one" + global_reading(outer, name))
+		}
 	}
 	[Definition(name, local_kind(depth), if declared then with_fact(place, ASSIGNS, fact_of(set, ASSIGNS)!) else place, depth)]
 }
@@ -71,44 +73,46 @@ outer_variable(name: text, scope: Scope, depth: int) as Definition? := {
 	if nearest.depth >= PROGRAM_DEPTH and nearest.depth < depth and nearest.kind != DefinitionKind.Function then nearest else ø
 }
 local_kind(depth: int) as DefinitionKind := if depth == PROGRAM_DEPTH then Global else DefinitionKind.Local
-# whether a function made in the program's statements reads this program variable as a capture, as it is then, as
-# one made in a function takes that function's
+/* whether a function made in the program's statements reads this program variable as a capture, as it is then, as
+   one made in a function takes that function's */
 program_captured(innermost: Definition, scope: Scope, depth: int) as bool := depth > PROGRAM_DEPTH and run_variable(innermost, scope)
-# a variable of the program's run that is no global: one in a loop of its statements (wiki/charged.md "Loop variables
-# need no declaration"), or a catch's caught value
+/* a variable of the program's run that is no global: one in a loop of its statements (wiki/charged.md "Loop variables
+   need no declaration"), or a catch's caught value */
 run_variable(definition: Definition, scope: Scope) as bool := definition.depth == PROGRAM_DEPTH and (scope.looped and definition.kind == Global or definition.kind == DefinitionKind.Parameter)
 # whether the function at depth has a variable of that name; the program also has those of the modules it uses
 seen_in_function(name: text, scope: Scope, depth: int) as bool := named_in(scope, name).any(definition => definition.depth == depth or depth == PROGRAM_DEPTH and definition.depth == MODULE_DEPTH and definition.kind == Global)
 
-# Late reads (wiki/Footguns.md "Closures capturing loop variables"): a function reads a program variable when it is
-# called, so where the program changes the variable after the function's definition, the function declares it,
-# `global x`, and the reader sees that it reads the variable as it is then. An undeclared read of such a variable is
-# refused where it is written. The program's first value of a variable is its definition, no change.
+/* Late reads (wiki/Footguns.md "Closures capturing loop variables"): a function reads a program variable when it is
+   called, so where the program changes the variable after the function's definition, the function declares it,
+   `global x`, and the reader sees that it reads the variable as it is then. An undeclared read of such a variable is
+   refused where it is written. The program's first value of a variable is its definition, no change. */
 late_reads_checked(program: Node) as Node := {
 	changes = global_changes(program, no)
 	match program {
 		Block(statements) => {
 			# a variable the program declared `global x` its functions read as it is when called
-			declared = statements.flat_map(statement => match statement { Set(place, value) => if declares_global(statement) then [text(declared_name(place))] else []; _ => [] })
+			declared = statements.flat_map(global_declared)
 			for statement in statements {
 				function = function_defined_by(statement)
-				if function != ø { late_reads_of(function, line_of(statement) ?? refused(statement, "a definition has its line"), declared, changes) }
+				if function != ø {
+					late_reads_of(function, line_of(statement) ?? refused(statement, "a definition has its line"), declared, changes)
+				}
 			}
 		}
 		_ => ø
 	}
 	program
 }
-# the function a top-level statement defines: `f(x) := …`, or `f = x => …`; a getter, `z := y*y`, reads the variables
-# as they are at each use, which its definition says (wiki/charged.md "Getters are the exception")
+/* the function a top-level statement defines: `f(x) := …`, or `f = x => …`; a getter, `z := y*y`, reads the variables
+   as they are at each use, which its definition says (wiki/charged.md "Getters are the exception") */
 function_defined_by(statement: Node) as Node? := match statement {
 	Define(name, List(items, Bracket.None, separator), body) => if body is Block or body is Fn then statement else ø
 	Define(name, parameters, body) => statement
 	Set(place, value) => if value is Fn then value else ø
 	_ => ø
 }
-# Each change of a program variable: where the program writes it, or anytime for a change inside a function, which
-# runs whenever the function is called
+/* Each change of a program variable: where the program writes it, or anytime for a change inside a function, which
+   runs whenever the function is called */
 class Change { name: text; line: int; anytime: bool }
 global_changes(n: Node, in_function: bool) as list<Change> := match n {
 	Set(place, value) => (if is_change(place) then [Change(text(place), line_of(place) ?? refused(place, "a change without a position"), in_function)] else []) + global_changes(value, in_function)
@@ -122,9 +126,13 @@ same_place(a: Node, b: Node) as bool := line_of(a) == line_of(b) and column_of(a
 
 # the reads in a function, defined at line, of program variables that change after it, refused unless declared
 late_reads_of(n: Node, line: int, declared: list, changes: list) := match n {
-	Symbol(name) => if is_bound(n, Global) and not declared.contains(name) and changes_after(name, line, changes) { refused(n, "the program changes ${name} after this function is defined: write `global ${name}` in the function, so it reads ${name} as it is when called") }
+	Symbol(name) => if is_bound(n, Global) and not declared.contains(name) and changes_after(name, line, changes) {
+		refused(n, "the program changes ${name} after this function is defined: write `global ${name}` in the function, so it reads ${name} as it is when called")
+	}
 	Set(place, value) => late_reads_of(value, line, declared, changes)
-	Block(statements) => for statement in statements { late_reads_of(statement, line, declared + globals_named(n), changes) }
+	Block(statements) => for statement in statements {
+		late_reads_of(statement, line, declared + globals_named(n), changes)
+	}
 	Key(left, op, right) => { late_reads_of(left, line, declared, changes); late_reads_of(right, line, declared, changes) }
 	List(items, bracket, separator) => for item in items { late_reads_of(item, line, declared, changes) }
 	_ => ø
@@ -137,4 +145,9 @@ changes_after(name: text, line: int, changes: list) as bool := {
 globals_named(block: Node) as list<text> := fact_items(block, VARIABLES).flat_map(naming => match naming {
 	Key(name, Op.Colon, kind) => if is_kind_word(kind, Global) then [text(name)] else []
 	_ => []
-}) + direct_parts(block).flat_map(statement => match statement { Set(place, value) => if declares_global(statement) then [text(declared_name(place))] else []; _ => [] })
+}) + direct_parts(block).flat_map(global_declared)
+# the name a statement declares the program's, `global x = …`, if it declares one
+global_declared(statement: Node) as list<text> := match statement {
+	Set(place, value) => if declares_global(statement) then [text(declared_name(place))] else []
+	_ => []
+}

@@ -1,25 +1,43 @@
-# What a name may mean where the binding analysis meets it (core/analyze/scope.wap): the definitions in scope, layer
-# by layer, each layer finding its definitions of a name through its index, and the ones a name means.
+/* What a name may mean where the binding analysis meets it (core/analyze/scope.wap): the definitions in scope, layer
+   by layer, each layer finding its definitions of a name through its index, and the ones a name means. */
 
 use core.stage
 use core.bindings
 use core.type_notation
 use kernel.forms
 
-# What a name refers to: its kind as seen from the function that defined it, and the defining name itself
-# (owner: the type a case or a function gives, a case's enum, so `Side.Right` and `quotient.of` name it)
-# a case's fields are how many values it takes; types: whether it makes a type, a function whose result is a universe,
-# `vector(T: Type, n: nat): Type`, as a record does
-class Definition { name: text; kind: DefinitionKind; definer: Node; depth: int; owner: text = ""; fields: int = 0; types: bool = no }
+/* What a name refers to: its kind as seen from the function that defined it, and the defining name itself
+   (owner: the type a case or a function gives, a case's enum, so `Side.Right` and `quotient.of` name it)
+   a case's fields are how many values it takes; types: whether it makes a type, a function whose result is a universe,
+   `vector(T: Type, n: nat): Type`, as a record does */
+class Definition {
+	name: text
+	kind: DefinitionKind
+	definer: Node
+	depth: int
+	owner: text = ""
+	fields: int = 0
+	types: bool = no
+}
 # the word a written type is headed by, `quotient` of `quotient(T, R)`; "" for none written
-written_word(type: Node?) as text := match type ?? Empty { Call(head, items) => text(head); Symbol(name) => name; _ => "" }
-# The definitions a name may mean, layer by layer, innermost first: a block's, a function's parameters …, the
-# program's, then the used modules' and the types module's; each layer finds its definitions of a name through its index
+written_word(type: Node?) as text := match type ?? Empty {
+	Call(head, items) => text(head)
+	Symbol(name) => name
+	_ => ""
+}
+/* The definitions a name may mean, layer by layer, innermost first: a block's, a function's parameters …, the
+   program's, then the used modules' and the types module's; each layer finds its definitions of a name through its index */
 class Layer { definitions: list<Definition>; index: NameIndex = NameIndex() }
-# looped: inside a loop of the program's own statements, whose functions capture the program variables they read;
-# standard: the words of the standard library's modules, each with the modules defining it, looked up only where no
-# layer defines a name
-class Scope { layers: list<Layer> = []; looped: bool = no; standard: map<text, list<text>> = {}; declaring: list<Node> = []; letters: list<text> = [] }
+/* looped: inside a loop of the program's own statements, whose functions capture the program variables they read;
+   standard: the words of the standard library's modules, each with the modules defining it, looked up only where no
+   layer defines a name */
+class Scope {
+	layers: list<Layer> = []
+	looped: bool = no
+	standard: map<text, list<text>> = {}
+	declaring: list<Node> = []
+	letters: list<text> = []
+}
 # a scope of these definitions alone
 scope_of(definitions: list<Definition>) as Scope := Scope([Layer(definitions)])
 # a scope with these definitions in front of it, innermost
@@ -34,23 +52,23 @@ visible_in(scope: Scope, definition: Definition) as bool := definition.kind != D
 named_by_layer(scope: Scope, name: text) as list<list<Definition>> := scope.layers.map(layer => items_named(layer.index, layer.definitions, name, definition => definition.name).filter(definition => visible_in(scope, definition)))
 # the definitions of a name in the innermost layer holding it, which hides those further out
 nearest_named(scope: Scope, name: text) as list<Definition> := named_by_layer(scope, name).find(layer => layer is not empty) ?? []
-# whether two defining names are one definition's: by its id (core/stage.wap DEFINER), never by spelling, so a
-# parameter named as one around it is its own
+/* whether two defining names are one definition's: by its id (core/stage.wap DEFINER), never by spelling, so a
+   parameter named as one around it is its own */
 same_definer(a: Node, b: Node) as bool := (fact_of(a, DEFINER) ?? return no) == fact_of(b, DEFINER)
 # every definition, innermost first
 every_definition(scope: Scope) as list<Definition> := scope.layers.flat_map(layer => layer.definitions)
-# The definitions a name may mean, innermost first: the one it finds, or, when that is a function, every function of
-# that name around it, its overloads, up to a variable of that name, which hides the rest. The typing stage picks
-# among several by the arguments' types. A type's or a module's name means no value. A case of an enum is meant only
-# where no other value has its name: beside a class's maker, a variable or a pattern Box, `Box` is that, the case
-# `Kind.Box` (or `Box` where a Kind is expected, types.wap); a function a rule wrote yields to the case, `Sep` beside
-# enum Sep's conversion from a text
+/* The definitions a name may mean, innermost first: the one it finds, or, when that is a function, every function of
+   that name around it, its overloads, up to a variable of that name, which hides the rest. The typing stage picks
+   among several by the arguments' types. A type's or a module's name means no value. A case of an enum is meant only
+   where no other value has its name: beside a class's maker, a variable or a pattern Box, `Box` is that, the case
+   `Kind.Box` (or `Box` where a Kind is expected, types.wap); a function a rule wrote yields to the case, `Sep` beside
+   enum Sep's conversion from a text */
 definitions_meant(name: text, scope: Scope) as list<Definition> := meant_of(named_in(scope, name))
 meant_of(named: list<Definition>) as list<Definition> := {
-	values = named.filter(definition => not (definition.kind in [DefinitionKind.Record, DefinitionKind.Module]))
+	values = named.filter(definition => not definition.kind in [DefinitionKind.Record, DefinitionKind.Module])
 	cases = values.filter(definition => definition.kind == DefinitionKind.Case)
-	# a case gives way to a function of its name, not to a rule's word nor to one farther out: a program's own enum's
-	# case over the types module's function
+	/* a case gives way to a function of its name, not to a rule's word nor to one farther out: a program's own enum's
+	   case over the types module's function */
 	others = values.filter(definition => definition.kind != DefinitionKind.Case and not (cases is not empty and (has_fact(definition.definer, DERIVED) or definition.depth < cases#1.depth)))
 	meant = []
 	for definition in (if others is empty then values else others) {
@@ -59,15 +77,15 @@ meant_of(named: list<Definition>) as list<Definition> := {
 	}
 	meant
 }
-# what a word a rule spells itself may mean: the functions of its name past any variable that would hide them, the
-# predicate `missing` of `x == ø` beside a program's variable `missing`; where none has the name, what any name means
+/* what a word a rule spells itself may mean: the functions of its name past any variable that would hide them, the
+   predicate `missing` of `x == ø` beside a program's variable `missing`; where none has the name, what any name means */
 rule_word_meant(name: text, scope: Scope) as list<Definition> := {
 	functions = functions_named(name, scope)
 	if functions is empty then definitions_meant(name, scope) else functions
 }
 functions_named(name: text, scope: Scope) as list<Definition> := named_in(scope, name).filter(is_function)
-# a called name whose nearest definition is a value carries the functions of its name further out, which take the
-# call where the value is no function: `min(1, 2)` beside the units' value min
+/* a called name whose nearest definition is a value carries the functions of its name further out, which take the
+   call where the value is no function: `min(1, 2)` beside the units' value min */
 with_functions_beyond(bound: Node, given: int?, nearest: Definition, scope: Scope) as Node := if given == ø or is_function(nearest) or functions_named(text(bound), scope) is empty then bound else with_fact(bound, FUNCTIONS_BEYOND, data_list(functions_named(text(bound), scope).map(definition => definition.definer)))
 is_function(definition: Definition) as bool := definition.kind == DefinitionKind.Function or definition.kind == DefinitionKind.Library
 # the bindings of a variable, whose function value a call of its name calls, never a module's word
