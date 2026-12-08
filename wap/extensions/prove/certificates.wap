@@ -27,6 +27,11 @@ CERTIFIED_HASHES := 18014398509481984
 CERTIFIED_PREFIX := "·certified "
 # A function's file, written by its path, ends so.
 SOURCE_SUFFIX := ".wap"
+# A constant whose name alone means another in the scope read is written after the name of the scope it is seen from.
+CORE_SCOPE := "@core "
+# A declaration's certificate is asked for by its bytes after this mark, a question's never so.
+DECLARATION_MARK := "@declared "
+OUTER_SCOPE := "@outer "
 /* A certificate holds its question's hash, the question, the proof, the lemmas the proof names (each its name, its
    statement and its proof) and what the check rested on: each constant by the hash of its type, and the ones the
    check computed by, by the hash of their type and value. */
@@ -41,6 +46,7 @@ class Certificates {
 	given: map<int, Certificate> = {}
 	hashes: map<text, int> = {}
 	searched: map<text, bool> = {}
+	checking: list<Declaration> = []
 }
 CERTIFICATES: Certificates = Certificates()
 
@@ -49,7 +55,7 @@ certified_or(by: ByHole, answer: (ByHole) -> Term?) as Term? := {
 	if CERTIFICATES.file == "" and CERTIFICATES.given is empty { return answer(by) }
 	# A statement holding a hole or a variable from outside its binders has no certificate.
 	statement = try closed_over(by.c, by.type, by.context, no) catch (e: text) { return answer(by) }
-	asked = term_bytes(statement, lasting_name) + by.laws.map(law => " " + text(law)).join("")
+	asked = term_bytes(statement, lasting(by.c.environment)) + by.laws.map(law => " " + text(law)).join("")
 	key = hashed(asked, CERTIFIED_HASHES)
 	given = CERTIFICATES.given.get(key)
 	if given != ø and given!.asked == asked { return certificate_proof(by, statement, given!) ?? searched_for(by, answer, statement, asked, key) }
@@ -73,30 +79,30 @@ searched_for(by: ByHole, answer: (ByHole) -> Term?, statement: Term, asked: text
 certificate_made(e: Environment, key: int, asked: text, statement: Term, proof: Term) as Certificate := {
 	c = checker(e, [])
 	c.named = {}
-	written = written(proof, lasting_name)
+	written = written(proof, lasting(e))
 	lemmas = lemmas_named(e, written)
 	equal(c, type_of(c, proof), statement)
 	for lemma in lemmas { equal(c, type_of(c, unfolding(lemma)!), lemma.type) }
 	names: map<int, bool> = c.named!
 	rests = names.keys().filter(id => not CERTIFICATES.searched.has(e.log#id.name)).sorted()
-	typed = rests.filter(id => not names[id]).map(id => rest_node(e, e.log#id.name, no))
-	computed = rests.filter(id => names[id]).map(id => rest_node(e, e.log#id.name, yes))
-	Certificate(key, asked, bytes_text(written.bytes), lemmas.map(lemma_node), typed, computed)
+	typed = rests.filter(id => not names[id]).map(id => rest_node(e, id, no))
+	computed = rests.filter(id => names[id]).map(id => rest_node(e, id, yes))
+	Certificate(key, asked, bytes_text(written.bytes), lemmas.map(lemma => lemma_node(e, lemma)), typed, computed)
 }
 # A constant a check rested on, by its lasting name and its hash: its type's, and its value's too where the check computed by it.
-rest_node(e: Environment, name: text, computed: bool) as Node := listed([Text(lasting_name(name)), Number(rest_hash(e, name, computed) ?? raise "${name} is declared no more")])
-rest_hash(e: Environment, name: text, computed: bool) as int? := {
-	place = "${name} ${computed}"
+rest_node(e: Environment, id: int, computed: bool) as Node := listed([Text(lasting_name(e, e.log#id.name, id)), Number(rest_hash(e, id, computed) ?? raise "${e.log#id.name} is declared no more")])
+rest_hash(e: Environment, id: int, computed: bool) as int? := {
+	place = "${id} ${computed}"
 	known = CERTIFICATES.hashes.get(place)
 	if known != ø { return known }
-	d = declaration(e, name) ?? return ø
-	value = if computed and unfolding(d) != ø then term_bytes(unfolding(d)!, lasting_name) else ""
-	hash = hashed(term_bytes(d.type, lasting_name) + " " + value, CERTIFIED_HASHES)
+	d = declared_at(e, id) ?? return ø
+	value = if computed and unfolding(d) != ø then term_bytes(unfolding(d)!, lasting(e)) else ""
+	hash = hashed(term_bytes(d.type, lasting(e)) + " " + value, CERTIFIED_HASHES)
 	CERTIFICATES.hashes[place] = hash
 	hash
 }
 # Whether each constant a certificate rests on still has the hash it had.
-rests_hold(e: Environment, rests: list<Node>, computed: bool) as bool := rests.map(items_of).all(rest => rest_hash(e, running_name(text(rest#1)), computed) == int_in(rest#2))
+rests_hold(e: Environment, rests: list<Node>, computed: bool) as bool := rests.map(items_of).all(rest => rest_hash(e, running_id(e, text(rest#1)) ?? return no, computed) == int_in(rest#2))
 /* A certificate's proof at the binders around the `by`: its lemmas and the theorem of its statement come in
    unchecked; ø where a constant it rests on changed, or a lemma of the same name states something else. */
 certificate_proof(by: ByHole, statement: Term, given: Certificate) as Term? := {
@@ -105,22 +111,36 @@ certificate_proof(by: ByHole, statement: Term, given: Certificate) as Term? := {
 	integer_laws_ready(e)
 	if not (rests_hold(e, given.typed, no) and rests_hold(e, given.computed, yes)) { return ø }
 	resolved = (lasting: text) => {
-		name = running_name(lasting)
-		constant(named_id(e, name) ?? raise "${name} is declared no more", name, [])
+		id = running_id(e, lasting) ?? raise "${lasting} is declared no more"
+		constant(id, e.log#id.name, [])
 	}
 	for lemma in given.lemmas.map(items_of) {
 		name = text(lemma#1)
 		CERTIFICATES.searched[name] = yes
 		there = declaration(e, name)
-		if there == ø { certified(e, Declaration(name, [], bytes_term(text(lemma#2), resolved), Theorem(bytes_term(text(lemma#3), resolved)))) } else if term_bytes(there!.type, lasting_name) != text(lemma#2) { return ø }
+		if there == ø { certified(e, Declaration(name, [], bytes_term(text(lemma#2), resolved), Theorem(bytes_term(text(lemma#3), resolved)))) } else if term_bytes(there!.type, lasting(e)) != text(lemma#2) { return ø }
 	}
 	name = CERTIFIED_PREFIX + "${given.key}"
 	if declaration(e, name) == ø { certified(e, Declaration(name, [], statement, Theorem(bytes_term(given.proof, resolved)))) }
 	apply_all(resolved(name), by.context)
 }
 /* A constant's name as every run reads it: a function's file by its path below the wap folder, in place of the
-   file's number in this run; and back. */
-lasting_name(name: text) as text := {
+   file's number in this run, and the scope it is seen from where its name alone means another; and back. */
+lasting(e: Environment) as ((text, int) -> text) := (name, id) => lasting_name(e, name, id)
+lasting_name(e: Environment, name: text, id: int) as text := {
+	scope = if named_id(e, name) == id then "" else if e.core.get(name) == id then CORE_SCOPE else if e.outer.get(name) == id then OUTER_SCOPE else ""
+	scope + file_lasting(name)
+}
+running_id(e: Environment, lasting: text) as int? := {
+	for scope in [CORE_SCOPE, OUTER_SCOPE] {
+		if lasting.starts_with(scope) {
+			name = running_name(lasting[byte_count(scope) ..])
+			return if scope == CORE_SCOPE then e.core.get(name) else e.outer.get(name)
+		}
+	}
+	named_id(e, running_name(lasting))
+}
+file_lasting(name: text) as text := {
 	at = byte_index_of(name, ID_MARK) ?? return name
 	if not is_digits(name[0 .. at]) { return name }
 	path = sources_read.keys#int(name[0 .. at])
@@ -152,11 +172,56 @@ lemmas_named(e: Environment, w: TermWriter) as list<Declaration> := {
 	found.keys().sorted().map(id => found[id])
 }
 # A lemma travels as its name, its statement and its proof.
-lemma_node(d: Declaration) as Node := listed([Text(d.name), Text(term_bytes(d.type, lasting_name)), Text(term_bytes(unfolding(d)!, lasting_name))])
+lemma_node(e: Environment, d: Declaration) as Node := listed([Text(d.name), Text(term_bytes(d.type, lasting(e))), Text(term_bytes(unfolding(d)!, lasting(e)))])
 listed(items: list<Node>) as Node := List(items, Square, Comma)
+
+/* The kernel asks before it checks a declaration whether a certificate vouches for it: one given for the same
+   declaration, whose constants still have the hashes they had. Where certificates are written, a declaration it checks
+   is certified after its check, from the kernel's second check of it, naming what it rests on. */
+vouching_ready(e: Environment) := if CERTIFICATES.file != "" or CERTIFICATES.given is not empty { e.vouched = d => vouched(e, d) }
+vouched(e: Environment, d: Declaration) as bool := {
+	declarations_certified(e)
+	asked = declaration_asked(e, d)
+	key = hashed(asked, CERTIFIED_HASHES)
+	given = CERTIFICATES.given.get(key)
+	if given != ø and given!.asked == asked and rests_hold(e, given!.typed, no) and rests_hold(e, given!.computed, yes) { return yes }
+	if CERTIFICATES.file != "" { CERTIFICATES.checking.add(d) }
+	no
+}
+# A declaration as a certificate asks for it: its name, levels and kind, its type and its value.
+declaration_asked(e: Environment, d: Declaration) as text := {
+	value = unfolding(d)
+	"${DECLARATION_MARK}${file_lasting(d.name)} ${d.levels.join(",")} ${kind_word(d.kind)} ${term_bytes(d.type, lasting(e))} ${if value == ø then "" else term_bytes(value!, lasting(e))}"
+}
+kind_word(kind: DeclarationKind) as text := match kind {
+	Axiom => "axiom"
+	Row(operation) => "row ${operation}"
+	Defined(value) => "defined"
+	Theorem(value) => "theorem"
+	Opaque(value) => "opaque"
+	_ => "block"
+}
+# The certificates of the declarations the kernel let in since it was last asked, each checked again naming what it rests on.
+declarations_certified(e: Environment) := {
+	for d in CERTIFICATES.checking {
+		if declaration(e, d.name) != ø {
+			c = checker(e, d.levels)
+			c.named = {}
+			type_of(c, d.type)
+			value = unfolding(d)
+			if value != ø { equal(c, type_of(c, value!), d.type) }
+			asked = declaration_asked(e, d)
+			names: map<int, bool> = c.named!
+			rests = names.keys().sorted()
+			CERTIFICATES.written.add(Certificate(hashed(asked, CERTIFIED_HASHES), asked, "", [], rests.filter(id => not names[id]).map(id => rest_node(e, id, no)), rests.filter(id => names[id]).map(id => rest_node(e, id, yes))))
+		}
+	}
+	CERTIFICATES.checking = []
+}
 
 # Write the run's certificates to its file: the ones it was given, and the ones it wrote in place of any of the same question.
 certificates_written() := if CERTIFICATES.file != "" {
+	declarations_certified(TYPES.environment)
 	kept: map<int, Certificate> = CERTIFICATES.given.copy()
 	for c in CERTIFICATES.written { kept[c.key] = c }
 	write(CERTIFICATES.file, pack(listed(kept.keys().sorted().map(key => certificate_node(kept[key])))))
