@@ -34,7 +34,10 @@ related_groups(language: Language) := {
 	}
 }
 
-binds_tighter(language: Language, group: text, other: text) as bool := language.grammar.looser_than[group].contains(other)
+binds_tighter(language: Language, group: text, other: text) as bool := {
+	looser = language.grammar.looser_than[group]
+	looser.contains(other)
+}
 
 # ---- a program's own operators
 
@@ -75,7 +78,8 @@ declaration_words(language: Language, items: list) as list<text> := {
 	rest = words[start ..]
 	if Circumfix == words#1 { return if #rest == 2 and not rest.contains("") then [words#1] + rest else [] }
 	parameters = #rest == 2 and tokens.last.glued_before and is_bracketed(tokens.last.item)
-	if #rest == 1 or parameters or #rest == 5 and [precedence_above, precedence_below].contains(rest[(1) .. 4]) then [words#1] + (if parameters then [rest#1] else rest) else []
+	declares = #rest == 1 or parameters or #rest == 5 and [precedence_above, precedence_below].contains(rest[1 .. 4])
+	if declares then [words#1] + (if parameters then [rest#1] else rest) else []
 }
 
 # A word glued after another is spelled with it: `operator ⊕s(a, b)` declares `⊕s`.
@@ -83,7 +87,8 @@ spelled_words(tokens: list) as list<text> := {
 	words: list<text> = []
 	for token in tokens {
 		word = declared_word(untyped(token.item))
-		words.add(if token.glued_before and not is_bracketed(token.item) and words is not empty then words.pop() + word else word)
+		glued = token.glued_before and not is_bracketed(token.item) and words is not empty
+		words.add(if glued then words.pop() + word else word)
 	}
 	words
 }
@@ -211,7 +216,8 @@ compound_assignment(language: Language, spelling: text) as text := {
 
 # A canonical spelling names its operator, or ø when there is none.
 operator_spelled(language: Language, spelling: text) as Operator? := {
-	found = items_named(language.grammar.operator_names, language.grammar.operators, spelling, operator => operator.spelling)
+	grammar = language.grammar
+	found = items_named(grammar.operator_names, grammar.operators, spelling, operator => operator.spelling)
 	if found is empty then ø else found#1
 }
 
@@ -247,18 +253,31 @@ alias_line_taken(language: Language, line: Node, kept: bool) as list := {
 	found = row ?? return [line]
 	language.grammar.reading.add(found)
 	language.grammar.declares = yes
-	if kept then [with_fact(line, WRITTEN, Text("${Keyword.AliasDeclaration} ${found.spelling} ${ALIAS_ARROWS#1} ${found.canonical}"))] else []
+	if kept then [with_fact(line, WRITTEN, Text(alias_line(found)))] else []
 }
+# an alias row written as its line reads, `alias length => count`
+alias_line(row: Alias) as text := "${Keyword.AliasDeclaration} ${row.spelling} ${ALIAS_ARROWS#1} ${row.canonical}"
 # the line `alias (a => b)` as the arrow binds looser than the phrase or tighter, `alias (count <= length)`
 alias_read(line: Node) as Alias? := match line {
-	Call(called, arguments) => if #arguments == 2 and is_alias_phrase(arguments#1) then alias_row(line, spelling_written(called), items_of(arguments#1)#2, arguments#2) else ø
-	List(items, Bracket.None, Separator.Space) => if is_alias_phrase(line) then (match items#2 {
-		Call(called, arguments) => if #arguments == 2 then alias_row(line, spelling_written(called), arguments#1, arguments#2) else ø
-		_ => ø
-	}) else ø
+	Call(called, arguments) => {
+		aliasing = #arguments == 2 and is_alias_phrase(arguments#1)
+		if aliasing then alias_row(line, spelling_written(called), items_of(arguments#1)#2, arguments#2) else ø
+	}
+	List(items, Bracket.None, Separator.Space) => if is_alias_phrase(line) then arrow_row(line, items#2) else ø
 	_ => ø
 }
-is_alias_phrase(n: Node) as bool := #items_of(n) == 2 and items_of(n)#1 == symbol(text(Keyword.AliasDeclaration))
+# the row an alias line's arrow writes, `count <= length` of `alias count <= length`
+arrow_row(line: Node, arrow: Node) as Alias? := match arrow {
+	Call(called, arguments) => {
+		if #arguments == 2 then alias_row(line, spelling_written(called), arguments#1, arguments#2)
+		else ø
+	}
+	_ => ø
+}
+is_alias_phrase(n: Node) as bool := {
+	items = items_of(n)
+	#items == 2 and items#1 == symbol(text(Keyword.AliasDeclaration))
+}
 alias_row(line: Node, arrow: text, left: Node, right: Node) as Alias := {
 	if not ALIAS_ARROWS.contains(arrow) {
 		refused(line, "an alias points from the new name to its meaning: write alias ${left} => ${right}")

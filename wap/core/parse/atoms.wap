@@ -81,7 +81,7 @@ number_read(r: Reader) := {
 	end = r.at
 	sign = ""
 	if r.code[end] == '-' or r.code[end] == '+' { sign = slice_of(r, end, end + 1); end += 1 }
-	if r.code[end] == '0' and (peek_at(r, end + 1) == 'x' or peek_at(r, end + 1) == 'X') { return hex_read(r, sign, end + 2) }
+	if r.code[end] == '0' and peek_at(r, end + 1).lower() == 'x' { return hex_read(r, sign, end + 2) }
 	digits = digits_end(r, end)
 	written = if digits > end then slice_of(r, end, digits) else "0"
 	end = digits
@@ -102,21 +102,28 @@ number_read(r: Reader) := {
 			exponent = digits_end(r, start)
 			# 1e3 is the int 1000, as written out; 1e-3 and 1.5e3 are floats.
 			is_float = is_float or exponent_sign == '-'
-			written += if is_float then "e" + (if signed then exponent_sign else "") + slice_of(r, start, exponent) else "0" * int(slice_of(r, start, exponent))
+			magnitude = slice_of(r, start, exponent)
+			written += if is_float then "e" + (if signed then exponent_sign else "") + magnitude else "0" * int(magnitude)
 			end = exponent
 		}
 	}
 	unsigned = written.replace("_", "")
 	value = number_written((if sign == "-" then sign else "") + unsigned, is_float)
-	number_token(r, if sign == "" then value else with_fact(value, SIGNED, List([symbol(sign), number_written(unsigned, is_float)], Bracket.None, Separator.None)), end)
+	if sign == "" then number_token(r, value, end)
+	else number_token(r, with_fact(value, SIGNED, sign_phrase(sign, number_written(unsigned, is_float))), end)
 }
+# a sign glued to the number it signs, `-3` as written
+sign_phrase(sign: text, magnitude: Node) as Node := List([symbol(sign), magnitude], Bracket.None, Separator.None)
 # a number's token, the spelling the program wrote kept where its value prints another, `0xFF`, `1_000` (format.wap)
-number_token(r: Reader, value: Node, end: int) := atom_token(r, if slice_of(r, r.at, end) == "${value}" then value else with_fact(value, WRITTEN, Text(slice_of(r, r.at, end))), end)
+number_token(r: Reader, value: Node, end: int) := {
+	written = slice_of(r, r.at, end)
+	atom_token(r, if written == "${value}" then value else with_fact(value, WRITTEN, Text(written)), end)
+}
 number_written(written: text, is_float: bool) as Node := if is_float then Number(float(written)) else whole(written)
 
 # This returns the position after the digits from `at` on, including `_` between two digits.
 digits_end(r: Reader, at: int) as int := {
-	while at < r.n and (is_digit(r.code[at]) or r.code[at] == '_' and at + 1 < r.n and is_digit(r.code[at + 1])) { at += 1 }
+	while at < r.n and (is_digit(r.code[at]) or r.code[at] == '_' and is_digit(peek_at(r, at + 1))) { at += 1 }
 	at
 }
 
@@ -131,7 +138,8 @@ hex_read(r: Reader, sign: text, from: int) := {
 # that carries its digits, its value the float nearest them, so code that reads no digits never meets a wrong whole
 whole(written: text) as Node := {
 	digits = written.replace("-", "").replace("+", "")
-	if digits.length < LARGEST_INT.length or (digits.length == LARGEST_INT.length and digits <= LARGEST_INT) then Number(int(written)) else with_fact(Number(number(written)), WHOLE_DIGITS, Text(written))
+	fits = digits.length < LARGEST_INT.length or (digits.length == LARGEST_INT.length and digits <= LARGEST_INT)
+	if fits then Number(int(written)) else with_fact(Number(number(written)), WHOLE_DIGITS, Text(written))
 }
 
 # A text in quotes, its escapes read (`«…»` holds everything as written), whatever its quotes. In a text that
@@ -225,7 +233,9 @@ escaped(r: Reader, at: int) as Escape? := {
 	if c == 'u' and peek_at(r, at + 2) == '{' {
 		end = at + 3
 		while end < r.n and is_hex_digit(r.code[end]) { end += 1 }
-		if end > at + 3 and peek_at(r, end) == '}' { return Escape(text(hex_number(slice_of(r, at + 3, end)) as codepoint), end + 1 - at) }
+		if end > at + 3 and peek_at(r, end) == '}' {
+			return Escape(text(hex_number(slice_of(r, at + 3, end)) as codepoint), end + 1 - at)
+		}
 	}
 	ø
 }
@@ -241,7 +251,8 @@ hex_number(digits: text) as int := {
 # Glyphs include ASCII punctuation except brackets, quotes, separators and `_` `$`, and glyphs beyond ASCII.
 is_glyph(c: text) as bool := {
 	if c <= '~' { return c > ' ' and not is_alpha(c) and not is_digit(c) and not «_$()[]{}"'`,;».contains(c) }
-	LATIN_SYMBOLS.contains(c) or in_block(c, SYMBOL_BLOCKS) and not in_block(c, LETTERLIKE_BLOCK) and not SYMBOL_NAMES.contains(c)
+	symbol_block = in_block(c, SYMBOL_BLOCKS) and not in_block(c, LETTERLIKE_BLOCK) and not SYMBOL_NAMES.contains(c)
+	LATIN_SYMBOLS.contains(c) or symbol_block
 }
 
 in_block(c: text, block: list<text>) as bool := c >= block#1 and c <= block#2
