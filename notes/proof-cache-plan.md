@@ -95,7 +95,26 @@ wap/kernel had 22 commits in the last 7 days (17 landings), two to five a day. U
 nothing; what does make entries miss is a change of how terms are packed or hashed, which changes every hash (a miss,
 not a wrong verdict).
 
-## Recommendation
+## 5. Build order: per-module certificates
 
-Approve step one now (prove extension only, no core or kernel lines); step two after it, once the user approves the
-kernel's +6.
+Each step lands on its own after the all-clear, with its measure in the commit. Lines are net.
+
+1. **A term writer** (extensions, new file, about 50 lines): a closed kernel term written straight to bytes, each
+   subterm once (shared by the kernel's hash within one write, the bytes read back and their hash compared, so a
+   collision is caught where it is written), constants by name, binders by name; read back into terms whose constants
+   the reader's environment resolves. No Nodes in between. Measure: write and read of every proof the 171 programs find,
+   against term_node + pack and unpack + node_term; the goal is under a tenth of the proofs' search time.
+2. **A stable key** (about 3 lines): the hash of a question's written bytes (its closed statement and the laws its
+   `by` names), names in place of the run's ids, so it is the same in every run and every program. Measure: the same
+   program run twice, the second run's hits equal to the first's questions.
+3. **Kept proofs again on the writer** (the parked branch, rebased in place): none / cold / warm on the 171 programs.
+   It lands only where warm is faster than none; else it stays the certificates' lookup only.
+4. **The dependency set in the kernel** (kernel +6, core +3, as in section 3): D recorded on the Checker at
+   constant_rule, unfolded and eliminated; `declared` takes a certified value without checking it. Measure: the
+   kernel's share of the 171 programs' samples, no more than 1% above today's.
+5. **Certificates** (extensions about +60): the record (checker K, S, the proof's bytes, D) under sha256 (lib/hash.wap);
+   signed by `ssh-keygen -Y sign -n wap-certificate` with ~/.ssh/wap_certificates (Mac only), verified against the
+   committed wap/certificates/allowed_signers; a compiled module's in a custom section beside its `wap` section, a
+   library's in a generated, committed lib/<name>.certs written by `wap verify` only, uncommitted work's in the build
+   store. A question a used module's certificate answers is neither searched nor checked. Measure: the 171 programs
+   with the library's certificates against none; the goal is the library's share (`add`: 0.7 s of 1.4 s) gone.
