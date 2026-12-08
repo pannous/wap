@@ -57,6 +57,8 @@ others look things up here when a task needs them.
 
 ## Cards
 - The board: https://github.com/users/pannous/projects/10 (todo finds it from this checkout). Mechanics: `todo --help`.
+- A session that has the task-list tool keeps a task list for every task of three steps or more (a card, a landing,
+  a freeze step), so the user follows it in the IDE: the steps written at the start, each ticked off as it finishes.
 - `todo pick` shows the next cards in board order; `todo take <card> <session>` (the session keeps its name; a fresh worker's
   first card takes `--rename`, which renames the session after the card). Before taking, check nobody has a branch or worktree for it; a
   Backlog/Later card is checked for relevance first (fixed, duplicate → archive). The column is the priority; roadmap
