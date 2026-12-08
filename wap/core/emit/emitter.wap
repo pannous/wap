@@ -125,7 +125,7 @@ class Emission {
 # the layout of a type the program lays out, refused where it has none
 known_layout(type: Term, p: Emission, at: Node? = ø) as list<int> := known_layout(type, p.m, p.records, at)
 # a constant value read from the global it starts, one global for equal instructions
-constant_global(value: Code, p: Emission) as Code := Code(value.type, instruction(GLOBAL_GET, [made_once(p.constants, "${value.instructions}", ø => added_global(p.m, value.type, IMMUTABLE, value.instructions))]))
+constant_global(value: Code, p: Emission) as Code := Code(value.type, instruction(GLOBAL_GET, [made_once(p.constants, "${value.instructions}", () => added_global(p.m, value.type, IMMUTABLE, value.instructions))]))
 # The function being emitted: its parameters, then its locals, each a Placed numbered as wasm numbers them
 class Frame {
 	slots: list<Placed> = []
@@ -223,7 +223,7 @@ if_code(form: Node, condition: Code, then_part: Code, else_part: Code, p: Emissi
      local.set error  drop  handler  end */
 try_code(form: Node, body: Node, handler: Node, p: Emission, f: Frame) as Code := match handler {
 	Fn(parameters, handling) => {
-		tried = labelled(f, [Other, Other, Caught], ø => code(body, p, f))
+		tried = labelled(f, [Other, Other, Caught], () => code(body, p, f))
 		name = declared_name(items_of(parameters)#1)
 		wanted = known_layout(type_of(name), p, form)
 		error = slotted(f, place_key(name), wanted)
@@ -258,7 +258,7 @@ extra_dropped(p: Emission) as list<int> := if #raised_values(p) == 1 then [] els
 block_type(type: list<int>) as list<int> := if valued(type) then type else VOID_BLOCK
 # a part's code where its choice has the type: its value kept, or dropped when the choice has none
 kept(part: Code, type: list<int>) as list<int> := if valued(type) then part.instructions else dropped(part)
-arm_code(part: Node, p: Emission, f: Frame, last: bool = no) as Code := labelled(f, [Other], ø => code(part, p, f, last))
+arm_code(part: Node, p: Emission, f: Frame, last: bool = no) as Code := labelled(f, [Other], () => code(part, p, f, last))
 # an ø typing gave an optional reference's type is that reference's null, so no cast makes it one
 missing_code(form: Node, p: Emission) as Code := {
 	type = typed_layout(form, p)
@@ -268,16 +268,16 @@ valued(type: list<int>) as bool := not type is empty and type != NEVER
 
 /* A loop: its condition tested before each run of its body, the loop left when it is no. It has no value.
      block (exit)  loop (next)  condition, not, br_if exit; body; br next  end  end */
-while_code(form: Node, condition: Node, body: Node, p: Emission, f: Frame) as Code := Code([], loop_code(form, ø => code(condition, p, f).instructions + I32_EQZ, [], body, p, f))
+while_code(form: Node, condition: Node, body: Node, p: Emission, f: Frame) as Code := Code([], loop_code(form, () => code(condition, p, f).instructions + I32_EQZ, [], body, p, f))
 # a loop's code: left where `leaves` gives yes, else `step` and the body run and the loop goes round
-loop_code(form: Node, leaves: ø -> list<int>, step: list<int>, body: Node, p: Emission, f: Frame) as list<int> := looped(labelled(f, [Exit, Next], ø => Code([], leaves() + instruction(BRANCH_IF, [jump(form, f, Exit)]) + step + dropped(code(body, p, f)) + instruction(BRANCH, [jump(form, f, Next)]))).instructions)
+loop_code(form: Node, leaves: () -> list<int>, step: list<int>, body: Node, p: Emission, f: Frame) as list<int> := looped(labelled(f, [Exit, Next], () => Code([], leaves() + instruction(BRANCH_IF, [jump(form, f, Exit)]) + step + dropped(code(body, p, f)) + instruction(BRANCH, [jump(form, f, Next)]))).instructions)
 
 /* A counted loop: the count held in the frame, the place counted up before the body, so `continue` moves on; it has no
    value */
 for_code(form: Node, place: Node, count: Node, body: Node, p: Emission, f: Frame) as Code := {
 	last = slotted(f, "${place_of_code(form)} count", I64)
 	at = variable_of(place, p, f) ?? added_variable(place, I64, p, f)
-	Code([], code(count, p, f).instructions + local_set(last.index) + i64_const(0) + kept(at) + DROP + loop_code(form, ø => fetched(at) + local_get(last.index) + I64_GE_S, fetched(at) + i64_const(1) + I64_ADD + kept(at) + DROP, body, p, f))
+	Code([], code(count, p, f).instructions + local_set(last.index) + i64_const(0) + kept(at) + DROP + loop_code(form, () => fetched(at) + local_get(last.index) + I64_GE_S, fetched(at) + i64_const(1) + I64_ADD + kept(at) + DROP, body, p, f))
 }
 
 /* The function left with a value, or with none for a bare return of a function that gives nothing (`return ø` of a
