@@ -5,8 +5,11 @@ WASMTIME_PROPOSALS=gc=y,function-references=y,exceptions=y
 # the native wap's wasm stack (wap/extensions/native/run.wap WASM_STACK_BYTES), which a compile of wap's compiler needs,
 # inside a process stack let grow as far as the system allows
 WASMTIME_STACK=max-wasm-stack=251658240
+# every compile on the native wap takes one of the machine's job slots, in place inside a run that holds one: a compile
+# of wap's compiler peaks over 3 GB, and the builds of six trees at once outside the slots swapped the machine
+JOB_SLOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)/job-slot.sh"
 # wap_ran <module.wasm> [<arguments>…]: the module run with the arguments, its status the run's
-wap_ran() { if command -v wap >/dev/null; then wap "$@"; else wasmtime_ran "$@"; fi; }
+wap_ran() { if command -v wap >/dev/null; then "$JOB_SLOT" wap "$@"; else wasmtime_ran "$@"; fi; }
 # wasmtime_ran <module.wasm> [<arguments>…]: the module run on wasmtime's own command, as the native wap runs it; a
 # machine with no native wap yet takes a `wap` command that does only this (.github/workflows/windows.yml)
 wasmtime_ran() (

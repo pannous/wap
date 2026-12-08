@@ -26,6 +26,8 @@ class WasmModule {
 	exports: list<list<int>> = []
 	# Passive segments for `array.new_data` hold bytes and come first, so each index is final when added.
 	texts: list<list<int>> = []
+	# The index of each segment added by added_text.
+	text_places: map<list<int>, int> = {}
 	# Memory data begins at DATA_ADDRESS and holds each text as a C string (data_placed).
 	memory_data: list<int> = []
 	# Each exception tag is stored as bytes.
@@ -35,9 +37,11 @@ class WasmModule {
 	tag_module: text = ""
 	tag_imports: list<list<int>> = []
 	/* the functions values refer to, once each, in their order in the module's slots; the global holding the first
-	   slot, -1 until one is referred to; the function filling them at start, -1 when none is */
+	   slot, -1 until one is referred to; the instructions building the module's constants at start; the function running
+	   both at start, -1 when there is none */
 	referenced: list<int> = []
 	slots_from: int = -1
+	constants_built: list<int> = []
 	start: int = -1
 	/* types known by a name, each its index; the names whose type is being built; the indices reserved for names
 	   that referred back to themselves while the recursion group holding them is still open */
@@ -145,20 +149,17 @@ array_type(item: list<int>) as list<int> := [ARRAY_TYPE] + item
 # A type open to subtypes extends the types at these indices.
 open_type(supertypes: list<int>, type: list<int>) as list<int> := [SUBTYPE] + counted(supertypes.map(unsigned)) + type
 
-/* an index a table keeps by its key, made the first time it is asked for: a type the module keeps by a name no
-   record's place key is, a helper function, a constant's global */
-made_once(table: map<text, int>, key: text, made: () -> int) as int := {
+/* an index a table keeps by its key, made the first time it is asked for: a type, by its bytes or by a name no
+   record's place key is, a text's segment, a helper function, a constant's global */
+made_once(table: map<K, int>, key: K, made: () -> int) as int := {
 	if not table.has(key) { table[key] = made() }
 	table[key]
 }
 # The index of a type, added once. Each type is its own recursion group, so a struct may hold references to itself.
-added_type(m: WasmModule, type: list<int>) as int := {
-	known = m.type_places.get(type)
-	if known != ø { return known! }
+added_type(m: WasmModule, type: list<int>) as int := made_once(m.type_places, type, () => {
 	m.types += [type]
-	m.type_places[type] = #m.types - 1
 	#m.types - 1
-}
+})
 /* Types declared together in one recursion group: types of one group are distinct by their place in it, even when
    their shapes match, so a reference tells at run time which of them it is. The index of the first. */
 added_group(m: WasmModule, types: list<list<int>>) as int := {
@@ -287,11 +288,11 @@ data_placed(m: WasmModule, bytes: list<int>) as int := {
 	m.memory_data += bytes + [0]
 	address
 }
-# Bytes kept passive, for `array.new_data`: their segment index.
-added_text(m: WasmModule, bytes: list<int>) as int := {
+# Bytes kept passive, for `array.new_data`: their segment index, one segment for equal bytes.
+added_text(m: WasmModule, bytes: list<int>) as int := made_once(m.text_places, bytes, () => {
 	m.texts += [bytes]
 	#m.texts - 1
-}
+})
 
 /* A reference to a function of the module: its slot in the table every module shares, which `call_indirect` calls,
    past the slots the modules started before it took (WasmModule.slots_from) */
@@ -300,10 +301,18 @@ function_reference(m: WasmModule, index: int) as list<int> := {
 	if m.slots_from < 0 { m.slots_from = added_global(m, I32, MUTABLE, i32_const(0)) }
 	instruction(GLOBAL_GET, [m.slots_from]) + i32_const(index_where(m.referenced, each => each == index) - 1) + I32_ADD
 }
-/* the start of a module referring to functions: the shared table grown by their count, its old size the first slot
-   of theirs, set from the one passive segment naming them */
-slots_taken(m: WasmModule) := if m.referenced {
-	m.start = added_function(m, [], [], [], REF_NULL + FUNCREF + i32_const(#m.referenced) + TABLE_GROW + [0] + instruction(GLOBAL_SET, [m.slots_from]) + instruction(GLOBAL_GET, [m.slots_from]) + i32_const(0) + i32_const(#m.referenced) + TABLE_INIT + [0, 0])
+/* A global of that type holding a constant: built once at start by the instructions, which a constant expression could
+   not hold (a text copied from its segment), so it is mutable to wasm alone: its index */
+constant_built(m: WasmModule, type: list<int>, instructions: list<int>) as int := {
+	index = added_global(m, type, MUTABLE, default_of(type))
+	m.constants_built += instructions + instruction(GLOBAL_SET, [index])
+	index
+}
+/* the start of a module: for the functions it refers to, the shared table grown by their count, its old size the
+   first slot of theirs, set from the one passive segment naming them; then its constants built */
+started(m: WasmModule) := {
+	slots = if m.referenced then REF_NULL + FUNCREF + i32_const(#m.referenced) + TABLE_GROW + [0] + instruction(GLOBAL_SET, [m.slots_from]) + instruction(GLOBAL_GET, [m.slots_from]) + i32_const(0) + i32_const(#m.referenced) + TABLE_INIT + [0, 0] else []
+	if slots or m.constants_built { m.start = added_function(m, [], [], [], slots + m.constants_built) }
 }
 # Check whether the module uses the memory and table of the compiled library it reads.
 shares_library(m: WasmModule) as bool := m.imported_functions.any(function => function.module == m.tag_module)
