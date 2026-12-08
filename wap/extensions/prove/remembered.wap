@@ -10,29 +10,41 @@ use core.type_notation
 use core.pipeline
 use core.stage
 use extensions.packed
+use extensions.term_bytes
+use extensions.prove.integer_laws
 
-# the folder the proofs found are kept in, `--proofs <folder>` (wap verify); none is kept where it is ""
-class KeptProofs { folder: text = "" }
+# how many names the kept proofs' files take
+KEPT_NAMES := 18014398509481984
+# the folder the proofs found are kept in, `--proofs <folder>` (wap verify), none kept where it is ""; the lemmas
+# the provers declared in this run, a kept proof's among them
+class KeptProofs { folder: text = ""; searched: map<text, bool> = {} }
 KEPT_PROOFS: KeptProofs = KeptProofs()
 
-# the proof `answer` finds of a `by`, the one kept where it was asked before; kept with it, the lemmas the provers
-# declared on the way, in the order they were declared, which the proof names
+# the proof `answer` finds of a `by`, the one kept where it was asked before; kept with it, the lemmas it names
 remembered(by: ByHole, answer: (ByHole) -> Term?): Term? := {
 	if KEPT_PROOFS.folder == "" { return answer(by) }
-	file = in_folder(KEPT_PROOFS.folder, "${asked_hash(by)}")
+	file = in_folder(KEPT_PROOFS.folder, "${asked_key(by) ?? return answer(by)}")
+	e = by.c.environment
+	# the laws of int the provers declare before their first search, which a kept proof names as a searched one does
+	integer_laws_ready(e)
 	kept = if exists(file) then kept_proof(by, items_of(unpack(read(file)))) else ø
 	if kept != ø { return kept }
-	e = by.c.environment
 	before = #e.log
-	proof = answer(by) ?? return ø
-	lemmas = (before + 1 to #e.log).list().map(id => declared_at(e, id)).compact()
+	proof = answer(by)
+	for id in before + 1 to #e.log { KEPT_PROOFS.searched[e.log#id.name] = yes }
+	if proof == ø { return ø }
 	# a proof holding a hole or a variable from outside the binders around it is not kept
-	written = try listed([term_node(closed_over(by.c, proof, by.context, yes))] + lemmas.map(lemma_node)) catch (e: text) { return proof }
-	write(file, pack(written))
+	proved = try written(closed_over(by.c, proof, by.context, yes)) catch (e: text) { return proof }
+	record = try listed([Text(bytes_text(proved.bytes))] + lemmas_named(e, proved).map(lemma_node)) catch (e: text) { return proof }
+	write(file, pack(record))
 	proof
 }
-# what a `by` is asked, as the kernel hashes it: its statement, the types of the binders around it and the laws it names
-asked_hash(by: ByHole) as int := (by.context.map(variable => hypothesis_of(by.c, variable_id(variable)).type.hash) + by.laws.map(law => hashed(text(law), NAME_HASHES))).fold(by.type.hash, mixed)
+# what a `by` is asked, the same in every run: the hash of its statement's bytes, closed over the binders around it,
+# and of the laws it names; ø for a statement holding a hole or a variable from outside its binders
+asked_key(by: ByHole) as int? := {
+	statement = try term_bytes(closed_over(by.c, by.type, by.context, no)) catch (e: text) { return ø }
+	hashed(statement + by.laws.map(law => " " + text(law)).join(""), KEPT_NAMES)
+}
 # a kept proof, at the binders around the `by`, its lemmas declared first, where the kernel finds it proves the
 # statement (two questions of one hash are told apart so); the lemmas taken back where it does not
 kept_proof(by: ByHole, kept: list<Node>): Term? := {
@@ -40,15 +52,32 @@ kept_proof(by: ByHole, kept: list<Node>): Term? := {
 	resolved = (name: text) => constant(named_id(e, name) ?? raise "${name} is declared no more", name, [])
 	try kept_if_given(e, () => {
 		for lemma in kept.drop(1).map(items_of) {
-			if declaration(e, text(lemma#1)) is ø { declared(e, Declaration(text(lemma#1), [], node_term(lemma#2, resolved), Theorem(node_term(lemma#3, resolved)))) }
+			KEPT_PROOFS.searched[text(lemma#1)] = yes
+			if declaration(e, text(lemma#1)) is ø { declared(e, Declaration(text(lemma#1), [], bytes_term(text(lemma#2), resolved), Theorem(bytes_term(text(lemma#3), resolved)))) }
 		}
-		proof = apply_all(node_term(kept#1, resolved), by.context)
+		proof = apply_all(bytes_term(text(kept#1), resolved), by.context)
 		if equal(by.c, type_of(by.c, proof), by.type) then proof else ø
 	}) catch (gone: text) { ø }
 }
+# the lemmas the provers declared, this search or one before, that a writing names, theirs too, in the order they
+# were declared; a run that holds one already keeps it
+lemmas_named(e: Environment, w: TermWriter) as list<Declaration> := {
+	found: map<int, Declaration> = {}
+	waiting = [w]
+	while waiting is not empty {
+		names = waiting.flat_map(writing => writing.constants.keys())
+		waiting = []
+		for name in names {
+			id = if KEPT_PROOFS.searched.has(name) then named_id(e, name) else ø
+			d = if id == ø or found.has(id!) then ø else declared_at(e, id!)
+			if d != ø and d!.kind is Theorem and d!.levels is empty { found[id!] = d!; waiting += [written(d!.type), written(unfolding(d!)!)] }
+		}
+	}
+	found.keys().sorted().map(id => found[id])
+}
 # a lemma the provers declared, as it is kept: its name, its statement and its proof; any other declaration is not kept
 lemma_node(d: Declaration) as Node := match d.kind {
-	Theorem(value) => if d.levels is empty then listed([Text(d.name), term_node(d.type), term_node(value)]) else raise "${d.name} has levels"
+	Theorem(value) => if d.levels is empty then listed([Text(d.name), Text(term_bytes(d.type)), Text(term_bytes(value))]) else raise "${d.name} has levels"
 	_ => raise "${d.name} is no lemma"
 }
 listed(items: list<Node>) as Node := List(items, Bracket.Square, Separator.Comma)
