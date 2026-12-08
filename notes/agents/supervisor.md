@@ -141,5 +141,10 @@ no acknowledgements, no progress pings, no "on it"; a message needing no action 
 - Ideas into notes: card count too high: ideas become a roadmap note line, not a card
 - Fast lane: tests-only or <20 core lines → wap-integrator-2; theory/bigger → wap-integrator
 - warp Playground disabled: hourly cron failed on a stale pin; enable when warp playground work resumes
-- Job slots at 4: count file holds 4: 6 slots swapped the Mac (kernel_task = paging)
+- Load, every integration round: `uptime` and `memory_pressure | tail -1`, then set the job-slot count
+  (/Volumes/Build/compilers/job-slots/count; every waiting run reads it again on each try, so a change reaches them at
+  once). It is 4 while memory is at least 40% free and 3 below that; never more than 4, since 6 swapped the Mac
+  (kernel_task paging). The machine has 10 cores, shared with the user's apps. While the 1-minute load is over 20 or the
+  Mac swaps, no new heavy run starts (a suite, the census, an `--alone` measure): landings' hellos go first, and the
+  heavy runs queue after them. One `--alone` measure runs machine-wide at a time.
 - Wait with Monitor: background sleep loops exit at once; Monitor until-loop for landings
