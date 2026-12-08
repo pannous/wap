@@ -4,7 +4,7 @@
 # question its provers answer, so a question the types module asks of any of the programs is proved once; the file
 # is signed with the Mac's certificate key, which never leaves it, and wap verify reads it only where the signature
 # holds against wap/certificates/allowed_signers. The programs are the wiki pages' tests by default.
-set -euo pipefail
+set -eo pipefail
 KEY=~/.ssh/wap_certificates
 SIGNER=wap
 NAMESPACE=wap-certificate
@@ -19,7 +19,9 @@ programs=()
 for given in "${@:-${DEFAULT_PROGRAMS[@]}}"; do
 	if [[ -d $given ]]; then programs+=("$given"/*.wap); elif [[ -f $given ]]; then programs+=("$given"); else echo "certify: no program or folder $given" >&2; exit 2; fi
 done
-wap=$(source "$tree/test/wap/compile.sh" >/dev/null && tools_built)
+# the tree's native wap with its tools beside it (test/wap/compile.sh), sourced in a function so it reads none of these arguments
+tree_wap() { source "$tree/test/wap/compile.sh" >/dev/null && tools_built; }
+wap=$(set +e; tree_wap)
 seed=$(dirname "$wap")/wap-seed
 so_far=$certificates.so-far next=$certificates.next
 rm -f "$so_far" "$next"
