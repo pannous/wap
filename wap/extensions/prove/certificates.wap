@@ -57,7 +57,8 @@ certified_or(by: ByHole, answer: (ByHole) -> Term?) as Term? := {
 	if CERTIFICATES.file == "" and CERTIFICATES.given is empty { return answer(by) }
 	# A statement holding a hole or a variable from outside its binders has no certificate.
 	statement = try closed_over(by.c, by.type, by.context, no) catch (e: text) { return answer(by) }
-	asked = term_bytes(statement, lasting(by.c.environment)) + by.laws.map(law => " " + text(law)).join("")
+	asked = try term_bytes(statement, lasting(by.c.environment)) catch (e: text) { return answer(by) }
+	asked += by.laws.map(law => " " + text(law)).join("")
 	key = hashed(asked, CERTIFIED_HASHES)
 	given = CERTIFICATES.given.get(key)
 	if given != ø and given!.asked == asked { return certificate_proof(by, statement, given!) ?? searched_for(by, answer, statement, asked, key) }
@@ -73,7 +74,7 @@ searched_for(by: ByHole, answer: (ByHole) -> Term?, statement: Term, asked: text
 	for id in before + 1 to #e.log { CERTIFICATES.searched[e.log#id.name] = yes }
 	if proof == ø { return ø }
 	closed = try closed_over(by.c, proof, by.context, yes) catch (e: text) { return proof }
-	CERTIFICATES.written.add(certificate_made(e, key, asked, statement, closed))
+	CERTIFICATES.written.add(try certificate_made(e, key, asked, statement, closed) catch (unnamed: text) { return proof })
 	proof
 }
 /* The certificate of a closed proof: the kernel checks it again, naming what it rests on, with the lemmas it names;
@@ -130,7 +131,7 @@ certificate_proof(by: ByHole, statement: Term, given: Certificate) as Term? := {
    file's number in this run, and the scope it is seen from where its name alone means another; and back. */
 lasting(e: Environment) as ((text, int) -> text) := (name, id) => lasting_name(e, name, id)
 lasting_name(e: Environment, name: text, id: int) as text := {
-	scope = if named_id(e, name) == id then "" else if e.core.get(name) == id then CORE_SCOPE else if e.outer.get(name) == id then OUTER_SCOPE else ""
+	scope = if named_id(e, name) == id then "" else if e.core.get(name) == id then CORE_SCOPE else if e.outer.get(name) == id then OUTER_SCOPE else raise "${name} names another constant in every scope: no certificate names it"
 	scope + file_lasting(name)
 }
 running_id(e: Environment, lasting: text) as int? := {
@@ -182,7 +183,7 @@ listed(items: list<Node>) as Node := List(items, Square, Comma)
 vouching_ready(e: Environment) := if CERTIFICATES.file != "" or CERTIFICATES.given is not empty { e.vouched = d => vouched(e, d) }
 vouched(e: Environment, d: Declaration) as bool := {
 	declarations_certified(e)
-	asked = declaration_asked(e, d)
+	asked = try declaration_asked(e, d) catch (unnamed: text) { return no }
 	key = hashed(asked, CERTIFIED_HASHES)
 	given = CERTIFICATES.given.get(key)
 	if given != ø and given!.asked == asked and rests_hold(e, given!.typed, no) and rests_hold(e, given!.computed, yes) { return yes }
@@ -205,21 +206,24 @@ kind_word(kind: DeclarationKind) as text := match kind {
 # The certificates of the declarations the kernel let in since it was last asked, each checked again naming what it rests on.
 declarations_certified(e: Environment) := {
 	for d in CERTIFICATES.checking {
-		# Only a declaration the kernel let in is certified, never one it refused whose name another holds.
-		asked = declaration_asked(e, d)
-		there = declaration(e, d.name)
-		if there != ø and declaration_asked(e, there!) == asked {
-			c = checker(e, d.levels)
-			c.named = {}
-			type_of(c, d.type)
-			value = unfolding(d)
-			if value != ø { equal(c, type_of(c, value!), d.type) }
-			names: map<int, bool> = c.named!
-			rests = names.keys().sorted()
-			CERTIFICATES.written.add(Certificate(hashed(asked, CERTIFIED_HASHES), asked, "", [], rests.filter(id => not names[id]).map(id => rest_node(e, id, no)), rests.filter(id => names[id]).map(id => rest_node(e, id, yes))))
-		}
+		made = try declaration_certificate(e, d) catch (unnamed: text) { ø }
+		if made != ø { CERTIFICATES.written.add(made!) }
 	}
 	CERTIFICATES.checking = []
+}
+# Only a declaration the kernel let in is certified, never one it refused whose name another holds.
+declaration_certificate(e: Environment, d: Declaration) as Certificate? := {
+	asked = declaration_asked(e, d)
+	there = declaration(e, d.name) ?? return ø
+	if declaration_asked(e, there) != asked { return ø }
+	c = checker(e, d.levels)
+	c.named = {}
+	type_of(c, d.type)
+	value = unfolding(d)
+	if value != ø { equal(c, type_of(c, value!), d.type) }
+	names: map<int, bool> = c.named!
+	rests = names.keys().sorted()
+	Certificate(hashed(asked, CERTIFIED_HASHES), asked, "", [], rests.filter(id => not names[id]).map(id => rest_node(e, id, no)), rests.filter(id => names[id]).map(id => rest_node(e, id, yes)))
 }
 
 # Write the run's certificates to its file: the ones it was given, and the ones it wrote in place of any of the same question.
