@@ -29,23 +29,36 @@ MAP_FIELDS = { "map_keys_held": MAP_KEYS, "map_values_held": MAP_VALUES, "map_sl
 /* Each operation on a text's bytes has the wasm types it takes and gives and its instructions, like a host
    operation's row (kernel/primitives.wap). An int given where it takes an i32 is wrapped to one; an i32 it gives is
    extended to an int. An operand of another type than it takes is refused. */
-item_loaded(type: list<int>) as WasmOperation := {
-	WasmOperation([I32], [type], instruction(item_access(type).load, [2, 0]))
-}
-item_stored(type: list<int>) as WasmOperation := {
-	WasmOperation([I32, type], [], instruction(item_access(type).store, [2, 0]))
-}
-text_operations(p: Emission) as map<text, WasmOperation> := {
-	bytes = text_type(p.m)
+item_loaded(type: list<int>) as WasmOperation := WasmOperation([I32], [type], instruction(item_access(type).load, [2, 0]))
+item_stored(type: list<int>) as WasmOperation := WasmOperation([I32, type], [], instruction(item_access(type).store, [2, 0]))
+/* A text is a view (values.wap text_type), so each operation reads its array at its start: a helper function made
+   the first time a program uses it, its operands in locals from 0. A write to a text other texts share copies its
+   bytes first. */
+text_operation(name: text, p: Emission) as WasmOperation? := {
 	text = text_layout(p.m)
-	{
-		"array.get_u": WasmOperation([text, I32], [I32], instruction(ARRAY_GET_U, [bytes]))
-		"array.len": WasmOperation([text], [I32], ARRAY_LEN)
-		"ref.eq": WasmOperation([text, text], [I32], REF_EQ)
-		"array.new_default": WasmOperation([I32], [text], instruction(ARRAY_NEW_DEFAULT, [bytes]))
-		"array.set": WasmOperation([text, I32, I32], [], instruction(ARRAY_SET, [bytes]))
-		"array.copy": WasmOperation([text, I32, text, I32, I32], [], instruction(ARRAY_COPY, [bytes, bytes]))
+	bytes = bytes_type(p.m)
+	made = (takes: list<list<int>>, gives: list<list<int>>, body: list<int>) => WasmOperation(takes, gives, helper_call(p, name, q => added_function(q.m, takes, gives, [], body)))
+	match name {
+		"ref.eq" => WasmOperation([text, text], [I32], REF_EQ)
+		"array.len" => made([text], [I32], text_field(0, TEXT_COUNT_AT, p))
+		"array.get_u" => made([text, I32], [I32], text_field(0, TEXT_BYTES_AT, p) + text_place(0, 1, p) + instruction(ARRAY_GET_U, [bytes]))
+		"array.new_default" => made([I32], [text], local_get(0) + instruction(ARRAY_NEW_DEFAULT, [bytes]) + text_of_bytes(p.m, local_get(0)))
+		"array.set" => made([text, I32, I32], [], text_owned(0, p) + text_field(0, TEXT_BYTES_AT, p) + text_place(0, 1, p) + local_get(2) + instruction(ARRAY_SET, [bytes]))
+		"array.copy" => made([text, I32, text, I32, I32], [], text_owned(0, p) + text_field(0, TEXT_BYTES_AT, p) + text_place(0, 1, p) + text_field(2, TEXT_BYTES_AT, p) + text_place(2, 3, p) + local_get(4) + instruction(ARRAY_COPY, [bytes, bytes]))
+		"text.view" => made([text, I32, I32], [text], text_field_set(0, TEXT_SHARES_AT, text_field(0, TEXT_SHARES_AT, p) + i32_const(1) + I32_ADD, p) + text_field(0, TEXT_BYTES_AT, p) + text_place(0, 1, p) + local_get(2) + local_get(1) + I32_SUB + i32_const(1) + default_of(code_points_layout(p.m)) + instruction(STRUCT_NEW, [text_type(p.m)]))
+		_ => ø
 	}
+}
+# A field of the text in a local, and the place in its array of the byte at the offset in another local.
+text_field(local: int, field: int, p: Emission) as list<int> := local_get(local) + instruction(STRUCT_GET, [text_type(p.m), field])
+text_field_set(local: int, field: int, value: list<int>, p: Emission) as list<int> := local_get(local) + value + instruction(STRUCT_SET, [text_type(p.m), field])
+text_place(local: int, offset: int, p: Emission) as list<int> := text_field(local, TEXT_START_AT, p) + local_get(offset) + I32_ADD
+# The text in the local holds bytes no other text shares: where it shares them, it copies its own first.
+text_owned(local: int, p: Emission) as list<int> := local_get(local) + helper_call(p, "text.owned", owning_function)
+owning_function(p: Emission) as int := {
+	copied = local_get(1) + i32_const(0) + text_field(0, TEXT_BYTES_AT, p) + text_field(0, TEXT_START_AT, p) + text_field(0, TEXT_COUNT_AT, p) + instruction(ARRAY_COPY, [bytes_type(p.m), bytes_type(p.m)])
+	fresh = text_field_set(0, TEXT_BYTES_AT, local_get(1), p) + text_field_set(0, TEXT_START_AT, i32_const(0), p) + text_field_set(0, TEXT_SHARES_AT, i32_const(0), p) + text_field_set(0, TEXT_CODE_POINTS_AT, default_of(code_points_layout(p.m)), p)
+	added_function(p.m, [text_layout(p.m)], [], [nullable(bytes_type(p.m))], text_field(0, TEXT_SHARES_AT, p) + if_block(text_field(0, TEXT_COUNT_AT, p) + instruction(ARRAY_NEW_DEFAULT, [bytes_type(p.m)]) + local_set(1) + copied + fresh))
 }
 /* The code of an operation of wasm types takes its operands, wrapping each int it takes as an i32, then runs its
    instructions and gives the value as its definition writes it: an i32 extended as an int, or another type unchanged
@@ -109,8 +122,8 @@ primitive_code(form: Node, operation: Node, arguments: list<Code>, p: Emission) 
 		return wasm_called(form, arguments, taking, p)
 	}
 	if ItemBytes == name { return ending(DROP + i64_const(layout_bytes(item_layout(first_operand_type(form), p)))) }
-	operations = text_operations(p)
-	if operations.has(name) { return wasm_called(form, arguments, operations[name], p) }
+	operation = text_operation(name, p)
+	if operation != ø { return wasm_called(form, arguments, operation!, p) }
 	refused(form, "no primitive of this name")
 }
 # A host operation's row calls the import when the function is imported.
