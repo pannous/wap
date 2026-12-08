@@ -1,0 +1,139 @@
+/* Proof certificates (notes/proof-cache-plan.md): a `by` the provers answered once, kept with what the kernel's check
+   of its proof rested on, so another run takes the proof as checked instead of searching and checking it again.
+   `wap verify --certify <file>` writes a certificate for every `by` its provers answer; `--certificates <file>` reads
+   them, the native wap having checked the file's signature first (native/driver.wap). A certificate is asked by its
+   question's bytes: the statement closed over the binders around the `by`, and the laws the `by` names. It applies
+   only where every constant its check named still has the type it had, and the value where the check computed by
+   one; else the question is searched for as if no certificate were given. The proof comes in as a theorem of the
+   statement whose value the kernel does not check again; the lemmas the provers declared on the way come with it. */
+use kernel.terms
+use kernel.environment
+use kernel.typing
+use kernel.equal
+use core.type_notation
+use core.pipeline
+use core.stage
+use extensions.packed
+use extensions.term_bytes
+use extensions.prove.integer_laws
+
+# The certificates' questions and the constants they rest on are told apart by hashes of this many values.
+CERTIFIED_HASHES := 18014398509481984
+# A certificate's proof enters the kernel as a theorem of this name and its question's hash.
+CERTIFIED_PREFIX := "·certified "
+/* A certificate holds its question's hash, the question, the proof, the lemmas the proof names (each its name, its
+   statement and its proof) and what the check rested on: each constant by the hash of its type, and the ones the
+   check computed by, by the hash of their type and value. */
+class Certificate { key: int; asked: text; proof: text; lemmas: list<Node>; typed: list<Node>; computed: list<Node> }
+/* The certificates of a run: the file they are written to, "" for none, the ones written so far, the ones given by
+   their questions' hashes, each constant's hash once computed, and the lemmas the provers declared in this run. */
+class Certificates {
+	file: text = ""
+	written: list<Certificate> = []
+	given: map<int, Certificate> = {}
+	hashes: map<text, int> = {}
+	searched: map<text, bool> = {}
+}
+CERTIFICATES: Certificates = Certificates()
+
+# Answer a `by` by a given certificate, else by `answer`, writing a certificate for the proof it finds.
+certified_or(by: ByHole, answer: (ByHole) -> Term?) as Term? := {
+	if CERTIFICATES.file == "" and CERTIFICATES.given is empty { return answer(by) }
+	# A statement holding a hole or a variable from outside its binders has no certificate.
+	statement = try closed_over(by.c, by.type, by.context, no) catch (e: text) { return answer(by) }
+	asked = term_bytes(statement) + by.laws.map(law => " " + text(law)).join("")
+	key = hashed(asked, CERTIFIED_HASHES)
+	given = CERTIFICATES.given.get(key)
+	if given != ø and given!.asked == asked { return certificate_proof(by, statement, given!) ?? searched_for(by, answer, statement, asked, key) }
+	searched_for(by, answer, statement, asked, key)
+}
+# Search for a `by`'s proof, writing its certificate where a file is asked for.
+searched_for(by: ByHole, answer: (ByHole) -> Term?, statement: Term, asked: text, key: int) as Term? := {
+	if CERTIFICATES.file == "" { return answer(by) }
+	e = by.c.environment
+	before = #e.log
+	integer_laws_ready(e)
+	proof = answer(by)
+	for id in before + 1 to #e.log { CERTIFICATES.searched[e.log#id.name] = yes }
+	if proof == ø { return ø }
+	closed = try closed_over(by.c, proof, by.context, yes) catch (e: text) { return proof }
+	CERTIFICATES.written.add(certificate_made(e, key, asked, statement, closed))
+	proof
+}
+/* The certificate of a closed proof: the kernel checks it again, naming what it rests on, with the lemmas it names;
+   the lemmas travel with the proof, so what it rests on is what they rest on, never the lemmas themselves. */
+certificate_made(e: Environment, key: int, asked: text, statement: Term, proof: Term) as Certificate := {
+	c = checker(e, [])
+	c.named = {}
+	written = written(proof)
+	lemmas = lemmas_named(e, written)
+	equal(c, type_of(c, proof), statement)
+	for lemma in lemmas { equal(c, type_of(c, unfolding(lemma)!), lemma.type) }
+	names: map<int, bool> = c.named!
+	rests = names.keys().filter(id => not CERTIFICATES.searched.has(e.log#id.name)).sorted()
+	typed = rests.filter(id => not names[id]).map(id => rest_node(e, e.log#id.name, no))
+	computed = rests.filter(id => names[id]).map(id => rest_node(e, e.log#id.name, yes))
+	Certificate(key, asked, bytes_text(written.bytes), lemmas.map(lemma_node), typed, computed)
+}
+# A constant a check rested on, by its name and its hash: its type's, and its value's too where the check computed by it.
+rest_node(e: Environment, name: text, computed: bool) as Node := listed([Text(name), Number(rest_hash(e, name, computed) ?? raise "${name} is declared no more")])
+rest_hash(e: Environment, name: text, computed: bool) as int? := {
+	place = "${name} ${computed}"
+	known = CERTIFICATES.hashes.get(place)
+	if known != ø { return known }
+	d = declaration(e, name) ?? return ø
+	value = if computed and unfolding(d) != ø then term_bytes(unfolding(d)!) else ""
+	hash = hashed(term_bytes(d.type) + " " + value, CERTIFIED_HASHES)
+	CERTIFICATES.hashes[place] = hash
+	hash
+}
+# Whether each constant a certificate rests on still has the hash it had.
+rests_hold(e: Environment, rests: list<Node>, computed: bool) as bool := rests.map(items_of).all(rest => rest_hash(e, text(rest#1), computed) == int_in(rest#2))
+/* A certificate's proof at the binders around the `by`: its lemmas and the theorem of its statement come in
+   unchecked; ø where a constant it rests on changed, or a lemma of the same name states something else. */
+certificate_proof(by: ByHole, statement: Term, given: Certificate) as Term? := {
+	e = by.c.environment
+	if not (rests_hold(e, given.typed, no) and rests_hold(e, given.computed, yes)) { return ø }
+	resolved = (name: text) => constant(named_id(e, name) ?? raise "${name} is declared no more", name, [])
+	for lemma in given.lemmas.map(items_of) {
+		name = text(lemma#1)
+		CERTIFICATES.searched[name] = yes
+		there = declaration(e, name)
+		if there == ø { certified(e, Declaration(name, [], bytes_term(text(lemma#2), resolved), Theorem(bytes_term(text(lemma#3), resolved)))) } else if term_bytes(there!.type) != text(lemma#2) { return ø }
+	}
+	name = CERTIFIED_PREFIX + "${given.key}"
+	if declaration(e, name) == ø { certified(e, Declaration(name, [], statement, Theorem(bytes_term(given.proof, resolved)))) }
+	apply_all(resolved(name), by.context)
+}
+/* The lemmas the provers declared, in this search or an earlier one, that a writing names, and the ones they name,
+   in the order they were declared. */
+lemmas_named(e: Environment, w: TermWriter) as list<Declaration> := {
+	found: map<int, Declaration> = {}
+	waiting = [w]
+	while waiting is not empty {
+		names = waiting.flat_map(writing => writing.constants.keys())
+		waiting = []
+		for name in names {
+			id = if CERTIFICATES.searched.has(name) then named_id(e, name) else ø
+			d = if id == ø or found.has(id!) then ø else declared_at(e, id!)
+			if d != ø and d!.kind is Theorem and d!.levels is empty {
+				found[id!] = d!
+				waiting += [written(d!.type), written(unfolding(d!)!)]
+			}
+		}
+	}
+	found.keys().sorted().map(id => found[id])
+}
+# A lemma travels as its name, its statement and its proof.
+lemma_node(d: Declaration) as Node := listed([Text(d.name), Text(term_bytes(d.type)), Text(term_bytes(unfolding(d)!))])
+listed(items: list<Node>) as Node := List(items, Square, Comma)
+
+# Write the run's certificates to its file.
+certificates_written() := if CERTIFICATES.file != "" { write(CERTIFICATES.file, pack(listed(CERTIFICATES.written.map(certificate_node)))) }
+certificate_node(c: Certificate) as Node := listed([Number(c.key), Text(c.asked), Text(c.proof), listed(c.lemmas), listed(c.typed), listed(c.computed)])
+# Read a file of certificates, each by its question's hash.
+certificates_read(file: text) := for item in items_of(unpack(read(file))) {
+	parts = items_of(item)
+	c = Certificate(int_in(parts#1)!, text(parts#2), text(parts#3), items_of(parts#4), items_of(parts#5), items_of(parts#6))
+	CERTIFICATES.given[c.key] = c
+}
