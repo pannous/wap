@@ -161,7 +161,7 @@ measured on the merge with main, named in the merge message: the change's approv
   cloud-results branches. Delete it after a red report too: while any land-cloud-* branch exists, the hourly suite skips, and it skips
   too when main has not moved since its last run; under the usage limit the landing routine comes first. Speed and size (test_self, census) are measured on the Mac only, for the batches that change compiler code.
   Before the Mac's hello on a cloud-green tip, place the compiler the cloud built, so hello takes seconds, not 15 min:
-  `git show origin/cloud-results/<name>:build.tar.xz > data/cloud-builds/<name>.tar.xz && scripts/compiler-build.sh
+  `mkdir -p data/cloud-builds && git show origin/cloud-results/<name>:build.tar.xz > data/cloud-builds/<name>.tar.xz && scripts/compiler-build.sh
   place <tree> data/cloud-builds/<name>.tar.xz`; a refusal (another key) is harmless, hello then builds as before.
 - Express (the default, notes/agents/procedure.md "Done"): a handoff lands on the sweep's smoke (`merge.sh --smoke-only`); a normal
   or careful handoff says so and has passed its checks. Reds found after the push go to the branch owner to fix
