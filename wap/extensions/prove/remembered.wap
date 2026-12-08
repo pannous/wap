@@ -1,0 +1,54 @@
+# Proofs remembered (notes/proof-cache-plan.md, step one): the proof a `by` found, kept in a folder by what it was
+# asked, its statement, the binders around it and the laws it names, so asking again hands it back without
+# a search. The kernel checks a proof handed back as any other, and one whose type is no longer the statement, or that
+# names a constant no longer declared, is searched for again: a kept proof can make wap faster, never wrong
+use kernel.terms
+use kernel.environment
+use kernel.typing
+use kernel.equal
+use core.type_notation
+use core.pipeline
+use core.stage
+use extensions.packed
+
+# the folder the proofs found are kept in, `--proofs <folder>` (wap verify); none is kept where it is ""
+class KeptProofs { folder: text = "" }
+KEPT_PROOFS: KeptProofs = KeptProofs()
+
+# the proof `answer` finds of a `by`, the one kept where it was asked before; kept with it, the lemmas the provers
+# declared on the way, in the order they were declared, which the proof names
+remembered(by: ByHole, answer: (ByHole) -> Term?): Term? := {
+	if KEPT_PROOFS.folder == "" { return answer(by) }
+	file = in_folder(KEPT_PROOFS.folder, "${asked_hash(by)}")
+	kept = if exists(file) then kept_proof(by, items_of(unpack(read(file)))) else ø
+	if kept != ø { return kept }
+	e = by.c.environment
+	before = #e.log
+	proof = answer(by) ?? return ø
+	lemmas = (before + 1 to #e.log).list().map(id => declared_at(e, id)).compact()
+	# a proof holding a hole or a variable from outside the binders around it is not kept
+	written = try listed([term_node(closed_over(by.c, proof, by.context, yes))] + lemmas.map(lemma_node)) catch (e: text) { return proof }
+	write(file, pack(written))
+	proof
+}
+# what a `by` is asked, as the kernel hashes it: its statement, the types of the binders around it and the laws it names
+asked_hash(by: ByHole) as int := (by.context.map(variable => hypothesis_of(by.c, variable_id(variable)).type.hash) + by.laws.map(law => hashed(text(law), NAME_HASHES))).fold(by.type.hash, mixed)
+# a kept proof, at the binders around the `by`, its lemmas declared first, where the kernel finds it proves the
+# statement (two questions of one hash are told apart so); the lemmas taken back where it does not
+kept_proof(by: ByHole, kept: list<Node>): Term? := {
+	e = by.c.environment
+	resolved = (name: text) => constant(named_id(e, name) ?? raise "${name} is declared no more", name, [])
+	try kept_if_given(e, () => {
+		for lemma in kept.drop(1).map(items_of) {
+			if declaration(e, text(lemma#1)) is ø { declared(e, Declaration(text(lemma#1), [], node_term(lemma#2, resolved), Theorem(node_term(lemma#3, resolved)))) }
+		}
+		proof = apply_all(node_term(kept#1, resolved), by.context)
+		if equal(by.c, type_of(by.c, proof), by.type) then proof else ø
+	}) catch (gone: text) { ø }
+}
+# a lemma the provers declared, as it is kept: its name, its statement and its proof; any other declaration is not kept
+lemma_node(d: Declaration) as Node := match d.kind {
+	Theorem(value) => if d.levels is empty then listed([Text(d.name), term_node(d.type), term_node(value)]) else raise "${d.name} has levels"
+	_ => raise "${d.name} is no lemma"
+}
+listed(items: list<Node>) as Node := List(items, Bracket.Square, Separator.Comma)
