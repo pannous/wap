@@ -147,4 +147,10 @@ no acknowledgements, no progress pings, no "on it"; a message needing no action 
   (kernel_task paging). The machine has 10 cores, shared with the user's apps. While the 1-minute load is over 20 or the
   Mac swaps, no new heavy run starts (a suite, the census, an `--alone` measure): landings' hellos go first, and the
   heavy runs queue after them. One `--alone` measure runs machine-wide at a time.
+- Old processes, once a day and whenever the load stays high with no run to explain it: `ps -eo pid,ppid,etime,%cpu,rss,command`
+  for the fleet's leftovers. These are wap and test runs whose parent is gone (ppid 1), runs in a worktree or data folder
+  that no longer exists, job-slot waiters of finished runs, and monitors or shells of ended sessions, each older than its
+  run could take. Prove the command and cwd before stopping one, stop the whole tree by PID, never by pattern, and log
+  what went. When I'm unsure whose a process is, or it isn't the fleet's (the user's apps, servers such as 8765), ask the
+  user by day and list it in the morning report by night; never stop it.
 - Wait with Monitor: background sleep loops exit at once; Monitor until-loop for landings
