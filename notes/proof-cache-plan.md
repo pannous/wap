@@ -45,7 +45,7 @@ proved laws travel with it and no program proves them again.
 - **The dependency set D**, recorded by the kernel while it checks one declaration, on its Checker:
   - kernel/typing.wap:73 `constant_rule`: a constant used, by the hash of its type;
   - kernel/compute.wap:162 `unfolded` (delta): a constant unfolded, by the hash of its body too;
-  - kernel/compute.wap:57 `eliminated` (iota, a quotient's way out, a text row): the block or quotient, by its hash;
+  - kernel/compute.wap:60 `eliminated` (iota, a quotient's way out, a text row): the block or quotient, by its hash;
   - axioms: already kept (kernel/environment.wap:276 `rests_on`); levels: the declaration's own, in its type.
   Kernel cost: one Checker field and one line at each of the three places, about +4. `declared` (kernel/typing.wap:171)
   gives its Checker back, or takes a certificate and adds the declaration without checking: about +2.
