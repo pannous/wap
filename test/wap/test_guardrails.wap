@@ -59,6 +59,10 @@ SHOWN_TEXT := 100
 TREE_DEPTH := 6
 # where a type is written: after `:`, `->`, `<`, `,` or `as`, or as an optional
 ANY_TYPE := "(:|->|<|,|[^a-z_]as)[ \t]*any([^a-z_?]|$)|[^a-z_.]any[?]"
+# what the reader reads past in a line (core/parse/reader.wap): a text, a block comment's opener or closer, `/* */` and
+# `/# #/` nesting, and a line comment, `//` or a `#` before a blank, `!` or `#`
+NOT_CODE := "\"(\\\\.|[^\"\\\\])*\"|«[^»]*»|/[*#]|[*#]/|//|#([ \t!#]|$)"
+BLOCK_OPENERS := ["/*", "/#"]
 # the words that build a type node (core/type_notation.wap); taking one apart is reading it
 TYPE_BUILDERS := ["generic_type", "type_built", "function_type_of", "optional_type", "list_type", "map_type", "function_value_type"]
 SAME_TYPE_NAMES := "^(same|fits)_types?$"
@@ -79,6 +83,39 @@ lines_of(file: text): list<Line> := {
 	texts = file_lines(path_join(script.tree, file))
 	if #texts > 0 and texts.last == "" { texts = texts.take(#texts - 1) }
 	(0 upto #texts).map(i => Line(file, i + 1, texts[i]))
+}
+# a file's lines with only their code: texts and comments left out as the reader reads past them, a block comment
+# across lines
+code_lines(file: text): list<Line> := {
+	code: list<Line> = []
+	opener = ""
+	closer = ""
+	depth = 0
+	for line in lines_of(file) {
+		kept = ""
+		from = 0
+		for part in every_found(line.text, NOT_CODE) {
+			written = slice_of(line.text, part)
+			if depth > 0 {
+				if written == opener { depth += 1 }
+				else if written == closer { depth -= 1 }
+				if depth == 0 { from = part.end }
+			} else if from <= part.start {
+				kept += line.text[from:part.start]
+				from = part.end
+				if written in BLOCK_OPENERS {
+					opener = written
+					closer = written[1:2] + "/"
+					depth = 1
+				} else if written == "//" or written.starts_with("#") {
+					from = #line.text
+				}
+			}
+		}
+		if depth == 0 { kept += line.text[from:#line.text] }
+		code.add(Line(line.file, line.number, kept))
+	}
+	code
 }
 # the lines of these files a regular expression matches, as grep -n finds them
 grepped_lines(pattern: text, files: list<text>): list<Line> := files.flat_map(file => lines_of(file).filter(line => first_match(line.text, pattern) != ø))
@@ -131,7 +168,9 @@ types_files(): list<text> := {
 }
 boxed_any(): list<Spot> := {
 	language = types_files()
-	filed_all("boxed-any", grepped_lines(ANY_TYPE, tracked("wap/*.wap").filter(file => not (file in language))).filter(line => first_match(replace_all(line.text, "\"[^\"]*\"|#.*", ""), ANY_TYPE) != ø))
+	own = tracked("wap/*.wap").filter(file => not (file in language))
+	typed_any = own.flat_map(code_lines).filter(line => first_match(line.text, ANY_TYPE) != ø)
+	filed_all("boxed-any", typed_any)
 }
 emit_boxes(): list<Spot> := filed_all("emit-boxes", grepped_lines("STRUCT_NEW.*\\bbox|\\bbox.*STRUCT_NEW", wap_files_in("wap/core/emit")).filter(line => not line.text.contains("name == BOXED_VALUE")))
 get_reads_places(): list<Spot> := filed_all("get-reads-places", grepped_lines("^\\s+Get\\(.*(DEFINED_AT|call_code)", wap_files_in("wap/core/emit")))
