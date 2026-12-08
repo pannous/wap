@@ -184,12 +184,13 @@ fixity_of(language: Language, spelling: text, count: int) as Fixity := {
 is_word(spelling: text) as bool := is_alpha(spelling#1)
 
 /* Items of a space list: one after the first that spacing alone made prefix (`[a -1]`, `print -x`) is spelled out,
-   with commas inside brackets, in brackets of its own in a phrase. */
+   with commas inside brackets, in brackets of its own in a phrase; after a word of a rule's phrase it is that word's
+   value, `return -1`. */
 list_text(language: Language, items: list, bracket: Bracket, separator: Separator) as text := {
-	spaced_sign = separator == Separator.Space and #items[1 ..].filter(item => led_by_sign(language, item)) > 0
+	spaced_sign = separator == Separator.Space and (1 to #items).any(at => spaced_signed(language, items, at))
 	shown = []
 	for i in 1 to #items {
-		shown += [phrase_item_text(language, items#i, i == #items, separator == Separator.Space, spaced_sign and bracket == Bracket.None)]
+		shown += [phrase_item_text(language, items#i, i == #items, separator == Separator.Space, spaced_sign and bracket == Bracket.None and spaced_signed(language, items, i))]
 	}
 	if spaced_sign and bracket != Bracket.None { separator = Comma }
 	# Braces on one line surround their items with spaces, `{ a: 1 }`; other brackets keep them close, `f(a)`, `[1, 2]`.
@@ -197,12 +198,16 @@ list_text(language: Language, items: list, bracket: Bracket, separator: Separato
 	opening(bracket) + pad + shown.join(separator_text(separator)) + pad + closing(bracket)
 }
 
-# the items of a bracket by the line each was written on, a line of several one row: `[1, 2,⏎ 3]` is rows 1, 2 and 3
+/* the items of a bracket by the line each was written on, a line of several one row: `[1, 2,⏎ 3]` is rows 1, 2 and 3;
+   what follows a bracket over lines of its own goes on at its closer, `} else {` */
 rows_of(items: list, separator: Separator) as list<Node> := {
 	rows: list<Node> = []
 	row: list<Node> = []
 	for item in items {
-		if row is not empty and line_of(item) != line_of(row#1) { rows.add(phrase_of(row, separator)); row = [] }
+		if row is not empty and line_of(item) != line_of(row.last) and not lays_out_lines(row.last) {
+			rows.add(phrase_of(row, separator))
+			row = []
+		}
 		row.add(item)
 	}
 	rows + [phrase_of(row, separator)]
@@ -279,7 +284,7 @@ trailing_text(lines: list<text>, indent: text) as text := if lines is empty then
 
 # an item of a list; in a phrase a key before the last item is tight, a sign-led item bracketed when asked
 phrase_item_text(language: Language, n: Node, last: bool, in_phrase: bool, sign_bracketed: bool) as text := {
-	if sign_bracketed and led_by_sign(language, n) { return "(" + formatted(language, n) + ")" }
+	if sign_bracketed { return "(" + formatted(language, n) + ")" }
 	if in_phrase and not last {
 		match n {
 			Key(left, Op.Colon, right) => return annotations_text(language, n) + tight_key_text(language, left, right)
@@ -289,6 +294,7 @@ phrase_item_text(language: Language, n: Node, last: bool, in_phrase: bool, sign_
 	formatted(language, n)
 }
 
+spaced_signed(language: Language, items: list, at: int) as bool := at > 1 and led_by_sign(language, items#at) and not rule_word(language, items#(at - 1))
 # A negative number, or a call of an operator that is both prefix and infix, applied as prefix.
 led_by_sign(language: Language, n: Node) as bool := match n {
 	Number(value) => value < 0
