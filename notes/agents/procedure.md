@@ -8,7 +8,8 @@ others look things up here when a task needs them.
   /Users/me/dev/angles/wap: from it `cowtree add -b <card> /Volumes/Worktrees/<card> origin/main`, branch named as the
   card. The session then moves into it, so the user's IDE shows its files and diff: EnterWorktree with `path` (load
   it with ToolSearch "select:EnterWorktree,ExitWorktree"), and ExitWorktree `keep` when the card is handed off,
-  before entering the next one. Commit your own paths by name (`git commit -- <paths>`), then `git fetch --no-write-fetch-head origin main &&
+  before entering the next one. Inside, compound commands (`;` chains, `<(…)`, a `cd`) and git on another tree are
+  refused: a multi-step command goes in a script under the tree's data/, another tree waits for ExitWorktree. Commit your own paths by name (`git commit -- <paths>`), then `git fetch --no-write-fetch-head origin main &&
   git rebase --rebase-merges origin/main` (never `git pull`, never a stash). A branch moves to a newer main by that rebase in place
   and `git push --force-with-lease`, never as a copy under a new name (`-on-main`, `-2`): landed means gone. Hand the commit or patch to the
   integrator (Handoff), never push it onto main. Never touch
