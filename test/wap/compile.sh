@@ -52,6 +52,16 @@ steps_built() {
 		compiler=wap$n.wasm
 	done
 }
+# machine_code_written <compiler>: its machine code written beside it (wap/extensions/native/compiler.wap module_loaded)
+# by one compile of a line, in the build's job slot: compiling the machine code of wap's compiler peaks over 12 GB, so
+# no run sharing the folder compiles it from cold, nor many at once
+machine_code_written() {
+	local program=machine-code status
+	echo 1 >"$program.wap" && wap_ran "$1" "$program.wap" "$program.wasm" >/dev/null
+	status=$?
+	rm -f "$program.wap" "$program.wasm"
+	return $status
+}
 # a built file put in the tree whole, so a reader never sees half of it
 tree_copied() { cmp -s "$1" "$2" || { cloned "$1" "$2.$$" && mv "$2.$$" "$2"; }; }
 # cloned <file or folder> <new path>: a copy, a clone where the volume makes one (APFS, as the store shares the trees')
@@ -59,7 +69,7 @@ cloned() { cp -c -R "$1" "$2" 2>/dev/null || { rm -rf "$2" && cp -R "$1" "$2"; }
 # run, not sourced, compile.sh <building folder> <n> <folder>: the build's steps alone, which folder_built runs in a
 # job slot (scripts/job-slot.sh; inside a run that holds one, in that slot), so every compiler build on the machine is
 # counted; a folder another build put in place while this one waited is kept
-if [ "${BASH_SOURCE[0]}" = "$0" ]; then [ -f "$3/wap$2.wasm" ] || { cd "$1" && steps_built "$2"; }; exit; fi
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then [ -f "$3/wap$2.wasm" ] || { cd "$1" && steps_built "$2" && machine_code_written "wap$2.wasm"; }; exit; fi
 # the compiler under test: the module a test script is given as its first arguments, --compiler <module>
 # (test/wap/run.sh --stage passes one wap built of itself), else wap1, this tree's source compiled by the seed, built
 # once for each state of wap/, lib/ and the build steps (this file and scripts/lib/wap-beside.sh), and shared by every
@@ -74,8 +84,14 @@ fi
 seed_folder="$(dirname "$compiler")/wap-seed"
 seed_folder_built() {
 	[ -d "$seed_folder" ] && return
-	mkdir -p "$seed_folder.$$" && (cd "$(dirname "$compiler")" && cp -R "${WAP_BESIDE[@]}" "$WAP_LIBRARY" "$seed_folder.$$/") && cp "$compiler" "$seed_folder.$$/wap.wasm" || { rm -rf "$seed_folder.$$"; return 1; }
+	mkdir -p "$seed_folder.$$" && (cd "$(dirname "$compiler")" && cp -R "${WAP_BESIDE[@]}" "$WAP_LIBRARY" "$seed_folder.$$/") && cp "$compiler" "$seed_folder.$$/wap.wasm" && machine_code_copied "$seed_folder.$$" || { rm -rf "$seed_folder.$$"; return 1; }
 	placed "$seed_folder.$$" "$seed_folder"
+}
+# machine_code_copied <seed folder>: the compiler's machine code beside its copy there, named by that copy's stem, the
+# hash kept (wap/extensions/native/compiler.wap cache_named)
+machine_code_copied() {
+	local code
+	for code in "${compiler%.wasm}"-*.cwasm; do [ ! -e "$code" ] || cloned "$code" "$1/wap-${code##*-}" || return 1; done
 }
 # tools_built: the native wap with the tools beside it (scripts/lib/wap-beside.sh WAP_TOOLS), for a script that runs
 # them (`wap verify`, `wap usage`): each compiled the first time a script asks, into the compiler's seed folder, which
