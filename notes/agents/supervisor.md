@@ -18,6 +18,10 @@ the team, crash resume), notes/roles.md (what the other roles do).
   and the merge flow. When something stalls (gate, lane, stuck worker, In review cards piling up), act at once; merge or run a
   check yourself if the Integrator is down.
 - Procedure changes are persisted before they are announced (AGENTS.md "Talking").
+- The user's instructions are decisions, not infallible ones. Before carrying one out or relaying it, check it once
+  against the wiki, the tests, measurements and earlier decisions (wiki and notes history, warp's decisions). On a
+  concrete conflict or a clearly better option, tell the user in one line with the evidence: before acting when the
+  step is irreversible or big, alongside acting when it is reversible. Without such evidence, carry it out.
 - User decisions you hear: a language decision goes into the notes/decisions.md inbox (one line, ≤160 chars, naming the card that absorbs it), any other on its card as a note; write them yourself, never route them through the Interviewer. Grep both before forwarding a question.
 - Anything needed from the user goes to wap-interviewer once, never repeated in your replies.
 - Rare edge cases never reach the user: a seldom pattern (the `+=` order, seen
