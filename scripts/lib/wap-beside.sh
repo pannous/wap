@@ -27,6 +27,15 @@ WAP_TOOLS=(verify.wasm:wap/extensions/prove/verify.wap check.wasm:wap/extensions
 WAP_LIBRARY_LINKED='types-*.wasm'
 # a seed folder's parts, by name: the compiler, what it reads beside itself, the tools (its machine code *.cwasm is none)
 WAP_PARTS=(wap.wasm "${WAP_BESIDE[@]}" "$WAP_LIBRARY" "${WAP_TOOLS[@]%%:*}")
+# the types module's certificates and their signature, written into the installed seed's folder by scripts/certify.sh
+# and published with the seed (scripts/refresh-seed.sh); a tree holds only the key that signs them
+# (wap/certificates/allowed_signers), and a seed folder without them verifies by searching
+WAP_CERTIFIED=(types/types.certs types/types.certs.sig)
+# wap_certified_copied <seed folder> <folder>: the certificates the seed folder has, copied into the other one
+wap_certified_copied() {
+	local part
+	for part in "${WAP_CERTIFIED[@]}"; do [ ! -f "$1/$part" ] || cp "$1/$part" "$2/$part" || return 1; done
+}
 # wap_linked <folder>: the C compiler's arguments that link the native wap with wasmtime's library in <folder>/lib, which
 # it finds beside itself wherever it moves (macOS names the executable's folder @executable_path, Linux $ORIGIN;
 # Windows has no such path: it finds the DLL beside the executable or on the PATH, and loads it only for the functions

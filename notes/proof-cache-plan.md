@@ -74,8 +74,10 @@ proved laws travel with it and no program proves them again.
   section (core/emit/wasm.wap:307 WAP_SECTION); a library source's in a generated, committed `lib/<name>.certs`,
   written only by `wap verify`; uncommitted work's in the build store (/Volumes/Worktrees/Build/wap-store, else the
   tree's data/), by hash; never in the source. The types module is the library every program gets, typed in every
-  verify (the questions of `add.wap` are all its own), so its sources' certificates are committed the same way, one
-  `<name>.certs` beside each `wap/types/<name>.wap`, read beside whichever source a verify types.
+  verify (the questions of `add.wap` are all its own), so its certificates go with the seed: `types/types.certs` and
+  its signature in the seed's folder, published with the seed pre-release (scripts/refresh-seed.sh) and copied into
+  every built wap's seed folder (test/wap/compile.sh); the tree holds only the signers file. A seed folder without
+  them verifies by searching, saying so in a line.
 - **Signing** (checked on the Mac): ed25519 with `ssh-keygen -Y sign -n wap-certificate`, `ssh-keygen -Y verify` against
   an allowed-signers file; a changed byte fails. OpenSSH 10.5 is on the Mac; Apple's /usr/bin/openssl (LibreSSL) has no
   ed25519, Homebrew's OpenSSL 4.1 has it, so ssh-keygen is the tool. The private key lives on the Mac only,
@@ -125,7 +127,7 @@ Each step lands on its own after the all-clear, with its measure in the commit. 
      the signatures (the verify program runs no commands) and hands the verify program only the files whose signature
      holds, `--certificates <file>`.
    - A certificate is written only by `scripts/certify.sh` on the Mac: the types module verified alone first, every
-     certificate it makes into `wap/types/types.certs`; then each library in the order its uses give, the certificates
+     certificate it makes into the installed seed's `types/types.certs`; then each library in the order its uses give, the certificates
      before it loaded, so what it adds is its own, into `lib/<name>.certs`. No question has to say which module asked it.
    - D is found once, when a certificate is made: the closed proof checked again by a checker that keeps `named`, each
      dependency kept as its name, the hash of its type's bytes and, where it was computed by, of its value's. A
