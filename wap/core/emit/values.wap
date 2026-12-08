@@ -64,8 +64,18 @@ constant(n: Node, m: WasmModule) as Code? := match n {
 layout_of(written: Term, m: WasmModule, records: Records, at: Node? = ø) as list<int>? := {
 	type_name = unrefined(written)
 	# A type held as one of its arguments has that argument's layout (core/type_notation.wap held_part).
-	if held_part(type_name) != ø { return layout_of(held_part(type_name)!, m, records, at) }
-	memory_layout(m, type_word(type_name)) ?? memory_kept(type_name, at, m, if (is_word(type_name) or WORD_LAYOUTS.has(type_word(type_name)) or universe_level(type_name) != ø) and function_value_key(type_name) == ø then word_layout(if WORD_LAYOUTS.has(type_word(type_name)) then type_name else narrowed_type(type_name) ?? subtype_base(type_name, records) ?? type_name, m, records) else compound_layout(type_name, at, m, records))
+	held = held_part(type_name)
+	if held != ø then layout_of(held!, m, records, at)
+	else memory_layout(m, type_word(type_name)) ?? memory_kept(type_name, at, m, own_layout(type_name, at, m, records))
+}
+/* a type's layout of its own, as a build keeping no values in the memory lays it out: a word's, a word it narrows or
+   a subtype's base, else its parts' */
+own_layout(type_name: Term, at: Node?, m: WasmModule, records: Records) as list<int>? := {
+	worded = WORD_LAYOUTS.has(type_word(type_name))
+	word_like = is_word(type_name) or worded or universe_level(type_name) != ø
+	if not word_like or function_value_key(type_name) != ø then compound_layout(type_name, at, m, records)
+	else if worded then word_layout(type_name, m, records)
+	else word_layout(narrowed_type(type_name) ?? subtype_base(type_name, records) ?? type_name, m, records)
 }
 /* a type without its conditions: a refinement is laid out as its parent, `list<int where it > 0>` as `list<int>`; a
    condition exists for typing and proofs only, so every layout and every key built from a type reads it through this.
@@ -79,7 +89,15 @@ unrefined(type: Term) as Term := {
 word_layout(type: Term, m: WasmModule, records: Records) as list<int>? := {
 	name = type_text(type)
 	record = record_named(records, type)
-	if WORD_LAYOUTS.has(type_word(type)) then WORD_LAYOUTS[type_word(type)] else if name == TEXT_TYPE or universe_level(type) != ø then text_layout(m) else if name == LIST_TYPE then nullable(list_base(m)) else if name == MAP_TYPE then nullable(map_base(m)) else if name == ENUM_TYPE then enum_layout(m) else if record == ø then ø else if plain_enums(m) and cases_of(record!).all(case => case_fields(case) is empty) then I32 else nullable(struct_of(record, m, records))
+	word = type_word(type)
+	if WORD_LAYOUTS.has(word) then WORD_LAYOUTS[word]
+	else if name == TEXT_TYPE or universe_level(type) != ø then text_layout(m)
+	else if name == LIST_TYPE then nullable(list_base(m))
+	else if name == MAP_TYPE then nullable(map_base(m))
+	else if name == ENUM_TYPE then enum_layout(m)
+	else if record == ø then ø
+	else if plain_enums(m) and cases_of(record!).all(case => case_fields(case) is empty) then I32
+	else nullable(struct_of(record, m, records))
 }
 /* a compound type the memory lays out none of is refused whole, before its parts, which have no place of their own;
    a function value in the memory is the address of what it captures, or of its function's table slot beside them;
@@ -262,3 +280,4 @@ text_literal(t: text, m: WasmModule) as Code := {
 }
 # A text in the module's data has this address; its bytes follow the memory layout for a text.
 memory_text(t: text, m: WasmModule) as Code := Code(I32, i32_const(data_placed(m, ((m.memory!).text_bytes)(t))))
+

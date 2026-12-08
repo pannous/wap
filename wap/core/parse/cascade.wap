@@ -18,15 +18,8 @@ body_read(tokens: list<Lexeme>, at: int) as Body := {
 		t = tokens[at]
 		if t.kind == LexemeKind.Open {
 			inner = body_read(tokens, at + 1)
-			parts.add(Lexeme{
-				kind: LexemeKind.Atom
-				node: with_facts_of(bracket_list(inner.parts, t), tokens[inner.at].node)
-				bracket: t.bracket
-				separator: Separator.None
-				glued: t.glued
-				line: t.line
-				column: t.column
-			})
+			node = with_facts_of(bracket_list(inner.parts, t), tokens[inner.at].node)
+			parts.add(Lexeme(LexemeKind.Atom, node, t.bracket, Separator.None, t.glued, t.line, t.column))
 			at = inner.at + 1
 		} else {
 			if t.kind != LexemeKind.Separator or parts.length > 0 { parts.add(t) }
@@ -46,23 +39,31 @@ bracket_list(parts: list<Lexeme>, opener: Lexeme) as Node := {
 	written = placed(List(items, opener.bracket, separator), opener.line, opener.column)
 	if opener.written != "" { written = with_fact(written, WRITTEN, Text(opener.written)) }
 	if opener.indented { written = with_fact(written, INDENTED, True) }
-	if opener.indented or parts is not empty and parts[0].line > opener.line {
-		written = with_fact(written, OWN_LINES, True)
-	}
+	own_lines = opener.indented or parts is not empty and parts[0].line > opener.line
+	if own_lines { written = with_fact(written, OWN_LINES, True) }
 	if opener.bracket == Bracket.Curly then with_duplicates_warned(written, items) else written
 }
 
-listed(items: list, bracket: Bracket, separator: Separator) as Node := positioned_like(List(items, bracket, separator), items#1)
+listed(items: list, bracket: Bracket, separator: Separator) as Node := {
+	node = List(items, bracket, separator)
+	positioned_like(node, items#1)
+}
 
 # The loosest separator among the parts is Space between two unglued atoms and None for a glued run.
 loosest_separator(parts: list<Lexeme>) as Separator := {
 	found = Separator.None
 	for i in (0) .. parts.length {
-		t = parts[i]
-		here = if t.kind == LexemeKind.Separator then t.separator else if i > 0 and not t.glued and parts[i - 1].kind != LexemeKind.Separator then Separator.Space else Separator.None
+		here = separator_at(parts, i)
 		if looseness(here) > looseness(found) { found = here }
 	}
 	found
+}
+# the separator a part writes: its own, Space for an atom with a blank before it, else None
+separator_at(parts: list<Lexeme>, i: int) as Separator := {
+	t = parts[i]
+	if t.kind == LexemeKind.Separator then t.separator
+	else if i > 0 and not t.glued and parts[i - 1].kind != LexemeKind.Separator then Separator.Space
+	else Separator.None
 }
 
 # The items of a level split at their loosest separator; each piece is read one level tighter.
@@ -85,9 +86,7 @@ pieces_between(parts: list<Lexeme>, separator: Separator) as list<list<Lexeme>> 
 		if t.kind == LexemeKind.Separator and looseness(t.separator) >= looseness(separator) {
 			pieces.add(piece)
 			piece = []
-		} else {
-			piece.add(t)
-		}
+		} else { piece.add(t) }
 	}
 	pieces.add(piece)
 	pieces
@@ -116,12 +115,19 @@ spaced(written: list<list<Lexeme>>) as list<Node> := {
 	run = runs[split]
 	before = runs[(0) .. split]
 	value = phrase_of(phrase_annotated(runs[(split + 1) .. runs.length]), Separator.Space)
-	if run.length == 1 then [keyed(phrase_of(spaced(before), Separator.Space), run.last.op, value)] else spaced(before) + [keyed(glued_run(run[(0) .. run.length - 1]), run.last.op, value)]
+	if run.length == 1 then [keyed(phrase_of(spaced(before), Separator.Space), run.last.op, value)]
+	else spaced(before) + [keyed(glued_run(run[(0) .. run.length - 1]), run.last.op, value)]
 }
 /* An operator never takes a key as its operand: a run beside an operator's run has its key cut out to stand between
    blanks, keying the whole phrase before it with the rest: `xs[start - 1: end - 1]`, `xs[0:end - 1]` */
-operator_run(runs: list<list<Lexeme>>, at: int) as bool := at >= 0 and at < runs.length and runs[at].length == 1 and is_operator(runs[at][0].node)
-cut_beside_operator(runs: list<list<Lexeme>>) as list<list<Lexeme>> := ((0) .. runs.length).flat_map(at => cut_run(runs, at))
+operator_run(runs: list<list<Lexeme>>, at: int) as bool := {
+	inside = at >= 0 and at < runs.length
+	inside and runs[at].length == 1 and is_operator(runs[at][0].node)
+}
+cut_beside_operator(runs: list<list<Lexeme>>) as list<list<Lexeme>> := {
+	places = (0) .. runs.length
+	places.flat_map(at => cut_run(runs, at))
+}
 cut_run(runs: list<list<Lexeme>>, at: int) as list<list<Lexeme>> := {
 	run = runs[at]
 	key = first_key(run)
@@ -144,9 +150,8 @@ splitting_run(runs: list<list<Lexeme>>) as int := {
 	found = -1
 	for i in (0) .. runs.length {
 		run = runs[i]
-		if run.last.kind == LexemeKind.Key and (run.length > 1 or i > 0) and not is_typed_hole(run) and (found < 0 or key_looseness(run.last.op) > key_looseness(runs[found].last.op)) {
-			found = i
-		}
+		splits = run.last.kind == LexemeKind.Key and (run.length > 1 or i > 0) and not is_typed_hole(run)
+		if splits and (found < 0 or key_looseness(run.last.op) > key_looseness(runs[found].last.op)) { found = i }
 	}
 	found
 }
@@ -159,7 +164,8 @@ is_typed_hole(run: list<Lexeme>) as bool := run.length == 2 and run.last.op == O
 holes_typed(items: list) as list := {
 	typed = []
 	for item in items {
-		if #typed > 0 and untyped_hole(typed.last) then typed[#typed - 1] = keyed(hole_of(typed.last), Op.Colon, item) else typed.add(item)
+		if #typed > 0 and untyped_hole(typed.last) { typed[#typed - 1] = keyed(hole_of(typed.last), Op.Colon, item) }
+		else { typed.add(item) }
 	}
 	typed
 }
@@ -167,7 +173,11 @@ untyped_hole(n: Node) as bool := match n { Key(hole, Op.Colon, Empty) => is_hole
 hole_of(n: Node) as Node := match n { Key(hole, op, value) => hole; _ => n }
 
 # The items become one node: Empty for none, the item for one, or their list without brackets, using this separator.
-phrase_of(items: list, separator: Separator) as Node := if items.length == 0 then Empty else if items.length == 1 then items#1 else listed(items, Bracket.None, separator)
+phrase_of(items: list, separator: Separator) as Node := {
+	if items.length == 0 then Empty
+	else if items.length == 1 then items#1
+	else listed(items, Bracket.None, separator)
+}
 
 /* A run without blanks: `x:40` and `a=1` split at their loosest key, the first of alike ones; a head glued to a bracket is the glue key
    Key(head, Op.None, group), `f(x)` `a{x:1}` `xs[1]` `f(x)(y)`; a run of one part is that part, any other run a
@@ -179,7 +189,9 @@ glued_run(run: list<Lexeme>) as Node := {
 		if t.kind == LexemeKind.Key and (split < 0 or key_looseness(t.op) > key_looseness(run[split].op)) { split = i }
 	}
 	if split > 0 {
-		return keyed(glued_run(run[(0) .. split]), run[split].op, if split + 1 < run.length then glued_run(run[(split + 1) .. run.length]) else Empty)
+		key = glued_run(run[(0) .. split])
+		value = if split + 1 < run.length then glued_run(run[(split + 1) .. run.length]) else Empty
+		return keyed(key, run[split].op, value)
 	}
 	nodes: list<Node> = []
 	for t in run {
@@ -202,7 +214,8 @@ keyed(key: Node, op: Op, value: Node) as Node := positioned_like(Key(key, op, va
 phrase_annotated(runs: list<list<Lexeme>>) as list<Node> := {
 	led = runs.index_where(run => not is_annotation(glued_run(run))) - 1
 	items = annotated(spaced(runs[(max(led, 0)) .. runs.length]))
-	if led < 1 then items else [annotations_on(phrase_of(items, Separator.Space), runs[(0) .. led].map(glued_run))]
+	if led < 1 then items
+	else [annotations_on(phrase_of(items, Separator.Space), runs[(0) .. led].map(glued_run))]
 }
 
 annotated(items: list) as list := {
@@ -264,3 +277,4 @@ top_level_statements(program: Node) as list<Node> := match program {
 }
 # Statement separators are lines and `;`.
 is_run(separator: Separator) as bool := separator == Newline or separator == Semicolon
+
