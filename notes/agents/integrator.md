@@ -148,17 +148,14 @@ measured on the merge with main, named in the merge message: the change's approv
   verdict line (Proved, Untested in theory_verify, law_runs, proof_*) goes into test/reds.txt and never refuses a
   landing; only a crash of the mechanism and the compiler's own build count.
 - A theory batch's areas include theory_elaborate.
-- Fast lane : a landing whose diff touches only test/, the wiki or notes runs test_hello and the test
-  files it touches, never the batch areas, and lands at once, between batches if need be.
-- Fast lane for the compiler: a compiler change that is unlikely to move tests or proofs takes it too: layout,
-  comments, renames, format sweeps, library files and their tests, and small changes outside kernel/, prove/ and the
-  typer's elaboration. It runs test_hello, test_self and the areas of the files it touches in one call,
-  `bash test/wap/run.sh --wait hello self <areas>` (wap1 built once, then the three side by side), lands, and its cloud run
-  reports after the push; a red found there is fixed forward. When in doubt, it takes the fast lane: a cheap fix
-  forward beats a slow landing.
-- A change only to lib/ or samples/ always takes the fast lane and lands on its own, never bundled into a batch with
-  kernel or compiler changes.
-- Push on Mac green; the cloud suite reports after the push, and its reds are fixed forward.
+- Every landing is fast: it lands as soon as the merged tree's compiler builds itself and test_hello is green
+  (`bash test/wap/run.sh --wait hello`); the author already ran the areas on the branch, and the integrator repeats
+  none of them. After the push, in the background: test_self (alone, never beside other tests: a parallel run reads
+  ~0.5% high), the census, and one cloud run of the landed commit, compared with the previous main, so every red
+  names its landing. A red found there is carded to the author with the commit and fixed forward before the
+  author's next landing; a landing that breaks the build or hello is reverted at once.
+- The seed refresh alone still needs a green main: hello, self, the library gate and the last cloud run.
+- A change only to lib/ or samples/ lands on its own, never bundled into a batch with kernel or compiler changes.
 - Cloud landings : beside the Mac's batch a second batch runs in the cloud. Split the queue: the cards
   with the most tests go to the Mac, the others to the cloud. Push the merged batch as `land-cloud-<name>`: the push
   starts the routine "wap landing suite (cloud)" (trig_011cmHALEcetTyXhmnbBcZjW); its report compares against branch cloud-baseline,
