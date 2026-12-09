@@ -99,7 +99,7 @@ check "the console keeps a value for the lines after it" "$(printf '%s\n' 'x = 2
 heap_sizes=$(printf '%s\n' "$("$native_wap" --help 2>&1 | grep -e '--heap-mb' | grep -o 'default [0-9]*')" "default ${WAP_COMPILE_HEAP[1]}" | sort -u | grep -c .)
 kept_ran() { (cd "$stage" && "$stage/kept/wap" "$@" kept.wap >/dev/null); }
 machine_code_kept() {
-	rm -rf "$stage/kept" && cp -c -R "$native_folder" "$stage/kept" && find "$stage/kept/wap-seed" -maxdepth 1 -name 'wap-*.cwasm' -delete && printf '%s\n' 'print "Hello"' >"$stage/kept.wap" || return
+	rm -rf "$stage/kept" && cloned "$native_folder" "$stage/kept" && find "$stage/kept/wap-seed" -maxdepth 1 -name 'wap-*.cwasm' -delete && printf '%s\n' 'print "Hello"' >"$stage/kept.wap" || return
 	kept_ran && kept_ran && kept_ran "${WAP_COMPILE_HEAP[@]}" && kept_ran "${WAP_COMPILE_HEAP[@]}" && ls "$stage/kept/wap-seed/" | grep -c '^wap-[0-9a-f]*\.cwasm$'
 }
 check "the native wap keeps the compiler's machine code beside it, one for each heap size" "$(machine_code_kept)" "$heap_sizes"
