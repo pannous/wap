@@ -20,9 +20,12 @@ WAP_KEY_DIGITS=16
 # the library's proof vocabulary, read by `wap verify` only: a build does not compile `axiom`, `Prop` or `not p` as a
 # type, so wap_library_compiled names these skipped rather than compiling them
 WAP_LIBRARY_VERIFIED=(classical.wap logic.wap)
-# the library modules the proofs compile (`wap verify`'s trials `use laws`, extensions/prove/laws.wap TRIALS_USE): one
-# of them that does not compile alone refuses the seed; any other is a red check line, never a refusal
-WAP_LIBRARY_PROVEN=(laws.wap)
+# the library modules the proofs read: `wap verify`'s trials `use laws` (extensions/prove/laws.wap TRIALS_USE) and the
+# proof vocabulary; a red check of one that test/reds.txt does not know refuses the seed, any other library red is a
+# check line only
+WAP_LIBRARY_PROVEN=(laws.wap "${WAP_LIBRARY_VERIFIED[@]}")
+# the test whose check lines the library's are, by the name test/reds.txt gives it
+WAP_LIBRARY_TEST=wap/test_library.sh
 # the tools the native wap runs beside its compiler, each a program of wap/ compiled once wherever a seed folder is made:
 # its module's name there, then its source (`wap verify`, wap/extensions/native/driver.wap)
 WAP_TOOLS=(verify.wasm:wap/extensions/prove/verify.wap check.wasm:wap/extensions/prove/check.wap usage.wasm:wap/extensions/usage/usage.wap fix.wasm:wap/extensions/usage/fix.wap)
@@ -81,24 +84,42 @@ wap_seed_linked() {
 	echo "$(cd "$2" && pwd)/wap.wasm"
 }
 # wap_library_compiled <compiler>: each module of the library beside the compiler compiled once by it, by its full path,
-# beside its source (`use name` finds name.wasm, core/analyze/declarations.wap MODULE_ENDINGS). An example (examples/)
-# is no module; lib's unported warp files compile in no wap. Each module gives a check line, `✗ <module> compiles
-# alone: got <error>` for one that does not (test/wap/test_library.sh, its reds in test/reds.txt); refused only when
-# the proofs compile one that fails (WAP_LIBRARY_PROVEN)
+# beside its source (`use name` finds name.wasm, core/analyze/declarations.wap MODULE_ENDINGS), a check line each:
+# `✓ <module> compiles alone`, or ✗ with its error. An example (examples/) is no module; lib's unported warp files
+# compile in no wap, and the proof vocabulary is verified instead (wap_library_verified)
 wap_library_compiled() {
-	local folder module refused="" verified=() name error
+	local folder module verified=() name error
 	folder=$(cd "$(dirname "$1")" && pwd -P)
 	for name in "${WAP_LIBRARY_VERIFIED[@]}"; do verified+=(-not -name "$name"); done
-	echo "wap-beside: skipped, read by wap verify only: ${WAP_LIBRARY_VERIFIED[*]}" >&2
 	for module in $(cd "$folder" && find "$WAP_LIBRARY" -name '*.wap' -not -path '*/examples/*' "${verified[@]}" | LC_ALL=C sort); do
-		if error=$(cd "$folder" && wap "${1##*/}" "$folder/$module" "$folder/${module%.wap}.wasm" 2>&1 >/dev/null); then
-			echo "✓ $module compiles alone"
-		else
-			echo "✗ $module compiles alone: got $(echo "$error" | head -1 | cut -c1-300)"
-			printf '%s\n' "${WAP_LIBRARY_PROVEN[@]}" | grep -qxF "${module##*/}" && refused="$refused $module"
-		fi
+		error=$(cd "$folder" && wap "${1##*/}" "$folder/$module" "$folder/${module%.wap}.wasm" 2>&1 >/dev/null)
+		library_checked $? "$module compiles alone" "$(echo "$error" | head -1)"
 	done
-	[ -z "$refused" ] || { echo "wap-beside: the proofs compile these library modules, which do not compile alone:$refused" >&2; return 1; }
+}
+# wap_library_verified <native wap> <tree>: each module of the proof vocabulary verified by that wap, as `wap verify`
+# reads a program's `use logic`, a check line each: ✗ with the first refusal it names; a verdict, an Axiom or an
+# Untested law, is no refusal
+wap_library_verified() {
+	local name refusal
+	for name in "${WAP_LIBRARY_VERIFIED[@]}"; do
+		refusal=$("$1" verify "$2/$WAP_LIBRARY/$name" 2>&1 | grep -m1 -E "$WAP_LIBRARY/$name line [0-9]+:[0-9]+: ")
+		[ -z "$refusal" ]
+		library_checked $? "$WAP_LIBRARY/$name verifies" "$refusal"
+	done
+}
+# library_checked <status> <check> <error>: one check line, as test/wap/run.sh reads them
+library_checked() { [ "$1" = 0 ] && echo "✓ $2" || echo "✗ $2: got ${3:0:300}"; }
+# wap_library_refused <tree>: of the check lines read, each red one of a module the proofs read (WAP_LIBRARY_PROVEN)
+# that the tree's test/reds.txt does not know, named; status 1 when there is one
+wap_library_refused() {
+	local line check module refused=""
+	while IFS= read -r line; do
+		check=${line#✗ } && check=${check%%: got *} && module=${check%% *}
+		[[ $line == ✗* ]] && printf '%s\n' "${WAP_LIBRARY_PROVEN[@]}" | grep -qxF "${module##*/}" || continue
+		sed 's/^\[[^]]*\] //' "$1/test/reds.txt" | grep -qxF "$WAP_LIBRARY_TEST: $check" || refused="$refused $check;"
+	done
+	echo "$refused"
+	[ -z "$refused" ]
 }
 # wap_beside_copied <tree> <folder>: all of it copied from the tree into the folder
 wap_beside_copied() {

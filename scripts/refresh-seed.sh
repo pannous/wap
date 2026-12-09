@@ -86,13 +86,6 @@ hello=$(wap_ran "$chosen" "$scratch/hello.wap" "$scratch/hello.wasm" 2>&1 && wap
 echo "$hello" | grep -q Hello || { echo "refresh-seed: $(basename "$chosen" .wasm) runs no hello ($(echo "$hello" | tail -1 | cut -c1-200)); the seed stays" >&2; exit 1; }
 echo "refresh-seed: wap's source took $new_cost s CPU with the new compiler, $old_cost s with the seed it replaces"
 awk -v new="$new_cost" -v old="$old_cost" -v most="$SLOWER_PERCENT" 'BEGIN { exit !(new * 100 <= old * most) }' || { echo "refresh-seed: the new compiler is over ${SLOWER_PERCENT}% of the seed's time; the seed stays" >&2; exit 1; }
-# every library module compiled alone with it, as with the seed it becomes (scripts/lib/wap-beside.sh), before it
-# replaces one: each that fails named, the seed refused only for one the proofs compile
-library=$(wap_library_compiled "$chosen")
-refused=$?
-grep '^✗' <<<"$library" >&2
-[ $refused = 0 ] || { echo "refresh-seed: the seed stays" >&2; exit 1; }
-
 # the build stamp appended to a compiler, the custom section wap.build of lines: the tree's commit, when it was built
 # (`wap version` shows it, wap/extensions/native/commands.wap; as warp's stamp, core/native/warp.warp stamped)
 stamped() {
@@ -124,6 +117,12 @@ wap_linked "$native"
 # the staged wap checked as it will be used (scripts/lib/wap-beside.sh wap_staged_checked); the seed's folder keeps the
 # library's source, as a native program's build reads types/host.wap, which no warm state holds yet
 failed=$(wap_staged_checked "$staged/wap" "$tree" "$scratch") || { echo "refresh-seed: the staged wap $failed; the seed stays" >&2; exit 1; }
+# every library module compiled alone with it and the proof vocabulary verified by the staged wap, as with the seed it
+# becomes (scripts/lib/wap-beside.sh): each red named, the seed refused only for a red of a module the proofs read
+# that test/reds.txt does not know
+library=$(wap_library_compiled "$chosen"; wap_library_verified "$staged/wap" "$tree")
+grep '^✗' <<<"$library" >&2
+refused=$(wap_library_refused "$tree" <<<"$library") || { echo "refresh-seed: the proofs read library modules red beyond test/reds.txt:$refused the seed stays" >&2; exit 1; }
 if [ -n "$check" ]; then
 	cmp -s "$chosen" "$seed" && echo "refresh-seed: the seed is that stage" || echo "refresh-seed: the seed differs from that stage (--check: kept)"
 	exit 0
