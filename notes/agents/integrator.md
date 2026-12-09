@@ -152,7 +152,8 @@ measured on the merge with main, named in the merge message: the change's approv
   files it touches, never the batch areas, and lands at once, between batches if need be.
 - Fast lane for the compiler: a compiler change that is unlikely to move tests or proofs takes it too: layout,
   comments, renames, format sweeps, library files and their tests, and small changes outside kernel/, prove/ and the
-  typer's elaboration. It runs test_hello, test_self and the areas of the files it touches, lands, and its cloud run
+  typer's elaboration. It runs test_hello, test_self and the areas of the files it touches in one call,
+  `bash test/wap/run.sh --wait hello self <areas>` (wap1 built once, then the three side by side), lands, and its cloud run
   reports after the push; a red found there is fixed forward. When in doubt, it takes the fast lane: a cheap fix
   forward beats a slow landing.
 - A change only to lib/ or samples/ always takes the fast lane and lands on its own, never bundled into a batch with
