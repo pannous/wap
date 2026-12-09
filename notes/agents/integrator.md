@@ -155,6 +155,8 @@ measured on the merge with main, named in the merge message: the change's approv
   typer's elaboration. It runs test_hello, test_self and the areas of the files it touches, lands, and its cloud run
   reports after the push; a red found there is fixed forward. When in doubt, it takes the fast lane: a cheap fix
   forward beats a slow landing.
+- A change only to lib/ or samples/ always takes the fast lane and lands on its own, never bundled into a batch with
+  kernel or compiler changes.
 - Push on Mac green; the cloud suite reports after the push, and its reds are fixed forward.
 - Cloud landings : beside the Mac's batch a second batch runs in the cloud. Split the queue: the cards
   with the most tests go to the Mac, the others to the cloud. Push the merged batch as `land-cloud-<name>`: the push
