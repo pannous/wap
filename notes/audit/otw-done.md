@@ -1,0 +1,85 @@
+# One-type-world: what "done" can mean for the five script-typer files
+
+The five files read on main 37729ebeb (core/analyze letters, fits, conditions, matching, dispatch: 1,667 lines).
+Each top-level item (function, constant, class, with the comments above it) is in one of two classes:
+
+- **(a) goes**: a typing question the kernel answers already or could answer: what a call's letters bind to, a
+  type with its letters filled, whether two types are one, whether a case's value has its family's type, whether a
+  match covers an enum, whether an obligation is proved.
+- **(b) stays**: a conversion or a code choice: how a value gets where another type is wanted (box, read, wrap,
+  narrow, check, adapt), which instance a call is typed and emitted as, the run-time dispatch over an any, the
+  findings of a test that change how a variable is held, the typing of an If's or a Case's code.
+
+## Counts
+
+| file | lines | (a) goes | (b) stays |
+|---|---:|---:|---:|
+| letters | 375 | 210 | 165 |
+| fits | 403 | 94 | 309 |
+| conditions | 220 | 16 | 204 |
+| matching | 261 | 50 | 211 |
+| dispatch | 408 | 61 | 347 |
+| **total** | **1,667** | **431** | **1,236** |
+
+## (a) by owning step
+
+| lines | step | items |
+|---:|---|---|
+| 210 | r1-one-unifier step 3 | letters: letters_bound, letter_holes, level_letters, called_as, letter_named, named_letters, parameters_holed, type_substituted, substituted, function_value_bound, written_parameters, the settling of unknowns (settles, settled_if, settled_since, letters_settled, unknown_settled, unknown_kept, settled_type), answered_now, itself_bound, binds and the small predicates (has_letters, has_unknowns, has_letter_holes, letters_in, holds_type) |
+| 90 | **none: a new step, case-calls-on-pi** | fits: holder_of, holder_made, holder_bound, case_made, case_signature, case_kernel, case_bound, case_found, field_type_in, letters_filled, field_wanted, names_found, names_parameter, opened_letters, field_type; matching: subject_holder, case_pattern_typed, case_in_enum_typed |
+| 51 | OTW 4 one-discharge-channel | dispatch: Obligation, obligations, proved_lines, proved_met, OBLIGATION_LEFT, obliged; conditions: subset_found, holds_parent, is_variable |
+| 29 | OTW 7 match-on-kernel-cases | matching: unmatched, cases_missing, case_opened, wildcards (the enum columns) |
+| 26 | OTW 5 run-check-by-obligation | dispatch: settling, settling_lines, settled_node, lone_narrowing, NARROWED, SETTLED_AS, LINES_JOINED |
+| 15 | r1-one-unifier step 3 (already kernel calls) | fits: kernel_equal, same_family_member, one_family |
+| 10 | **none: a new step, rule-hole-fit** | fits: fits_type, held_fits, type_held |
+
+The two unowned groups:
+- **case-calls-on-pi** (90 lines): a case call, and a case pattern, are typed by hand: the holder's letters are
+  filled from the given values, a family member's indices bound or taken from the type wanted. The kernel has each
+  case's constructor Π already (case_kernel reads it), so a case call can be the application of that Π with its
+  record's parameters as implicit arguments, typed by the one unifier. OTW 6 records-typed-words, parked, was about
+  Fill and record words, not about these calls.
+- **rule-hole-fit** (10 lines): whether a typed rule's hole takes a node's type is a hand walk (a bare generic word
+  takes any parts, a subtype fits where its parent does): unified against the hole's type with fresh holes for its
+  letters.
+
+## Mixed items counted as (b)
+
+These stay, though each holds typing arms:
+- fits `conversion` (67 lines): its Same arms (equal, bare kind, class extension, subtype base, two universes, a
+  shape's parent, kernel_equal) answer "is this type that one", about 20 lines; the `STATEMENT_TERM` arm (2 lines)
+  is OTW 1's. The rest chooses Boxed, Read, Wrapped, Narrowed, Settled, Held, Adapted or Checked, which drive
+  code.
+- letters `bound_into` and `bound_as` (53 lines): the step-3 finding (notes/simplify-plan.md B5) keeps their
+  part-by-part walk because it carries the conversions into nested letters; their hole and universe arms already
+  call `unified`.
+- conditions `if_typed` and `condition_typed`: the `is_prop` refusals are OTW 2's answer (landed); what is left
+  there are the refusals themselves.
+
+## What (b) is
+
+- **fits** (309): the conversions and their code (conversion, converted, repacked, boxed, at_tails,
+  narrowing_converted, as_wanted), and the join of two types into a union, an optional or any (joined_type, wider,
+  parts_type), which the kernel has no types for.
+- **letters** (165): instances: deferred calls, settling unknown item types to any, one instance per settled set of
+  argument types (all_settled, distinct_instances, settled_everywhere, facts_settled), a function value typed for
+  the wanted parameters (value_function_typed), and bound_into or bound_as above.
+- **conditions** (204): a test's findings that change how a variable is held (present, of a type, flipped), the
+  truthiness of a value, `x is T` chosen at compile time or tested at run time, a read back.
+- **matching** (211): typing an arm and its pattern (bindings, casts for fields of a letter's type, declared shapes,
+  list patterns, patterns by inverse), the raising arm, the witness for lists and shapes, the refusal text.
+- **dispatch** (347): run-time dispatch over an any: the ranked chain of `is` tests, the generic choices for
+  boxed types and their rounds, field reads on an any, exported dispatchers, the narrowing and unfailed functions,
+  condition functions.
+
+## The done criterion, sharpened
+
+"The five files are deleted or folded into the kernel's path" cannot be met: 1,236 of their 1,667 lines (74%) are
+conversion and code choice, which the kernel does not decide. A criterion that can be met:
+
+1. The 431 (a) lines go: 210 to r1-one-unifier step 3, 51 to OTW 4, 29 to OTW 7, 26 to OTW 5, 15 folded with step 3,
+   and two new steps, case-calls-on-pi (90) and rule-hole-fit (10).
+2. Nothing left in the files asks a typing question itself: every "do these types fit", "what does this letter bind
+   to", "is this proved" is a call of the kernel (unified, equal, a proved obligation), never a walk of its own.
+3. The (b) lines stay, under names that say what they are (conversions, instances, dispatch, findings, patterns)
+   rather than as a script typer.
