@@ -4,7 +4,8 @@
 # script). wasm2c takes no GC type, so its texts, lists, enums and class instances are in the module's memory
 # (memory.wap beside this script), as the compiler writes them for `native`, which reads types/memory_texts.wap and
 # types/memory_lists.wap in the place of types/text_bytes.wap and types/list_items.wap; an uncaught raise is written to
-# stderr. Maps, `any`, enums whose cases have fields and try/catch stay GC values it cannot use.
+# stderr. Maps and catches of a text are in its memory too; `any`, `number` and the enum cases holding them stay GC
+# values it cannot use.
 #   wap/extensions/native/build.sh [--standalone] [--wap <executable>] <compiler.wasm> <program.wap> <executable> [<C compiler arguments>…]
 # --standalone: the parts of the compiler's seed folder (scripts/lib/wap-beside.sh WAP_PARTS) built into the executable,
 # which the native wap unpacks once into its cache folder (main.c wap_seed, linking.wap seed_folder_found) in place of
