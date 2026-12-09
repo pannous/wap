@@ -21,10 +21,22 @@ static void* c_function(const char* name) { return native_function("c", name); }
 // the host words of a module the program runs through wasmtime (the native wap's host_words.wap): wasmtime calls this
 // with an import's record, and the program's exported host_word answers it (glue.awk defines PROGRAM_HOST_WORD for a program exporting one)
 #ifdef PROGRAM_HOST_WORD
+// the caller of the host word in progress, whose store the words about a program's own run answer (lib/collector.wap)
+static void* calling = NULL;
 void* wap_host_callback(void* word, void* caller, const void* given, size_t count, void* results, size_t results_count) {
+	void* outer = calling;
+	calling = caller;
 	w2c_program_host_word(running_wasi->program, (u64)word, (u64)caller, (u64)given, count, (u64)results, results_count);
+	calling = outer;
 	return NULL;
 }
+static void* calling_store(void) { return ((void* (*)(void*))c_function("wasmtime_caller_context"))(calling); }
+// a collection of the calling program's heap now, and whether a full heap collects or stops its run
+// (warp_context_collecting_set); wasmtime collects only out of a full heap, so a run of paused collecting stops there
+void wap_collect(void) {
+	if (((void* (*)(void*))c_function("wasmtime_context_gc"))(calling_store())) { fprintf(stderr, "wap: the heap could not be collected\n"); exit(1); }
+}
+void wap_collecting(int64_t collecting) { ((void (*)(void*, bool))c_function("warp_context_collecting_set"))(calling_store(), collecting); }
 #endif
 
 // WASI's path_readlink for a module the native wap runs (run.wap imports_linked), as POSIX's: wasmtime's refuses a link
