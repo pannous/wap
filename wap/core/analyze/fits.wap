@@ -126,22 +126,24 @@ case_made(record: Node, case: Node?, fields: list<Node>, key: text, called: Node
 	result = if kernel != ø then (kernel!)#(#fields + 1) else written_type(written) ?? record_term(record)
 	Signature(text(called), key, DefinitionKind.Case, called, parameters, result, "", record, no, case)
 }
-/* the types a case's kernel declaration gives for its fields and its result, each letter of its enum and each it finds stood for
-   by the word of its name; ø where the enum is open, which stays as written */
-case_kernel(record: Node, called: Node, s: TypingState) as list<Term>? := {
+/* the types a case's kernel declaration gives for its fields and its result, each letter of its enum and each it finds
+   standing for the type given it, else for the word of its name; ø where the enum is open, which stays as written */
+case_kernel(record: Node, called: Node, s: TypingState, given: list<Binding> = []) as list<Term>? := {
 	id = constructor_called(called) ?? return ø
 	letters = #record_letters(record_declared(record))
-	arrow_parts(opened_letters(declared_constructor(id).type, letters + #found_names(id)))
+	arrow_parts(opened_letters(declared_constructor(id).type, letters + #found_names(id), given))
 }
-# A type past its first binders has each variable as the word of its binder's name.
-opened_letters(type: Term, count: int) as Term := (binders_opened(type, count, (at, binder, domain) => word_term(binder))!).type
+# A type past its first binders has each variable as the type given its binder's name, else as the word of that name.
+opened_letters(type: Term, count: int, given: list<Binding>) as Term := (binders_opened(type, count, (at, binder, domain) => type_keyed(binder, given) ?? word_term(binder))!).type
+# a case's field types and its result in the member its letters are bound to: its constructor's Π applied to them
+case_in(made: Signature, bound: list<Binding>, s: TypingState) as list<Term?> := case_kernel(made.record!, made.definer, s, bound) ?? (made.parameters + [made.result]).map(type => substituted(type, bound))
 # (a record of no letters whose case writes no result binds none)
 case_bound(made: Signature, typed: list<Node>, called: Node, s: TypingState) as list<Binding> := if record_letters(record_declared(made.record!)) is empty and (made.member == ø or case_result(made.member!) == ø) then [] else taken_back(s.el, () => letters_bound(made, typed.map(value_type), s)) ?? refused(called, "${called}'s values give one letter two types")
 /* a letter no value gives is given by the member of the family wanted, which the kernel checks (inductives.wap
    found_solved): `r: Anywhere(0) := Anywhere.here` */
 holder_bound(record: Node, case: Node?, made: Signature, bound: list<Binding>, called: Node, s: TypingState, expected: Term? = ø) as Term := {
 	if case == ø or case_result(case!) == ø { return holder_of(record, bound, s) }
-	result = substituted(made.result, bound)!
+	result = (case_in(made, bound, s)#(#made.parameters + 1))!
 	left = bound.filter(each => has_letter_holes(each.type, s) or holds_type(result, word_term(each.key))).map(each => each.key)
 	if (left or has_unknowns(result)) and expected != ø and head(expected!) == head(result) and (left or settles(result, expected!, s)) {
 		return expected!
