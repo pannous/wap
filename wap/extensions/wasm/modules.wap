@@ -39,13 +39,13 @@ SOURCE_ENDING := ".wap"
 MODULE_MARK := "<module>"
 LINKED_MARK := "<linked>"
 /* the entry of a module's wap section beside its files' that holds its kernel's declarations of the functions it
-   compiles once: [key: [[level, …], type, value], …] (kernel_entry) */
+   compiles once and of the laws it proved: [key: [[level, …], type, value], …] (kernel_entry) */
 KERNEL_ENTRY := "<kernel>"
 ID_MARK := "#"
 FILE_MARK := "<file>"
 ROW_WORD := "row"
-# A proved law has this verdict line in a module's stamp (core/sections.wap LAW_LINE).
-LAW_VERDICT := LAW_SEPARATOR + "Proved"
+# A theorem is carried by its statement, which the programs using the module take as proved.
+THEOREM_WORD := "theorem"
 
 /* the modules the compiler holds in its own bytes (the library, library.wap) by the path each stands for; each is
    written once beside that path, named by its hash, where a host links it */
@@ -73,39 +73,42 @@ module_brought(language: Language, path: text) as bool := {
 	match unpack(section, written => in_module(written, path)) {
 		List(files, bracket, separator) => for file in files {
 			match file {
-				Key(Text(at), op, List(kept, square, comma)) => if at == KERNEL_ENTRY then carried_brought(kept) else file_brought(language, at, kept)
+				Key(Text(at), op, List(kept, square, comma)) => if at == KERNEL_ENTRY then carried_brought(kept, path) else file_brought(language, at, kept)
 				_ => raise "${path}: its wap section holds no file: compile it again"
 			}
 		}
 		_ => raise "${path}: its wap section holds no files: compile it again"
 	}
-	language.build.laws += laws_proved(module_read(path), path)
 	yes
 }
 /* The kernel's declarations a module carries, each made where the program's kernel first asks for its key
    (core/analyze/terms.wap instance_entered), its constants then found by their names: the program's own, else entered
    as the callee `entered` gives */
-carried_brought(declarations: list<Node>) := for declaration in declarations { match declaration {
-	Key(Text(key), op, List(parts, square, comma)) => { TYPES.carried[key] = carried_made(key, parts) }
+carried_brought(declarations: list<Node>, path: text) := for declaration in declarations { match declaration {
+	Key(Text(key), op, List(parts, square, comma)) => {
+		TYPES.carried[key] = carried_made(key, parts, path)
+		if #parts == 3 and node_word(parts#3) == THEOREM_WORD { TYPES.theorems += [key] }
+	}
 	_ => raise "a compiled module's kernel entry holds no declaration: compile it again"
 } }
-carried_made(key: text, parts: list<Node>) as (((text) -> Term?) -> Declaration) := entered => Declaration(key, items_of(parts#1).map(level => text(level)), bytes_term(text(parts#2), constant_named(entered)), carried_kind(parts, constant_named(entered)))
-# An assumed declaration holds its levels and type; a row also holds its operation, and a definition its value.
-carried_kind(parts: list<Node>, resolved: (text) -> Term) as DeclarationKind := if #parts == 2 then DeclarationKind.Axiom else if node_word(parts#3) == ROW_WORD then Row(text(items_of(parts#3)#2)) else Defined(bytes_term(text(parts#3), resolved))
+# its terms name constants as the section writes them, each read as the module at the path stands for it (in_module)
+carried_made(key: text, parts: list<Node>, path: text) as (((text) -> Term?) -> Declaration) := entered => {
+	resolved = (name: text) => constant_named(entered)(in_module(name, path))
+	Declaration(key, items_of(parts#1).map(level => text(level)), bytes_term(text(parts#2), resolved), carried_kind(parts, resolved))
+}
+/* An assumed declaration holds its levels and type, as a theorem does beside its mark; a row also holds its operation,
+   and a definition its value. */
+carried_kind(parts: list<Node>, resolved: (text) -> Term) as DeclarationKind := if #parts == 2 or node_word(parts#3) == THEOREM_WORD then DeclarationKind.Axiom else if node_word(parts#3) == ROW_WORD then Row(text(items_of(parts#3)#2)) else Defined(bytes_term(text(parts#3), resolved))
 constant_named(entered: (text) -> Term?) as ((text) -> Term) := name => {
 	id = named_id(TYPES.environment, name)
 	if id != ø { return constant(id!, name, []) }
-	entered(name) ?? raise "a compiled module's definition names ${name}, which no program using it defines: compile it again"
+	entered(name) ?? {
+		# the program numbers a library's definitions its own way (core/stage.wap unplaced)
+		eprint "DEBUG named ${name}: ${TYPES.environment.ids.keys.filter(k => unplaced(k) == unplaced(name))} outer ${TYPES.environment.outer.keys.filter(k => unplaced(k) == unplaced(name))} star ${TYPES.environment.ids.keys.filter(k => k.contains(" * ")).take(5)}"
+		own = numbered_in(name, TYPES.environment.ids.keys) ?? raise "a compiled module's definition names ${name}, which no program using it defines: compile it again"
+		constant(named_id(TYPES.environment, own)!, own, [])
+	}
 }
-/* the laws a module's stamp holds proved, each as the function of its binders it is written as (core/analyze/laws.wap
-   law_closes reads them): a statement line whose law has its verdict line Proved */
-laws_proved(bytes: text, path: text) as list<Node> := {
-	lines = custom_text(bytes, LAWS_SECTION).split("\n")
-	stated = lines.filter(line => line.starts_with(LAW_LINE)).map(line => line[#LAW_LINE ..])
-	named = stated.filter(law => lines.any(line => line.starts_with(law_name(law) + LAW_VERDICT)))
-	named.map(law => notation(law[#law_name(law) + #LAW_SEPARATOR ..], path))
-}
-law_name(statement: text) as text := statement.split(LAW_SEPARATOR)#1
 /* a path the section writes, as the module at the path stands for it; an id, `<module>#3 double`, by its file's number,
    as the program numbers the definitions it reads there */
 in_module(written: text, path: text) as text := {
@@ -183,7 +186,7 @@ module_section(language: Language, file: text, module: Module, exports: list<Mod
 		}), Bracket.None, Newline), operated.code), operated.words)
 	}
 	files = written_files(file) + carried
-	pack(List([file_entry(file, stubbed(file))] + carried.map(path => file_entry(path, stubbed(path))) + [kernel_entry(compiled)], Square, Comma), written => module_written(written, files))
+	pack(List([file_entry(file, stubbed(file))] + carried.map(path => file_entry(path, stubbed(path))) + [kernel_entry(compiled, files)], Square, Comma), written => module_written(written, files))
 }
 # The first assignment defines the value of a header line, `x: int`.
 value_defined(program: Node, header: text) as Node := top_level_statements(program).find(statement => assigns(statement, [value_name(header)]))!
@@ -192,7 +195,12 @@ assigns(statement: Node, names: list<text>) as bool := declaration_of(statement)
 /* the kernel's declarations of the functions compiled once, the bodies their wasm erases, and of each constant they
    rest on that is not the kernel's own, so a program using the module computes with them, whatever it typed itself
    (notes/coc-t5.md row 18); an assumed one carries its type */
-kernel_entry(compiled: list<Node>) as Node := Key(Text(KERNEL_ENTRY), Op.Colon, List(rested_on(compiled.map(define => declaration(TYPES.environment, function_key(define))).compact()).map(carried_node).compact(), Square, Comma))
+kernel_entry(compiled: list<Node>, files: list<text>) as Node := {
+	named = (name: text, id: int) => module_written(name, files)
+	# a library's definition is named, never carried: every program using the module defines it itself
+	own = (d: Declaration) => not named(d.name, 0).starts_with(FILE_MARK)
+	Key(Text(KERNEL_ENTRY), Op.Colon, List(rested_on((compiled.map(function_key) + TYPES.theorems).map(key => declaration(TYPES.environment, key)).compact()).filter(own).map(d => carried_node(d, named)).compact(), Square, Comma))
+}
 rested_on(declarations: list<Declaration>) as list<Declaration> := {
 	found: map<text, Declaration> = {}
 	more = declarations
@@ -206,13 +214,14 @@ named_declarations(d: Declaration) as list<Declaration> := (constants_in(d.type)
 	Defined(value) => constants_in(value)
 	_ => []
 }).map(c => declared_at(TYPES.environment, constant_id(c))).compact()
-carried_node(d: Declaration) as Node? := match d.kind {
-	Defined(value) => declaration_node(d, [Text(term_bytes(value))])
-	Axiom => declaration_node(d, [])
-	Row(operation) => declaration_node(d, [shaped_node(ROW_WORD, [Symbol(operation)])])
+carried_node(d: Declaration, named: (text, int) -> text) as Node? := match d.kind {
+	Defined(value) => declaration_node(d, named, [Text(term_bytes(value, named))])
+	Axiom => declaration_node(d, named, [])
+	Row(operation) => declaration_node(d, named, [shaped_node(ROW_WORD, [Symbol(operation)])])
+	Theorem(value) => declaration_node(d, named, [Symbol(THEOREM_WORD)])
 	_ => ø
 }
-declaration_node(d: Declaration, value: list<Node>) as Node := Key(Text(d.name), Op.Colon, List([List(d.levels.map(level => Symbol(level)), Square, Comma), Text(term_bytes(d.type))] + value, Square, Comma))
+declaration_node(d: Declaration, named: (text, int) -> text, value: list<Node>) as Node := Key(Text(d.name), Op.Colon, List([List(d.levels.map(level => Symbol(level)), Square, Comma), Text(term_bytes(d.type, named))] + value, Square, Comma))
 # The lines of wap are read as the file's code.
 operated_lines(language: Language, file: text, lines: list<text>) as list<Node> := if lines is empty then [] else top_level_statements(read_in(language, file, () => operated_program(language, notation(lines.join("\n"), file))))
 /* a use of a file the module carries, by its path or its dotted name, written by the file's whole path, which the

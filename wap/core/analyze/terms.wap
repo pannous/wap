@@ -128,11 +128,15 @@ instance_entered(typed: TypedFunction, by_key: map<text, TypedFunction>, s: Typi
 	}
 	named_constant(name)
 }
-# a callee, the compile's own typed function or one a compiled module carries
+/* a callee, the compile's own typed function or one a compiled module carries; a module built by another tool numbers a
+   library file's definitions its own way, so one of its keys means the function of that file, name and signature */
 callee_entered(key: text, by_key: map<text, TypedFunction>, s: TypingState) as Term? := if by_key.has(key) then instance_entered(by_key[key], by_key, s) else if TYPES.carried.has(key) and not s.entering.has(key) then {
 	s.entering[key] = yes
 	carried_entered(key, by_key, s)
-} else ø
+} else {
+	renumbered = numbered_in(key, by_key.keys) ?? return ø
+	instance_entered(by_key[renumbered], by_key, s)
+}
 carried_entered(key: text, by_key: map<text, TypedFunction>, s: TypingState) as Term? := {
 	declared(TYPES.environment, TYPES.carried[key](callee => callee_entered(callee, by_key, s)))
 	named_constant(key)
@@ -1103,8 +1107,39 @@ obligation_statement(obligation: Obligation, reading: Entering, argument: Term) 
 	fit = fitted_into(argument, type_of(reading.c, argument), taken(after_arguments(holds.type, before)), reading) ?? return ø
 	reading.lets_unfolded(beta(held, before + [fit]))
 }
-# the provers' proof of an obligation's statement from what a reading knows, ø where they find none or are not loaded
-obligation_proof(statement: Term, reading: Entering, step: ProofStep = Auto) as Term? := if TYPES.proving then proof_by(truth_stated(TYPES.environment, statement), [symbol(text(step))], reading, quiet: yes) else ø
+/* the proof of an obligation's statement: a given theorem's that states it, else the provers' from what a reading knows;
+   ø where neither is found */
+obligation_proof(statement: Term, reading: Entering, step: ProofStep = Auto) as Term? := {
+	goal = truth_stated(TYPES.environment, statement)
+	eprint "DEBUG obligation ${shown(goal)} theorems ${TYPES.theorems.join(", ")}"
+	once = unfolded(reading.c, statement)
+	eprint "DEBUG unfolded once ${if once == ø then "none" else shown(once!)}"
+	if once != ø {
+		twice = unfolded(reading.c, computed(reading.c, once!))
+		eprint "DEBUG unfolded twice ${if twice == ø then "none" else shown(computed(reading.c, twice!))}"
+	}
+	theorem_proof(goal, reading) ?? (if TYPES.proving then proof_by(goal, [symbol(text(step))], reading, quiet: yes) else ø)
+}
+# a given theorem applied to the values its binders take where its conclusion, so instantiated, is the goal
+theorem_proof(goal: Term, reading: Entering) as Term? := {
+	for name in TYPES.theorems {
+		# a theorem naming what this program never defines states nothing of it
+		if declaration(TYPES.environment, name) == ø {
+			try callee_entered(name, reading.by_key, reading.s) catch (unnamed: text) { continue }
+		}
+		theorem = declaration(TYPES.environment, name) ?? continue
+		proof = elaborated_over(reading.c, el => {
+			instance = instance_at(el, theorem, (binder, domain) => ø)
+			eprint "DEBUG files ${sources_read.keys.filter(k => file_number(k) == 151 or file_number(k) == 155)} of ${#sources_read.keys}"
+			eprint "DEBUG theorem ${name}:${shown(instance.conclusion)} goal ${shown(goal)}"
+			matched = unified(el, instance.conclusion, goal)
+			eprint "DEBUG unified ${matched}: ${instance.holes.map(value => shown(filled(el, value))).join(", ")}"
+			if matched and instance.holes.all(value => unanswered(el, value) == ø) then filled(el, instance.proof) else ø
+		})
+		if proof != ø { return proof }
+	}
+	ø
+}
 /* a closed obligation computed on a checker of its own with a small budget: yes settles it, no is refused where the
    argument is written, and a check that gives up (or computes to neither) leaves the condition to the run */
 closed_obligation_holds(obligation: Obligation, statement: Term) as bool := {
