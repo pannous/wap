@@ -31,10 +31,11 @@ WAP_PARTS=(wap.wasm "${WAP_BESIDE[@]}" "$WAP_LIBRARY" "${WAP_TOOLS[@]%%:*}")
 # and published with the seed (scripts/refresh-seed.sh); a tree holds only the key that signs them
 # (wap/certificates/allowed_signers), and a seed folder without them verifies by searching
 WAP_CERTIFIED=(types/types.certs types/types.certs.sig)
-# wap_certified_copied <seed folder> <folder>: the certificates the seed folder has, copied into the other one
+# wap_certified_copied <seed folder> <folder>: the certificates the seed folder has, copied into the other one, each
+# put in place by a move, so a link standing there is replaced, never written through
 wap_certified_copied() {
 	local part
-	for part in "${WAP_CERTIFIED[@]}"; do [ ! -f "$1/$part" ] || cp "$1/$part" "$2/$part" || return 1; done
+	for part in "${WAP_CERTIFIED[@]}"; do [ ! -f "$1/$part" ] || { cp "$1/$part" "$2/$part.new" && mv -f "$2/$part.new" "$2/$part"; } || return 1; done
 }
 # wap_linked <folder>: the C compiler's arguments that link the native wap with wasmtime's library in <folder>/lib, which
 # it finds beside itself wherever it moves (macOS names the executable's folder @executable_path, Linux $ORIGIN;
