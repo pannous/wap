@@ -13,6 +13,8 @@ use kernel.forms
 use kernel.primitives
 use core.errors
 use kernel.terms
+use core.analyze.holes
+use core.analyze.unify
 
 /* DONE (1c61026ce9): Get rid of all this REVIEW CLUTTER and ONLY Link to the wiki specification. If absent, bring it to the interviewer!
    DONE (68479de8ad): what is symbol(NEVER_TYPE) ?? We don't have this ugly thing in Warp. Wap must be a more beautiful compiler
@@ -89,8 +91,15 @@ shape_base(type: Term) as Term? := narrowed_type(base_of_optional(type) ?? type)
    A generic's bare name, or its name over letters, takes it with any parts: `$m: map` any map<K, V>, `$x: T?` any
    optional. */
 fits_type(n: Node, wanted: Term) as bool := held_fits(type_held(n), wanted)
-# A subtype fits where the type it narrows fits: a nat where an int is wanted.
-held_fits(held: Term?, wanted: Term) as bool := held != ø and (held == wanted or word_of(wanted) != ø and parts_of(wanted).all(is_letter) and parts_of_type(word_of(wanted)!, held) != ø or held_fits(narrowed_type(held), wanted))
+# The kernel unifies the two, each letter the hole writes answered by any type; a subtype fits where the type it narrows fits: a nat where an int is wanted.
+held_fits(held: Term?, wanted: Term) as bool := held != ø and (letters_unified(held!, wanted) or held_fits(narrowed_type(held), wanted))
+letters_unified(held: Term, wanted: Term) as bool := {
+	el = elaboration(TYPES.environment, [])
+	any_type = () => hole(el, type_text(wanted), universe(level_hole(el)))
+	# a generic's bare name takes as many parts as the held type has
+	parts = if parts_of(wanted) is empty then parts_of(held).map(part => any_type()) else parts_of(wanted).map(part => if is_letter(part) then any_type() else part)
+	unified(el, held, apply_all(head(wanted), parts))
+}
 type_held(n: Node) as Term? := fact_type(fact_of(n, TYPE)) ?? fact_type(fact_of(fact_of(n, DEFINED_AT) ?? return ø, SIGNATURE))
 # Every field writes its type.
 field_type(field: Node) as Term := written_type(declared_type(field)) ?? refused(field, "a field has a type")
@@ -374,9 +383,8 @@ empty_map_written(n: Node) as bool := match n { List(items, Bracket.Curly, separ
 /* a value of a kind where its bare kind's word is wanted: `list`, `function` (a function value or a written function
    type, `(int) -> int`), `enum` */
 bare_fit(given: Term, wanted: Term, records: Records) as bool := {
-	if wanted in [LIST_TERM, MAP_TERM] { return parts_of_type(type_text(wanted), given) != ø }
+	if wanted in [LIST_TERM, MAP_TERM] or is_any_instance(wanted) { return letters_unified(given, head(wanted)) }
 	if wanted == FUNCTION_TERM { return function_value_parts(given) != ø or function_parts(given) != ø }
-	if is_any_instance(wanted) { return head(given) == head(wanted) }
 	if wanted != ENUM_TERM { return no }
 	record = record_named(records, given) ?? return no
 	not cases_of(record) is empty

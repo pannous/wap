@@ -46,6 +46,10 @@ The two unowned groups:
 ## Mixed items counted as (b)
 
 These stay, though each holds typing arms:
+- dispatch `counted_for`'s `own`: its `==` is a fast path only; a pair the kernel holds equal
+  but `==` misses falls to `type_converts`, whose conversion ends in kernel_equal, so the choice is the same.
+  `refined_at` asks the kernel (kernel_equal) where `==` differs, as a type written another way may be the refinement
+  itself. dispatch `taken` and `fits_generic` ask only through bare_fit (a kernel unify) and binds.
 - fits `conversion` (67 source lines): its Same arms (equal, bare kind, class extension, subtype base, two universes, a
   shape's parent, kernel_equal) answer "is this type that one", about 20 source lines; the `STATEMENT_TERM` arm (2 source lines)
   is OTW 1's. The rest chooses Boxed, Read, Wrapped, Narrowed, Settled, Held, Adapted or Checked, which drive
