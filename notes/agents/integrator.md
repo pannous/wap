@@ -154,7 +154,9 @@ measured on the merge with main, named in the merge message: the change's approv
   ~0.5% high), the census, and one cloud run of the landed commit, compared with the previous main, so every red
   names its landing. A red found there is carded to the author with the commit and fixed forward before the
   author's next landing; a landing that breaks the build or hello is reverted at once.
-- The seed refresh alone still needs a green main: hello, self, the library gate and the last cloud run.
+- The seed refresh alone still needs a green main: hello, self, the library gate and the last cloud run. wap-integrator-2
+  starts it by itself on a green main when wap/ changed since the seed in wap-seed.lock and that seed is 3 hours old or
+  more; a handoff's `seed:` line asks for one at once. After each refresh it prunes the seed pre-releases to the last 10.
 - A change only to lib/ or samples/ lands on its own, never bundled into a batch with kernel or compiler changes.
 - Cloud landings : beside the Mac's batch a second batch runs in the cloud. Split the queue: the cards
   with the most tests go to the Mac, the others to the cloud. Push the merged batch as `land-cloud-<name>`: the push
