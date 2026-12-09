@@ -15,6 +15,38 @@ use kernel.forms
 use kernel.terms
 use core.type_notation
 use types.questions
+use types.host
+
+# wap's own WASI clock id, past WASI's four: the instructions the process retired, which the native wap and its programs answer (lib/native/wasi.c)
+INSTRUCTIONS_CLOCK := 4
+/* what each stage of a compile costs (--stage-costs): the instructions retired while it ran, outside the stages it ran
+   inside, so a used file read while another is typed counts as reading; a host without the clock leaves it unavailable */
+enum Stage { Compile = "compile", Read = "read", Operators = "operators", Shape = "shape", Declare = "declare", DeclaredRules = "declared rules", Lower = "lower", Bind = "bind", Type = "type and typed rules", Emit = "emit", Encode = "encode" }
+class CostLedger { on: bool; running: Stage; since: int; spent: map<text, int>; unavailable: bool }
+stage_costs = CostLedger(no, Stage.Compile, 0, {}, no)
+costed(stage: Stage, work: () -> T) as T := {
+	if not stage_costs.on { return work() }
+	outer = cost_charged(stage)
+	done = work()
+	cost_charged(outer)
+	done
+}
+# The instructions since the last mark go to the stage running, and the next one runs; the one charged is returned.
+cost_charged(next: Stage) as Stage := {
+	charged = stage_costs.running
+	if clock_time_get(INSTRUCTIONS_CLOCK, 1, 0) != 0 { stage_costs.on = no; stage_costs.unavailable = yes; return charged }
+	now = memory_int(0)
+	stage_costs.spent["${charged}"] = (stage_costs.spent.get("${charged}") ?? 0) + now - stage_costs.since
+	stage_costs.running = next
+	stage_costs.since = now
+	charged
+}
+# Each stage's cost on stderr, `read: 1234`, the one running charged first; one line where the host has no clock.
+costs_said() := {
+	cost_charged(stage_costs.running)
+	if stage_costs.unavailable { eprint("stage costs: unavailable, this host has no instructions clock") }
+	else { for stage in stage_costs.spent.keys { eprint("${stage}: ${stage_costs.spent[stage]}") } }
+}
 
 /* n replaced by what a stage built from it, every node built placed where n was written; the
    result stands for n, so it also takes the facts earlier stages learned about n (a definition's declaration survives
