@@ -102,17 +102,30 @@ TRUTH_WORDS := ["no", "yes"]
 /* a case's constructor is named by its enum's key, this mark and the case's name, `bool.yes`: two enums may each have
    a case so named */
 CASE_MARK := "."
-# A list's cases are the empty list and an item before the rest, in that order (lists_declared).
+# A list's cases are the empty list and an item before the rest, in that order.
 LIST_CASES := ["empty", "item"]
-# An optional's cases are none and some value, in that order (optionals_declared).
+# An optional's cases are none and some value, in that order.
 OPTIONAL_CASES := ["none", "some"]
 case_constructed(key: text, case: text) as text := "${key}${CASE_MARK}${case}"
-# the words core builds types of and the number of parts each takes, each declared at its place here, its id
-class CoreWord { word: text; parts: int = 0 }
+/* the words core builds types of, the number of data parts each takes and, for a block, its cases and their shapes
+   under the word, each declared at its place here: a word takes one id, a block its type's, its cases' and its
+   recursor's */
+class CoreWord { word: text; parts: int = 0; cases: list<text> = []; shapes: list<Term> = [] }
+# a container's case holding nothing, `empty` of list(T), under the container
+HOLDING_NOTHING = pi("T", DATA_TERM, apply(bound(1), bound(0)))
+# bool's block, `bool { no; yes }`: an `if` is its recursor's case split
+BOOL_WORD = CoreWord(BOOL_TYPE, 0, TRUTH_WORDS, [bound(0), bound(0)])
+# list's block, `list(T) { empty; item(first: T, rest: list(T)) }`, so a list literal computes (analyze/terms.wap list_term)
+LIST_WORD = CoreWord(LIST_TYPE, 1, LIST_CASES, [HOLDING_NOTHING, pi("T", DATA_TERM, pi("first", bound(0), pi("rest", apply(bound(2), bound(1)), apply(bound(3), bound(2)))))])
+# an optional's block, `?(T) { none; some(value: T) }`, so a record holding an optional of itself is nested in it as in a list
+OPTIONAL_WORD = CoreWord(OPTIONAL_MARK, 1, OPTIONAL_CASES, [HOLDING_NOTHING, pi("T", DATA_TERM, pi("value", bound(0), apply(bound(2), bound(1))))])
 # todo turn all of these into Enum(s) AFTER The theory is done. This is a big refactoring for all files to replace all magic keywords with enums!
-CORE_WORDS = [CoreWord(ANY_TYPE), CoreWord(EMPTY_TYPE), CoreWord(NEVER_TYPE), CoreWord(NODE_TYPE), CoreWord(LIST_TYPE, 1), CoreWord(RANGE_TYPE), CoreWord(INT_TYPE), CoreWord(FLOAT_TYPE), CoreWord(TEXT_TYPE), CoreWord(CODEPOINT_TYPE), CoreWord(NUMBER_TYPE), CoreWord(BOOL_TYPE), CoreWord(MAP_TYPE, 2), CoreWord(ENUM_TYPE), CoreWord(FUNCTION_WORD), CoreWord(BLOCK_WORD), CoreWord(OPTIONAL_MARK, 1), CoreWord(UNION_WORD, 2), CoreWord(FUNCTION_ARROW), CoreWord(PARAMETERS_WORD, 2), CoreWord(NO_PARAMETERS_WORD), CoreWord(STATEMENT_WORD)]
+CORE_WORDS = [CoreWord(ANY_TYPE), CoreWord(EMPTY_TYPE), CoreWord(NEVER_TYPE), CoreWord(NODE_TYPE), LIST_WORD, CoreWord(RANGE_TYPE), CoreWord(INT_TYPE), CoreWord(FLOAT_TYPE), CoreWord(TEXT_TYPE), CoreWord(CODEPOINT_TYPE), CoreWord(NUMBER_TYPE), BOOL_WORD, CoreWord(MAP_TYPE, 2), CoreWord(ENUM_TYPE), CoreWord(FUNCTION_WORD), CoreWord(BLOCK_WORD), OPTIONAL_WORD, CoreWord(UNION_WORD, 2), CoreWord(FUNCTION_ARROW), CoreWord(PARAMETERS_WORD, 2), CoreWord(NO_PARAMETERS_WORD), CoreWord(STATEMENT_WORD)]
 core_word(word: text) as Term := constant(core_place(word) ?? raise("${word} is no word core builds types of"), word, [])
-core_place(word: text) as int? := (1 to #CORE_WORDS).find(at => CORE_WORDS#at.word == word)
+core_place(word: text) as int? := {
+	at = (1 to #CORE_WORDS).find(at => CORE_WORDS#at.word == word) ?? return ø
+	1 + CORE_WORDS.take(at - 1).map(core => if core.cases is empty then 1 else 2 + #core.cases).sum()
+}
 # the core words whose layout is the types module's record of their name, Node's enum and Range's class
 RECORD_WORDS := [NODE_TYPE, RANGE_TYPE]
 ANY_TERM = core_word(ANY_TYPE)
@@ -201,7 +214,7 @@ class ByHole {
 }
 core_environment() as Environment := {
 	e = Environment()
-	for core in CORE_WORDS { word_declared(e, core.word, kind_of(core.parts)) }
+	for core in CORE_WORDS { core_declared(e, core) }
 	literals_declared(e)
 	products_declared(e)
 	equality_declared(e)
@@ -211,9 +224,18 @@ core_environment() as Environment := {
 	quotients_declared(e, constant_of(e, EQUAL, []))
 	count_declared(e)
 	int_declared(e)
-	lists_declared(e)
-	optionals_declared(e)
+	list_count_declared(e, LIST_TYPE)
+	list_words_declared(e, LIST_TYPE, case_constructed(LIST_TYPE, LIST_CASES#1), case_constructed(LIST_TYPE, LIST_CASES#2))
 	e
+}
+# a core word declared, a block of its cases in core's scope where it has any, else an opaque word of its parts
+core_declared(e: Environment, core: CoreWord) := {
+	header = kind_of(core.parts)
+	if core.cases is empty {
+		word_declared(e, core.word, header)
+		return
+	}
+	inductive_declared(e, InductiveBlock([], core.parts, [BlockType(core.word, header, (1 to #core.cases).map(at => WrittenCase(case_constructed(core.word, core.cases#at), pi(core.word, header, core.shapes#at))))]), yes)
 }
 /* the structure a subtype is, its parent's values each with a proof that the condition holds of it (wiki/subtype.md):
    `enum Subset(A: data, P: A -> bool): data { intro(value: A, proof: P(value) == yes) }`, its case written over its type */
@@ -239,36 +261,10 @@ carried_proofs(t: Term) as list<Term> := {
 	own = if read != ø and (read!).loose == 0 then [projection(subset_structure(), 2, read!)] else []
 	own + parts(t).flat_map(carried_proofs)
 }
-/* list's block, `list(T) { empty; item(first: T, rest: list(T)) }`, filling core's list word, so every list<T> the
-   kernel reads is that block and a list literal computes (analyze/terms.wap list_term); and its count, the kernel's */
-lists_declared(e: Environment) := {
-	container_declared(e, LIST_TYPE, LIST_CASES, [pi("T", DATA_TERM, pi("first", bound(0), pi("rest", apply(bound(2), bound(1)), apply(bound(3), bound(2)))))])
-	list_count_declared(e, LIST_TYPE)
-	list_words_declared(e, LIST_TYPE, case_constructed(LIST_TYPE, LIST_CASES#1), case_constructed(LIST_TYPE, LIST_CASES#2))
-}
-/* an optional's block, `?(T) { none; some(value: T) }`, filling core's ? word, so a record holding an optional of
-   itself is nested in it as in a list (kernel/nested.wap) */
-optionals_declared(e: Environment) := container_declared(e, OPTIONAL_MARK, OPTIONAL_CASES, [pi("T", DATA_TERM, pi("value", bound(0), apply(bound(2), bound(1))))])
-/* the block of a container of one data type T filling core's word of it, its first case holding nothing, the shapes
-   of the others given, each under the container and T */
-container_declared(e: Environment, word: text, cases: list<text>, held: list<Term>) := {
-	# the header as core's word declares it (word_declared), so the block fills that word
-	header = pi("_", DATA_TERM, DATA_TERM)
-	shapes = [pi("T", DATA_TERM, apply(bound(1), bound(0)))] + held
-	inductive_declared(e, InductiveBlock([], 1, [BlockType(word, header, (1 to #cases).map(at => WrittenCase(case_constructed(word, cases#at), pi(word, header, shapes#at))))]))
-}
-/* bool, the block of its two truths, the terms the kernel forms True and False stand for (core/analyze/terms.wap),
-   filling core's word: an `if` is its recursor's case split. And the types of the literals: a whole number an int, a
-   text a text, a truth a bool */
+# the types a number, a text and a truth literal are of, and the two truths, bool's cases
 literals_declared(e: Environment) := {
-	truths = truths_declared(e)
+	truths = TRUTH_WORDS.map(word => constant_of(e, case_constructed(BOOL_TYPE, word), []))
 	e.literals = Literals(INT_TERM, TEXT_TERM, BOOL_TERM, truths#2, truths#1)
-}
-# bool's block, its cases no and yes, filling bool's word where it is declared; the truths' constructors
-truths_declared(e: Environment) as list<Term> := {
-	names = TRUTH_WORDS.map(word => case_constructed(BOOL_TYPE, word))
-	inductive_declared(e, InductiveBlock([], 0, [BlockType(BOOL_TYPE, DATA_TERM, names.map(name => WrittenCase(name, pi(BOOL_TYPE, DATA_TERM, bound(0)))))]))
-	names.map(name => constant(named_id(e, name)!, name, []))
 }
 /* a type word declared, an opaque type of this type, a function of its parts giving its sort; its id, its place in the
    environment */
