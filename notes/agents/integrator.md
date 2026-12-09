@@ -10,7 +10,7 @@ Workers never wait on you : when a worker's next step depends on a landing (T1b 
 tell it "go" as soon as the merged tree compiles; smoke, census and the self build run after that, and a red is fixed
 forward by its worker.
 
-wap Vitals stays : after each landing run `python3 scripts/vitals.py` in warp and republish
+wap Vitals stays : after each landing run `python3 scripts/vitals.py` in the main checkout and republish
 data/vitals/wap-vitals.html to https://claude.ai/code/artifact/8b33d965-01c9-4a3b-9f75-d4597da4804e.
 
 The user does not read your output : reply to a landing,

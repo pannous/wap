@@ -85,7 +85,7 @@ the team, crash resume), notes/roles.md (what the other roles do).
 - Never assign @copilot. Releases (version bump, tag, tap formula) need no approval; nothing waits for brew.
 
 - Focus: only wap. Warp Vitals is off, wap Vitals stays: every watch round and each wap
-  landing run `python3 scripts/vitals.py` (in warp) and republish only data/vitals/wap-vitals.html to
+  landing run `python3 scripts/vitals.py` (in the main checkout, which holds the kept state in data/vitals) and republish data/vitals/wap-vitals.html to
   https://claude.ai/code/artifact/8b33d965-01c9-4a3b-9f75-d4597da4804e.
 - Everything is named wap: sessions wap-<role>/wap-<card>, start.sh and the watch
   scripts (urgent-card-watch, integrator-watch) use those names, the role files live in the wap repo and sessions start
