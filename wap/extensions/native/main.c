@@ -31,10 +31,12 @@ void* wap_host_callback(void* word, void* caller, const void* given, size_t coun
 	return NULL;
 }
 static void* calling_store(void) { return ((void* (*)(void*))c_function("wasmtime_caller_context"))(calling); }
-// a collection of the calling program's heap now
+// a collection of the calling program's heap now, and whether a full heap collects or stops its run
+// (warp_context_collecting_set); wasmtime collects only out of a full heap, so a run of paused collecting stops there
 void wap_collect(void) {
 	if (((void* (*)(void*))c_function("wasmtime_context_gc"))(calling_store())) { fprintf(stderr, "wap: the heap could not be collected\n"); exit(1); }
 }
+void wap_collecting(int64_t collecting) { ((void (*)(void*, bool))c_function("warp_context_collecting_set"))(calling_store(), collecting); }
 #endif
 
 // WASI's path_readlink for a module the native wap runs (run.wap imports_linked), as POSIX's: wasmtime's refuses a link
