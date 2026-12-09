@@ -2,6 +2,7 @@
 # includes, the kernel, the extensions' rule files; and from the tree's root the standard library, where `use name` finds a module (sourced by
 # test/wap/compile.sh and scripts/refresh-seed.sh, which copy and publish them)
 source "$(dirname "${BASH_SOURCE[0]}")/wap-host.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/slots.sh"
 # the warm state a built compiler embeds (wap/compiler.wap WARM_STATE), written from the sources before each build
 WAP_WARM=wap/warm.packed
 # the library compiled once a built compiler holds (wap/compiler.wap LIBRARY), written before each build
@@ -29,6 +30,8 @@ WAP_LIBRARY_TEST=wap/test_library.sh
 # the tools the native wap runs beside its compiler, each a program of wap/ compiled once wherever a seed folder is made:
 # its module's name there, then its source (`wap verify`, wap/extensions/native/driver.wap)
 WAP_TOOLS=(verify.wasm:wap/extensions/prove/verify.wap check.wasm:wap/extensions/prove/check.wap usage.wasm:wap/extensions/usage/usage.wap fix.wasm:wap/extensions/usage/fix.wap)
+# the lock file beside a compiler that its tools build under, so runs at once wait for one build, never each make their own
+WAP_TOOLS_LOCK=.tools.lock
 # the library module a compiler writes beside itself, named by its hash, which the tools link (extensions/wasm/library.wap)
 WAP_LIBRARY_LINKED='types-*.wasm'
 # a seed folder's parts, by name: the compiler, what it reads beside itself, the tools (its machine code *.cwasm is none)
@@ -66,6 +69,9 @@ wap_compiler_key() {
 # in its folder, so the tool links the library module by its name beside it and the folder can move; each put in place
 # whole, so two runs building at once never read half a tool
 wap_tools_built() {
+	"${QUEUE_LOCK[@]}" "$(dirname "$2")/$WAP_TOOLS_LOCK" bash -c 'source "$0" && wap_tools_compiled "$@"' "${BASH_SOURCE[0]}" "$@"
+}
+wap_tools_compiled() {
 	local tool tree module building
 	tree=$(cd "$1" && pwd -P) || return 1
 	for tool in "${WAP_TOOLS[@]}"; do
