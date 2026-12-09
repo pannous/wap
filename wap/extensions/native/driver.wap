@@ -62,6 +62,16 @@ KERNEL_FOLDER := "kernel"
 /* the types module's folder in the seed folder, and how a library function claims the kernel's definition of it agrees
    with its body (`@kernel(list.count)`) */
 TYPES_FOLDER := "types"
+/* The certificates wap verify hands the verify tool (extensions/prove/certificates.wap), in the seed folder, each
+   used only where its signature, the file's name with this suffix, is by the key the allowed signers file names under
+   this identity and namespace (ssh-keygen -Y). */
+CERTIFIED_PARTS := ["types/types.certs"]
+SIGNERS_PART := "certificates/allowed_signers"
+SIGNATURE_SUFFIX := ".sig"
+CERTIFICATE_SIGNER := "wap"
+CERTIFICATE_NAMESPACE := "wap-certificate"
+# wap verify hands these options on to the verify tool, each with its value.
+VERIFY_FORWARDED: list<CommandOption> = [Lean, Certify]
 /* `wap usage <word> [<file|folder>]`, `wap rename <word> <new> [<file|folder>]`: the usage tool beside it, run the same way
    on the files of the place (the current folder by default), `--at <file:line:col>` told to it; its words, then the word
    arguments each takes before the place, and the option naming the new word */
@@ -136,9 +146,9 @@ proved_ran(words: list<text>) := {
    check every proof. The run exits 1 where a law fails, and with --strict where anything is left unproved */
 verified(words: list<text>) := {
 	strict = words.contains(Strict as text)
-	at = words.index_of(Lean as text)
-	given = (if at > 0 then words.take(at - 1) + words.drop(at + 1) else words).filter(word => not Strict == word)
-	checked = if #given < 2 then LawsChecked([], [], no) else laws_checked(given#2, if at > 0 then "${CommandOption.Lean} '${words#(at + 1)}'" else "")
+	forwarded = forwarded_options(words.filter(word => not Strict == word), VERIFY_FORWARDED)
+	given = forwarded.rest
+	checked = if #given < 2 then LawsChecked([], [], no) else laws_checked(given#2, forwarded.value)
 	for line in checked.said { eprint(line) }
 	for line in checked.verdicts { print line }
 	verdicts = checked.verdicts.map(verdict_read).compact()
@@ -157,6 +167,20 @@ verified(words: list<text>) := {
 	if failed or strict and unproved { exit(1) }
 	if module != "" { module_file_ran([words#1, compiler_path, (CommandOption.Proved as text), proved, given#2, module]) }
 }
+# The options among the words, each as the verify tool is handed it, and the words without them.
+forwarded_options(words: list<text>, options: list<CommandOption>) as Taken := options.fold(Taken("", words), (forwarded, option) => {
+	taken = option_taken(forwarded.rest, [option])
+	Taken(if taken.value == "" then forwarded.value else "${forwarded.value} ${option} '${taken.value}'", taken.rest)
+})
+/* The certificate options for the verify tool: each certificate file of the seed folder signed by wap's key, none of
+   the file the run certifies; a file missing or whose signature fails is said in a line and left out, and the proofs
+   it would have certified are searched. */
+certificates_given(forwarded: text) as text := CERTIFIED_PARTS.map(seed_part).filter(file => not forwarded.contains("/${file.split("/").last}'")).map(file => if system("test -f '${file}'") != 0 then certificates_unused(file, "is missing") else if signed(file) then "${CommandOption.Certificates} '${file}'" else certificates_unused(file, "is not signed by the key ${seed_part(SIGNERS_PART)} names")).join(" ")
+certificates_unused(file: text, why: text) as text := {
+	eprint("wap verify: ${file} ${why}: its proofs are searched")
+	""
+}
+signed(file: text) as bool := system("ssh-keygen -Y verify -f '${seed_part(SIGNERS_PART)}' -I ${CERTIFICATE_SIGNER} -n ${CERTIFICATE_NAMESPACE} -s '${file}${SIGNATURE_SUFFIX}' <'${file}' >/dev/null 2>&1") == 0
 # Return the lines a shell command prints in the seed folder (the native code has no folder listing of its own).
 seed_listed(command: text) as list<text> := command_listed("cd '${seed_part("")}' && ${command}")
 command_listed(command: text) as list<text> := {
@@ -262,7 +286,7 @@ laws_checked(program: text, lean: text = "") as LawsChecked := {
 	ran = temporary_made(VERDICTS_TEMPLATE, VERDICTS_SUFFIX)
 	module = temporary_made(MODULE_TEMPLATE, MODULE_SUFFIX)
 	statements = temporary_made(VERDICTS_TEMPLATE, VERDICTS_SUFFIX)
-	refused = system("'${executable_path}' '${seed_part(VERIFY_PART)}' ${CommandOption.Seed} '${seed_part("")}' ${CommandOption.Module} '${module}' ${CommandOption.Statements} '${statements}' ${lean} '${program}' >'${proved}'") != 0
+	refused = system("'${executable_path}' '${seed_part(VERIFY_PART)}' ${CommandOption.Seed} '${seed_part("")}' ${CommandOption.Module} '${module}' ${CommandOption.Statements} '${statements}' ${lean} ${certificates_given(lean)} '${program}' >'${proved}'") != 0
 	laws = if file_text(module) is empty then 0 else module_compiled(module)
 	trapped = if laws == 0 then [] else laws_ran(laws, program, ran)
 	kernel = lines_of(file_text(proved))

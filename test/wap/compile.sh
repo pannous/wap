@@ -84,7 +84,7 @@ fi
 seed_folder="$(dirname "$compiler")/wap-seed"
 seed_folder_built() {
 	[ -d "$seed_folder" ] && return
-	mkdir -p "$seed_folder.$$" && (cd "$(dirname "$compiler")" && cp -R "${WAP_BESIDE[@]}" "$WAP_LIBRARY" "$seed_folder.$$/") && cp "$compiler" "$seed_folder.$$/wap.wasm" && machine_code_copied "$seed_folder.$$" || { rm -rf "$seed_folder.$$"; return 1; }
+	mkdir -p "$seed_folder.$$" && (cd "$(dirname "$compiler")" && cp -R "${WAP_BESIDE[@]}" "$WAP_LIBRARY" "$seed_folder.$$/") && cp "$compiler" "$seed_folder.$$/wap.wasm" && machine_code_copied "$seed_folder.$$" && wap_certified_copied "$(dirname "$seed")" "$seed_folder.$$" || { rm -rf "$seed_folder.$$"; return 1; }
 	placed "$seed_folder.$$" "$seed_folder"
 }
 # machine_code_copied <seed folder>: the compiler's machine code beside its copy there, named by that copy's stem, the

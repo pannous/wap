@@ -5,9 +5,7 @@
    referenced by its place. Data holds a runtime value that bytes cannot represent, so packing it is refused. */
 use core.emit.wasm
 use extensions.wasm.sections
-use kernel.terms
 use core.stage
-use kernel.magnitude
 
 EMPTY_TAG := 0
 TRUE_TAG := 1
@@ -194,65 +192,12 @@ text_unpacked(u: Unpacker) as text := {
 	t
 }
 
-# ── kernel terms ──
+# ── a shaped node ──
 
-/* A kernel term becomes a Node that packs (extensions/wasm/modules.wap carries a module's definitions so). Each shape
-   is a list of its word and parts: `[apply, f, a]`. A constant is written by its name, a Text, so packing writes it
-   as `written` gives it, and `resolved` finds the constant for that name where it is read. A term with a free
-   variable belongs to no declaration and is refused.
-   TODO (card enum-values-as-lists) packing reads any enum value by its case and fields, so this pair goes */
-term_node(t: Term) as Node := match t.shape {
-	Bound(index) => shaped_node("bound", [Number(index)])
-	Free(id) => raise "packed: a term with a free variable is no declaration's"
-	Sort(level) => shaped_node("sort", [level_node(level)])
-	Constant(name, levels, id) => shaped_node("constant", [Text(name)] + levels.map(level_node))
-	Apply(function, argument) => shaped_node("apply", [term_node(function), term_node(argument)])
-	Lambda(binder, domain, body) => shaped_node("lambda", binder_nodes(binder, domain, body))
-	Pi(binder, domain, body) => shaped_node("pi", binder_nodes(binder, domain, body))
-	LetIn(binder, type, value, body) => shaped_node("let", [Symbol(binder), term_node(type), term_node(value), term_node(body)])
-	Numeral(value) => shaped_node("numeral", [Number(value)])
-	Large(value) => shaped_node("large", value.limbs.map(limb => Number(limb)))
-	Quoted(value) => shaped_node("quoted", [Symbol(value)])
-	Projection(structure, field, of) => shaped_node("projection", [term_node(structure), Number(field), term_node(of)])
-}
-binder_nodes(binder: text, domain: Term, body: Term) as list<Node> := [Symbol(binder), term_node(domain), term_node(body)]
-level_node(level: Level) as Node := match level {
-	Zero => Symbol("zero")
-	Successor(of) => shaped_node("successor", [level_node(of)])
-	Max(left, right) => shaped_node("max", [level_node(left), level_node(right)])
-	Imax(left, right) => shaped_node("imax", [level_node(left), level_node(right)])
-	Parameter(name) => shaped_node("parameter", [Symbol(name)])
-}
+/* A word and its parts as a node that packs, `[row, op]` (extensions/wasm/modules.wap carries a row so). Kernel terms
+   pack as bytes of their own (extensions/term_bytes.wap).
+   DONE (card enum-values-as-lists) packing reads any enum value by its case and fields, so this pair goes */
 shaped_node(word: text, parts: list<Node>) as Node := List([Symbol(word)] + parts, Square, Comma)
-# `node_term` reads a term_node, using `resolved` to find each constant by name.
-node_term(n: Node, resolved: (text) -> Term) as Term := {
-	parts = items_of(n).drop(1)
-	term = (at: int) => node_term(parts#at, resolved)
-	match node_word(n) {
-		"bound" => bound(int_in(parts#1)!)
-		"sort" => universe(node_level(parts#1))
-		"constant" => at_levels(resolved(text(parts#1)), parts.drop(1).map(node_level))
-		"apply" => apply(term(1), term(2))
-		"lambda" => lambda(text(parts#1), term(2), term(3))
-		"pi" => pi(text(parts#1), term(2), term(3))
-		"let" => let_in(text(parts#1), term(2), term(3), term(4))
-		"numeral" => numeral(int_in(parts#1)!)
-		"large" => large(Magnitude(parts.map(limb => int_in(limb)!)))
-		"quoted" => quoted(text(parts#1))
-		"projection" => projection(term(1), int_in(parts#2)!, term(3))
-		_ => raise "packed: no term is written ${n}"
-	}
-}
-node_level(n: Node) as Level := {
-	parts = items_of(n).drop(1)
-	match node_word(n) {
-		"zero" => Zero
-		"successor" => Successor(node_level(parts#1))
-		"max" => Max(node_level(parts#1), node_level(parts#2))
-		"imax" => Imax(node_level(parts#1), node_level(parts#2))
-		"parameter" => Parameter(text(parts#1))
-		_ => raise "packed: no level is written ${n}"
-	}
-}
 # A shaped node's word is a list's first item, or a lone word itself.
 node_word(n: Node) as text := match n { List(items, bracket, separator) => text(items#1); _ => text(n) }
+
