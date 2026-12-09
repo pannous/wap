@@ -327,43 +327,44 @@ format_checked(given: list<text>) := {
 	}
 	exit(if layout_listed(given.last, if since then changed_lines(given.last, given#2) else ø) then 1 else 0)
 }
-# git diff's unified diff without context, its hunks `@@ -a,b +c,d @@` naming the lines c to c + d - 1 of the file now
+# git's unified diff without context: a hunk `@@ -a,b +c,d @@` names the lines a to a + b - 1 of the old file that the
+# lines c to c + d - 1 of the new one replace
 DIFF_TEMPLATE := "/wap-diff-XXXXXX.txt"
 HUNK_START := "@@ "
-# the lines of the file, counted from 1, that git diff shows changed since a ref; git's refusal the run's
-changed_lines(file: text, ref: text) as list<int> := {
+# Return the spans [a, b, c, d] of each hunk of the git diff the arguments ask; git's refusal the run's.
+hunks_of(arguments: text) as list<list<int>> := {
 	diff = temporary_made(DIFF_TEMPLATE, ".txt")
-	refused = system("git diff -U0 '${ref}' -- '${file}' >'${diff}'") != 0
+	refused = system("git diff --no-color -U0 ${arguments} >'${diff}' || test $? = 1") != 0
 	hunks = lines_of(file_text(diff)).filter(line => line.starts_with(HUNK_START))
 	unlink(diff)
 	if refused { exit(2) }
-	hunks.flat_map(hunk => {
-		span = hunk.split(" ")#3.replace("+", "").split(",")
-		start = int(span#1)
-		((start) .. start + (if #span > 1 then int(span#2) else 1)).list()
-	})
+	hunks.map(hunk => span_of(hunk.split(" ")#2) + span_of(hunk.split(" ")#3))
 }
+# Return a hunk's span `-a,b` or `+c,d` as [a, b], its count 1 where git leaves it out.
+span_of(field: text) as list<int> := {
+	parts = field[1 ..].split(",")
+	[int(parts#1), if #parts > 1 then int(parts#2) else 1]
+}
+# the lines of the file, counted from 1, that git diff shows changed since a ref
+changed_lines(file: text, ref: text) as list<int> := hunks_of("'${ref}' -- '${file}'").flat_map(hunk => ((hunk#3) .. hunk#3 + hunk#4).list())
 # Return the shell command that writes a file in wap's canonical layout into another file.
 formatted_into(file: text, canonical: text) as text := "'${executable_path}' '${compiler_path}' ${FORMAT_COMMAND} '${file}' >'${canonical}'"
-# the file in wap's canonical layout, as wap format prints it; ø where the format refuses it
-layout_of(file: text) as text? := {
+/* each line of the file the layout would change, of the given lines (counted from 1) where some are, printed with its
+   formatted line, "" where the layout drops it; the lines a hunk adds beyond those it replaces go with its last line.
+   Whether any would, or the format refused the file */
+layout_listed(file: text, only: list<int>? = ø) as bool := {
 	canonical = temporary_made(FORMATTED_TEMPLATE, WAP_SUFFIX)
 	refused = system(formatted_into(file, canonical)) != 0
-	laid = file_text(canonical)
+	wanted = file_text(canonical).split("\n")
+	hunks = if refused then [] else hunks_of("--no-index -- '${file}' '${canonical}'")
 	unlink(canonical)
-	if refused then ø else laid
+	if refused { return yes }
+	listed = hunks.flat_map(hunk => ((0) .. max(hunk#2, hunk#4)).list().filter(at => only == ø or (only!).contains(hunk_line(hunk, at))).map(at => "${file}:${hunk_line(hunk, at)}: layout: ${if at < hunk#4 then wanted[hunk#3 + at - 1] else ""}"))
+	for line in listed { print line }
+	listed is not empty
 }
-/* each line of the file the layout would change, of the given lines (counted from 1) where some are, printed; whether
-   any would, or the format refused the file */
-layout_listed(file: text, only: list<int>? = ø) as bool := {
-	wanted = (layout_of(file) ?? return yes).split("\n")
-	written = file_text(file).split("\n")
-	changed = ((0) .. max(#written, #wanted)).filter(at => line_at(written, at) != line_at(wanted, at) and (only == ø or (only!).contains(at + 1)))
-	for at in changed { print "${file}:${at + 1}: layout: ${line_at(wanted, at)}" }
-	changed is not empty
-}
-# Return the line at the place, or "" past the last line.
-line_at(lines: list<text>, at: int) as text := if at < #lines then lines[at] else ""
+# Return the file's line, counted from 1, that a hunk's line at the place rewrites.
+hunk_line(hunk: list<int>, at: int) as int := max(hunk#1 + max(min(at, hunk#2 - 1), 0), 1)
 # the program built by the compiler this wap runs
 built(words: list<text>) := {
 	given = words.drop(1)
