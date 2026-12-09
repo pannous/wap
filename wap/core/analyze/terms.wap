@@ -54,7 +54,8 @@ EQUAL_ROW := "i64.eq"
 instances_entered(functions: list<TypedFunction>, s: TypingState, conditions: list<Condition> = []) as map<text, TypedFunction> := {
 	by_key = instances_keyed(functions)
 	conditions_entered(conditions, by_key, s)
-	for typed in by_key.values() { instance_entered(typed, by_key, s) }
+	# the ones assumed while typing are defined first, in the order they were assumed, a statement's callees before it
+	for typed in s.assumed_while_typing.keys().map(name => by_key[name]) + by_key.values() { instance_entered(typed, by_key, s) }
 	conditions_checked(conditions)
 	by_key
 }
@@ -72,7 +73,9 @@ environment_checker() as Checker := checker(TYPES.environment, [])
 instance_entered(typed: TypedFunction, by_key: map<text, TypedFunction>, s: TypingState) as Term? := {
 	name = instance_key(typed)
 	known = named_id(TYPES.environment, name)
-	if known != ø { return constant(known!, name, []) }
+	# one assumed while typing went on is entered again once it is done, its definition filling the assumption
+	filling = known != ø and s.typed_all and s.assumed_while_typing.has(name)
+	if known != ø and not filling { return constant(known!, name, []) }
 	if s.entering.has(name) { return ø }
 	# one whose body is still being typed has no definition yet, nor has any entry asking for it
 	if not typed.done and not s.typed_all { return waiting(s) }
@@ -95,20 +98,29 @@ instance_entered(typed: TypedFunction, by_key: map<text, TypedFunction>, s: Typi
 	stated = signature != ø and is_proposition(checker(TYPES.environment, term_levels(signature!)), signature!)
 	/* asked while typing goes on (a proof, `effects of`), a function computing a value whose callees are not all typed
 	   is no term yet, and stays unentered, so its entry once typing is done can be its definition */
-	if (value == ø or signature == ø) and not s.typed_all and not stated and s.waiting {
+	if (signature == ø or s.waiting) and value == ø and not s.typed_all and not stated {
 		s.entering.remove(name)
 		return ø
 	}
 	s.waiting = waited
+	s.assumed_while_typing.remove(name)
+	/* one of a body whose definition reads what typing makes later (a subtype's condition, an obligation's proof) is
+	   assumed while typing goes on, so a statement can name it, and defined once typing is done */
+	if value == ø and not s.typed_all and not is_axiom(typed.define) {
+		declared(TYPES.environment, Declaration(name, term_levels(signature!), signature!, kind))
+		s.assumed_while_typing[name] = yes
+		s.entering.remove(name)
+		return named_constant(name)
+	}
 	/* a closed signature is checked by the kernel before anything reads it, defined or assumed, its level letters its
 	   level parameters, `u` of `pick(T: Sort(u), x: T): T`; an open one is assumed */
-	if signature != ø {
+	if signature == ø { axiom_added(TYPES.environment, name, type) } else if not filling or value != ø {
 		# an assumed one the kernel refuses is kept as its verdict where the compile keeps refusals (wap verify's laws)
 		try declared(TYPES.environment, Declaration(name, term_levels(signature!), signature!, kind)) catch (e: text) {
 			if value == ø { return entering_refused(name, e.message) }
 			refused(written_name(typed.define), "the kernel refuses what typing made of this function: ${e.message}")
 		}
-	} else { axiom_added(TYPES.environment, name, type) }
+	}
 	if value != ø and signature != ø { TYPES.defined += 1 } else {
 		/* an assumed statement, however it was written (`assume`, `@axiom`, a proof refused), is an axiom what rests on it
 		   names (wiki/proof.md "What a proof rests on"); an assumed function of data computes what is unknown, no statement,
