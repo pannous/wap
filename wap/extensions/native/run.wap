@@ -34,10 +34,17 @@ module_vector(module: int, filled_by: (int, int) -> ø) as int := {
    memory settings when no GC heap setting is made, so a linear memory has the same bound. The copying collector uses
    half the heap at a time, so a run whose live data outgrows 1 GB traps with GC heap out of memory, after collecting
    more and more often near it. A compile of wap holds at most 0.63 GB live and peaks at 2.2 GB (3 GB: 10-15% less CPU
-   time at 3.3 GB; 1.5 GB: 60% more at 1.6 GB); a small program touches no more of the heap than it uses */
-GC_HEAP_BYTES := 2147483648
+   time at 3.3 GB; 1.5 GB: 60% more at 1.6 GB); a small program touches no more of the heap than it uses.
+   `--heap-mb <n>` before the program sizes the heap, `--no-gc` runs it without a collector, so it stops once it has
+   allocated the whole heap (driver.wap) */
+heap_mb: int = 2048
+MB := 1048576
 HEAP_GROWTH_BYTES := 0
 HEAP_MAY_MOVE := 0
+# the collector, as warp_config_collector_set numbers them: wasmtime's own choice (copying, as warp builds it), or none
+AUTO_COLLECTOR := 0
+NO_COLLECTOR := 3
+collector: int = AUTO_COLLECTOR
 WASM_STACK_BYTES := 251658240
 # The run's clock enables epoch deadlines and the time cap below (a C bool).
 EPOCH_INTERRUPTION := 1
@@ -47,7 +54,7 @@ USER_TEMPORARY_FOLDER := 65537
 PATH_BYTES := 1024
 /* the engine's settings its machine code depends on, which every cache's hash starts from (compiler.wap), so wap builds
    of other settings keep caches of their own and never refuse each other's */
-ENGINE_SETTINGS := [GC_HEAP_BYTES, HEAP_GROWTH_BYTES, HEAP_MAY_MOVE, WASM_STACK_BYTES, EPOCH_INTERRUPTION]
+engine_settings() as list<int> := [heap_mb * MB, HEAP_GROWTH_BYTES, HEAP_MAY_MOVE, collector, WASM_STACK_BYTES, EPOCH_INTERRUPTION]
 /* a run's caps, as scripts/guarded.sh's: a store's memory in GB, its seconds; `--memory-gb <n>` and `--seconds <n>`
    before the program change them (driver.wap). One runaway wap took 90 GB of a 32 GB Mac, 2026-11-22 */
 memory_cap_gb: int = 12
@@ -142,21 +149,24 @@ file_text(path: text) as text := {
 }
 
 /* --- wasmtime: one engine for the run, a store with WASI for each program's arguments, modules linked by path ---
-   a GC engine with exceptions, at wasmtime's limits for a run */
-engine_made() as int := {
+   a GC engine with exceptions, at wasmtime's limits for a run, made once the options before the program are read */
+engine: int = 0
+engine_started() := {
+	global engine
 	config = wasm_config_new()
 	wasmtime_config_wasm_gc_set(config, 1)
 	wasmtime_config_wasm_function_references_set(config, 1)
 	wasmtime_config_wasm_exceptions_set(config, 1)
-	warp_config_gc_heap_initial_size_set(config, GC_HEAP_BYTES)
-	wasmtime_config_memory_reservation_set(config, GC_HEAP_BYTES)
+	warp_config_collector_set(config, collector)
+	heap_bytes = heap_mb * MB
+	warp_config_gc_heap_initial_size_set(config, heap_bytes)
+	wasmtime_config_memory_reservation_set(config, heap_bytes)
 	wasmtime_config_memory_reservation_for_growth_set(config, HEAP_GROWTH_BYTES)
 	wasmtime_config_memory_may_move_set(config, HEAP_MAY_MOVE)
 	warp_config_wasm_stack_set(config, WASM_STACK_BYTES)
 	wasmtime_config_epoch_interruption_set(config, EPOCH_INTERRUPTION)
-	made = wasm_engine_new_with_config(config)
-	epoch_ticker_started(made)
-	made
+	engine = wasm_engine_new_with_config(config)
+	epoch_ticker_started(engine)
 }
 /* a store's context, within the run's caps, whose WASI gives the host argument list, the standard files (standard
    input the text given, else the command's; standard output the file at `output`, else the command's), the
@@ -390,5 +400,4 @@ program_path(written: text) as text := {
 	if resolved == "" then written else resolved
 }
 
-engine = engine_made()
 finishers = host_block(FINISHERS * EXTERN_BYTES)
