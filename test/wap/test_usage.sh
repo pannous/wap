@@ -136,6 +136,10 @@ n = 3
 x = 1.5
 print(n + n)   # an int
 print(x * 2)"
+# a typed rule's site inside a definition is that site alone, the definition around it kept
+printf 'twice(n: int) as int := n * 2\n' >"$project/body.wap"
+check "apply of a typed rule replaces its site inside a definition, not the definition" "$(run_in_project apply typed.wap body.wap; cat "$project/body.wap")" "exit 0
+twice(n: int) as int := n + n"
 # a typed rule's site written as other code the compiler reads it as, `s == ø` as missing(s), is replaced whole
 printf 'rule missing($x: text?) => not $x\n' >"$project/truthy.wap"
 printf 'f(s: text?, n: int?) as bool := s == ø or n == ø   # both\n' >"$project/tested.wap"
