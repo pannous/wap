@@ -34,7 +34,9 @@ typed_by_rules(language: Language, program: Block, library: list<Signature>, typ
 }
 /* A matching typed rule rewrites typed code. What the rule writes is bound and typed in its place; the names it
    defines get their ids first, `held = $a`. Typed rules never fire on what a rule wrote, so it is typed once. */
-kind_rewritten(typed: Node, s: TypingState, f: TypeFrame, expected: Term?) as Node := rule_rewritten(typed, s, f, expected) ?? typed
+kind_rewritten(typed: Node, s: TypingState, f: TypeFrame, expected: Term?) as Node := {
+	rule_rewritten(typed, s, f, expected) ?? typed
+}
 rule_rewritten(typed: Node, s: TypingState, f: TypeFrame, expected: Term?) as Node? := {
 	rules = s.kind_rules ?? return ø
 	if f.rewritten { return ø }
@@ -50,7 +52,10 @@ rule_rewritten(typed: Node, s: TypingState, f: TypeFrame, expected: Term?) as No
 }
 /* Code the typing stage writes is bound like the program's top level, with ids for its definers: a rule's template,
    or a subtype's condition lowered first (core/analyze/shapes.wap narrowing_test). */
-bound_in(code: Node, rules: KindRules, s: TypingState) as Node := bound(definers_identified(code, s.ids), rules.scope, PROGRAM_DEPTH)
+bound_in(code: Node, rules: KindRules, s: TypingState) as Node := {
+	identified = definers_identified(code, s.ids)
+	bound(identified, rules.scope, PROGRAM_DEPTH)
+}
 # A condition's `it` is already a one-parameter function; its body goes under the longer parameter list.
 lambda_body(lowered: Node) as Node := match lowered { Fn(parameters, body) => body; _ => lowered }
 written_bound(code: Node, s: TypingState) as Node := {
@@ -58,5 +63,10 @@ written_bound(code: Node, s: TypingState) as Node := {
 	/* a condition written in a value's place comes lowered with it, one in a type's place as notation
 	   one reading earlier parameters is their function first, `(n, it) => it < n`, typed at what each use gives them */
 	names = dependency_of(code).map(parameter_name)
-	bound_in(if code is Fn then code else if names is empty then lowered(rules.language, code) else Fn(List(names.map(each => placed_like(each, code)) + [symbol(IT_WORD)], Bracket.Round, Comma), lambda_body(lowered(rules.language, code))), rules, s)
+	/* the condition as the code bound for it: a function value as it is, one reading no earlier parameter lowered, one
+	   reading them their function, its `it` last */
+	parameters = List(names.map(each => placed_like(each, code)) + [symbol(IT_WORD)], Bracket.Round, Comma)
+	taken = if code is Fn then code else lowered(rules.language, code)
+	condition = if code is Fn or names is empty then taken else Fn(parameters, lambda_body(taken))
+	bound_in(condition, rules, s)
 }

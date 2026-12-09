@@ -34,23 +34,40 @@ cycle_refused(language: Language, rules: Rules, head: text, path: list) := {
 	}
 }
 
-rules_on(rules: Rules, heads: list<text>) as list<Rule> := heads.filter(head => rules.by_head.has(head)).flat_map(head => rules.by_head[head])
+rules_on(rules: Rules, heads: list<text>) as list<Rule> := {
+	indexed = heads.filter(head => rules.by_head.has(head))
+	indexed.flat_map(head => rules.by_head[head])
+}
 
 # This function finds the heads of every node a template spells (not the code its holes bring).
 template_heads(language: Language, n: Node) as list<text> := match n {
 	List(items, bracket, separator) => heads_of(language, n) + items.flat_map(item => template_heads(language, item))
-	Key(left, op, right) => (if op == Op.None and names_pattern(language, left) then [spelling_written(left)] else heads_of(language, n)) + template_heads(language, left) + template_heads(language, right)
+	Key(left, op, right) => {
+		own = if op == Op.None and names_pattern(language, left) then [spelling_written(left)] else heads_of(language, n)
+		own + template_heads(language, left) + template_heads(language, right)
+	}
 	Symbol(name) => heads_of(language, n)
 	_ => []
 }
 
-shrinking(rule: Rule) as bool := size_of(rule.template) < matcher_size(rule.matcher) and repeats(holes_in(rule.template)) == 0
+shrinking(rule: Rule) as bool := {
+	smaller = size_of(rule.template) < matcher_size(rule.matcher)
+	smaller and repeats(holes_in(rule.template)) == 0
+}
 matcher_size(m: Matcher) as int := 1 + m.parts.map(matcher_size).sum()
 size_of(n: Node) as int := 1 + direct_parts(n).map(size_of).sum()
 /* whether the templates of a cycle spell every literal word of a rule's pattern; when they don't, the rule fires only on
    copies of the program's own code, `rule ($f($p...): $r from $library) => …` once per `from` the program wrote, and
    so the cycle runs as often */
-written_back(rule: Rule, cycle: list<Rule>) as bool := literal_words(rule.matcher).all(word => cycle.any(other => nodes_in(other.template).any(node => node is symbol and canonical_word(text(node)) == word)))
-literal_words(m: Matcher) as list<text> := (if m.test == Test.Literal and m.literal is symbol then [m.spelled] else []) + m.parts.flat_map(literal_words)
+written_back(rule: Rule, cycle: list<Rule>) as bool := {
+	# the words the cycle's templates spell, in any spelling of them
+	words = cycle.flat_map(other => nodes_in(other.template)).filter(node => node is symbol)
+	spelled = words.map(node => canonical_word(text(node)))
+	literal_words(rule.matcher).all(word => spelled.contains(word))
+}
+literal_words(m: Matcher) as list<text> := {
+	own = if m.test == Test.Literal and m.literal is symbol then [m.spelled] else []
+	own + m.parts.flat_map(literal_words)
+}
 # This checks whether a rule's pattern fits a node of its own template, with its holes taken as the words they are.
 fires_on_itself(rule: Rule) as bool := nodes_in(rule.template).any(node => matches(rule.matcher, node, {}))
