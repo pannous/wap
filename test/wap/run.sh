@@ -251,4 +251,7 @@ fi
 # the first signal: wap's compiler compiles and runs, reading an empty program
 said=$(ran empty '') || { echo "wap compiler: $said"; exit 1; }
 echo "wap compiler OK; the checks of $# tests run$( [ $wait = yes ] || echo " in the background: summary in $SUMMARY")"
+# the tools every script is given (tools_built) built beside the compiler while the first tests run, where a script is
+# among the tests: a script asking for them first waits under their lock, never builds its own (about 300 s in the cloud)
+case " $* " in *" $here/"*) tools_built >/dev/null & ;; esac
 if [ $wait = yes ]; then all_run "$module" "$all" "$record" "$@"; else nohup bash "${BASH_SOURCE[0]}" all_run "$module" "$all" "$record" "$@" >/dev/null 2>&1 & fi

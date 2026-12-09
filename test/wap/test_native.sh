@@ -123,11 +123,6 @@ check "a link to the native wap runs a program" "$(ln -sf "$native_wap" "$stage/
 check "the native wap runs wap's compiler from its source" "$(cd "$stage" && printf '%s\n' 'print "Hello"' >hello_source.wap && "$native_wap" "$tree/wap/compiler.wap" hello_source.wap hello_source.wasm && "$native_wap" hello_source.wasm 2>&1)" "Hello"
 # and it finds the tree's standard library, the nearest folder lib at or above its own (core/paths.wap library_of)
 check "wap's compiler run from its source uses a library module" "$(cd "$stage" && printf '%s\n' 'use version' 'print version 1.9 < version 1.10.0' >library_source.wap && "$native_wap" "$tree/wap/compiler.wap" library_source.wap library_source.wasm && "$native_wap" library_source.wasm 2>&1)" "yes"
-# a compiler with no lib beside it nor one folder above it refuses a program that uses the library, saying so
-printf '%s\n' 'use version' >"$stage/uses_library.wap"
-check "a compiler with no library beside it nor above it says so where a program uses it" "$(rm -rf "$stage/lonely" && mkdir -p "$stage/lonely" && cp -R "$tree/wap" "$stage/lonely/" && : >"$stage/lonely/wap/warm.packed" && : >"$stage/lonely/wap/types.wasm" && cd "$stage" && "$native_wap" "$stage/lonely/wap/compiler.wap" uses_library.wap uses_library.wasm 2>&1 | grep -c 'no standard library: no folder lib beside .*/lonely/wap or above it')" "1"
-# the provers (wap/extensions/proof) are no part of the compiler: a tree without them compiles and runs a hello
-check "a tree without extensions/proof compiles a hello" "$(rm -rf "$stage/proofless" && mkdir -p "$stage/proofless" && cp -R "$tree/wap" "$stage/proofless/" && rm -rf "$stage/proofless/wap/extensions/proof" && cd "$stage" && "$native_wap" "$stage/proofless/wap/compiler.wap" hello.wap proofless.wasm && "$native_wap" proofless.wasm 2>&1)" "Hello"
 # C calling back a function of the program run (lib/native/callbacks.h, extensions/native/host_words.wap): qsort
 # compares by the program's c_callback_fired
 cat >"$stage/sorted.wap" <<'PROGRAM'
@@ -309,13 +304,18 @@ printf '%s\n' 'twice(x: int) as int := x * 2' >"$stage/helper.wap"
 check "code given uses a file of the current folder" "$(cd "$stage" && "$native_wap" 'use "helper.wap"; twice(21)' 2>&1)" "42"
 check "wap - runs the program standard input gives" "$(printf '%s\n' 'print 1 + 1' | "$native_wap" - 2>&1)" "2"
 # hello compiled by a compiler run from source with no warm state yet, in a folder named <name> holding copies of the
-# folders given (wap's own, and lib where it sits beside it as in wap's tree), and run
+# folders given (wap's own, and lib where it sits beside it as in wap's tree) but the provers (wap/extensions/prove),
+# which are no part of the compiler, and run; each copy of wap's compiler compiles itself from cold (about 50 s), so
+# the checks after share the copies
 cold_hello() {
 	local folder="$stage/$1"
 	shift
-	rm -rf "$folder" && mkdir -p "$folder" && cp -R "$@" "$folder/" && : >"$folder/wap/warm.packed" && : >"$folder/wap/types.wasm" && printf '%s\n' 'print "Hello"' >"$folder/hello.wap" && cd "$folder" && "$native_wap" "$folder/wap/compiler.wap" hello.wap hello.wasm 2>&1 && "$native_wap" hello.wasm 2>&1
+	rm -rf "$folder" && mkdir -p "$folder" && cp -R "$@" "$folder/" && : >"$folder/wap/warm.packed" && : >"$folder/wap/types.wasm" && rm -rf "$folder/wap/extensions/prove" && printf '%s\n' 'print "Hello"' >"$folder/hello.wap" && cd "$folder" && "$native_wap" "$folder/wap/compiler.wap" hello.wap hello.wasm 2>&1 && "$native_wap" hello.wasm 2>&1
 }
 check "a compiler with no library beside it compiles hello" "$(cold_hello bare "$tree/wap")" "Hello"
+# a compiler with no lib beside it nor one folder above it refuses a program that uses the library, saying so
+printf '%s\n' 'use version' >"$stage/uses_library.wap"
+check "a compiler with no library beside it nor above it says so where a program uses it" "$(cd "$stage" && "$native_wap" "$stage/bare/wap/compiler.wap" uses_library.wap uses_library.wasm 2>&1 | grep -c 'no standard library: no folder lib beside .*/bare/wap or above it')" "1"
 # a library file's use of a types module file, `use "types/host.wap"`, is read in the compiler's folder
 check "a compiler in wap's tree, the library beside its folder, compiles hello" "$(cold_hello tree "$tree/wap" "$tree/lib")" "Hello"
 # an option before the program is told to it (the user: every run of a painting program headless, --no-window): `--no-window` makes it windowless, a program without it is not
