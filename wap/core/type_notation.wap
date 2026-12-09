@@ -376,25 +376,29 @@ subset_term(parent: Term, condition: Node, name: text? = ø, failure: text? = ø
 	   type, and two names of one condition, nat and index, two types */
 	shown = name ?? "${type_text(parent)} ${Keyword.Where} ${condition_shown(condition)}"
 	key = "${if name == ø then "" else name! + ": "}${type_text(parent)} ${Keyword.Where} ${written_span(condition_of(condition)) ?? text(condition_of(condition))}${dependency_of(condition).map(each => " " + text(each) + ":" + text(declared_type(each) ?? Empty)).join(", ")}${if failure == ø then "" else " else " + failure!}"
-	/* the kernel's subtype is the subset of its parent's values meeting the condition; one reading other values is its
-	   parent by definition */
+	/* the kernel's subtype is the subset of its parent's values meeting the condition, a function of the values it
+	   reads: `m: int where it < n` is the subset of the ints its condition holds of applied to n */
 	if not TYPES.environment.core.has(key) {
-		declared(TYPES.environment, Declaration(key, [], DATA_TERM, Defined(if dependency_of(condition) is empty then subset_assumed(parent, key) else parent)), yes)
+		readings = dependency_of(condition).map(each => place_type(type_term(declared_type(each)!))!)
+		sort = readings.reverse.fold(DATA_TERM, (body, reading) => pi("_", reading, body))
+		declared(TYPES.environment, Declaration(key, [], sort, Defined(subset_assumed(parent, key, readings))), yes)
 	}
 	word = narrowing(word_keyed(shown, key), parent)
 	TYPES.subtypes[word_id(word)] = Subtype(word, condition, failure)
 	word
 }
 /* the subset of a parent's values meeting a condition, `Subset(int, nat holds)`, its condition a function the kernel
-   assumes until it is entered (analyze/terms.wap condition_entered), so a value of it is a term while typing goes on */
-subset_assumed(parent: Term, key: text) as Term := {
+   assumes until it is entered (analyze/terms.wap condition_entered), so a value of it is a term while typing goes on;
+   a condition reading other values is a function of them first, and the subset one of them too */
+subset_assumed(parent: Term, key: text, readings: list<Term>) as Term := {
 	held = place_type(parent)!
 	condition = key + CONDITION_HOLDS
-	type = pi("_", held, BOOL_TERM)
+	type = readings.reverse.fold(pi("_", held, BOOL_TERM), (body, reading) => pi("_", reading, body))
 	id = axiom_added(TYPES.environment, condition, type, yes)
 	# an assumed function of data states nothing, so nothing resting on it names it (analyze/terms.wap instance_entered)
 	rests_on(TYPES.environment, id, [type], no)
-	apply_all(subset_structure(), [held, constant(id, condition, [])])
+	holds = apply_all(constant(id, condition, []), (1 to #readings).map(at => bound(#readings - at)))
+	readings.reverse.fold(apply_all(subset_structure(), [held, holds]), (body, reading) => lambda("_", reading, body))
 }
 # A subtype's condition is named by its word's name and "holds".
 condition_name(e: Environment, type: Term) as text? := (declared_at(e, word_id(type)) ?? return ø).name + CONDITION_HOLDS
@@ -432,7 +436,7 @@ builds_type(head: Term) as bool := {
 	binders_counted(type) == 0 or is_type_former(type)
 }
 # the type of a place the kernel declares, a parameter, a result or a constant: a subtype it is kept, one inside it its parent
-place_type(type: Term?) as Term? := if subset_condition(type) != ø then type else kernel_type(type)
+place_type(type: Term?) as Term? := if subset_condition(type) != ø and dependency_of(subset_condition(type)!) is empty then type else kernel_type(type)
 # the type a shape's word narrows, `Node` of Define, ø for any other type
 narrowed_type(type: Term?) as Term? := if is_word(type) then TYPES.narrows.get(word_id(type!)) else ø
 # the place of a type in the table, entered the first time it is met
