@@ -933,13 +933,22 @@ union_written(n: Node) as list<Node>? := {
    with the arm where neither holds, 2, so `if x == ø or x.n == 0 { return }` leaves x present after it; ø for any other
    form */
 class BothParts { first: Node; second: Node; arm: int }
-both_parts(n: Node) as BothParts? := match n {
-	If(first, second, otherwise) => if otherwise is False then BothParts(first, second, 1) else ø
-	_ => {
-		statements = statements_written(n) ?? return ø
-		if #statements == 2 then either_parts(statements#1, statements#2) else ø
-	}
+both_parts(n: Node) as BothParts? := {
+	parts = if_parts(n)
+	if parts != ø { return if parts!.else_part is False then BothParts(parts!.condition, parts!.then_part, 1) else ø }
+	statements = statements_written(n) ?? return ø
+	if #statements == 2 then either_parts(statements#1, statements#2) else ø
 }
+/* an if's condition and its two parts: the If node, or the Case of a yes arm then a no arm the kernel's If is
+   (kernel/forms.wap), so a compiler built of this reads either; ø for any other form */
+class IfParts { condition: Node; then_part: Node; else_part: Node }
+if_parts(n: Node) as IfParts? := match n {
+	If(condition, then_part, else_part) => IfParts(condition, then_part, else_part)
+	Case(subject, arms) => if #arms == 2 and arm_pattern(arms#1) is True and arm_pattern(arms#2) is False then IfParts(subject, arm_result(arms#1), arm_result(arms#2)) else ø
+	_ => ø
+}
+arm_pattern(arm: Arm) as Node := match arm { Arm(pattern, result) => pattern }
+arm_result(arm: Arm) as Node := match arm { Arm(pattern, result) => result }
 # Return a block's statements, written (`{ a; b }`) or lowered.
 statements_written(n: Node) as list<Node>? := match n {
 	Block(items) => items
@@ -949,10 +958,8 @@ statements_written(n: Node) as list<Node>? := match n {
 either_parts(held: Node, chosen: Node) as BothParts? := {
 	assignment = assignment_parts(held) ?? return ø
 	place = assignment#1
-	match chosen {
-		If(tested, kept, otherwise) => if same_name(tested, place) and same_name(kept, place) then BothParts(assignment#2, otherwise, 2) else ø
-		_ => ø
-	}
+	parts = if_parts(chosen) ?? return ø
+	if same_name(parts.condition, place) and same_name(parts.then_part, place) then BothParts(assignment#2, parts.else_part, 2) else ø
 }
 # Return a variable's place and the value given it, written (`x = 1`) or lowered.
 assignment_parts(n: Node) as list<Node>? := match n {
