@@ -54,20 +54,9 @@ EQUAL_ROW := "i64.eq"
 instances_entered(functions: list<TypedFunction>, s: TypingState, conditions: list<Condition> = []) as map<text, TypedFunction> := {
 	by_key = instances_keyed(functions)
 	conditions_entered(conditions, by_key, s)
-	s.stated = stated_keys(by_key)
 	for typed in by_key.values() { instance_entered(typed, by_key, s) }
 	conditions_checked(conditions)
 	by_key
-}
-/* the definitions a law's statement calls, by their keys: what such a function computes is stated, so a call of any
-   instance of it is a term though the kernel only assumes the function (a host word's law, `law counted(xs: list<T>):
-   #xs >= 0 := assume`, states # at its own letter and so at every list's) */
-stated_keys(by_key: map<text, TypedFunction>) as map<text, bool> := {
-	stated: map<text, bool> = {}
-	for key in by_key.values().filter(typed => is_statement_written(typed.written)).flat_map(typed => nodes_in(typed.written!)).map(n => fact_of(n, DEFINED_AT)).filter(definer => definer != ø).map(definer => by_key.get(place_key(definer!))).filter(called => called != ø).map(called => (called!).function.key) {
-		stated[key] = yes
-	}
-	stated
 }
 # Typed functions are keyed by their keys; a function value without a Define has no declaration of its own.
 instances_keyed(functions: list<TypedFunction>) as map<text, TypedFunction> := {
@@ -85,6 +74,8 @@ instance_entered(typed: TypedFunction, by_key: map<text, TypedFunction>, s: Typi
 	known = named_id(TYPES.environment, name)
 	if known != ø { return constant(known!, name, []) }
 	if s.entering.has(name) { return ø }
+	# one whose body is still being typed has no definition yet, nor has any entry asking for it
+	if not typed.done and not s.typed_all { return waiting(s) }
 	s.entering[name] = yes
 	# one changing a value in place is no constant at all, so a type reading it refuses it as acting
 	if changes_in_place(name, effects_joined(s)) { return ø }
@@ -96,16 +87,19 @@ instance_entered(typed: TypedFunction, by_key: map<text, TypedFunction>, s: Typi
 	} else ø
 	if carried != ø { return carried }
 	type = kernel_settled(instance_type(typed), s)
+	waited = s.waiting
+	s.waiting = no
 	value = try definition_of(typed, by_key, s) catch (e: text) { entering_refused(name, e.message) }
 	kind = if value == ø then DeclarationKind.Axiom else Defined(value!)
 	signature = kernel_signature(typed, by_key, s)
 	stated = signature != ø and is_proposition(checker(TYPES.environment, term_levels(signature!)), signature!)
 	/* asked while typing goes on (a proof, `effects of`), a function computing a value whose callees are not all typed
 	   is no term yet, and stays unentered, so its entry once typing is done can be its definition */
-	if (value == ø or signature == ø) and not s.typed_all and not stated {
+	if (value == ø or signature == ø) and not s.typed_all and not stated and s.waiting {
 		s.entering.remove(name)
 		return ø
 	}
+	s.waiting = waited
 	/* a closed signature is checked by the kernel before anything reads it, defined or assumed, its level letters its
 	   level parameters, `u` of `pick(T: Sort(u), x: T): T`; an open one is assumed */
 	if signature != ø {
@@ -465,6 +459,11 @@ lambda_read(n: Node, x: Entering) as LambdaRead? := {
 function_named(n: Node, x: Entering) as Term? := {
 	key = place_key(fact_of(n, DEFINED_AT) ?? return ø)
 	entered_function(x.by_key.get(key) ?? one_typed([key], x) ?? return ø, x)
+}
+# an entry asked for a callee not typed yet: ø, and the entries asking wait for it (instance_entered)
+waiting(s: TypingState) as Term? := {
+	s.waiting = yes
+	ø
 }
 # These keys name one typed function, or ø if typing made none or several.
 one_typed(keys: list<text>, x: Entering) as TypedFunction? := {

@@ -78,8 +78,18 @@ statement_held(written: Node?, typed: TypedFunction, reading: Entering, s: Typin
 	if not is_statement_written(written) { return ø }
 	statement_term(written!, typed, reading, s) ?? refused(written!, "a statement is computed without acting, so a proof can state it")
 }
-# a statement in a type's place typed with the body, so the functions it calls are typed with it; any other type as written
-statement_typed(written: Node, s: TypingState, f: TypeFrame) as Node := if is_statement_written(written) then typed_form(written, s, f, ø) else written
+/* a statement in a type's place typed with the body, so the functions it calls are typed with it and what they compute
+   is stated, a call of any instance of one a term though the kernel only assumes it (a host word's law, `law
+   counted(xs: list<T>): #xs >= 0 := assume`, states # at every list's); any other type as written */
+statement_typed(written: Node, s: TypingState, f: TypeFrame) as Node := {
+	if not is_statement_written(written) { return written }
+	statement = typed_form(written, s, f, ø)
+	for key in nodes_in(statement).map(n => fact_of(n, DEFINED_AT)).filter(definer => definer != ø).map(definer => place_key(definer!)) {
+		called = definition_keyed(key, s) ?? definition_keyed(typed_from(key, s), s)
+		if called != ø { s.stated[(called!).key] = yes }
+	}
+	statement
+}
 /* a statement's proposition where the functions it calls are entered already; while typing, before they are, ø: the
    kernel reads it as it enters the function (terms.wap kernel_result)
    A call in a type's place is read by what it gives: a bool, the truth it holds, `a + 0 == a`; a type, which a function
@@ -1035,6 +1045,8 @@ body_typed(typed: TypedFunction, definition: Signature, name: Node, parameters: 
 	frame.result = typed.result
 	frame.letters = letters + (s.letters_in.get(definition.key) ?? [])
 	frame.typed_function = typed
+	# a hypothesis, `h: a <= b`, is the truth the kernel reads under the parameters before it (terms.wap parameters_locals)
+	if parameters_of(typed).any(parameter => is_statement_written(declared_type(parameter))) { parameters_locals(typed, s, instances_keyed(s.functions))}
 	frame.parameter_reads = (1 to #typed.arguments).map(at => parameter_read(items_of(parameters)#at, typed.arguments#at))
 	typed_parameters = (1 to #typed.arguments).map(at => parameter_typed(items_of(parameters)#at, typed.arguments#at, frame)).map(parameter => match parameter {
 		Key(label, Op.Colon, type) => refitted(Key(label, Op.Colon, statement_typed(type, s, frame)), parameter)
@@ -1043,7 +1055,7 @@ body_typed(typed: TypedFunction, definition: Signature, name: Node, parameters: 
 	frame.variables += captured_by(define_of(definition, s), typed.arguments)
 	typed.written = if typed.written == ø then ø else statement_typed(typed.written!, s, frame)
 	# a result of a family applied to values, read under the typed parameters as the kernel reads it (terms.wap kernel_result)
-	family = reads_values(typed.written)
+	family = reads_values(typed.written) or is_statement_written(typed.written)
 	if family {
 		typed.define = refitted(Define(name, with_items(parameters, typed_parameters), body), define_of(definition, s))
 		# a family whose values call a function not entered yet stands in as a statement does, read as the kernel enters it
