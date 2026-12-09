@@ -42,23 +42,37 @@ class LeanExport {
 	lines: list<text> = []
 	left_out: map<text, text> = {}
 	block_types: list<text> = []
+	visited: map<text, bool> = {}
 }
 
 # Write the declarations an environment accepted as a Lean file.
 lean_written(e: Environment) as text := {
 	x = LeanExport(e)
-	for id in 1 to #e.log {
-		d = declared_at(e, id) ?? continue
-		if lean_own(d.name) != ø { continue }
-		x.block_types = []
-		written = try declaration_lean(e, x, d) catch (refusal: text) {
-			x.left_out[d.name] = refusal.message
-			continue
-		}
-		if written != "" { x.lines += [written] }
-	}
+	for id in 1 to #e.log { needs_written(e, x, id) }
 	left = x.left_out.keys.map(name => "-- left out: ${name}, ${x.left_out[name]}\n").join("")
 	LEAN_HEADER + x.lines.join("") + LEAN_FOOTER + left
+}
+/* A declaration is written after the ones it names, as Lean reads a file in order: the environment fills an assumed
+   name in its place, so a declaration can stand before what it names. */
+needs_written(e: Environment, x: LeanExport, id: int) := {
+	d = declared_at(e, id) ?? return
+	if x.visited.has(d.name) or lean_own(d.name) != ø { return }
+	x.visited[d.name] = yes
+	for named in named_constants(d) { needs_written(e, x, constant_id(named)) }
+	x.block_types = []
+	written = try declaration_lean(e, x, d) catch (refusal: text) {
+		x.left_out[d.name] = refusal.message
+		return
+	}
+	if written != "" { x.lines += [written] }
+}
+# the constants a declaration's type, value or block cases name
+named_constants(d: Declaration) as list<Term> := constants_in(d.type) + match d.kind {
+	Defined(value) => constants_in(value)
+	Theorem(value) => constants_in(value)
+	Opaque(value) => constants_in(value)
+	Inductive(facts) => facts.block.types.flat_map(type => type.cases.flat_map(case => constants_in(case.type)))
+	_ => []
 }
 
 # Write a declaration as Lean source; its type's block or Lean writes a case, recursor or quotient part.
