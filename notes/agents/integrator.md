@@ -149,8 +149,12 @@ measured on the merge with main, named in the merge message: the change's approv
   landing; only a crash of the mechanism and the compiler's own build count.
 - A theory batch's areas include theory_elaborate.
 - Fast lane : a landing whose diff touches only test/, the wiki or notes runs test_hello and the test
-  files it touches, never the batch areas, and lands at once, between batches if need be. A compiler change never
-  takes it.
+  files it touches, never the batch areas, and lands at once, between batches if need be.
+- Fast lane for the compiler: a compiler change that is unlikely to move tests or proofs takes it too: layout,
+  comments, renames, format sweeps, library files and their tests, and small changes outside kernel/, prove/ and the
+  typer's elaboration. It runs test_hello, test_self and the areas of the files it touches, lands, and its cloud run
+  reports after the push; a red found there is fixed forward. When in doubt, it takes the fast lane: a cheap fix
+  forward beats a slow landing.
 - Push on Mac green; the cloud suite reports after the push, and its reds are fixed forward.
 - Cloud landings : beside the Mac's batch a second batch runs in the cloud. Split the queue: the cards
   with the most tests go to the Mac, the others to the cloud. Push the merged batch as `land-cloud-<name>`: the push
