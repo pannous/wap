@@ -143,7 +143,8 @@ facts_settled(n: Node, s: TypingState) as Node := {
    (taken_back); one that keeps them settles the unknowns (settled_if) */
 letters_bound(definition: Signature, types: list, s: TypingState, denoted: list<Term?> = []) as list<Binding>? := {
 	levels = level_letters(definition, s) ?? return ø
-	letters = letter_holes(definition, s) + levels
+	holes = letter_holes(definition, s)
+	letters = holes + levels
 	# a parameter named by a letter, the T of `identity(T: Sort(u), a: T)`, binds it to the type it is given
 	for at in 1 to #denoted {
 		if denoted#at != ø and not letter_named(definition, at, s, letters, denoted#at!) { return ø }
@@ -152,7 +153,7 @@ letters_bound(definition: Signature, types: list, s: TypingState, denoted: list<
 	for given in s.letters_given.get(definition.name) ?? [] {
 		if not bound_into(type_keyed(given.key, letters)!, given.type, s) { return ø }
 	}
-	written = definition.parameters.map(type => substituted(type, letters))
+	written = opened(definition, holes, levels, s)
 	in_order = (1 to #types).filter(at => function_parts(written#at) == ø) + (1 to #types).filter(at => function_parts(written#at) != ø)
 	for at in in_order {
 		wanted = written#at
@@ -195,30 +196,45 @@ levels_bound(names: list<text>, levels: list<Level>) as list<Binding> := (1 to #
 /* The letters a definition's parameters and result write, each a hole of the call's own, by its letter: two calls of
    `first(xs: list<T>)` bind two Ts, and the definition's body reads its letters as the names they are */
 letter_holes(definition: Signature, s: TypingState) as list<Binding> := {
+	bound = lettered(definition, s)
+	holes: list<Term> = []
+	for at in 1 to #bound.names { holes += [hole(s.el, bound.names#at, instantiated_all(bound.domains#at, holes))] }
+	(1 to #holes).map(at => Binding(bound.names#at, holes#at))
+}
+# A definition's parameter types for the holes a call gives its letters and the levels it gives its level letters.
+opened(definition: Signature, holes: list<Binding>, levels: list<Binding>, s: TypingState) as list<Term?> := lettered(definition, s).parameters.map(type => if type == ø then ø else {
+	filled = with_levels(instantiated_all(type!, holes.map(hole => hole.type)), levels.map(level => level.key), levels.map(level => universe_level(level.type)!))
+	if universe_level(filled) != ø then universe_plain(universe_level(filled)!) else filled
+})
+/* a definition's letters as the kernel's binders, found once, at its first call: a family's found letters, those its
+   parameters name, then those its types write, each a variable of its own closed over again */
+lettered(definition: Signature, s: TypingState) as Lettered := {
+	if definition.lettered != ø { return definition.lettered! }
+	bound: list<Binding> = []
+	domains: list<Term> = []
+	for letter in letters_found(definition, s) {
+		if type_keyed(letter.key, bound) == ø {
+			domains += [under(bound, type_substituted(letter.type, bound))]
+			bound += [Binding(letter.key, free(#bound + 1))]
+		}
+	}
+	definition.lettered = Lettered(bound.map(letter => letter.key), domains, definition.parameters.map(type => if type == ø then ø else under(bound, type_substituted(type!, bound))))
+	definition.lettered!
+}
+# A type under the letters' variables, each a loose variable again, the first outermost.
+under(letters: list<Binding>, type: Term) as Term := body_under(pis(letters.map(letter => Local(letter.key, DATA_TERM, letter.type)), type), #letters)
+letters_found(definition: Signature, s: TypingState) as list<Binding> := {
 	if definition.record == ø and not (definition.parameters + [definition.result]).any(type => has_letters(type)) {
 		return []
 	}
-	named = named_letters(definition, s)
-	holes: list<Binding> = []
-	for each in found_letters(definition) {
-		holes += [Binding(type_text(each.word), hole(s.el, type_text(each.word), each.domain))]
-	}
-	for letter in named + (definition.parameters + [definition.result]).flat_map(type => letters_in(type)).map(letter => Binding(letter, DATA_TERM)) {
-		if type_keyed(letter.key, holes) == ø {
-			holes += [Binding(letter.key, hole(s.el, letter.key, type_substituted(letter.type, holes)))]
-		}
-	}
-	holes
+	found_letters(definition).map(each => Binding(type_text(each.word), each.domain)) + named_letters(definition, s) + (definition.parameters + [definition.result]).flat_map(type => letters_in(type)).map(letter => Binding(letter, DATA_TERM))
 }
 /* the parameters a definition names its letters by, each of its declared type: a record's, `a` of `enum And(a: Prop,
    b: Prop)` too, and a function's that hold a type, `a` of `given(a: Type, p: a)`, whatever their names' spelling; a used
    module's function, whose parameters typing does not hold, names its letters by its types alone */
 named_letters(definition: Signature, s: TypingState) as list<Binding> := (if definition.record != ø then record_parameters(record_declared(definition.record!)) else if s.defines.has(definition.key) then parameters_in(definition, s).filter(is_type_parameter) else []).map(parameter_letter)
 # a definition's parameter types with its letters as holes of their own, as a call binds them
-parameters_holed(definition: Signature, s: TypingState) as list<Term?> := {
-	holes = letter_holes(definition, s)
-	definition.parameters.map(type => substituted(type, holes))
-}
+parameters_holed(definition: Signature, s: TypingState) as list<Term?> := opened(definition, letter_holes(definition, s), [], s)
 # a record's parameter as a letter and what it holds: a value of its type, `a: nat`, or a type, `T: Type`, `T`
 parameter_letter(parameter: Node) as Binding := match parameter {
 	Key(letter, Op.Colon, type) => Binding(text(letter), if universe_written(type) == ø then written_type(type) ?? DATA_TERM else DATA_TERM)
