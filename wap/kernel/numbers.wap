@@ -46,7 +46,11 @@ int_numeral(e: Environment, value: int) as Term := {
 int_written(e: Environment, written: text) as Term := {
 	i = e.integers!
 	size = magnitude_of_digits(written.replace("-", ""))
-	if written.starts_with("-") and not is_zero(size) then apply(i.negative, count_literal(difference(size, ONE))) else apply(i.natural, count_literal(size))
+	if written.starts_with("-") and not is_zero(size) {
+		apply(i.negative, count_literal(difference(size, ONE)))
+	} else {
+		apply(i.natural, count_literal(size))
+	}
 }
 /* a function bound to a shortcut
    a function a shortcut binds, its kind and the statements fixing the shortcut's functions, read once (equation_fired) */
@@ -65,15 +69,20 @@ TYPE := type_at(Zero)
 /* the function bound to a shortcut, ø while none is
    the type of the numbers */
 number_type(n: Numbers) as Term := n.number
-bound_function(n: Numbers, kind: Shortcut) as Term? := (n.shortcuts.find(bound => bound.kind == kind) ?? return ø).function
+bound_function(n: Numbers, kind: Shortcut) as Term? := {
+	(n.shortcuts.find(bound => bound.kind == kind) ?? return ø).function
+}
 # The statement needs this function bound first.
-needed(n: Numbers, kind: Shortcut, by: Shortcut) as Term := bound_function(n, kind) ?? refused(SHORTCUT, "${by} needs ${kind} bound first")
+needed(n: Numbers, kind: Shortcut, by: Shortcut) as Term := {
+	bound_function(n, kind) ?? refused(SHORTCUT, "${by} needs ${kind} bound first")
+}
 
 # A shortcut takes two numbers and returns a number, a truth value for a comparison, or an int for difference.
 function_type(e: Environment, kind: Shortcut) as Term := {
 	n = e.numbers!
 	whole = number_type(n)
-	pi("m", whole, pi("n", whole, if compares(kind) then n.truth else if kind == Difference then (e.integers!).type else n.number))
+	result_type = if compares(kind) then n.truth else if kind == Difference then (e.integers!).type else n.number
+	pi("m", whole, pi("n", whole, result_type))
 }
 compares(kind: Shortcut) as bool := kind == Shortcut.Equal or kind == AtMost
 
@@ -84,27 +93,57 @@ shortcut_statements(e: Environment, kind: Shortcut, functions: list<Term>) as li
 	k = free(FOR_N.id)
 	z = n.zero
 	f = functions#1
+	successor_not_zero = () => truths_equal(n, call(f, next(n, m), z), truth(n, no))
+	successors_step = () => truths_equal(n, call(f, next(n, m), next(n, k)), call(f, m, k))
 	match kind {
 		Add => [numbers_equal(n, call(f, m, z), m), numbers_equal(n, call(f, m, next(n, k)), next(n, call(f, m, k)))]
-		Subtract => [numbers_equal(n, call(f, m, z), m), numbers_equal(n, call(f, z, k), z), numbers_equal(n, call(f, next(n, m), next(n, k)), call(f, m, k))]
-		Multiply => [numbers_equal(n, call(f, m, z), z), numbers_equal(n, call(f, m, next(n, k)), call(needed(n, Shortcut.Add, kind), call(f, m, k), m))]
-		Power => [numbers_equal(n, call(f, m, z), next(n, z)), numbers_equal(n, call(f, m, next(n, k)), call(needed(n, Multiply, kind), call(f, m, k), m))]
-		Equal => [truths_equal(n, call(f, z, z), truth(n, yes)), truths_equal(n, call(f, next(n, m), z), truth(n, no)), truths_equal(n, call(f, z, next(n, k)), truth(n, no)), truths_equal(n, call(f, next(n, m), next(n, k)), call(f, m, k))]
-		AtMost => [truths_equal(n, call(f, z, k), truth(n, yes)), truths_equal(n, call(f, next(n, m), z), truth(n, no)), truths_equal(n, call(f, next(n, m), next(n, k)), call(f, m, k))]
+		Subtract => [
+			numbers_equal(n, call(f, m, z), m),
+			numbers_equal(n, call(f, z, k), z),
+			numbers_equal(n, call(f, next(n, m), next(n, k)), call(f, m, k))
+		]
+		Multiply => [
+			numbers_equal(n, call(f, m, z), z),
+			numbers_equal(n, call(f, m, next(n, k)), call(needed(n, Shortcut.Add, kind), call(f, m, k), m))
+		]
+		Power => [
+			numbers_equal(n, call(f, m, z), next(n, z)),
+			numbers_equal(n, call(f, m, next(n, k)), call(needed(n, Multiply, kind), call(f, m, k), m))
+		]
+		Equal => [
+			truths_equal(n, call(f, z, z), truth(n, yes)),
+			successor_not_zero(),
+			truths_equal(n, call(f, z, next(n, k)), truth(n, no)),
+			successors_step()
+		]
+		AtMost => [truths_equal(n, call(f, z, k), truth(n, yes)), successor_not_zero(), successors_step()]
 		Divide => {
 			/* m ÷ k and m % k by m, their recursion equations: both zero at zero; where m % k's successor reaches k,
 			   ÷ counts one more and % returns to zero */
 			rest = functions#2
 			returns = call(needed(n, Shortcut.Equal, kind), next(n, call(rest, m, k)), k)
 			at_zero = (g: Term) => numbers_equal(n, call(g, z, k), z)
-			by_returns = (g: Term, at_yes: Term, at_no: Term) => numbers_equal(n, call(g, next(n, m), k), truth_split(e, TYPE_LEVEL, lambda("t", n.truth, n.number), at_no, at_yes, returns))
-			[at_zero(f), by_returns(f, next(n, call(f, m, k)), call(f, m, k)), at_zero(rest), by_returns(rest, z, next(n, call(rest, m, k)))]
+			by_returns = (g: Term, at_yes: Term, at_no: Term) => {
+				at_successor = call(g, next(n, m), k)
+				numbers_equal(n, at_successor, truth_split(e, TYPE_LEVEL, lambda("t", n.truth, n.number), at_no, at_yes, returns))
+			}
+			[
+				at_zero(f),
+				by_returns(f, next(n, call(f, m, k)), call(f, m, k)),
+				at_zero(rest),
+				by_returns(rest, z, next(n, call(rest, m, k)))
+			]
 		}
 		Remainder => []
 		Difference => {
 			i = e.integers!
 			ints_equal = (left: Term, right: Term) => for_all(n, equation(n, i.type, left, right))
-			[ints_equal(call(f, z, z), apply(i.natural, z)), ints_equal(call(f, next(n, m), z), apply(i.natural, next(n, m))), ints_equal(call(f, z, next(n, k)), apply(i.negative, k)), ints_equal(call(f, next(n, m), next(n, k)), call(f, m, k))]
+			[
+				ints_equal(call(f, z, z), apply(i.natural, z)),
+				ints_equal(call(f, next(n, m), z), apply(i.natural, next(n, m))),
+				ints_equal(call(f, z, next(n, k)), apply(i.negative, k)),
+				ints_equal(call(f, next(n, m), next(n, k)), call(f, m, k))
+			]
 		}
 	}
 }
@@ -114,7 +153,9 @@ next(n: Numbers, t: Term) as Term := apply(n.successor, t)
 numbers_equal(n: Numbers, left: Term, right: Term) as Term := for_all(n, equation(n, n.number, left, right))
 truths_equal(n: Numbers, left: Term, right: Term) as Term := for_all(n, equation(n, n.truth, left, right))
 # The equation `left == right` uses a type in Type.
-equation(n: Numbers, type: Term, left: Term, right: Term) as Term := apply_all(at_levels(n.equality, [Successor(Zero)]), [type, left, right])
+equation(n: Numbers, type: Term, left: Term, right: Term) as Term := {
+	apply_all(at_levels(n.equality, [Successor(Zero)]), [type, left, right])
+}
 # The statement quantifies every m and n it names, with m first.
 for_all(n: Numbers, statement: Term) as Term := {
 	result = statement
@@ -182,7 +223,9 @@ whole_of(t: Term) as Magnitude? := match t.shape {
 	_ => ø
 }
 # A count has one literal spelling: a Numeral up to WHOLE_LARGEST and a Large past it.
-count_literal(value: Magnitude) as Term := if compared(value, LARGEST_MAGNITUDE) <= 0 then numeral(whole(value)) else large(value)
+count_literal(value: Magnitude) as Term := {
+	if compared(value, LARGEST_MAGNITUDE) <= 0 then numeral(whole(value)) else large(value)
+}
 
 /* the count t computes to, as its literal: a literal, the zero case, or the successor case of a count; ø for any other
    term. It is computed one level deeper, so a count a long chain of unfoldings makes gives up before the stack does */
@@ -190,7 +233,16 @@ number_computed(c: Checker, n: Numbers, t: Term) as Term? := {
 	u = deeper(c, () => computed(c, t))
 	given = arguments(u)
 	match head(u).shape {
-		Constant(name, levels, _) => if is_constant(head(u), n.zero) and given is empty then numeral(0) else if is_constant(head(u), n.successor) and #given == 1 then shortcut_value(c.environment, Shortcut.Add, number_computed(c, n, given#1) ?? return ø, numeral(1)) else ø
+		Constant(name, levels, _) => {
+			if is_constant(head(u), n.zero) and given is empty {
+				numeral(0)
+			} else if is_constant(head(u), n.successor) and #given == 1 {
+				predecessor_count = number_computed(c, n, given#1) ?? return ø
+				shortcut_value(c.environment, Shortcut.Add, predecessor_count, numeral(1))
+			} else {
+				ø
+			}
+		}
 		_ => if is_count(u) then u else ø
 	}
 }
@@ -200,7 +252,13 @@ number_computed(c: Checker, n: Numbers, t: Term) as Term? := {
 shortcut_fired(c: Checker, t: Term) as Term? := {
 	n = c.environment.numbers ?? return ø
 	shortcut = match head(t).shape {
-		Constant(name, levels, id) => if levels is empty then (n.shortcuts.find(bound => constant_id(bound.function) == id) ?? return ø).kind else ø
+		Constant(name, levels, id) => {
+			if levels is empty {
+				(n.shortcuts.find(bound => constant_id(bound.function) == id) ?? return ø).kind
+			} else {
+				ø
+			}
+		}
 		_ => ø
 	}
 	if shortcut is ø { return ø }
@@ -252,7 +310,9 @@ fitted(c: Checker, part: Term, t: Term, taken: map<int, Term>) as bool := {
 binder_index(t: Term) as int? := match t.shape { Bound(index) => index; _ => ø }
 
 # The int case holds the count before larger - smaller.
-gap_case(case: Term, larger: Magnitude, smaller: Magnitude) as Term := apply(case, count_literal(difference(difference(larger, smaller), ONE)))
+gap_case(case: Term, larger: Magnitude, smaller: Magnitude) as Term := {
+	apply(case, count_literal(difference(difference(larger, smaller), ONE)))
+}
 
 /* a count or a text taken as the case it stands for, any other term as it is: a recursor's major premise, a
    structure's value. A literal stays as written while computing, so a row reads it, and opens only here */

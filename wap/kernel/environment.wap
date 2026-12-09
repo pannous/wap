@@ -141,7 +141,10 @@ class RecursorFacts {
 # a type's place in its block, 0 for a constant of none of its types
 type_place(facts: InductiveFacts, type: Term) as int := facts.types.index_where(own => is_constant(own, type))
 # a case of a block's type at the type's levels, by its place, at the id its block gave it
-block_case(facts: InductiveFacts, type: Term, place: int) as Term := constant(facts.cases#type_place(facts, type)#place, facts.block.types#type_place(facts, type).cases#place.name, constant_levels(type))
+block_case(facts: InductiveFacts, type: Term, place: int) as Term := {
+	own_place = type_place(facts, type)
+	constant(facts.cases#own_place#place, facts.block.types#own_place.cases#place.name, constant_levels(type))
+}
 
 # A declaration: its name, the names of its level parameters, its type, and what it is
 class Declaration { name: text; levels: list<text>; type: Term; kind: DeclarationKind }
@@ -220,7 +223,10 @@ declaration(e: Environment, name: text) as Declaration? := e.log#(named_id(e, na
 # A name resolves to this id in the scope being read.
 named_id(e: Environment, name: text) as int? := e.ids.get(name) ?? e.outer.get(name) ?? e.core.get(name)
 # A live id resolves to its declaration; an id taken back or never given resolves to ø.
-declared_at(e: Environment, id: int) as Declaration? := if id >= 1 and id <= #e.log and not e.taken_back.has(id) then e.log#id else ø
+declared_at(e: Environment, id: int) as Declaration? := {
+	live = id >= 1 and id <= #e.log and not e.taken_back.has(id)
+	if live then e.log#id else ø
+}
 # a constant's declaration, refused where it is taken back
 declaration_of(e: Environment, constant: Term) as Declaration := match constant.shape {
 	Constant(name, levels, id) => declared_at(e, id) ?? refused(UNKNOWN_NAME, "nothing is named ${name} here")
@@ -270,12 +276,22 @@ place(e: Environment, name: text) as int := named_id(e, name) ?? 0
 # The size counts all ids given so far, including those taken back.
 size(e: Environment) as int := #e.log
 # the names the scope being read sees, those from outside first
-declared_names(e: Environment) as list<text> := e.core.keys().filter(name => not e.ids.has(name) and not e.outer.has(name)) + e.outer.keys().filter(name => not e.ids.has(name)) + e.ids.keys()
+declared_names(e: Environment) as list<text> := {
+	core_names = e.core.keys().filter(name => not e.ids.has(name) and not e.outer.has(name))
+	outer_names = e.outer.keys().filter(name => not e.ids.has(name))
+	core_names + outer_names + e.ids.keys()
+}
 /* Every axiom a declaration rests on (`axioms of name`): an axiom rests on itself, any other declaration on what the
    names in its type and its value rest on, an opaque value's names too
    the axioms a declaration of this name rests on, none for a name the kernel holds no declaration of */
-axioms_named(e: Environment, name: text) as list<text> := axioms_of(e, constant(named_id(e, name) ?? return [], name, []))
-axioms_of(e: Environment, constant: Term) as list<text> := (e.axioms.get(constant_id(constant)) ?? []).map(id => e.log#id.name)
+axioms_named(e: Environment, name: text) as list<text> := {
+	id = named_id(e, name) ?? return []
+	axioms_of(e, constant(id, name, []))
+}
+axioms_of(e: Environment, constant: Term) as list<text> := {
+	axioms_kept = e.axioms.get(constant_id(constant)) ?? []
+	axioms_kept.map(id => e.log#id.name)
+}
 # what the declaration of this id rests on, through the constants of these terms; `own` is yes for an axiom
 rests_on(e: Environment, id: int, terms: list<Term>, own: bool) := {
 	resting: list<int> = if own then [id] else []
@@ -367,7 +383,10 @@ remember(memory: Memory, of: Term, result: Term) := {
 	memory.kept[of.hash] = (memory.kept.get(of.hash) ?? []) + [Kept(of, result)]
 }
 # whether b was kept as a result of a: a pair kept, such as two terms found equal
-kept_pair(memory: Memory, a: Term, b: Term) as bool := (memory.kept.get(a.hash) ?? []).any(kept => same(kept.of, a) and same(kept.result, b))
+kept_pair(memory: Memory, a: Term, b: Term) as bool := {
+	kept_results = memory.kept.get(a.hash) ?? []
+	kept_results.any(kept => same(kept.of, a) and same(kept.result, b))
+}
 
 /* The state of the check of one declaration or one question: the environment, the declaration's level parameters,
    the binders gone into, the steps taken, what compute.wap keeps of closed terms and typing.wap of any term, and the
@@ -413,9 +432,15 @@ hypothesis(c: Checker, binder: text, type: Term) as Term := {
 hypothesis_of(c: Checker, id: int) as Hypothesis := c.hypotheses#id
 /* a term under the checker's free variables closed over them again, the first outermost: as a function type, or as a
    function */
-closed_over(c: Checker, t: Term, variables: list<Term>, function: bool) as Term := closed_typed(c, t, variables, function, variable => hypothesis_of(c, variable_id(variable)).type)
+closed_over(c: Checker, t: Term, variables: list<Term>, function: bool) as Term := {
+	hypothesis_type = (variable: Term) => hypothesis_of(c, variable_id(variable)).type
+	closed_typed(c, t, variables, function, hypothesis_type)
+}
 # the same, each binder's type as typed gives it
-closed_typed(c: Checker, t: Term, variables: list<Term>, function: bool, typed: (Term) -> Term) as Term := abstracted_over(variables.map(variable => Local(hypothesis_of(c, variable_id(variable)).binder, typed(variable), variable)), t, function)
+closed_typed(c: Checker, t: Term, variables: list<Term>, function: bool, typed: (Term) -> Term) as Term := {
+	local_of = (variable: Term) => Local(hypothesis_of(c, variable_id(variable)).binder, typed(variable), variable)
+	abstracted_over(variables.map(local_of), t, function)
+}
 
 # Each computation step counts toward the budget; exceeding it refuses the check.
 stepped(c: Checker) := {

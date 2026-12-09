@@ -115,15 +115,42 @@ bound(index: int) as Term := Term(Bound(index), mixed(BOUND_HASH, index), index 
 free(id: int) as Term := Term(Free(id), mixed(FREE_HASH, id), 0, yes, no)
 universe(level: Level) as Term := Term(Sort(level), mixed(SORT_HASH, level_hash(level)), 0, no, level_open(level))
 # hashed by its id, what same compares: core shows a word by its spelling, the environment declares it by its key
-constant(id: int, name: text, levels: list<Level>) as Term := Term(Constant(name, levels, id), levels.fold(mixed(CONSTANT_HASH, id), (hash, level) => mixed(hash, level_hash(level))), 0, no, levels.any(level => level_open(level)))
-apply(function: Term, argument: Term) as Term := Term(Apply(function, argument), mixed(mixed(APPLY_HASH, function.hash), argument.hash), max(function.loose, argument.loose), function.holds_free or argument.holds_free, function.holds_parameter or argument.holds_parameter)
-lambda(binder: text, domain: Term, body: Term) as Term := Term(Lambda(binder, domain, body), mixed(mixed(LAMBDA_HASH, domain.hash), body.hash), max(domain.loose, outside(body)), domain.holds_free or body.holds_free, domain.holds_parameter or body.holds_parameter)
-pi(binder: text, domain: Term, body: Term) as Term := Term(Pi(binder, domain, body), mixed(mixed(PI_HASH, domain.hash), body.hash), max(domain.loose, outside(body)), domain.holds_free or body.holds_free, domain.holds_parameter or body.holds_parameter)
-let_in(binder: text, type: Term, value: Term, body: Term) as Term := Term(LetIn(binder, type, value, body), mixed(mixed(mixed(LET_HASH, type.hash), value.hash), body.hash), max(max(type.loose, value.loose), outside(body)), type.holds_free or value.holds_free or body.holds_free, type.holds_parameter or value.holds_parameter or body.holds_parameter)
+constant(id: int, name: text, levels: list<Level>) as Term := {
+	hash = levels.fold(mixed(CONSTANT_HASH, id), (running, level) => mixed(running, level_hash(level)))
+	Term(Constant(name, levels, id), hash, 0, no, levels.any(level => level_open(level)))
+}
+apply(function: Term, argument: Term) as Term := {
+	hash = mixed(mixed(APPLY_HASH, function.hash), argument.hash)
+	any_free = function.holds_free or argument.holds_free
+	any_open = function.holds_parameter or argument.holds_parameter
+	Term(Apply(function, argument), hash, max(function.loose, argument.loose), any_free, any_open)
+}
+lambda(binder: text, domain: Term, body: Term) as Term := {
+	hash = mixed(mixed(LAMBDA_HASH, domain.hash), body.hash)
+	any_free = domain.holds_free or body.holds_free
+	any_open = domain.holds_parameter or body.holds_parameter
+	Term(Lambda(binder, domain, body), hash, max(domain.loose, outside(body)), any_free, any_open)
+}
+pi(binder: text, domain: Term, body: Term) as Term := {
+	hash = mixed(mixed(PI_HASH, domain.hash), body.hash)
+	any_free = domain.holds_free or body.holds_free
+	any_open = domain.holds_parameter or body.holds_parameter
+	Term(Pi(binder, domain, body), hash, max(domain.loose, outside(body)), any_free, any_open)
+}
+let_in(binder: text, type: Term, value: Term, body: Term) as Term := {
+	hash = mixed(mixed(mixed(LET_HASH, type.hash), value.hash), body.hash)
+	loose = max(max(type.loose, value.loose), outside(body))
+	any_free = type.holds_free or value.holds_free or body.holds_free
+	any_open = type.holds_parameter or value.holds_parameter or body.holds_parameter
+	Term(LetIn(binder, type, value, body), hash, loose, any_free, any_open)
+}
 numeral(value: int) as Term := Term(Numeral(value), mixed(NUMERAL_HASH, value), 0, no, no)
 large(value: Magnitude) as Term := Term(Large(value), value.limbs.fold(LARGE_HASH, mixed), 0, no, no)
 quoted(value: text) as Term := Term(Quoted(value), mixed(QUOTED_HASH, hashed(value, NAME_HASHES)), 0, no, no)
-projection(structure: Term, field: int, of: Term) as Term := Term(Projection(structure, field, of), mixed(mixed(PROJECTION_HASH, field), of.hash), of.loose, of.holds_free, of.holds_parameter)
+projection(structure: Term, field: int, of: Term) as Term := {
+	hash = mixed(mixed(PROJECTION_HASH, field), of.hash)
+	Term(Projection(structure, field, of), hash, of.loose, of.holds_free, of.holds_parameter)
+}
 
 # the universe of propositions, and the universe of data at a level: `type_at(Zero)` is Type
 PROP := universe(Zero)
@@ -139,7 +166,9 @@ INT_CASES := ["natural", "negative"]
 int_case(at: int) as text := "${INT_WORD}.${INT_CASES#at}"
 
 # Apply a function to its arguments, starting with the first.
-apply_all(function: Term, arguments: list<Term>) as Term := arguments.fold(function, (applied, argument) => apply(applied, argument))
+apply_all(function: Term, arguments: list<Term>) as Term := {
+	arguments.fold(function, (applied, argument) => apply(applied, argument))
+}
 # a constant's name, levels and id; of any other term none, and the id 0, which no declaration has
 constant_name(t: Term) as text := match t.shape {
 	Constant(name, levels, id) => name
@@ -226,7 +255,10 @@ placed(t: Term, depth: int, value: Term) as Term := {
 		Apply(function, argument) => apply(placed(function, depth, value), placed(argument, depth, value))
 		Lambda(binder, domain, body) => lambda(binder, placed(domain, depth, value), placed(body, depth + 1, value))
 		Pi(binder, domain, body) => pi(binder, placed(domain, depth, value), placed(body, depth + 1, value))
-		LetIn(binder, type, held, body) => let_in(binder, placed(type, depth, value), placed(held, depth, value), placed(body, depth + 1, value))
+		LetIn(binder, type, held, body) => {
+			type_part = placed(type, depth, value)
+			let_in(binder, type_part, placed(held, depth, value), placed(body, depth + 1, value))
+		}
 		Projection(structure, field, of) => projection(structure, field, placed(of, depth, value))
 		_ => t
 	}
@@ -247,7 +279,10 @@ placed_all(t: Term, depth: int, values: list<Term>) as Term := {
 		Apply(function, argument) => apply(placed_all(function, depth, values), placed_all(argument, depth, values))
 		Lambda(binder, domain, body) => lambda(binder, placed_all(domain, depth, values), placed_all(body, depth + 1, values))
 		Pi(binder, domain, body) => pi(binder, placed_all(domain, depth, values), placed_all(body, depth + 1, values))
-		LetIn(binder, type, held, body) => let_in(binder, placed_all(type, depth, values), placed_all(held, depth, values), placed_all(body, depth + 1, values))
+		LetIn(binder, type, held, body) => {
+			type_part = placed_all(type, depth, values)
+			let_in(binder, type_part, placed_all(held, depth, values), placed_all(body, depth + 1, values))
+		}
 		Projection(structure, field, of) => projection(structure, field, placed_all(of, depth, values))
 		_ => t
 	}
@@ -280,10 +315,13 @@ abstracted(t: Term, id: int) as Term := bound_from(t, 0, id)
 # A binder the recursor is built under: its name, its type, and the free variable that stands for it
 class Local { binder: text; domain: Term; variable: Term }
 # A term made the body of these binders, the first one outermost: a function, or else a function type
-abstracted_over(binders: list<Local>, body: Term, function: bool) as Term := binders.reverse.fold(body, (inner, outer) => {
-	closed_body = abstracted(inner, variable_id(outer.variable))
-	if function then lambda(outer.binder, outer.domain, closed_body) else pi(outer.binder, outer.domain, closed_body)
-})
+abstracted_over(binders: list<Local>, body: Term, function: bool) as Term := {
+	enclosed = (inner: Term, outer: Local) => {
+		closed_body = abstracted(inner, variable_id(outer.variable))
+		if function then lambda(outer.binder, outer.domain, closed_body) else pi(outer.binder, outer.domain, closed_body)
+	}
+	binders.reverse.fold(body, enclosed)
+}
 pis(binders: list<Local>, body: Term) as Term := abstracted_over(binders, body, no)
 lambdas(binders: list<Local>, body: Term) as Term := abstracted_over(binders, body, yes)
 # Replace the free variable of that id in a term with a value.
@@ -295,7 +333,10 @@ bound_from(t: Term, depth: int, id: int) as Term := {
 		Apply(function, argument) => apply(bound_from(function, depth, id), bound_from(argument, depth, id))
 		Lambda(binder, domain, body) => lambda(binder, bound_from(domain, depth, id), bound_from(body, depth + 1, id))
 		Pi(binder, domain, body) => pi(binder, bound_from(domain, depth, id), bound_from(body, depth + 1, id))
-		LetIn(binder, type, held, body) => let_in(binder, bound_from(type, depth, id), bound_from(held, depth, id), bound_from(body, depth + 1, id))
+		LetIn(binder, type, held, body) => {
+			type_part = bound_from(type, depth, id)
+			let_in(binder, type_part, bound_from(held, depth, id), bound_from(body, depth + 1, id))
+		}
 		Projection(structure, field, of) => projection(structure, field, bound_from(of, depth, id))
 		_ => t
 	}
@@ -311,7 +352,10 @@ with_levels(t: Term, names: list<text>, levels: list<Level>) as Term := {
 		Apply(function, argument) => apply(with_levels(function, names, levels), with_levels(argument, names, levels))
 		Lambda(binder, domain, body) => lambda(binder, with_levels(domain, names, levels), with_levels(body, names, levels))
 		Pi(binder, domain, body) => pi(binder, with_levels(domain, names, levels), with_levels(body, names, levels))
-		LetIn(binder, type, held, body) => let_in(binder, with_levels(type, names, levels), with_levels(held, names, levels), with_levels(body, names, levels))
+		LetIn(binder, type, held, body) => {
+			type_part = with_levels(type, names, levels)
+			let_in(binder, type_part, with_levels(held, names, levels), with_levels(body, names, levels))
+		}
 		Projection(structure, field, of) => projection(structure, field, with_levels(of, names, levels))
 		_ => t
 	}
@@ -334,7 +378,9 @@ level_same(a: Level, b: Level) as bool := match a {
 	Parameter(name) => match b { Parameter(other) => name == other; _ => no }
 }
 # Check that two lists have the same length and their items at each place pass the test.
-pairwise(a: list<T>, b: list<T>, test: (T, T) -> bool) as bool := #a == #b and ((1) .. #a + 1).all(at => test(a#at, b#at))
+pairwise(a: list<T>, b: list<T>, test: (T, T) -> bool) as bool := {
+	#a == #b and ((1) .. #a + 1).all(at => test(a#at, b#at))
+}
 
 # Check whether two terms are the same tree, apart from binder names. equal.wap computes definitional equality.
 same(a: Term, b: Term) as bool := a.hash == b.hash and same_shape(a.shape, b.shape)
@@ -359,14 +405,18 @@ same_shape(a: Shape, b: Shape) as bool := match a {
 		_ => no
 	}
 	LetIn(binder, type, value, body) => match b {
-		LetIn(other_binder, other_type, other_value, other_body) => same(type, other_type) and same(value, other_value) and same(body, other_body)
+		LetIn(other_binder, other_type, other_value, other_body) => {
+			same(type, other_type) and same(value, other_value) and same(body, other_body)
+		}
 		_ => no
 	}
 	Numeral(value) => match b { Numeral(other) => value == other; _ => no }
 	Large(value) => match b { Large(other) => compared(value, other) == 0; _ => no }
 	Quoted(value) => match b { Quoted(other) => value == other; _ => no }
 	Projection(structure, field, of) => match b {
-		Projection(other_structure, other_field, other_of) => is_constant(structure, other_structure) and field == other_field and same(of, other_of)
+		Projection(other_structure, other_field, other_of) => {
+			is_constant(structure, other_structure) and field == other_field and same(of, other_of)
+		}
 		_ => no
 	}
 }

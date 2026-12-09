@@ -37,7 +37,10 @@ rules_walked(c: Checker, t: Term) as Checked := match t.shape {
 	Free(id) => free_rule(c, t)
 	Sort(level) => sort_rule(c, level)
 	Constant(name, levels, _) => constant_rule(c, t)
-	Apply(function, argument) => arguments(t).fold(judgement(c, head(t)), (applied, given) => apply_rule(c, applied, judgement(c, given)))
+	Apply(function, argument) => {
+		applied_to = (so_far: Checked, given: Term) => apply_rule(c, so_far, judgement(c, given))
+		arguments(t).fold(judgement(c, head(t)), applied_to)
+	}
 	Lambda(binder, domain, body) => {
 		domain_judged = judgement(c, domain)
 		variable = hypothesis(c, binder, domain)
@@ -47,7 +50,11 @@ rules_walked(c: Checker, t: Term) as Checked := match t.shape {
 		domain_judged = judgement(c, domain)
 		pi_rule(c, t, domain_judged, judgement(c, instantiated(body, hypothesis(c, binder, domain))))
 	}
-	LetIn(binder, type, value, body) => let_rule(c, t, binder, judgement(c, type), judgement(c, value), judgement(c, instantiated(body, value)))
+	LetIn(binder, type, value, body) => {
+		type_judged = judgement(c, type)
+		value_judged = judgement(c, value)
+		let_rule(c, t, binder, type_judged, value_judged, judgement(c, instantiated(body, value)))
+	}
 	Numeral(value) => numeral_rule(c, t)
 	Large(value) => numeral_rule(c, t)
 	Quoted(value) => quoted_rule(c, t)
@@ -87,11 +94,20 @@ apply_rule(c: Checker, function: Checked, argument: Checked) as Checked := {
 	match function_type.shape {
 		Pi(binder, domain, body) => {
 			if not equal(c, argument.type, domain) {
-				refused(ARGUMENT_TYPE, "${shown_by(c, argument.term)} is a ${shown_by(c, argument.type)}, and ${shown_by(c, function.term)} takes a ${shown_by(c, domain)}")
+				given_shown = shown_by(c, argument.term)
+				given_type = shown_by(c, argument.type)
+				function_shown = shown_by(c, function.term)
+				domain_shown = shown_by(c, domain)
+				refused(ARGUMENT_TYPE, "${given_shown} is a ${given_type}, and ${function_shown} takes a ${domain_shown}")
 			}
 			concluded(c, apply(function.term, argument.term), instantiated(body, argument.term))
 		}
-		_ => refused(NOT_A_FUNCTION, "${shown_by(c, function.term)} is a ${shown_by(c, function_type)}, no function, and is given ${shown_by(c, argument.term)}")
+		_ => {
+			function_shown = shown_by(c, function.term)
+			type_shown = shown_by(c, function_type)
+			argument_shown = shown_by(c, argument.term)
+			refused(NOT_A_FUNCTION, "${function_shown} is a ${type_shown}, no function, and is given ${argument_shown}")
+		}
 	}
 }
 # `(x: A) => b` has type `(x: A) -> B` when A is a type and b has type B with x a variable of type A.
@@ -101,19 +117,33 @@ lambda_rule(c: Checker, t: Term, binder: text, domain: Checked, variable: Term, 
 }
 /* `(x: A) -> B` is a Sort(imax(u, v)) for A in Sort(u) and B in Sort(v): a function type that ends in a proposition is
    a proposition, every other one lies at the larger of the two levels */
-pi_rule(c: Checker, t: Term, domain: Checked, body: Checked) as Checked := concluded(c, t, universe(imax_level(sort_level(c, computed(c, domain.type)), sort_level(c, computed(c, body.type)))))
+pi_rule(c: Checker, t: Term, domain: Checked, body: Checked) as Checked := {
+	domain_level = sort_level(c, computed(c, domain.type))
+	body_level = sort_level(c, computed(c, body.type))
+	concluded(c, t, universe(imax_level(domain_level, body_level)))
+}
 # A let has the type of its body with the value substituted; the value has the declared type.
 let_rule(c: Checker, t: Term, binder: text, type: Checked, value: Checked, body: Checked) as Checked := {
 	sort_level(c, computed(c, type.type))
 	if not equal(c, value.type, type.term) {
-		refused(VALUE_TYPE, "${binder} is declared a ${shown_by(c, type.term)}, its value ${shown_by(c, value.term)} is a ${shown_by(c, value.type)}")
+		declared_shown = shown_by(c, type.term)
+		value_written = shown_by(c, value.term)
+		value_type_shown = shown_by(c, value.type)
+		refused(VALUE_TYPE, "${binder} is declared a ${declared_shown}, its value ${value_written} is a ${value_type_shown}")
 	}
 	concluded(c, t, body.type)
 }
 # a number has the count's number type
-numeral_rule(c: Checker, t: Term) as Checked := concluded(c, t, if c.environment.numbers is not ø then (c.environment.numbers!).number else (c.environment.literals ?? refused(NO_NUMBERS, "the number ${shown_by(c, t)} belongs to no type: no numbers are declared")).number)
+numeral_rule(c: Checker, t: Term) as Checked := {
+	if c.environment.numbers is not ø { return concluded(c, t, (c.environment.numbers!).number) }
+	declared_literals = c.environment.literals ?? refused(NO_NUMBERS, "the number ${shown_by(c, t)} belongs to no type: no numbers are declared")
+	concluded(c, t, declared_literals.number)
+}
 # a text has the literals' text type
-quoted_rule(c: Checker, t: Term) as Checked := concluded(c, t, (c.environment.literals ?? refused(TEXTS, "the text ${shown_by(c, t)} belongs to no type: no texts are declared")).text)
+quoted_rule(c: Checker, t: Term) as Checked := {
+	declared_literals = c.environment.literals ?? refused(TEXTS, "the text ${shown_by(c, t)} belongs to no type: no texts are declared")
+	concluded(c, t, declared_literals.text)
+}
 
 /* A field of a structure value (6.3): the value's type computes to the structure at its parameters, and the field
    has the type the structure's case gives it, with those parameters and the fields before it put in, each as the
@@ -132,7 +162,8 @@ projection_rule(c: Checker, structure: Term, field: int, judged: Checked) as Che
 	if field < 1 or field > fields { refused(NOT_A_STRUCTURE, "${name} has ${fields} fields, so no field ${field}") }
 	proof = is_zero(simplified(level_of(c, type)))
 	case = facts.block.types#1.cases#1
-	rest = instantiated_all(body_under(with_levels(case.type, facts.block.levels, levels), facts.block.parameters), arguments(type))
+	case_body = body_under(with_levels(case.type, facts.block.levels, levels), facts.block.parameters)
+	rest = instantiated_all(case_body, arguments(type))
 	at = 1
 	while at < field {
 		rest = match rest.shape {
@@ -213,12 +244,18 @@ certified(e: Environment, d: Declaration, core: bool = no) := {
 declaration_rule(c: Checker, d: Declaration, type: Checked, value: Checked?, core: bool) := {
 	level = sort_level(c, computed(c, type.type))
 	if d.kind is Theorem and not is_zero(simplified(level)) {
-		refused(NOT_A_PROPOSITION, "${d.name} is a law of ${shown_by(c, d.type)}, which is a ${shown_by(c, universe(level))}, no proposition")
+		law_shown = shown_by(c, d.type)
+		universe_shown = shown_by(c, universe(level))
+		refused(NOT_A_PROPOSITION, "${d.name} is a law of ${law_shown}, which is a ${universe_shown}, no proposition")
 	}
 	if value is not ø and not equal(c, (value!).type, d.type) {
-		refused(VALUE_TYPE, "${d.name} is declared a ${shown_by(c, d.type)}, its value ${shown_by(c, value!.term)} is a ${shown_by(c, value!.type)}")
+		declared_shown = shown_by(c, d.type)
+		value_written = shown_by(c, (value!).term)
+		value_type_shown = shown_by(c, (value!).type)
+		refused(VALUE_TYPE, "${d.name} is declared a ${declared_shown}, its value ${value_written} is a ${value_type_shown}")
 	}
 	added(c.environment, d, core)
-	rests_on(c.environment, place(c.environment, d.name), [d.type] + (if value is ø then [] else [(value!).term]), d.kind is Axiom)
+	rested_terms = [d.type] + (if value is ø then [] else [(value!).term])
+	rests_on(c.environment, place(c.environment, d.name), rested_terms, d.kind is Axiom)
 }
 
