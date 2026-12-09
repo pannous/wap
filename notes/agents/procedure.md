@@ -45,6 +45,9 @@ others look things up here when a task needs them.
   origin/cloud-results/<branch> (report.md, results.txt), then delete land-cloud-<branch>, cloud-results/<branch>
   and cloud-claim/<branch> (the cloud run cannot delete its claim). Speed and size (test_self,
   census) stay on the Mac.
+- Speed is the instruction count test_self reports, one run per tree: it is the same on every run, so a verdict on a
+  speed change (regression, trade, fix) is read from it at once. No wall-clock timing runs, no repetitions; memory is
+  measured as peak RSS from the same run.
 - Tests that passed before and fail after your change: fix them or roll the change back. A core change may land with
   some tests red when a card names the red lines and how they get adjusted (`reds: <card>` in the merge message).
   test_hello and the seed stay green.
