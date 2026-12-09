@@ -2,6 +2,7 @@
 # includes, the kernel, the extensions' rule files; and from the tree's root the standard library, where `use name` finds a module (sourced by
 # test/wap/compile.sh and scripts/refresh-seed.sh, which copy and publish them)
 source "$(dirname "${BASH_SOURCE[0]}")/wap-host.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/platform.sh"
 # the warm state a built compiler embeds (wap/compiler.wap WARM_STATE), written from the sources before each build
 WAP_WARM=wap/warm.packed
 # the library compiled once a built compiler holds (wap/compiler.wap LIBRARY), written before each build
@@ -86,15 +87,22 @@ wap_seed_linked() {
 # wap_library_compiled <compiler>: each module of the library beside the compiler compiled once by it, by its full path,
 # beside its source (`use name` finds name.wasm, core/analyze/declarations.wap MODULE_ENDINGS), a check line each:
 # `✓ <module> compiles alone`, or ✗ with its error. An example (examples/) is no module; lib's unported warp files
-# compile in no wap, and the proof vocabulary is verified instead (wap_library_verified)
+# compile in no wap, and the proof vocabulary is verified instead (wap_library_verified). The modules compile side by
+# side, as many at once as the machine has job slots, their lines in the order of their paths
 wap_library_compiled() {
-	local folder module verified=() name error
+	local folder verified=() name
 	folder=$(cd "$(dirname "$1")" && pwd -P)
 	for name in "${WAP_LIBRARY_VERIFIED[@]}"; do verified+=(-not -name "$name"); done
-	for module in $(cd "$folder" && find "$WAP_LIBRARY" -name '*.wap' -not -path '*/examples/*' "${verified[@]}" | LC_ALL=C sort); do
-		error=$(cd "$folder" && wap "${1##*/}" "$folder/$module" "$folder/${module%.wap}.wasm" 2>&1 >/dev/null)
-		library_checked $? "$module compiles alone" "$(echo "$error" | head -1)"
-	done
+	export -f library_module_compiled library_checked
+	(cd "$folder" && find "$WAP_LIBRARY" -name '*.wap' -not -path '*/examples/*' "${verified[@]}" -print0 |
+		xargs -0 -n 1 -P "$(job_slots)" bash -c 'library_module_compiled "$0" "$1"' "${1##*/}") | LC_ALL=C sort -k 2,2
+}
+# library_module_compiled <compiler> <module>: one module compiled alone by the compiler of the folder it runs in, its
+# check line
+library_module_compiled() {
+	local error
+	error=$(wap "$1" "$PWD/$2" "$PWD/${2%.wap}.wasm" 2>&1 >/dev/null)
+	library_checked $? "$2 compiles alone" "$(echo "$error" | head -1)"
 }
 # wap_library_verified <native wap> <tree>: each module of the proof vocabulary verified by that wap, as `wap verify`
 # reads a program's `use logic`, a check line each: ✗ with the first refusal it names; a verdict, an Axiom or an
