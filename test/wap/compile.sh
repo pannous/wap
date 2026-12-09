@@ -27,10 +27,12 @@ library_module="$tree/$WAP_LIBRARY_MODULE"
 # door and its provers (wap/extensions/prove) stay outside the build until the switch (S3);
 # test_theory and test_theory_verify cover them; wap usage (wap/extensions/usage) reads the theory's front, so it stays out too
 compiler_sources() { git ls-files 'wap/*.wap' ':!wap/extensions/prove' ':!wap/extensions/usage'; }
+# compiler_built <folder> <n> [<built folder>]: wap<n> built in the folder, starting from the steps a folder built of
+# the same tree already holds (test_self's wap2 from the store's wap1)
 compiler_built() {
 	local folder=$1 last=$2 said
 	# (what the build says is printed only when it fails: a notice of a build that went on is no part of the path)
-	[ -f "$folder/wap$last.wasm" ] || said=$(folder_built "$folder" "$last") || { echo "$said"; return 1; }
+	[ -f "$folder/wap$last.wasm" ] || said=$(folder_built "$folder" "$last" "$3") || { echo "$said"; return 1; }
 	tree_copied "$folder/${WAP_LIBRARY_MODULE##*/}" "$library_module" && tree_copied "$folder/${WAP_WARM##*/}" "$warm_state" || return 1
 	echo "$folder/wap$last.wasm"
 }
@@ -38,7 +40,7 @@ folder_built() {
 	local building=$1.$$
 	# each step run in the folder on relative paths, as a module names the files it was compiled from: two builds of one
 	# source are the same bytes wherever they ran; a failed build takes its own folder away
-	mkdir -p "$building" && wap_beside_copied "$tree" "$building" && (cd "$tree/wap" && cp -R "${WAP_SOURCE[@]}" "$building/") && "$tree/scripts/job-slot.sh" bash "$tree/test/wap/compile.sh" "$building" "$2" "$1" || { rm -rf "$building"; return 1; }
+	mkdir -p "$building" && { [ -z "$3" ] || built_cloned "$3" "$building"; } && wap_beside_copied "$tree" "$building" && (cd "$tree/wap" && cp -R "${WAP_SOURCE[@]}" "$building/") && "$tree/scripts/job-slot.sh" bash "$tree/test/wap/compile.sh" "$building" "$2" "$1" || { rm -rf "$building"; return 1; }
 	placed "$building" "$1"
 	[ -f "$1/wap$2.wasm" ]
 }
@@ -48,7 +50,7 @@ steps_built() {
 	local n seeded compiler
 	seeded=$(wap_seed_linked "$seed" .) && compiler=$seeded || return 1
 	for ((n = 0; n <= $1; n++)); do
-		{ wap_stage_prepared "$compiler" "$seeded" . && wap_stage_compiled "$compiler" "$seeded" . "wap$n.wasm"; } 2>&1 || return 1
+		[ -f "wap$n.wasm" ] || { wap_stage_prepared "$compiler" "$seeded" . && wap_stage_compiled "$compiler" "$seeded" . "wap$n.wasm"; } 2>&1 || return 1
 		compiler=wap$n.wasm
 	done
 }
@@ -62,6 +64,8 @@ machine_code_written() {
 	rm -f "$program.wap" "$program.wasm"
 	return $status
 }
+# built_cloned <built folder> <folder>: every part of a built folder but its native wap (bin/) cloned into another
+built_cloned() { local part; for part in "$1"/*; do [ "${part##*/}" = bin ] || cloned "$part" "$2/${part##*/}" || return 1; done; }
 # a built file put in the tree whole, so a reader never sees half of it
 tree_copied() { cmp -s "$1" "$2" || { cloned "$1" "$2.$$" && mv "$2.$$" "$2"; }; }
 # cloned <file or folder> <new path>: a copy, a clone where the volume makes one (APFS, as the store shares the trees')
@@ -76,7 +80,8 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then [ -f "$3/wap$2.wasm" ] || { cd "$1" && s
 # script of every tree
 if [ "$1" = --compiler ]; then compiler="$2"; shift 2
 else
-	compiler=$(compiler_built "$store/wap1-$(wap_compiler_key "$tree" "$seed")" 1) || { echo "wap1: $compiler" >&2; exit 1; }
+	store_folder="$store/wap1-$(wap_compiler_key "$tree" "$seed")"
+	compiler=$(compiler_built "$store_folder" 1) || { echo "wap1: $compiler" >&2; exit 1; }
 fi
 # the compiler's seed folder, beside it: the compiler as wap.wasm and what it reads beside itself, all portable, built
 # once, which every native wap built for it copies (scripts/compiler-build.sh carries it elsewhere); the tools join it

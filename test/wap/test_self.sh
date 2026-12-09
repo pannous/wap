@@ -14,7 +14,7 @@ SLOWER_PERCENT=1
 # the module wap makes of its own compiler, wap1, compiles programs, and they run; wap1's build of the
 # compiler, wap2, is the same bytes, a fixed point; both are built once, their types beside them (compile.sh
 # compiler_built)
-wap2=$(compiler_built "$stage/self" 2)
+wap2=$(compiler_built "$stage/self" 2 "$store_folder")
 wap1=${wap2%2.wasm}1.wasm
 # wap1 built, or why not
 wap1_built() { [ -f "$wap1" ] || { echo "$wap2"; return 1; }; }
