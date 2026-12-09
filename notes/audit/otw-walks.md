@@ -16,13 +16,20 @@ named as a question the kernel has no types for (and so a (b) conversion by its 
 | dispatch.wap:187–190 | `taken` (with `fits_generic` 219–222 on top of it) | which boxed types a generic parameter's letters bind to | `unified(parameters_holed(definition)#at, type)` under `taken_back`, as `binds` does through `bound_into` now; its `bare_fit` arm as above |
 | dispatch.wap:77, 84 | `counted_for`'s own-type test, `refined_at` | is the argument's type the parameter's, by term identity | `equal`; identity is its fast path, so this is the call it already makes in all but name |
 
-## Questions the kernel has no types for (stay, as (b) by their own right)
+## Criterion 2 question for the user: subtyping walks
+
+Neither (a) nor (b) until the user decides: a kernel subtyping judgment makes them kernel calls, or subtyping declared a conversion makes them (b).
 
 | file:line | item | question | why no kernel call |
 |---|---|---|---|
 | fits.wap:196–259 | `conversion`, its Same arms | is a value of the given type, as it is, one of the wanted type: an alias word as its base, a class as one it extends, a shape as its parent, a list or an optional by its parts (covariance), a union's parts | subtyping: the kernel has equal and the unifier, no subtype judgment; the two-universes arm already leaves a level with a parameter to the kernel's entry check, and the kernel_equal arm is a kernel call |
 | fits.wap:67–79 | `parts_as_they_are`, `held_as_it_is` | is a `list<Record>` a `list<Node>`, a `list<text>` a `list<text?>`, part by part | covariance, subtyping again; equal refuses both |
 | conditions.wap:173, 200 | `type_test_typed`, the arms that answer `x is T` while compiling | can a value of this type be of the tested type (or of its parent), by any conversion | asks `conversion`, whose Same arms are subtyping and whose other ways (Checked, Read, Boxed) are code; equal would make `x is char` of an any a compile-time no |
+
+## Questions the kernel has no types for (stay, as (b) by their own right)
+
+| file:line | item | question | why no kernel call |
+|---|---|---|---|
 | fits.wap:400 | `boxed_fit` | does every type passing as the given one pass as the wanted one (any, number, unions) | unions, any and number are no kernel types (as `joined_type`, `wider` in (b)) |
 | fits.wap:387–391 | `extends_class` | is a class's value one of a class it extends, up the chain | `extends` has no kernel form; it becomes a kernel call only once extension is a declared coercion or subtype in the kernel's environment |
 | fits.wap:394–397 | `narrowed_part` | which part of a union or optional a value narrows to | union parts, and it picks a narrowing call (code) |
