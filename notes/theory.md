@@ -23,7 +23,7 @@ all of them keep. The plan says what the rules are; this note says where they li
 | `nested.wap` | a block nested in another inductive type made plain | 7, nested types |
 | `recursors.wap` | recursors made, their computation rules | 7, checks 6 and 7 |
 | `quotients.wap` | the statement `quotients(Equal)`: the quotient and its ways out | 6.4, 6.6 |
-| `numbers.wap` | the statements `numbers(…)` and `shortcut(…)`: number literals and the eight shortcuts | 6.7 |
+| `numbers.wap` | number literals and the eight shortcuts | 6.7 |
 | `equality.wap` | `Equal` and `Equal.refl`, the equality laws state, and the laws the provers glue proofs with | T5 |
 | `logic.wap` | the proposition with no proof and the one with one, and the first laws of the truths | T5 |
 | `counting.wap` | the count int's cases carry, its functions and shortcuts; int, its meanings and the bridge between its two equalities | T5 |
@@ -96,7 +96,7 @@ The files use each other freely: computing, equality and typing call one another
 - `unfolded(c, t)`: t with its head constant replaced by its value at its levels, ø when the head unfolds to nothing;
   a head constant nothing declares is the refusal `unknown name`.
 - A head constant computes by its declaration's kind: a recursor takes iota, a quotient's lift or induct its step
-  on `quotient.of`; a function a shortcut statement bound takes its shortcut on two numbers where it would unfold.
+  on `quotient.of`; a function bound to a shortcut takes its shortcut on two numbers where it would unfold.
   Where a rule asks for a case, a number is zero or the successor of the number before it (6.4): iota opens its
   major premise so, and equality opens a number that stands against a case.
 - Structures (K4): `projection(S, k, t)` whose value t computes, delta too, to S's case applied to all its
@@ -119,8 +119,8 @@ The files use each other freely: computing, equality and typing call one another
 
 **typing.wap**
 - `type_of(c, t)`: the type of t, or a refusal (6.3). Its rules: `unknown name`, `level count`, `level parameter`,
-  `not a function`, `argument type`, `value type` (a let's value), `not closed`, `no numbers` (a number before a
-  numbers statement), and for a projection `not a structure` (the value's type is no structure, or has no such
+  `not a function`, `argument type`, `value type` (a let's value), `not closed`, `no numbers` (a number before the
+  count is declared), and for a projection `not a structure` (the value's type is no structure, or has no such
   field) and `data out of a proof` (the value is a proof and the field is data, or a later field's type names it).
 - `is_proposition(c, type)`: whether a type lies in Prop.
 - `level_of(c, type)`: the level of the sort a type lies in; the refusal `not a type` when it lies in none.
@@ -239,41 +239,29 @@ recursive fields' motive and their own below, ending in Unit; and `T.course[u, �
 motive(indices, t)`, the first of the recursor's pair of the motive's value and the values below, where step takes
 the indices, the value and its below. The kernel checks both like any definition.
 
-**`numbers(nat, bool.yes, Equal)`** (K3, plan 6.7). `nat` must be a block of one type without parameters, indices
-or level parameters, in `Type`, with a case without fields and then a case with one field of `nat`; `bool.yes` a
-case of a block of one type with two cases without fields, in `Type`; `Equal` as above. From then on a number has
-the type `nat`, and where a rule asks for a case, 0 is the first case and n + 1 the second applied to the number n.
+**The count's numbers** (K3, plan 6.7). Declaring the count (counting.wap) binds the number type: from then on a
+number has the count's type, and where a rule asks for a case, 0 is the first case and n + 1 the second applied to the
+number n. A text literal has the literals' text type.
 
-**`texts(text_of, list.empty, list.item)`** (plan 5.4), numbers.wap `texts_declared(e, function, empty_case,
-item_case)`. A text literal is the kernel's second literal. The block of `empty_case` must have the shape of
-`enum list(T: Sort(u)): Sort(max(1, u)) { empty: list(T), item(first: T, rest: list(T)): list(T) }`, with
-`empty_case` its first case and `item_case` its second; `text_of` must be `list[1](nat) -> X` without level
-parameters, and the statement comes after the numbers statement and stands once. From then on a text literal has
-the type `X`, and where a rule asks for a case it is `text_of` applied to the list of its code points, each a number.
+**The shortcuts**, one per row, in the order of this table. `N` is the number type, `Z` and `S` its cases, `yes` and
+`no` the truth values. counting.wap declares each function, then its theorems, built as written here, the `==` being
+`Equal[1]` at `N` or at the truth values' type, and binds the shortcut once the kernel has checked them. A theorem binds
+only the variables it names, `m` before `n`, each of `N`: `f(m, Z) == m` is `(m: N) -> …`, and `f(Z, Z) == yes` has no
+binder:
 
-**`shortcut(kind, function, theorems…)`**, one per shortcut, in the order of this table. `N` is the number type, `Z`
-and `S` its cases, `yes` and `no` the truth values. The kernel builds each statement as written here, the `==`
-being `Equal[1]` at `N` or at the truth values' type. A statement binds only the variables it names, `m` before `n`,
-each of `N`: `f(m, Z) == m` is `(m: N) -> …`, and `f(Z, Z) == yes` has no binder:
-
-| statement | function | the theorems, in order |
+| shortcut | function | the theorems, in order |
 |---|---|---|
-| `shortcut(add, f, …)` | `f: N -> N -> N` | `f(m, Z) == m`; `f(m, S(n)) == S(f(m, n))` |
-| `shortcut(subtract, f, …)` | `f: N -> N -> N` | `f(m, Z) == m`; `f(Z, n) == Z`; `f(S(m), S(n)) == f(m, n)` |
-| `shortcut(multiply, f, …)` | `f: N -> N -> N`, after add `g` | `f(m, Z) == Z`; `f(m, S(n)) == g(f(m, n), m)` |
-| `shortcut(power, f, …)` | `f: N -> N -> N`, after multiply `g` | `f(m, Z) == S(Z)`; `f(m, S(n)) == g(f(m, n), m)`; it fires up to an exponent of 2^24, Lean's |
-| `shortcut(equal, f, …)` | `f: N -> N -> bool` | `f(Z, Z) == yes`; `f(S(m), Z) == no`; `f(Z, S(n)) == no`; `f(S(m), S(n)) == f(m, n)` |
-| `shortcut(at_most, f, …)` | `f: N -> N -> bool` | `f(Z, n) == yes`; `f(S(m), Z) == no`; `f(S(m), S(n)) == f(m, n)` |
-| `shortcut(divide, d, r, …)` | `d`, `r: N -> N -> N`, after equal `e` | `d(Z, n) == Z`; `d(S(m), n) == if e(S(r(m, n)), n) then S(d(m, n)) else d(m, n)`; `r(Z, n) == Z`; `r(S(m), n) == if e(S(r(m, n)), n) then Z else S(r(m, n))` (the `if` the truth values' recursor) |
-| the kernel's own int difference `d` (no statement binds it) | `d: N -> N -> int` | `d(Z, Z) == natural(Z)`; `d(S(m), Z) == natural(S(m))`; `d(Z, S(n)) == negative(n)`; `d(S(m), S(n)) == d(m, n)` |
+| add | `f: N -> N -> N` | `f(m, Z) == m`; `f(m, S(n)) == S(f(m, n))` |
+| subtract | `f: N -> N -> N` | `f(m, Z) == m`; `f(Z, n) == Z`; `f(S(m), S(n)) == f(m, n)` |
+| multiply | `f: N -> N -> N`, after add `g` | `f(m, Z) == Z`; `f(m, S(n)) == g(f(m, n), m)` |
+| power | `f: N -> N -> N`, after multiply `g` | `f(m, Z) == S(Z)`; `f(m, S(n)) == g(f(m, n), m)`; it fires up to an exponent of 2^24, Lean's |
+| equal | `f: N -> N -> bool` | `f(Z, Z) == yes`; `f(S(m), Z) == no`; `f(Z, S(n)) == no`; `f(S(m), S(n)) == f(m, n)` |
+| at_most | `f: N -> N -> bool` | `f(Z, n) == yes`; `f(S(m), Z) == no`; `f(S(m), S(n)) == f(m, n)` |
+| divide | `d`, `r: N -> N -> N`, after equal `e` | `d(Z, n) == Z`; `d(S(m), n) == if e(S(r(m, n)), n) then S(d(m, n)) else d(m, n)`; `r(Z, n) == Z`; `r(S(m), n) == if e(S(r(m, n)), n) then Z else S(r(m, n))` (the `if` the truth values' recursor) |
+| int's difference `d` | `d: N -> N -> int` | `d(Z, Z) == natural(Z)`; `d(S(m), Z) == natural(S(m))`; `d(Z, S(n)) == negative(n)`; `d(S(m), S(n)) == d(m, n)` |
 
-A theorem licenses its shortcut when it is a declared theorem whose type is the built statement (`same`, so binder
-names aside) and neither it nor the function rests on an axiom (`axioms_of` is empty for both). A shortcut fires
-only on its bound constant, without levels, applied to two numbers, and gives what the arithmetic of numbers
-without a bound gives: a number, or a truth value. A statement the order forbids is refused: multiply needs add
-bound, divide needs equal. The rules these statements refuse by are `numbers` (a shape that
-is not the wanted one, a second numbers statement) and `shortcut` (a function's type, a theorem's statement, an
-axiom rested on, a function bound already or needed and not bound).
+A shortcut fires only on its bound constant, without levels, applied to two numbers, and gives what the arithmetic
+of numbers without a bound gives: a number, or a truth value.
 
 ## What core enters into the kernel
 
@@ -337,7 +325,7 @@ joined only by these beliefs, kept small:
 | what | in the kernel | runs as | believed |
 |---|---|---|---|
 | a whole number literal | int's case over a count numeral (core/analyze/terms.wap `int_numeral`) | a machine int | |
-| the count's numerals | computed natively by the shortcuts `numbers_declared` binds (kernel/numbers.wap), each fixed by theorems the kernel checks (counting.wap) | | the native computation is the recursion's |
+| the count's numerals | computed natively by the shortcuts the count binds (kernel/numbers.wap), each fixed by theorems the kernel checks (counting.wap) | | the native computation is the recursion's |
 | int's host rows, `i64.add` … `i64.ge_s` on two ints | defined as their meanings, `·sum`, `·not_above` … (counting.wap `INT_MEANINGS`) | the machine's operation | it computes what the meaning does, below the wrap: one past 2^63 wraps where the kernel's int does not |
 | any other host row | an opaque constant `prim <operation> <types>` that computes by the host's operation (kernel/compute.wap `row_step`) | the machine's operation | what the operation does |
 | a text literal | its code points | wap's text | |
