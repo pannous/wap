@@ -4,6 +4,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/../native/checks.sh"
 wap=$(command -v wap) || { echo "no native wap on PATH: scripts/refresh-seed.sh installs it" >&2; exit 2; }
 tree="$(cd -P "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 source_compiler="$tree/wap/compiler.wap"
+# the GC heap a compile of wap itself runs in: a 3 GB heap collects it about half as often as the default 2 GB
+WAP_COMPILE_HEAP=(--heap-mb 3072)
 source "$tree/scripts/lib/wap-beside.sh"
 source "$tree/scripts/lib/platform.sh"
 # the folder runs go in, and the compilers built, one folder each named by their inputs (wap_compiler_key), in the store
