@@ -8,6 +8,8 @@ use core.analyze.flow
 use core.bindings
 use core.type_notation
 use kernel.forms
+use kernel.terms
+use kernel.environment
 
 /* A choice by patterns: each arm's pattern of the subject's type, a name holding the subject; each result expected the
    Case's type. When the arms fit every value of the subject's type, the Case has the results' joined type; a match on
@@ -145,20 +147,23 @@ unmatched(rows: list<list<Node>>, types: list<Term>, s: TypingState) as list<Nod
 	if types is empty { return if rows is empty then [] else ø }
 	if narrowed_type(types#1) != ø and subset_condition(types#1) == ø { return shape_missing(rows, types, s) }
 	if item_type(types#1) != ø and rows.any(row => list_pattern_items(row#1) != ø) { return list_missing(rows, types, s) }
-	record = record_named(s.records, types#1)
-	if record == ø or cases_of(record) is empty or rows.all(row => fits_any(row#1)) {
+	member = enum_member(types#1)
+	if member == ø or rows.all(row => fits_any(row#1)) {
 		rest = unmatched(rows.filter(row => fits_any(row#1)).map(row => row[1 ..]), types[1 ..], s)
 		return if rest == ø then ø else [symbol(WILDCARD)] + rest
 	}
-	cases_missing(rows, types, cases_of(record), s)
+	cases_missing(rows, types, member!, s)
 }
-# The values of these cases that no row fits are split by case, with each case's fields joining the patterns.
-cases_missing(rows: list<list<Node>>, types: list<Term>, cases: list<Node>, s: TypingState) as list<Node>? := {
-	for case in cases {
-		fields = case_fields(case)
-		inner = unmatched(rows.filter(row => fits_any(row#1) or text(case_name(row#1)) == text(case_name(case))).map(row => case_opened(row, #fields)), fields.map(field_type) + types[1 ..], s)
+/* The values of a member of the kernel's block that no row fits, split by the block's cases (those named `only`), each
+   case's fields joining the patterns: a row reaches a case by its constructor, as the case split does */
+cases_missing(rows: list<list<Node>>, types: list<Term>, member: Term, s: TypingState, only: text? = ø) as list<Node>? := {
+	facts = member_facts(member)
+	for case in facts.block.types.find(type => named_id(TYPES.environment, type.name) == word_id(head(member)))!.cases.filter(case => (only ?? case.name) == case.name) {
+		id = named_id(TYPES.environment, case.name)!
+		fields = case_of(id, member, facts).fields
+		inner = unmatched(rows.filter(row => fits_any(row#1) or pattern_constructor(row#1) == id).map(row => case_opened(row, #fields)), fields + types[1 ..], s)
 		if inner != ø {
-			return [if fields is empty then case_name(case) else Call(case_name(case), inner[.. #fields])] + inner[#fields ..]
+			return [if fields is empty then symbol(case.name) else Call(symbol(case.name), inner[.. #fields])] + inner[#fields ..]
 		}
 	}
 	ø
@@ -168,7 +173,7 @@ cases_missing(rows: list<list<Node>>, types: list<Term>, cases: list<Node>, s: T
 shape_missing(rows: list<list<Node>>, types: list<Term>, s: TypingState) as list<Node>? := {
 	form = form_named(type_text(types#1), s)
 	if form == ø {
-		return cases_missing(rows, types, cases_of(record_named(s.records, narrowed_type(types#1)) ?? refused_type(types#1, "a case's shape narrows its enum")).filter(case => text(case_name(case)) == type_text(types#1)), s)
+		return cases_missing(rows, types, enum_member(narrowed_type(types#1)!) ?? refused_type(types#1, "a case's shape narrows its enum"), s, type_text(types#1))
 	}
 	holes = hole_types(form, s)
 	taken = form_taken(form, s)
