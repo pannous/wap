@@ -101,7 +101,11 @@ making(e: Environment, facts: InductiveFacts) as Making := {
 	types = facts.types + facts.plain.types.drop(written).map(type => hypothesis(c, type.name, type.type))
 	block = types_given(facts.plain, types)
 	m = Making(facts, c, levels, block, types)
-	m.cases_standing = facts.types.map(type => (1 to #declared.types#type_place(facts, type).cases).list().map(place => block_case(facts, type, place)))
+	standing_cases = (type: Term) => {
+		case_count = #declared.types#type_place(facts, type).cases
+		(1 to case_count).list().map(place => block_case(facts, type, place))
+	}
+	m.cases_standing = facts.types.map(standing_cases)
 	for added in 1 to #facts.nested {
 		type = block.types#(written + added)
 		m.turned[variable_id(types#(written + added))] = Turned(facts.nested#added, 0)
@@ -120,16 +124,24 @@ making(e: Environment, facts: InductiveFacts) as Making := {
 # The block's parameters are applied to a type's or a case's type.
 with_parameters(m: Making, t: Term) as Term := after_arguments(t, variables(m.parameters))
 # A type of the block takes its level parameters, the block's parameters and these indices.
-type_applied(m: Making, at: int, indices: list<Term>) as Term := apply_all(m.types#at, variables(m.parameters) + indices)
+type_applied(m: Making, at: int, indices: list<Term>) as Term := {
+	apply_all(m.types#at, variables(m.parameters) + indices)
+}
 # A type's indices have these binders.
-indices_entered(m: Making, at: int) as list<Local> := opened(m.c, with_parameters(m, m.block.types#at.type), m.facts.indices#at).binders
+indices_entered(m: Making, at: int) as list<Local> := {
+	opened(m.c, with_parameters(m, m.block.types#at.type), m.facts.indices#at).binders
+}
 # A motive is applied to indices and a value of its type.
-motive_applied(m: Making, at: int, indices: list<Term>, value: Term) as Term := apply_all(m.motives#at.variable, indices + [value])
+motive_applied(m: Making, at: int, indices: list<Term>, value: Term) as Term := {
+	apply_all(m.motives#at.variable, indices + [value])
+}
 
 # A motive is named `motive` for a block of one type, or `motive_1`, `motive_2` … in the order of the types.
 motive_name(m: Making, at: int) as text := if #m.block.types == 1 then MOTIVE else "${MOTIVE}_${at}"
 # After the indices, a motive or recursor takes a value of the type at those indices.
-major_local(m: Making, at: int, indices: list<Local>) as Local := entered(m.c, MAJOR, type_applied(m, at, variables(indices)))
+major_local(m: Making, at: int, indices: list<Local>) as Local := {
+	entered(m.c, MAJOR, type_applied(m, at, variables(indices)))
+}
 /* The motive of a type: a function of its indices and a value of it into the motives' universe, any universe where
    the block may be taken apart into one, else Prop */
 motive_made(m: Making, at: int) as Local := {
@@ -147,7 +159,8 @@ case_made(m: Making, at: int, place: int) as CaseMade := {
 	inductions = m.facts.recursive#at#place.map(field => induction_made(m, inside.binders#field))
 	value = apply_all(m.cases_standing#at#place, variables(m.parameters) + variables(inside.binders))
 	indices = arguments(inside.rest).drop(#m.parameters)
-	premise = pis(inside.binders + inductions.map(induction => induction.hypothesis), motive_applied(m, at, indices, value))
+	induction_hypotheses = inductions.map(induction => induction.hypothesis)
+	premise = pis(inside.binders + induction_hypotheses, motive_applied(m, at, indices, value))
 	CaseMade(value, inside.binders, indices, inductions, entered(m.c, MINOR, premise))
 }
 
@@ -165,7 +178,9 @@ induction_made(m: Making, field: Local) as Induction := {
 # A recursor takes the parameters, the motives and every minor premise of the block before the indices.
 shared(m: Making) as list<Local> := m.parameters + m.motives + m.cases.flat_map(cases => cases.map(case => case.minor))
 # A recursor takes its own level parameters.
-recursor_at(m: Making, at: int) as Term := constant(m.ids#at, recursor_name(m.block.types#at.name), m.levels.map(name => Parameter(name)))
+recursor_at(m: Making, at: int) as Term := {
+	constant(m.ids#at, recursor_name(m.block.types#at.name), m.levels.map(name => Parameter(name)))
+}
 
 /* The recursor of a type: `(parameters) -> (motives) -> (minor premises) -> (indices) -> (t: I(P, indices)) ->
    C(indices, t)`, with the computation rule of each of its cases */
@@ -175,14 +190,23 @@ recursor_made(m: Making, at: int) as Declaration := {
 	type = contained(m, pis(shared(m) + indices + [major], motive_applied(m, at, variables(indices), major.variable)))
 	cases = m.cases#at
 	rules = cases.map(case => contained(m, rule_made(m, case)))
-	facts = RecursorFacts(head(contained(m, major.domain)), cases.map(case => head(contained(m, case.value))), cases.map(case => #case.fields), #m.parameters, #m.motives, #shared(m) - #m.parameters - #m.motives, #indices, rules, m.facts.k)
+	major_head = head(contained(m, major.domain))
+	heads = cases.map(case => head(contained(m, case.value)))
+	field_counts = cases.map(case => #case.fields)
+	minors = #shared(m) - #m.parameters - #m.motives
+	facts = RecursorFacts(major_head, heads, field_counts, #m.parameters, #m.motives, minors, #indices, rules, m.facts.k)
 	Declaration(recursor_name(m.block.types#at.name), m.levels, type, Recursor(facts))
 }
 
 /* A case's computation rule, a closed function of the shared binders and the case's fields: its minor premise
    applied to the fields and to each recursive field's hypothesis, the recursor of the field's type applied to it */
 rule_made(m: Making, case: CaseMade) as Term := {
-	hypotheses = case.inductions.map(induction => lambdas(induction.binders, apply_all(recursor_at(m, induction.of), variables(shared(m)) + induction.indices + [apply_all(induction.field, variables(induction.binders))])))
+	hypothesis_built = (induction: Induction) => {
+		field_recursor = recursor_at(m, induction.of)
+		applied_field = apply_all(induction.field, variables(induction.binders))
+		lambdas(induction.binders, apply_all(field_recursor, variables(shared(m)) + induction.indices + [applied_field]))
+	}
+	hypotheses = case.inductions.map(hypothesis_built)
 	lambdas(shared(m) + case.fields, apply_all(case.minor.variable, variables(case.fields) + hypotheses))
 }
 

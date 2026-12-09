@@ -38,9 +38,12 @@ unnested(c: Checker, block: InductiveBlock, parameters: list<Term>, variables: l
 		u.added#at = type_unnested(u, u.added#at)
 		at += 1
 	}
-	Unnested(InductiveBlock(block.levels, block.parameters, types + u.added), u.types, u.containers.map(container => over_parameters(u, container, yes)))
+	plain_block = InductiveBlock(block.levels, block.parameters, types + u.added)
+	Unnested(plain_block, u.types, u.containers.map(container => over_parameters(u, container, yes)))
 }
-type_unnested(u: Unnesting, type: BlockType) as BlockType := BlockType(type.name, type.type, type.cases.map(case => case_unnested(u, case)))
+type_unnested(u: Unnesting, type: BlockType) as BlockType := {
+	BlockType(type.name, type.type, type.cases.map(case => case_unnested(u, case)))
+}
 
 /* A case whose type holds no container of the block's types stays unchanged, as does one written with fewer binders
    than the block's parameters, which the check refuses. */
@@ -87,16 +90,20 @@ container_of(u: Unnesting, t: Term) as Term? := {
 	if given.drop(facts.block.parameters).any(index => holds(index, u.types)) {
 		refused(STRICT_POSITIVITY, "${shown_by(u.c, t)} holds a type of its block in an index")
 	}
-	if parameters.any(parameter => free_variables(parameter).any(id => place_among(free(id), u.parameters + u.types) == 0)) {
+	in_scope = u.parameters + u.types
+	if parameters.any(parameter => free_variables(parameter).any(id => place_among(free(id), in_scope) == 0)) {
 		refused(STRICT_POSITIVITY, "${shown_by(u.c, t)} holds a variable of its case")
 	}
 	apply_all(head(t), parameters)
 }
 
 # The facts belong to the inductive type a term names, or are ø for any other term.
-inductive_facts(c: Checker, t: Term) as InductiveFacts? := match (declared_at(c.environment, constant_id(t)) ?? return ø).kind {
-	Inductive(facts) => facts
-	_ => ø
+inductive_facts(c: Checker, t: Term) as InductiveFacts? := {
+	declared_as = declared_at(c.environment, constant_id(t)) ?? return ø
+	match declared_as.kind {
+		Inductive(facts) => facts
+		_ => ø
+	}
 }
 
 /* The variable of the type added for a container is added when the container is new: the block's parameters, then the
@@ -110,7 +117,11 @@ added_for(u: Unnesting, container: Term) as Term := {
 	cases = container_cases(u.c, type)
 	header = at_container(u, type, container)
 	u.containers += [container]
-	u.added += [BlockType(name, header, (1 to #cases).list().map(place => WrittenCase("${name}.${cases#place.name}", at_container(u, case_constant(u.c, type, place), container))))]
+	added_cases = (1 to #cases).list().map(place => {
+		added_name = "${name}.${cases#place.name}"
+		WrittenCase(added_name, at_container(u, case_constant(u.c, type, place), container))
+	})
+	u.added += [BlockType(name, header, added_cases)]
 	u.types += [hypothesis(u.c, name, header)]
 	u.types#(written + #u.containers)
 }
@@ -119,7 +130,8 @@ added_for(u: Unnesting, container: Term) as Term := {
    over the block's parameters. */
 at_container(u: Unnesting, declared: Term, container: Term) as Term := {
 	declared_as = declaration_of(u.c.environment, declared)
-	over_parameters(u, passed(u.c, with_levels(declared_as.type, declared_as.levels, constant_levels(head(container))), arguments(container)), no)
+	levelled = with_levels(declared_as.type, declared_as.levels, constant_levels(head(container)))
+	over_parameters(u, passed(u.c, levelled, arguments(container)), no)
 }
 
 # The cases of an inductive type are given as written, from its constant.
@@ -136,4 +148,6 @@ case_constant(c: Checker, type: Term, place: int) as Term := block_case(inductiv
 over_parameters(u: Unnesting, t: Term, function: bool) as Term := closed_over(u.c, t, u.parameters, function)
 
 # A function type gives its result for the given first arguments.
-passed(c: Checker, t: Term, given: list<Term>) as Term := given.fold(t, (rest, argument) => instantiated(binder_body(c, rest), argument))
+passed(c: Checker, t: Term, given: list<Term>) as Term := {
+	given.fold(t, (rest, argument) => instantiated(binder_body(c, rest), argument))
+}

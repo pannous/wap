@@ -45,24 +45,45 @@ inductive_declared(e: Environment, written: InductiveBlock) as InductiveFacts :=
 })!
 # Given their ids, check the block's types and cases, with each case naming the types by their constants.
 block_declarations(e: Environment, written: InductiveBlock, ids: list<int>) as list<Declaration> := {
-	firsts = (1 to #written.types).list().map(at => 1 + written.types.take(at - 1).map(type => 1 + #type.cases).sum())
-	constants = (1 to #written.types).list().map(at => constant(ids#(firsts#at), written.types#at.name, written.levels.map(level => Parameter(level))))
+	type_places = (1 to #written.types).list()
+	firsts = type_places.map(at => 1 + written.types.take(at - 1).map(type => 1 + #type.cases).sum())
+	constants = type_places.map(at => {
+		type_levels = written.levels.map(level => Parameter(level))
+		constant(ids#(firsts#at), written.types#at.name, type_levels)
+	})
 	facts = inductive_checked(e, written, constants)
-	facts.cases = (1 to #written.types).list().map(at => (1 to #written.types#at.cases).list().map(place => ids#(firsts#at + place)))
+	facts.cases = type_places.map(at => (1 to #written.types#at.cases).list().map(place => ids#(firsts#at + place)))
 	block = facts.block
 	(1 to #block.types).list().flat_map(at => {
 		type = block.types#at
-		[Declaration(type.name, block.levels, type.type, Inductive(facts))] + (1 to #type.cases).list().map(place => Declaration(type.cases#place.name, block.levels, type.cases#place.type, Constructor(constants#at, place, facts.fields#at#place)))
+		case_declarations = (1 to #type.cases).list().map(place => {
+			written_case = type.cases#place
+			made_case = Constructor(constants#at, place, facts.fields#at#place)
+			Declaration(written_case.name, block.levels, written_case.type, made_case)
+		})
+		[Declaration(type.name, block.levels, type.type, Inductive(facts))] + case_declarations
 	})
 }
 /* A block as it is written: each case's type over the block's types, `(Tree: Type) -> …`, as they are not declared
    yet. Given terms for them, a variable for each while it is checked, its constant once it is accepted */
-types_given(block: InductiveBlock, given: list<Term>) as InductiveBlock := cases_mapped(block, t => after_arguments(t, given))
-cases_mapped(block: InductiveBlock, mapped: (Term) -> Term) as InductiveBlock := InductiveBlock(block.levels, block.parameters, block.types.map(type => BlockType(type.name, type.type, type.cases.map(case => WrittenCase(case.name, mapped(case.type))))))
+types_given(block: InductiveBlock, given: list<Term>) as InductiveBlock := {
+	cases_mapped(block, t => after_arguments(t, given))
+}
+cases_mapped(block: InductiveBlock, mapped: (Term) -> Term) as InductiveBlock := {
+	mapped_types = block.types.map(type => {
+		mapped_cases = type.cases.map(case => WrittenCase(case.name, mapped(case.type)))
+		BlockType(type.name, type.type, mapped_cases)
+	})
+	InductiveBlock(block.levels, block.parameters, mapped_types)
+}
 # Write a term over a block's types, each represented by one of these variables, as a case: `(Tree: Type) -> …`.
-over_types(c: Checker, t: Term, variables: list<Term>, block: InductiveBlock) as Term := closed_typed(c, t, variables, no, variable => block.types#place_among(variable, variables).type)
+over_types(c: Checker, t: Term, variables: list<Term>, block: InductiveBlock) as Term := {
+	closed_typed(c, t, variables, no, variable => block.types#place_among(variable, variables).type)
+}
 # Replace each variable in a term with the term standing in its place.
-instead_of(t: Term, variables: list<Term>, standing: list<Term>) as Term := (1 to #variables).list().fold(t, (inner, at) => replaced_by(inner, variable_id(variables#at), standing#at))
+instead_of(t: Term, variables: list<Term>, standing: list<Term>) as Term := {
+	(1 to #variables).list().fold(t, (inner, at) => replaced_by(inner, variable_id(variables#at), standing#at))
+}
 # A declaration of a block or binding statement rests on the axioms its type names.
 rested(e: Environment, d: Declaration) := rests_on(e, place(e, d.name), [d.type], no)
 
@@ -87,8 +108,12 @@ inductive_checked(e: Environment, written: InductiveBlock, constants: list<Term>
 	one = #plain.block.types == 1
 	only_case = one and #plain.block.types#1.cases == 1
 	InductiveFacts(
-		types_given(written, constants), constants, cases_mapped(plain.block, t => over_types(c, t, plain.types, plain.block)),
-		plain.nested.map(t => instead_of(t, plain.types.take(#written.types), constants)), b.level, b.indices,
+		types_given(written, constants),
+		constants,
+		cases_mapped(plain.block, t => over_types(c, t, plain.types, plain.block)),
+		plain.nested.map(t => instead_of(t, plain.types.take(#written.types), constants)),
+		b.level,
+		b.indices,
 		cases.map(facts => facts.map(case => case.fields)),
 		cases.map(facts => facts.map(case => case.recursive)),
 		never_zero(b.level) or one and (#cases#1 == 0 or only_case and cases#1#1.small),
@@ -218,7 +243,9 @@ mentions(t: Term, names: list<text>) as bool := match t.shape {
 	_ => parts(t).any(part => mentions(part, names))
 }
 # Check whether a term holds one of these free variables.
-holds(t: Term, variables: list<Term>) as bool := t.holds_free and free_variables(t).any(id => place_among(free(id), variables) > 0)
+holds(t: Term, variables: list<Term>) as bool := {
+	t.holds_free and free_variables(t).any(id => place_among(free(id), variables) > 0)
+}
 # Find a term's position among others, counting from 1; return 0 if it is absent.
 place_among(t: Term, terms: list<Term>) as int := (1 to #terms).list().find(at => same(terms#at, t)) ?? 0
 
@@ -265,7 +292,10 @@ block_shaped(facts: InductiveFacts, levels: int, parameters: int, type: Term, ca
 /* Equal's type at a level, `(T: Sort(u)) -> (a: T) -> (b: T) -> Prop`, and refl's of the equality given,
    `(T: Sort(u)) -> (a: T) -> equality(T, a, a)` */
 equal_header(level: Level) as Term := pi("T", universe(level), pi("a", bound(0), pi("b", bound(1), PROP)))
-refl_type(level: Level, equality: Term) as Term := pi("T", universe(level), pi("a", bound(0), apply_all(equality, [bound(1), bound(0), bound(0)])))
+refl_type(level: Level, equality: Term) as Term := {
+	equal_self = apply_all(equality, [bound(1), bound(0), bound(0)])
+	pi("T", universe(level), pi("a", bound(0), equal_self))
+}
 /* Equality is a block of one type with one level parameter u, the parameters `T: Sort(u)` and `a: T`, one index of
    type T, in Prop, and one case without fields whose result is `Equal(T, a, a)`; refused by this rule otherwise */
 equality_checked(e: Environment, equality: Term, rule: text) := {
@@ -285,7 +315,13 @@ equation_of(c: Checker, statement: Term) as Equation? := {
 	t = computed(c, statement)
 	sides = arguments(t)
 	match head(t).shape {
-		Constant(name, levels, _) => if #sides == 3 and is_equality(c, head(t)) then Equation(head(t), levels, sides#1, sides#2, sides#3) else ø
+		Constant(name, levels, _) => {
+			if #sides == 3 and is_equality(c, head(t)) {
+				Equation(head(t), levels, sides#1, sides#2, sides#3)
+			} else {
+				ø
+			}
+		}
 		_ => ø
 	}
 }
