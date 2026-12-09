@@ -12,13 +12,25 @@ use kernel.forms
 
 erased_program(program: Block) as Node := erased_code(program, unread_types(program))
 erased_code(n: Node, unread: map<text, list<int>>) as Node := match n {
-	Block(statements) => refitted(Block(statements.filter(statement => not proves(statement)).map(statement => erased_code(statement, unread))), n)
-	Define(name, parameters, body) => refitted(Define(name, with_items(parameters, kept(items_of(parameters), signature_parts(declared_name(name)), unread_at(declared_name(name), unread))), erased_code(body, unread)), n)
-	Fn(parameters, body) => refitted(Fn(with_items(parameters, kept(items_of(parameters), signature_parts(n), [])), erased_code(body, unread)), n)
+	Block(statements) => {
+		statements_kept = statements.filter(statement => not proves(statement))
+		refitted(Block(statements_kept.map(statement => erased_code(statement, unread))), n)
+	}
+	Define(name, parameters, body) => {
+		definition_name = declared_name(name)
+		kept_parameters = kept(items_of(parameters), signature_parts(definition_name), unread_at(definition_name, unread))
+		refitted(Define(name, with_items(parameters, kept_parameters), erased_code(body, unread)), n)
+	}
+	Fn(parameters, body) => {
+		kept_parameters = kept(items_of(parameters), signature_parts(n), [])
+		refitted(Fn(with_items(parameters, kept_parameters), erased_code(body, unread)), n)
+	}
 	Call(called, arguments) => {
 		parts = signature_parts(called)
-		call = refitted(Call(erased_code(called, unread), kept(arguments, parts, unread_at(fact_of(called, DEFINED_AT) ?? called, unread)).map(argument => erased_code(argument, unread))), n)
-		run = (1 to #arguments).filter(at => erases(parts, at) and not proves(arguments#at)).map(at => erased_code(arguments#at, unread))
+		kept_arguments = kept(arguments, parts, unread_at(fact_of(called, DEFINED_AT) ?? called, unread))
+		call = refitted(Call(erased_code(called, unread), kept_arguments.map(argument => erased_code(argument, unread))), n)
+		run_at = (1 to #arguments).filter(at => erases(parts, at) and not proves(arguments#at))
+		run = run_at.map(at => erased_code(arguments#at, unread))
 		if run is empty then call else refitted(Block(run + [call]), n)
 	}
 	/* A match on a proof, which has no run-time form, becomes its arm: only a one-case enum is matched into data
@@ -30,13 +42,20 @@ erased_code(n: Node, unread: map<text, list<int>>) as Node := match n {
 	_ => rebuilt(n, part => erased_code(part, unread))
 }
 # A function's parameter types and result come from its definition's signature, its callee's signature, or its type.
-signature_parts(n: Node) as FunctionType? := function_parts(fact_type(fact_of(n, SIGNATURE) ?? fact_of(fact_of(n, DEFINED_AT) ?? n, SIGNATURE) ?? fact_of(n, TYPE)))
+signature_parts(n: Node) as FunctionType? := {
+	function_parts(fact_type(fact_of(n, SIGNATURE) ?? fact_of(fact_of(n, DEFINED_AT) ?? n, SIGNATURE) ?? fact_of(n, TYPE)))
+}
 # A function's parameter at a place takes a proof if its type is a proposition.
 erases(parts: FunctionType?, at: int) as bool := is_proposition_type(parameter_type(parts, at))
 # A function's parameter type at a place is ø past its parameters.
-parameter_type(parts: FunctionType?, at: int) as Term? := if parts != ø and at <= #((parts!).parameters) then (parts!).parameters#at else ø
+parameter_type(parts: FunctionType?, at: int) as Term? := {
+	if parts != ø and at <= #((parts!).parameters) then (parts!).parameters#at
+	else ø
+}
 # A function keeps the parameters or arguments at places that take no proof and no unread type.
-kept(items: list<Node>, parts: FunctionType?, types: list<int>) as list<Node> := (1 to #items).filter(at => not erases(parts, at) and not types.contains(at)).map(at => items#at)
+kept(items: list<Node>, parts: FunctionType?, types: list<int>) as list<Node> := {
+	(1 to #items).filter(at => not erases(parts, at) and not types.contains(at)).map(at => items#at)
+}
 # Each definition's type parameters its body never names are indexed by the place of its name.
 unread_types(program: Block) as map<text, list<int>> := {
 	unread: map<text, list<int>> = {}
@@ -46,7 +65,10 @@ unread_types(program: Block) as map<text, list<int>> := {
 				parts = signature_parts(declared_name(name))
 				items = items_of(parameters)
 				read = names_used(body)
-				at = (1 to #items).filter(at => universe_level(parameter_type(parts, at)) != ø and not read.contains(text(declared_name(items#at))))
+				unread_type = at => {
+					universe_level(parameter_type(parts, at)) != ø and not read.contains(text(declared_name(items#at)))
+				}
+				at = (1 to #items).filter(unread_type)
 				if at is not empty { unread[place_key(declared_name(name))] = at }
 			}
 			_ => ø
@@ -55,7 +77,10 @@ unread_types(program: Block) as map<text, list<int>> := {
 	unread
 }
 # A name has unread type parameters; an undefined name, a type's `nat` or a value called has none.
-unread_at(name: Node, unread: map<text, list<int>>) as list<int> := if fact_of(name, DEFINER) == ø then [] else unread.get(place_key(name)) ?? []
+unread_at(name: Node, unread: map<text, list<int>>) as list<int> := {
+	if fact_of(name, DEFINER) == ø then []
+	else unread.get(place_key(name)) ?? []
+}
 # Code gives a proof according to its result type for a definition, or its value's type otherwise.
 proves(n: Node) as bool := match n {
 	Define(name, parameters, body) => is_proposition_type((signature_parts(declared_name(name)) ?? return no).result)
