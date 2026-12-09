@@ -127,43 +127,27 @@ for_all(n: Numbers, statement: Term) as Term := {
 
 # --- computing
 
-/* a shortcut on two count literals: a count, or for a comparison a truth value. Subtracting past zero gives zero,
-   dividing by zero gives zero and the remainder is then the number itself, as the theorems fix them. Two Numerals
-   whose result is one compute as ints, any others through magnitude's arithmetic (6.7) */
-shortcut_value(e: Environment, shortcut: Shortcut, a: Term, b: Term) as Term? := {
-	n = e.numbers!
-	small_a = literal(a)
-	small_b = literal(b)
-	small = if small_a is ø or small_b is ø then ø else small_value(n, shortcut, small_a!, small_b!)
-	small ?? whole_value(e, shortcut, whole_of(a)!, whole_of(b)!)
-}
-# The shortcut computes on two ints, or returns ø where a sum or product passes WHOLE_LARGEST.
-small_value(n: Numbers, shortcut: Shortcut, a: int, b: int) as Term? := match shortcut {
-	Add => if a <= WHOLE_LARGEST - b then numeral(a + b) else ø
-	Subtract => numeral(if a <= b then 0 else a - b)
-	Multiply => if b == 0 or a <= WHOLE_LARGEST ÷ b then numeral(a * b) else ø
-	Power => ø
-	Divide => numeral(if b == 0 then 0 else a ÷ b)
-	Remainder => numeral(if b == 0 then a else a % b)
-	Equal => truth(n, a == b)
-	AtMost => truth(n, a <= b)
-	Difference => ø
-}
-/* the shortcut on two counts of any size; int's difference is zero for equal counts, else the case of the larger side
-   over the gap's count before it; ø for a power past POWER_LARGEST */
-whole_value(e: Environment, shortcut: Shortcut, a: Magnitude, b: Magnitude) as Term? := match shortcut {
-	Add => count_literal(sum(a, b))
-	Subtract => count_literal(if compared(a, b) <= 0 then ZERO else difference(a, b))
-	Multiply => count_literal(product(a, b))
-	Power => if compared(b, POWER_LARGEST) > 0 then ø else count_literal(raised(a, whole(b)))
-	Divide => count_literal(if is_zero(b) then ZERO else divided(a, b).quotient)
-	Remainder => count_literal(if is_zero(b) then a else divided(a, b).rest)
-	Equal => truth(e.numbers!, compared(a, b) == 0)
-	AtMost => truth(e.numbers!, compared(a, b) <= 0)
-	Difference => match compared(a, b) {
-		0 => apply((e.integers!).natural, numeral(0))
-		1 => apply((e.integers!).natural, count_literal(difference(a, b)))
-		_ => gap_case((e.integers!).negative, b, a)
+/* a shortcut on two count literals of any size: a count, or for a comparison a truth value. Subtracting past zero
+   gives zero, dividing by zero gives zero and the remainder is then the number itself, as the theorems fix them; int's
+   difference is zero for equal counts, else the case of the larger side over the gap's count before it; ø for a power
+   past POWER_LARGEST */
+shortcut_value(e: Environment, shortcut: Shortcut, x: Term, y: Term) as Term? := {
+	a = whole_of(x)!
+	b = whole_of(y)!
+	match shortcut {
+		Add => count_literal(sum(a, b))
+		Subtract => count_literal(if compared(a, b) <= 0 then ZERO else difference(a, b))
+		Multiply => count_literal(product(a, b))
+		Power => if compared(b, POWER_LARGEST) > 0 then ø else count_literal(raised(a, whole(b)))
+		Divide => count_literal(if is_zero(b) then ZERO else divided(a, b).quotient)
+		Remainder => count_literal(if is_zero(b) then a else divided(a, b).rest)
+		Equal => truth(e.numbers!, compared(a, b) == 0)
+		AtMost => truth(e.numbers!, compared(a, b) <= 0)
+		Difference => match compared(a, b) {
+			0 => apply((e.integers!).natural, numeral(0))
+			1 => apply((e.integers!).natural, count_literal(difference(a, b)))
+			_ => gap_case((e.integers!).negative, b, a)
+		}
 	}
 }
 truth(n: Numbers, holds: bool) as Term := if holds then n.yes_case else n.no_case
@@ -195,30 +179,27 @@ number_computed(c: Checker, n: Numbers, t: Term) as Term? := {
 	}
 }
 
-/* What a shortcut makes of t: ø unless t is a bound function without levels applied to two arguments that compute to
+/* What a shortcut makes of t: ø unless t is a bound function applied to two arguments that compute to
    numbers */
 shortcut_fired(c: Checker, t: Term) as Term? := {
 	n = c.environment.numbers ?? return ø
-	shortcut = match head(t).shape {
-		Constant(name, levels, id) => if levels is empty then (n.shortcuts.find(bound => constant_id(bound.function) == id) ?? return ø).kind else ø
-		_ => ø
-	}
-	if shortcut is ø { return ø }
+	shortcut = (bound_of(n, t) ?? return ø).kind
 	given = arguments(t)
 	if #given != 2 { return ø }
 	a = number_computed(c, n, given#1) ?? return ø
 	b = number_computed(c, n, given#2) ?? return ø
 	stepped(c)
-	shortcut_value(c.environment, shortcut!, a, b)
+	shortcut_value(c.environment, shortcut, a, b)
 }
 
+# The shortcut t's head names, ø for a head no shortcut computes.
+bound_of(n: Numbers, t: Term) as BoundFunction? := n.shortcuts.find(bound => constant_id(bound.function) == constant_id(head(t)))
 /* What the statements fixing a shortcut's function make of t, for a checker computing by equations: the right side of
    the first whose left side t's arguments fit, each argument computed to its case where the side names one, so
    subtract(successor(m), successor(n)) is subtract(m, n) whatever m and n are; ø where none fits */
 equation_fired(c: Checker, t: Term) as Term? := {
 	n = c.environment.numbers ?? return ø
-	id = match head(t).shape { Constant(name, levels, found) => found; _ => ø }
-	bound = n.shortcuts.find(one => constant_id(one.function) == id) ?? return ø
+	bound = bound_of(n, t) ?? return ø
 	for statement in bound.statements {
 		binders = binders_counted(statement)
 		sides = arguments(body_under(statement, binders))

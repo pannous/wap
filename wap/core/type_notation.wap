@@ -88,6 +88,8 @@ ENUM_TYPE := "enum"
 /* A function value's type, its own for each `x => …` the program writes: the word of the function it calls, `fn` and
    the function's key, applied to the types of what it captures (core/analyze/types.wap) */
 FUNCTION_VALUE_TYPE := "fn"
+FUNCTION_VALUE_KEY := FUNCTION_VALUE_TYPE + " "
+LETTER_KEY := "letter "
 # the bare word of a function type, which every function value fits; a function value's own type is shown as it
 FUNCTION_WORD := "function"
 # the item type of an array of n items, `40⋅byte` a number times a type (wiki/number.md)
@@ -167,8 +169,6 @@ class TypeTerms {
 	names: map<text, int> = {}
 	shared: map<int, bool> = {}
 	narrows: map<int, Term> = {}
-	letters: map<int, bool> = {}
-	functions: map<int, text> = {}
 	subtypes: map<int, Subtype> = {}
 	assumed: int = 0
 	defined: int = 0
@@ -348,6 +348,8 @@ declared_word(name: text, declared: Node) as Term := {
 	own
 }
 word_id(word: Term) as int := match word.shape { Constant(name, levels, id) => id; _ => 0 }
+# A word's key is the name the environment declares it under.
+word_key(id: int) as text := (declared_at(TYPES.environment, id)!).name
 # Return the declaration of the record a record's own word names, or ø for any other type.
 declared_by(type: Term?) as Node? := if type == ø then ø else TYPES.declared.get(word_id(head(type!)))
 # a shape's word, known from here on to narrow this type
@@ -536,7 +538,7 @@ type_text(type: Term?, whole: bool = no) as text := {
 	sort = universe_text(type!)
 	if sort != ø { return sort! }
 	if is_word(type) {
-		return if whole or TYPES.shared.has(word_id(type!)) then (declared_at(TYPES.environment, word_id(type!))!).name else if TYPES.functions.has(word_id(type!)) then FUNCTION_WORD else word_of(type)!
+		return if whole or TYPES.shared.has(word_id(type!)) then word_key(word_id(type!)) else if function_value_key(type) != ø then FUNCTION_WORD else word_of(type)!
 	}
 	if function_value_key(type) != ø and not whole { return FUNCTION_WORD }
 	base = base_of_optional(type)
@@ -580,13 +582,9 @@ read_found(given: Term?, wanted: Term?, declared: list<Read>) as Read? := {
    letter the program declares as a class or an enum is that type, and so is a letter a proof's binders fixed as a type
    of its own (analyze/types.wap letters_fixed), a word by another key than the letter's. */
 LETTERS := "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-is_letter(type: Term?) as bool := is_word(type) and (TYPES.letters.has(word_id(type!)) or is_letter_text(type_text(type)) and declared_by(type) == ø and word_id(type!) == word_id(word_term(type_text(type))))
+is_letter(type: Term?) as bool := is_word(type) and (word_key(word_id(type!)).starts_with(LETTER_KEY) or is_letter_text(type_text(type)) and declared_by(type) == ø and word_id(type!) == word_id(word_term(type_text(type))))
 # the letter a function's parameter holding a type names, its word apart from any type of the same spelling
-letter_word(name: text) as Term := {
-	word = word_keyed(name, "letter ${name}")
-	TYPES.letters[word_id(word)] = yes
-	word
-}
+letter_word(name: text) as Term := word_keyed(name, LETTER_KEY + name)
 is_letter_text(name: text) as bool := #name == 1 and LETTERS.contains(name)
 # a read from a letter, as the wanted type has the given one at that letter's place among its parts; ø for another read
 read_lettered(read: Read, given: Term, wanted: Term) as Read? := {
@@ -612,14 +610,15 @@ map_part(type: Term?, at: int) as Term? := {
 	parts = parts_of_type(MAP_TYPE, type) ?? return ø
 	if #parts == 2 then parts#at else ø
 }
-function_value_type(key: text, captures: list<Term>) as Term := {
-	word = word_keyed(FUNCTION_VALUE_TYPE, "${FUNCTION_VALUE_TYPE} ${key}", kind_of(#captures))
-	TYPES.functions[word_id(word)] = key
-	applied(word, captures)
-}
+function_value_type(key: text, captures: list<Term>) as Term := applied(word_keyed(FUNCTION_VALUE_TYPE, FUNCTION_VALUE_KEY + key, kind_of(#captures)), captures)
 # a function value's captures' types, and the key of the function it calls; ø for a type of no function value
 function_value_parts(type: Term?) as list<Term>? := if function_value_key(type) == ø then ø else parts_of(type!)
-function_value_key(type: Term?) as text? := if type == ø then ø else TYPES.functions.get(word_id(head(type!)))
+function_value_key(type: Term?) as text? := {
+	id = word_id(head(type ?? return ø))
+	if id == 0 { return ø }
+	key = word_key(id)
+	if key.starts_with(FUNCTION_VALUE_KEY) then key[#FUNCTION_VALUE_KEY ..] else ø
+}
 
 /* a type as the program wrote it, read into its term; ø where none is written
    (a statement in a result's or a parameter's place is a bool where a signature is read, its truth where typing reads
