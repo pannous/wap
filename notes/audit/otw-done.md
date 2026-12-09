@@ -12,7 +12,7 @@ Each top-level item (function, constant, class, with the comments above it) is i
 
 ## Counts
 
-| file | lines | (a) goes | (b) stays |
+| file | source lines, comments included | (a) goes | (b) stays |
 |---|---:|---:|---:|
 | letters | 375 | 210 | 165 |
 | fits | 403 | 94 | 309 |
@@ -23,7 +23,7 @@ Each top-level item (function, constant, class, with the comments above it) is i
 
 ## (a) by owning step
 
-| lines | step | items |
+| source lines, comments included | step | items |
 |---:|---|---|
 | 210 | r1-one-unifier step 3 | letters: letters_bound, letter_holes, level_letters, called_as, letter_named, named_letters, parameters_holed, type_substituted, substituted, function_value_bound, written_parameters, the settling of unknowns (settles, settled_if, settled_since, letters_settled, unknown_settled, unknown_kept, settled_type), answered_now, itself_bound, binds and the small predicates (has_letters, has_unknowns, has_letter_holes, letters_in, holds_type) |
 | 90 | **none: a new step, case-calls-on-pi** | fits: holder_of, holder_made, holder_bound, case_made, case_signature, case_kernel, case_bound, case_found, field_type_in, letters_filled, field_wanted, names_found, names_parameter, opened_letters, field_type; matching: subject_holder, case_pattern_typed, case_in_enum_typed |
@@ -34,27 +34,35 @@ Each top-level item (function, constant, class, with the comments above it) is i
 | 10 | **none: a new step, rule-hole-fit** | fits: fits_type, held_fits, type_held |
 
 The two unowned groups:
-- **case-calls-on-pi** (90 lines): a case call, and a case pattern, are typed by hand: the holder's letters are
+- **case-calls-on-pi** (90 source lines): a case call, and a case pattern, are typed by hand: the holder's letters are
   filled from the given values, a family member's indices bound or taken from the type wanted. The kernel has each
   case's constructor Π already (case_kernel reads it), so a case call can be the application of that Π with its
   record's parameters as implicit arguments, typed by the one unifier. OTW 6 records-typed-words, parked, was about
   Fill and record words, not about these calls.
-- **rule-hole-fit** (10 lines): whether a typed rule's hole takes a node's type is a hand walk (a bare generic word
+- **rule-hole-fit** (10 source lines): whether a typed rule's hole takes a node's type is a hand walk (a bare generic word
   takes any parts, a subtype fits where its parent does): unified against the hole's type with fresh holes for its
   letters.
 
 ## Mixed items counted as (b)
 
 These stay, though each holds typing arms:
-- fits `conversion` (67 lines): its Same arms (equal, bare kind, class extension, subtype base, two universes, a
-  shape's parent, kernel_equal) answer "is this type that one", about 20 lines; the `STATEMENT_TERM` arm (2 lines)
+- fits `conversion` (67 source lines): its Same arms (equal, bare kind, class extension, subtype base, two universes, a
+  shape's parent, kernel_equal) answer "is this type that one", about 20 source lines; the `STATEMENT_TERM` arm (2 source lines)
   is OTW 1's. The rest chooses Boxed, Read, Wrapped, Narrowed, Settled, Held, Adapted or Checked, which drive
   code.
-- letters `bound_into` and `bound_as` (53 lines): the step-3 finding (notes/simplify-plan.md B5) keeps their
+- letters `bound_into` and `bound_as` (53 source lines): the step-3 finding (notes/simplify-plan.md B5) keeps their
   part-by-part walk because it carries the conversions into nested letters; their hole and universe arms already
   call `unified`.
 - conditions `if_typed` and `condition_typed`: the `is_prop` refusals are OTW 2's answer (landed); what is left
   there are the refusals themselves.
+
+## Criterion 2 question for the user: subtyping walks
+
+Counted neither (a) nor (b): fits `conversion`'s Same arms, `parts_as_they_are`, `held_as_it_is` and conditions
+`type_test_typed` (notes/audit/otw-walks.md) ask whether one type is another's subtype (an alias as its base, a class
+as one it extends, a shape as its parent, lists and optionals by their parts). The kernel has equal and the unifier, no
+subtype judgment, so criterion (2) holds for them only with a kernel subtyping judgment, or with subtyping declared a
+conversion and so (b).
 
 ## What (b) is
 
@@ -77,9 +85,58 @@ These stay, though each holds typing arms:
 "The five files are deleted or folded into the kernel's path" cannot be met: 1,236 of their 1,667 lines (74%) are
 conversion and code choice, which the kernel does not decide. A criterion that can be met:
 
-1. The 431 (a) lines go: 210 to r1-one-unifier step 3, 51 to OTW 4, 29 to OTW 7, 26 to OTW 5, 15 folded with step 3,
+1. The 431 (a) source lines (comments included) go: 210 to r1-one-unifier step 3, 51 to OTW 4, 29 to OTW 7, 26 to OTW 5, 15 folded with step 3,
    and two new steps, case-calls-on-pi (90) and rule-hole-fit (10).
 2. Nothing left in the files asks a typing question itself: every "do these types fit", "what does this letter bind
    to", "is this proved" is a call of the kernel (unified, equal, a proved obligation), never a walk of its own.
 3. The (b) lines stay, under names that say what they are (conversions, instances, dispatch, findings, patterns)
    rather than as a script typer.
+
+## Left
+
+(a) left at 75984926b: 193 definition lines (wap-int-split 71, wap-worker-4 43, wap-t4e-port 39, wap-fable-match 26, wap-worker-5 14); definition lines, the comments above them not counted (the 431 above counts them); an item still defined whose question is a kernel call now, or asks none, is done.
+
+| step | owner | branch | items left | definition lines |
+|---|---|---|---|---:|
+| r1 step 3 settling | wap-worker-5 | otw-letters-settling | letters:settles, letters:letters_settled, letters:unknown_settled | 14 |
+| r1 step 3 letters | wap-int-split | letters-calls, letters-types | letters:letters_bound, letters:letter_named, letters:type_substituted, letters:substituted, letters:function_value_bound, letters:written_parameters, letters:binds | 71 |
+| r1 step 3 predicates | wap-worker-4 | (r1-one-unifier) | letters:has_letters, letters:has_letter_holes, type_notation:letters_in, letters:holds_type | 4 |
+| r1 step 3 kernel calls | wap-worker-4 | (r1-one-unifier) | fits:one_family | 1 |
+| case-calls-on-pi | wap-worker-4 | case-calls-on-pi | fits:holder_of, fits:holder_bound, fits:case_found, fits:field_type_in, fits:letters_filled, fits:field_wanted, fits:names_found, fits:names_parameter, fits:opened_letters, matching:subject_holder | 38 |
+| OTW 4 one-discharge-channel | wap-t4e-port | one-discharge-channel | dispatch:Obligation, dispatch:obligations, dispatch:proved_lines, dispatch:proved_met, dispatch:OBLIGATION_LEFT, dispatch:obliged, conditions:subset_found, conditions:holds_parent, conditions:is_variable | 39 |
+| OTW 7 match-on-kernel-cases | wap-fable-match | otw7-kernel-coverage | matching:unmatched, matching:cases_missing, matching:case_opened, matching:wildcards | 23 |
+| OTW 5 run-check-by-obligation | wap-miner | run-check-by-obligation | none: done | 0 |
+| rule-hole-fit | wap-fable-match | rule-hole-fit | fits:fits_type, fits:held_fits, fits:type_held | 3 |
+
+Still defined, done in place:
+- kernel_equal: already a kernel call (otw-done)
+- same_family_member: already a kernel call (otw-done)
+- has_unknowns: a cached flag of the term
+- letter_holes: kernel holes over instantiated_all (letters-kernel 9ebeee935)
+- parameters_holed: the kernel's opening of the binders
+- level_letters: the kernel's level holes
+- called_as: filled
+- answered_now: the unifier's answered
+- itself_bound: answered_now
+- named_letters: which parameters are letters, read from the declaration: no type question
+- settled_if: the unifier's trail (kept_if)
+- settled_since: the unifier's trail
+- settled_type: filled
+- case_kernel: the constructor's Π (case-calls-on-pi)
+- case_made: the constructor's Π where the kernel declares the enum
+- case_signature: case_made
+- holder_made: case_made and holder_bound
+- case_bound: letters_bound under taken_back: its question is letters_bound's
+- field_type: reads the written type: no type question
+- case_pattern_typed: subject_holder's question
+- case_in_enum_typed: subject_holder's question
+- settling: a fact on the call: no type question (run-check-by-obligation 957b298d4)
+- settling_lines: a fact on the call
+- settled_node: a fact on the call
+- NARROWED: a fact name
+- SETTLED_AS: a fact name
+- LINES_JOINED: a constant
+
+Unclear, not counted above:
+- unknown_kept (13 definition lines): filled and answer_kept, but also functions_joined and adapted_name (supervisor audit)
+- lone_narrowing (7 definition lines): asks conversion's Narrowed, a conversion (supervisor audit)
