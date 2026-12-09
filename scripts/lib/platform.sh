@@ -38,7 +38,7 @@ wap_builds_found() { wap_store_found || wap_tree_data "$1"; }
 # another, put the folder there first: that one stays, the same bytes, and this one goes
 placed() { perl -e 'rename $ARGV[0], $ARGV[1] or exit 1' "$1" "$2" 2>/dev/null || rm -rf "$1"; }
 # how many test and census jobs run at once machine-wide, from every worktree: all cores but FREE_CORES, and no more
-# than the memory left after MEMORY_RESERVED holds at JOB_PEAK_MEMORY each (a compile of wap peaks at 3.2 GB), or
+# than the memory left after MEMORY_RESERVED holds at JOB_PEAK_MEMORY each (a compile of wap peaks at 3.3 GB), or
 # <store>/job-slots/count when present (43 parallel test runs of ten workers drove the load to 106)
 FREE_CORES=2
 JOB_PEAK_MEMORY=$((3584 * 1024 * 1024))
