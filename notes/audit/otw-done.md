@@ -89,16 +89,53 @@ conversion and code choice, which the kernel does not decide. A criterion that c
 
 ## Left
 
-(a) lines left at 75984926b: 294 (wap-int-split 90, wap-worker-4 83, wap-t4e-port 39, wap-worker-5 37, wap-fable-match 26, wap-miner 19); definition lines, the comments above them not counted (the 431 above counts them).
+(a) lines left at 75984926b: 175 (wap-int-split 71, wap-t4e-port 39, wap-fable-match 26, wap-worker-4 25, wap-worker-5 14); definition lines, the comments above them not counted (the 431 above counts them); an item still defined whose question is a kernel call now, or asks none, is done.
 
 | step | owner | branch | items left | lines |
 |---|---|---|---|---:|
-| r1 step 3 settling | wap-worker-5 | otw-letters-settling | letters:settles, letters:settled_if, letters:settled_since, letters:letters_settled, letters:unknown_settled, letters:unknown_kept, letters:settled_type | 37 |
-| r1 step 3 letters | wap-int-split | letters-calls, letters-types | letters:letters_bound, letters:letter_holes, letters:level_letters, letters:called_as, letters:letter_named, letters:named_letters, letters:parameters_holed, letters:type_substituted, letters:substituted, letters:function_value_bound, letters:written_parameters, letters:answered_now, letters:itself_bound, letters:binds | 90 |
-| r1 step 3 predicates | wap-worker-4 | (r1-one-unifier) | letters:has_letters, letters:has_unknowns, letters:has_letter_holes, letters:holds_type | 4 |
-| r1 step 3 kernel calls | wap-worker-4 | (r1-one-unifier) | fits:kernel_equal, fits:same_family_member, fits:one_family | 12 |
-| case-calls-on-pi | wap-worker-4 | case-calls-on-pi | fits:holder_of, fits:holder_made, fits:holder_bound, fits:case_made, fits:case_signature, fits:case_kernel, fits:case_bound, fits:case_found, fits:field_type_in, fits:letters_filled, fits:field_wanted, fits:names_found, fits:names_parameter, fits:opened_letters, fits:field_type, matching:subject_holder, matching:case_pattern_typed, matching:case_in_enum_typed | 67 |
+| r1 step 3 settling | wap-worker-5 | otw-letters-settling | letters:settles, letters:letters_settled, letters:unknown_settled | 14 |
+| r1 step 3 letters | wap-int-split | letters-calls, letters-types | letters:letters_bound, letters:letter_named, letters:type_substituted, letters:substituted, letters:function_value_bound, letters:written_parameters, letters:binds | 71 |
+| r1 step 3 predicates | wap-worker-4 | (r1-one-unifier) | none: done | 0 |
+| r1 step 3 kernel calls | wap-worker-4 | (r1-one-unifier) | none: done | 0 |
+| case-calls-on-pi | wap-worker-4 | case-calls-on-pi | fits:holder_of, fits:case_found, fits:field_type_in, fits:letters_filled, fits:field_wanted, fits:names_found, fits:names_parameter, matching:subject_holder | 25 |
 | OTW 4 one-discharge-channel | wap-t4e-port | one-discharge-channel | dispatch:Obligation, dispatch:obligations, dispatch:proved_lines, dispatch:proved_met, dispatch:OBLIGATION_LEFT, dispatch:obliged, conditions:subset_found, conditions:holds_parent, conditions:is_variable | 39 |
 | OTW 7 match-on-kernel-cases | wap-fable-match | otw7-kernel-coverage | matching:unmatched, matching:cases_missing, matching:case_opened, matching:wildcards | 23 |
-| OTW 5 run-check-by-obligation | wap-miner | run-check-by-obligation | dispatch:settling, dispatch:settling_lines, dispatch:settled_node, dispatch:lone_narrowing, dispatch:NARROWED, dispatch:SETTLED_AS, dispatch:LINES_JOINED | 19 |
+| OTW 5 run-check-by-obligation | wap-miner | run-check-by-obligation | none: done | 0 |
 | rule-hole-fit | wap-fable-match | rule-hole-fit | fits:fits_type, fits:held_fits, fits:type_held | 3 |
+
+Still defined, done in place:
+- kernel_equal: already a kernel call (otw-done)
+- same_family_member: already a kernel call (otw-done)
+- one_family: already a kernel call (otw-done)
+- has_letters: a cached flag of the term
+- has_unknowns: a cached flag of the term
+- has_letter_holes: a subterm test
+- holds_type: a subterm test
+- letter_holes: kernel holes over instantiated_all (letters-kernel 9ebeee935)
+- parameters_holed: the kernel's opening of the binders
+- level_letters: the kernel's level holes
+- called_as: filled
+- answered_now: the unifier's answered
+- itself_bound: answered_now
+- named_letters: which parameters are letters, read from the declaration: no type question
+- settled_if: the unifier's trail (kept_if)
+- settled_since: the unifier's trail
+- unknown_kept: filled and answer_kept
+- settled_type: filled
+- case_kernel: the constructor's Π (case-calls-on-pi)
+- opened_letters: the kernel's binders_opened
+- case_made: the constructor's Π where the kernel declares the enum
+- case_signature: case_made
+- holder_bound: case_in, the constructor's Π applied to the bound letters
+- holder_made: case_made and holder_bound
+- case_bound: letters_bound under taken_back: its question is letters_bound's
+- field_type: reads the written type: no type question
+- case_pattern_typed: subject_holder's question
+- case_in_enum_typed: subject_holder's question
+- settling: a fact on the call: no type question (run-check-by-obligation 957b298d4)
+- settling_lines: a fact on the call
+- settled_node: a fact on the call
+- NARROWED: a fact name
+- SETTLED_AS: a fact name
+- LINES_JOINED: a constant
+- lone_narrowing: asks conversion's Narrowed, a conversion (b)
