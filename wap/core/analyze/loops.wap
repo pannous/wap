@@ -2,11 +2,9 @@
    the loop's condition holds and falls in every round, both proved by the provers; a build, which links none, assumes
    them where it finds the measure, and wap verify proves them. A loop counting a variable up
    toward a bound, `while i < b { … }`, has the measure `b - i`, and `b - i + 1` for `while i <= b`; one counting
-   down, `while k > 0 { … }`, the measure `k - 0`. A round is read
-   in order, its statements each at the top of the body: each assignment gives its variable a value of its own, of the
-   place's type and equal to the value assigned where the kernel holds a term of it (`moved = memory_word(at)` keeps `moved: int`), and an `if c { … }`
-   whose block never finishes leaves c false. A body assigning inside a part that finishes, or holding `continue`,
-   is read as no round: the loop may run on, and is Div.
+   down, `while k > 0 { … }`, the measure `k - 0`. A round is read as a block is (statements.wap), for the values its
+   names end with: a value the kernel has no term of is a new name of its type (`moved = memory_word(at)` keeps
+   `moved: int`), and the measure falls where the round ends and at each continue; a break or a return ends the loop.
    Only an assignment changes the measure: it reads values no call changes in place, numbers, truths and texts (a
    list's count does not count, `xs.add(0)` grows it), and the loop calls no function value and no function setting a
    variable it captures or a global. A machine word's step is the host's wrapped sum, which the provers cannot show falls:
@@ -27,6 +25,7 @@ use kernel.counting
 use kernel.numbers
 use kernel.recursors
 use kernel.equality
+use kernel.logic
 
 # A counting loop compares its variable with a bound that is not above or not below it.
 COUNTED_BY := [BELOW, NOT_ABOVE]
@@ -39,16 +38,19 @@ UNCHANGED_IN_PLACE := [INT_TERM, BOOL_TERM, TEXT_TERM]
 
 loop_ends(loop: Node, joining: Joining) as bool := match loop {
 	While(condition, body) => {
-		if nodes_in(body).any(n => unwrapped(n) is Continue) or sets_from_outside(loop, joining) { return no }
+		if sets_from_outside(loop, joining) { return no }
 		x = loop_reading(loop, joining.by_key, joining.s)
 		held = term_of(condition, x) ?? return no
 		measure = counted_measure(x.c, held) ?? return no
 		values = values_named(loop, x)
 		if free_variables(measure).any(id => not values.any(value => variable_id(value) == id)) { return no }
 		e = TYPES.environment
-		holding = entered(x.c, ROUND_FACT, truth_stated(e, held))
-		round = round_read(statements_of(unwrapped(body)), x.under([holding], [ROUND_FACT])) ?? return no
-		[apply_all(named_constant(NOT_ABOVE), [int_numeral(e, 0), measure]), apply_all(named_constant(BELOW), [now_of(measure, round), measure])].all(goal => TYPES.prove == ø or measure_proved(truth_stated(e, goal), round.x) != ø)
+		round = x.under([entered(x.c, ROUND_FACT, truth_stated(e, held))], [ROUND_FACT])
+		proved = (goal: Term, at: Entering) => if TYPES.prove == ø or measure_proved(truth_stated(e, at.lets_unfolded(goal)), at) != ø then named_constant(TRUE_INTRO) else ø
+		# the measure with each name at its value where the round ends, below the measure at its start
+		falls: (Entering) -> Term? = (at: Entering) => proved(apply_all(named_constant(BELOW), [x.binders.fold(measure, (t, key) => replaced_by(t, variable_id(x.variables#binder_place(x, key)), at.variables#binder_place(at, key))), measure]), at)
+		ends: (Entering) -> Term? = (at: Entering) => named_constant(TRUE_INTRO)
+		proved(apply_all(named_constant(NOT_ABOVE), [int_numeral(e, 0), measure]), round) != ø and block_term(statements_of(unwrapped(body)), round, Flow(named_constant(TRUE), no, ends, falls, [], yes), falls) != ø
 	}
 	_ => no
 }
@@ -92,47 +94,6 @@ meaning(c: Checker, t: Term, names: list<text>) as Term? := {
 	at = computed_folded(c, t)
 	while not names.contains(constant_name(head(at))) { at = computed_folded(c, unfolded(c, at) ?? return ø) }
 	at
-}
-# A round holds its reading under its values and facts, and each variable's current value by the variable's id.
-class Round { x: Entering; now: map<int, Term> = {} }
-# Replace each variable assigned by the round in a term with its current value.
-now_of(t: Term, r: Round) as Term := r.now.keys().fold(t, (term, id) => replaced_by(term, id, r.now[id]))
-# Read a round of the body's statements, or return ø if one assigns inside a part that finishes.
-round_read(statements: list<Node>, x: Entering) as Round? := {
-	r = Round(x, {})
-	e = TYPES.environment
-	for statement in statements {
-		value = match unwrapped(statement) {
-			Set(place, assigned) => if unwrapped(place) is Symbol then assigned else return ø
-			_ => ø
-		}
-		if value != ø {
-			place = set_place(statement)!
-			variable = term_of(place, x) ?? return ø
-			type = type_of(x.c, variable)
-			given = entered(x.c, text(place), type)
-			# The round knows only the type of a value the kernel has no term for, such as a host call's value.
-			known = term_of(value!, x)
-			facts = if known == ø then [given] else [given, entered(x.c, ROUND_FACT, equated(e, TYPE_LEVEL, type, given.variable, now_of(known!, r)))]
-			r.x = r.x.under(facts, facts.map(fact => ROUND_FACT))
-			r.now[variable_id(variable)] = given.variable
-		} else {
-			guard = guarded(statement, r) ?? (if (variables_set(statement, x) ?? return ø) is empty then ø else return ø)
-			if guard != ø { r.x = r.x.under([entered(x.c, ROUND_FACT, guard!)], [ROUND_FACT]) }
-		}
-	}
-	r
-}
-# `c == no` after an `if c { … }` whose block never finishes, c read at the round's values; ø for any other statement
-guarded(statement: Node, r: Round) as Term? := match unwrapped(statement) {
-	If(condition, then_part, else_part) => if jumps(then_part) and not jumps(else_part) then truths_equal(TYPES.environment, now_of(term_of(condition, r.x) ?? return ø, r), (TYPES.environment.literals!).no_case) else ø
-	_ => ø
-}
-/* Find the variables a node's assignments set, using each place's root: `xs#1 = 2` sets xs. Return ø if the reading
-   does not hold one of the variables. */
-variables_set(n: Node, x: Entering) as list<Term>? := {
-	roots = nodes_in(n).map(part => set_place(part)).filter(place => place != ø).map(place => term_of(place_root(place!), x))
-	if roots.any(root => root == ø) then ø else roots.map(root => root!)
 }
 set_place(n: Node) as Node? := match unwrapped(n) {
 	Set(place, value) => place

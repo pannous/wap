@@ -30,13 +30,17 @@ ROUNDS_BINDER := "·rounds"
 WALK_BINDER := "·walk"
 
 /* where a block's paths go: the type of the value it gives, whether a return gives it (the function's own body), what
-   a break and a continue call, ø outside a loop, and the obligations its value meets, each where a path ends with it */
+   a break and a continue call, ø outside a loop, and the obligations its value meets, each where a path ends with it;
+   a block read only for the values its names end with (a loop's round, loops.wap) ends as a break does at a statement
+   that never finishes and holds no continue, passes one that assigns nothing and holds no jump, and takes a value the
+   kernel has no term of as a new name of its type */
 class Flow {
 	result: Term
 	returns: bool
 	exit: ((Entering) -> Term?)? = ø
 	next: ((Entering) -> Term?)? = ø
 	meets: list<Obligation> = []
+	names_only: bool = no
 }
 # the names a statement assigns that are bound before it, each its binding's key, its name and its type now
 class Given { keys: list<text>; names: list<text>; types: list<Term> }
@@ -63,14 +67,26 @@ block_term(statements: list, x: Entering, flow: Flow, ending: ((Entering) -> Ter
 	# The statement as written holds its facts, including a name's definer; unwrapped, it holds its form.
 	written = statements#1
 	statement = unwrapped(written)
+	if flow.names_only {
+		if jumps(written) and not nodes_in(written).any(part => unwrapped(part) is Continue) { return ended(flow.exit, x) }
+		if not nodes_in(written).any(part => set_place(part) != ø or jumps(part)) { return block_term(rest, x, flow, ending) }
+	}
 	match statement {
 		Empty => block_term(rest, x, flow, ending)
 		Return(value) => if flow.returns then valued(value, x, flow) else ø
 		Break() => ended(flow.exit, x)
 		Continue() => ended(flow.next, x)
 		Block(inner) => block_term(inner + rest, x, flow, ending)
-		Set(place, value) => if assignable(place, x) then let_read(x, place, value_headed(value, x) ?? return ø, term_of(value, x) ?? return ø, inside => block_term(rest, inside, flow, ending)) else ø
-		If(condition, then_part, else_part) => (if rest is empty and ending == ø then valued(written, x, flow) else ø) ?? joined(statement, rest, x, flow, ending, (inside, after) => chosen(condition, then_part, else_part, inside, flow, after))
+		Set(place, value) => {
+			type = (if assignable(place, x) then value_headed(value, x) else ø) ?? return ø
+			given = term_of(value, x)
+			if given == ø and flow.names_only {
+				return block_term(rest, x.under([entered(x.c, text(place), type)], [binding_key(place)]), flow, ending)
+			}
+			let_read(x, place, type, given ?? return ø, inside => block_term(rest, inside, flow, ending))
+		}
+		# the rest after a part that never finishes is the other part's: `if c { return 0 }; rest` is `if c { return 0 } else { rest }`
+		If(condition, then_part, else_part) => if rest is not empty and jumps(then_part) then chosen(condition, then_part, refitted(Block(statements_of(unwrapped(else_part)) + rest), else_part), x, flow, ending) else (if rest is empty and ending == ø then valued(written, x, flow) else ø) ?? joined(statement, rest, x, flow, ending, (inside, after) => chosen(condition, then_part, else_part, inside, flow, after))
 		For(place, count, body) => joined(statement, rest, x, flow, ending, (inside, after) => walked(statement, place, count, body, inside, flow, after))
 		_ => if rest is empty and ending == ø then valued(written, x, flow) else ø
 	}
@@ -205,7 +221,7 @@ walked_keeping(place: Node, count: Node, body: Node, x: Entering, flow: Flow, en
 	still = apply_all(named_constant(AT_MOST_TRANS), [left.variable, successor_of(e, left.variable), total, at_most_successor(left.variable, c), premise.variable])
 	next: (Entering) -> Term? = (at: Entering) => apply(kept_given(below.variable, kept, given, at) ?? return ø, still)
 	place_value = apply((e.integers!).natural, apply_all(named_constant(SUBTRACT), [total, left.variable]))
-	ran = let_read(round, place, place_type, place_value, at => ranged(at, place, counted, inside => block_term(statements_of(unwrapped(body)), inside, Flow(flow.result, flow.returns, after, next, flow.meets), next))) ?? return ø
+	ran = let_read(round, place, place_type, place_value, at => ranged(at, place, counted, inside => block_term(statements_of(unwrapped(body)), inside, Flow(flow.result, flow.returns, after, next, flow.meets, flow.names_only), next))) ?? return ø
 	finished = lambdas(at_none, after(x.under(held, keys)) ?? return ø)
 	k = entered(c, ROUNDS_BINDER, named_constant(COUNT))
 	recursor = named_constant(recursor_name(COUNT), [level_of(c, walk(k.variable))])
