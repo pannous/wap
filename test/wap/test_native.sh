@@ -93,8 +93,16 @@ check "the console keeps a value for the lines after it" "$(printf '%s\n' 'x = 2
 42
 \"ab\"
 \"abab\""
-# the compiler's machine code, written beside wap.wasm by the first run, read by the next ones
-check "the native wap keeps the compiler's machine code beside it" "$(ls "$native_folder/wap-seed/" | grep -c '^wap-[0-9a-f]*\.cwasm$')" "1"
+# the compiler's machine code, written beside wap.wasm by the first run at a heap size and read by the next ones: one
+# for each heap size, the default (wap --help) and the one wap's own compiles take (compile.sh WAP_COMPILE_HEAP), in a
+# copy of the native folder holding none yet, each size run twice
+heap_sizes=$(printf '%s\n' "$("$native_wap" --help 2>&1 | grep -e '--heap-mb' | grep -o 'default [0-9]*')" "default ${WAP_COMPILE_HEAP[1]}" | sort -u | grep -c .)
+kept_ran() { (cd "$stage" && "$stage/kept/wap" "$@" kept.wap >/dev/null); }
+machine_code_kept() {
+	rm -rf "$stage/kept" && cp -c -R "$native_folder" "$stage/kept" && find "$stage/kept/wap-seed" -maxdepth 1 -name 'wap-*.cwasm' -delete && printf '%s\n' 'print "Hello"' >"$stage/kept.wap" || return
+	kept_ran && kept_ran && kept_ran "${WAP_COMPILE_HEAP[@]}" && kept_ran "${WAP_COMPILE_HEAP[@]}" && ls "$stage/kept/wap-seed/" | grep -c '^wap-[0-9a-f]*\.cwasm$'
+}
+check "the native wap keeps the compiler's machine code beside it, one for each heap size" "$(machine_code_kept)" "$heap_sizes"
 # a program run again unchanged runs from its machine code kept beside the compiler, never compiled; a change to a file
 # it uses compiles it again
 check "a program runs again from its kept machine code, compiled anew when a file it uses changes" "$(cd "$stage" && printf '%s\n' 'word() as text := "hi"' >used.wap && printf '%s\n' 'use "used.wap"' 'print word()' >using.wap && "$native_wap" using.wap && "$native_wap" using.wap && printf '%s\n' 'word() as text := "ho"' >used.wap && "$native_wap" using.wap 2>&1)" "hi
