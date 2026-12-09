@@ -501,15 +501,20 @@ check "wap format check lists the lines format drops and rewrites, not the uncha
 dropped.wap:4: layout: 
 dropped.wap:6: layout: z = 3 + 4
 1"
-# the GC heap, one size that never grows (`--heap-mb`, 2048 by default), and a collection asked for (lib/collector.wap):
+# the GC heap, one size that never grows (`--heap-mb`, 2048 by default), and its collector (`--no-gc`, lib/collector.wap):
 # what a run says of it, done or why it stopped
-heap_heard() { (cd "$stage" && "$native_wap" "$@" 2>&1) | grep -o -m1 'done\|GC heap out of memory'; }
+heap_heard() { (cd "$stage" && "$native_wap" "$@" 2>&1) | grep -o -m1 'done\|GC heap out of memory\|GC paused and heap full'; }
 CHURNING='for round in 1 upto 40 { xs = (1 upto 500000).map(i => i) }'
 printf '%s\n' 'xs = (1 upto 8000000).map(i => i)' 'print "done"' >"$stage/holding.wap"
 printf '%s\n' "$CHURNING" 'print "done"' >"$stage/churning.wap"
-printf '%s\n' 'use collector' 'for round in 1 upto 40 { xs = (1 upto 500000).map(i => i); collect() }' 'print "done"' >"$stage/collected.wap"
+printf '%s\n' 'use collector' 'collecting(no)' "$CHURNING" 'print "done"' >"$stage/paused.wap"
+printf '%s\n' 'use collector' 'collecting(no)' 'collecting(yes)' "$CHURNING" 'print "done"' >"$stage/resumed.wap"
+printf '%s\n' 'use collector' 'collecting(no)' 'for round in 1 upto 40 { xs = (1 upto 500000).map(i => i); collect() }' 'print "done"' >"$stage/collected.wap"
 check "a run holds 64 MB in the default heap" "$(heap_heard holding.wap)" "done"
 check "a run whose live data outgrows half its heap stops" "$(heap_heard --heap-mb 64 holding.wap)" "GC heap out of memory"
 check "a run makes many times its heap of garbage, collected" "$(heap_heard --heap-mb 64 churning.wap)" "done"
-check "a program that collects its own heap runs on" "$(heap_heard --heap-mb 64 collected.wap)" "done"
+check "a run without a collector stops once it has allocated its heap" "$(heap_heard --no-gc --heap-mb 64 churning.wap)" "GC heap out of memory"
+check "a program that paused collecting stops when its heap is full" "$(heap_heard --heap-mb 64 paused.wap)" "GC paused and heap full"
+check "a program that resumed collecting runs on" "$(heap_heard --heap-mb 64 resumed.wap)" "done"
+check "a program collecting itself while paused runs on" "$(heap_heard --heap-mb 64 collected.wap)" "done"
 exit $((failures > 0))
