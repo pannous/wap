@@ -53,6 +53,9 @@ These stay, though each holds typing arms:
 - letters `bound_into` and `bound_as` (53 lines): the step-3 finding (notes/simplify-plan.md B5) keeps their
   part-by-part walk because it carries the conversions into nested letters; their hole and universe arms already
   call `unified`.
+- fits `conversion`'s Same arms, `parts_as_they_are` and `held_as_it_is` (notes/audit/otw-walks.md): subtyping (an
+  alias as its base, a class as one it extends, a shape as its parent, lists and optionals by their parts), which the
+  kernel, having equal and the unifier only, has no judgment for: conversions, so criterion (2) leaves them out.
 - conditions `if_typed` and `condition_typed`: the `is_prop` refusals are OTW 2's answer (landed); what is left
   there are the refusals themselves.
 
@@ -83,3 +86,19 @@ conversion and code choice, which the kernel does not decide. A criterion that c
    to", "is this proved" is a call of the kernel (unified, equal, a proved obligation), never a walk of its own.
 3. The (b) lines stay, under names that say what they are (conversions, instances, dispatch, findings, patterns)
    rather than as a script typer.
+
+## Left
+
+(a) lines left at 75984926b: 294 (wap-int-split 90, wap-worker-4 83, wap-t4e-port 39, wap-worker-5 37, wap-fable-match 26, wap-miner 19); definition lines, the comments above them not counted (the 431 above counts them).
+
+| step | owner | branch | items left | lines |
+|---|---|---|---|---:|
+| r1 step 3 settling | wap-worker-5 | otw-letters-settling | letters:settles, letters:settled_if, letters:settled_since, letters:letters_settled, letters:unknown_settled, letters:unknown_kept, letters:settled_type | 37 |
+| r1 step 3 letters | wap-int-split | letters-calls, letters-types | letters:letters_bound, letters:letter_holes, letters:level_letters, letters:called_as, letters:letter_named, letters:named_letters, letters:parameters_holed, letters:type_substituted, letters:substituted, letters:function_value_bound, letters:written_parameters, letters:answered_now, letters:itself_bound, letters:binds | 90 |
+| r1 step 3 predicates | wap-worker-4 | (r1-one-unifier) | letters:has_letters, letters:has_unknowns, letters:has_letter_holes, letters:holds_type | 4 |
+| r1 step 3 kernel calls | wap-worker-4 | (r1-one-unifier) | fits:kernel_equal, fits:same_family_member, fits:one_family | 12 |
+| case-calls-on-pi | wap-worker-4 | case-calls-on-pi | fits:holder_of, fits:holder_made, fits:holder_bound, fits:case_made, fits:case_signature, fits:case_kernel, fits:case_bound, fits:case_found, fits:field_type_in, fits:letters_filled, fits:field_wanted, fits:names_found, fits:names_parameter, fits:opened_letters, fits:field_type, matching:subject_holder, matching:case_pattern_typed, matching:case_in_enum_typed | 67 |
+| OTW 4 one-discharge-channel | wap-t4e-port | one-discharge-channel | dispatch:Obligation, dispatch:obligations, dispatch:proved_lines, dispatch:proved_met, dispatch:OBLIGATION_LEFT, dispatch:obliged, conditions:subset_found, conditions:holds_parent, conditions:is_variable | 39 |
+| OTW 7 match-on-kernel-cases | wap-fable-match | otw7-kernel-coverage | matching:unmatched, matching:cases_missing, matching:case_opened, matching:wildcards | 23 |
+| OTW 5 run-check-by-obligation | wap-miner | run-check-by-obligation | dispatch:settling, dispatch:settling_lines, dispatch:settled_node, dispatch:lone_narrowing, dispatch:NARROWED, dispatch:SETTLED_AS, dispatch:LINES_JOINED | 19 |
+| rule-hole-fit | wap-fable-match | rule-hole-fit | fits:fits_type, fits:held_fits, fits:type_held | 3 |
