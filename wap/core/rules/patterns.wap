@@ -167,13 +167,10 @@ compiled_pattern(language: Language, n: Node) as Matcher := {
 	   and $r to the sequences of their matches (as a rest hole binds, under `$p...`); in a template `Arm($p, $r)...`
 	   writes one Arm per match. The part repeated, ø when the node is no repetition. */
 	repeated = rest_named(n)
-	matcher = if repeated != ø then repeat_matcher(language, repeated) else shape_matcher(language, n)
+	part = if repeated == ø then ø else compiled_pattern(language, ungrouped(repeated))
+	matcher = if part == ø then shape_matcher(language, n) else Matcher(Test.Repeat, rest: yes, parts: [part!])
 	matcher.annotations = annotations_of(n)
 	matcher
-}
-repeat_matcher(language: Language, repeated: Node) as Matcher := {
-	part = compiled_pattern(language, ungrouped(repeated))
-	Matcher(Test.Repeat, rest: yes, parts: [part])
 }
 # A literal's matcher records its spelling, using the canonical spelling for a word.
 literal_matcher(n: Node) as Matcher := Matcher(Test.Literal, literal: n, spelled: match n {
@@ -181,7 +178,16 @@ literal_matcher(n: Node) as Matcher := Matcher(Test.Literal, literal: n, spelled
 	_ => "${n}"
 })
 shape_matcher(language: Language, n: Node) as Matcher := match n {
-	Symbol(name) => if is_hole(n) then hole_matcher(language, n) else literal_matcher(n)
+	Symbol(name) => {
+		if not is_hole(n) { return literal_matcher(n) }
+		key = hole_key(n)
+		type = hole_type(n)
+		stage = hole_stage(language, n)
+		declarations = language.declarations
+		pattern = pattern_called(language, type)
+		rest = is_rest_hole(n)
+		Matcher(Test.Hole, name: key, type: type, stage: stage, declarations: declarations, pattern: pattern, rest: rest)
+	}
 	Key(head, Op.None, List(arguments, Bracket.Round, separator)) => {
 		if not names_pattern(language, head) then pair_matcher(language, head, Op.None, List(arguments, Bracket.Round, separator))
 		else compiled_pattern(language, instance(language, pattern_called(language, head)!, arguments))
@@ -192,15 +198,6 @@ shape_matcher(language: Language, n: Node) as Matcher := match n {
 		else sequence_matcher(language, items, bracket, separator)
 	}
 	_ => literal_matcher(n)
-}
-hole_matcher(language: Language, hole: Node) as Matcher := {
-	key = hole_key(hole)
-	type = hole_type(hole)
-	stage = hole_stage(language, hole)
-	declarations = language.declarations
-	pattern = pattern_called(language, type)
-	rest = is_rest_hole(hole)
-	Matcher(Test.Hole, name: key, type: type, stage: stage, declarations: declarations, pattern: pattern, rest: rest)
 }
 sequence_matcher(language: Language, items: list, bracket: Bracket, separator: Separator) as Matcher := {
 	parts = items.map(item => compiled_pattern(language, item))
@@ -285,12 +282,11 @@ leftmost_marked(n: Node, name: text, value: Node) as Node := match n {
 	_ => n
 }
 # a hole as its builder's parameter: of its type, Node when it has none, a rest hole a list<Node>
-hole_parameter(hole: Node) as Node := Key(symbol(hole_variable(hole_key(hole))), Op.Colon, hole_parameter_type(hole))
-hole_parameter_type(hole: Node) as Node := {
+hole_parameter(hole: Node) as Node := {
 	type = hole_type(hole)
-	if is_rest_hole(hole) then Key(symbol(LIST_TYPE), Op.None, List([symbol(NODE_TYPE)], Less, Separator.None))
-	else if type is Empty then symbol(NODE_TYPE)
-	else type
+	nodes = Key(symbol(LIST_TYPE), Op.None, List([symbol(NODE_TYPE)], Less, Separator.None))
+	taken_type = if is_rest_hole(hole) then nodes else if type is Empty then symbol(NODE_TYPE) else type
+	Key(symbol(hole_variable(hole_key(hole))), Op.Colon, taken_type)
 }
 hole_variable(hole: text) as text := if hole.ends_with(REST_MARK) then hole[(1) .. #hole - #REST_MARK] else hole[1 ..]
 /* A declared pattern's shape as the Node pattern that takes it apart, its holes those its call's parts fill:
