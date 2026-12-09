@@ -11,7 +11,8 @@ The engine settings live in wap/extensions/native/run.wap (`engine_settings`, th
   setting is made, and every linear memory too.
 - Cranelift leaves a load or store unchecked only while reservation + guard covers the whole 32-bit index space
   (4 GB; cranelift `bounds_checks.rs`). A reservation of 2–3 GB with the default guard makes every load and store
-  carry an explicit bounds check: about +28–30% instructions for a self compile, with the same page counts.
+  carry an explicit bounds check: about +28–30% instructions for a self compile, with the same page counts; the guard
+  below takes a self compile in a 3 GB heap from 812.9 G instructions to 677.5 G.
 - So a fixed heap below 4 GB needs `wasmtime_config_memory_guard_size_set(config, 4 GB + 32 MB)` beside it (in warp's
   C API). The guard is address space only: it costs no memory, and the heap stays one fixed size.
 - `memory_reservation_for_growth` 0 and `memory_may_move` 0 keep the heap where it starts: it never grows or moves.
@@ -22,7 +23,8 @@ The engine settings live in wap/extensions/native/run.wap (`engine_settings`, th
 - GC is about 25–29% of a self compile (sampled: copying GC 22%, its memmove/memset 7%, compiled code 59%, kernel and
   libc 12%). A self compile allocates about 43 GB in total and peaks at about 3.3 GB RSS.
 - The heap size is the lever: `--heap-mb <n>` (2048 by default; wap's own builds run in 3 GB). A larger heap means
-  fewer collections: 3 GB cuts CPU by 10–15% against a growing heap; 1.5 GB costs about 60% more GC time.
+  fewer collections, but past 2 GB they no longer pay: a self compile retires 801.1 G instructions at 2 GB and 812.9 G
+  at 3 GB (both before the guard above); 1.5 GB costs about 60% more GC time.
 - The null collector is no option: a self compile allocates far more than any heap holds.
 - Programs control collection with `use collector`: `collect()` and `collecting(no)` / `collecting(yes)`; the native
   wap's `--no-gc` leaves the collector out.
