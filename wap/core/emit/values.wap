@@ -40,12 +40,17 @@ TEXT_START_AT := 1
 TEXT_COUNT_AT := 2
 TEXT_SHARES_AT := 3
 TEXT_CODE_POINTS_AT := 4
-text_type(m: WasmModule) as int := added_type(m, struct_type([nullable(bytes_type(m)), I32, I32, I32, CODE_POINTS_LAYOUT].map(layout => field_type(layout, MUTABLE))))
+text_type(m: WasmModule) as int := {
+	fields = [nullable(bytes_type(m)), I32, I32, I32, CODE_POINTS_LAYOUT]
+	added_type(m, struct_type(fields.map(layout => field_type(layout, MUTABLE))))
+}
 # The array a text's bytes are held in; its code points, once read, are kept as an any (types/texts.wap codepoints).
 bytes_type(m: WasmModule) as int := added_type(m, array_type(field_type(I8, MUTABLE)))
 CODE_POINTS_LAYOUT := ANYREF
 # A text made of a new array of bytes on the stack, from its start, `count` long, shared by no other text.
-text_of_bytes(m: WasmModule, count: list<int>) as list<int> := i32_const(0) + count + i32_const(0) + default_of(CODE_POINTS_LAYOUT) + instruction(STRUCT_NEW, [text_type(m)])
+text_of_bytes(m: WasmModule, count: list<int>) as list<int> := {
+	i32_const(0) + count + i32_const(0) + default_of(CODE_POINTS_LAYOUT) + instruction(STRUCT_NEW, [text_type(m)])
+}
 /* the wasm type of a text's value: a reference to its bytes, null where it is missing; or the address of its bytes in
    the memory */
 text_layout(m: WasmModule) as list<int> := memory_layout(m, TEXT_TYPE) ?? nullable(text_type(m))
@@ -265,9 +270,13 @@ list_index(type: Term, m: WasmModule, records: Records) as int? := items_list(it
    and a type that refers to none of its records stays out of it */
 items_list(item: Term, m: WasmModule, records: Records) as int? := {
 	base = list_base(m)
-	added_type(m, open_type([base], struct_type([LIST_WORD_FIELD, field_type(nullable(item_array(item, m, records) ?? return ø), MUTABLE), LIST_WORD_FIELD, LIST_WORD_FIELD])))
+	items = item_array(item, m, records) ?? return ø
+	fields = [LIST_WORD_FIELD, field_type(nullable(items), MUTABLE), LIST_WORD_FIELD, LIST_WORD_FIELD]
+	added_type(m, open_type([base], struct_type(fields)))
 }
-list_base(m: WasmModule) as int := made_once(m.named, LIST_TYPE, () => added_type(m, open_type([], struct_type([LIST_WORD_FIELD]))))
+list_base(m: WasmModule) as int := {
+	made_once(m.named, LIST_TYPE, () => added_type(m, open_type([], struct_type([LIST_WORD_FIELD]))))
+}
 # a list's count, start and share count are each an i32
 LIST_WORD_FIELD = field_type(I32, MUTABLE)
 LIST_COUNT_AT := 0
@@ -356,7 +365,8 @@ fixed_text(n: Node, m: WasmModule) as Code? := match n {
 text_literal(t: text, m: WasmModule) as Code := {
 	if m.memory != ø { return memory_text(t, m) }
 	count = i32_const(byte_count(t))
-	Code(nullable(text_type(m)), i32_const(0) + count + instruction(ARRAY_NEW_DATA, [bytes_type(m), added_text(m, t.bytes)]) + text_of_bytes(m, count))
+	array_made = i32_const(0) + count + instruction(ARRAY_NEW_DATA, [bytes_type(m), added_text(m, t.bytes)])
+	Code(nullable(text_type(m)), array_made + text_of_bytes(m, count))
 }
 # A text in the module's data has this address; its bytes follow the memory layout for a text.
 memory_text(t: text, m: WasmModule) as Code := Code(I32, i32_const(data_placed(m, ((m.memory!).text_bytes)(t))))
