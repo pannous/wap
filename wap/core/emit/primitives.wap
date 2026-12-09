@@ -43,7 +43,7 @@ text_operation(name: text, p: Emission, f: Frame) as WasmOperation? := {
 		"array.new_default" => held_operation(f, [I32], [text], at => local_get(at#1) + instruction(ARRAY_NEW_DEFAULT, [bytes]) + text_of_bytes(p.m, local_get(at#1)))
 		"array.set" => held_operation(f, [text, I32, I32], [], at => text_owned(at#1, p) + text_field(at#1, TEXT_BYTES_AT, p) + text_place(at#1, at#2, p) + local_get(at#3) + instruction(ARRAY_SET, [bytes]))
 		"array.copy" => held_operation(f, [text, I32, text, I32, I32], [], at => text_owned(at#1, p) + text_field(at#1, TEXT_BYTES_AT, p) + text_place(at#1, at#2, p) + text_field(at#3, TEXT_BYTES_AT, p) + text_place(at#3, at#4, p) + local_get(at#5) + instruction(ARRAY_COPY, [bytes, bytes]))
-		"text.view" => held_operation(f, [text, I32, I32], [text], at => text_field_set(at#1, TEXT_SHARES_AT, text_field(at#1, TEXT_SHARES_AT, p) + i32_const(1) + I32_ADD, p) + text_field(at#1, TEXT_BYTES_AT, p) + text_place(at#1, at#2, p) + local_get(at#3) + local_get(at#2) + I32_SUB + i32_const(1) + default_of(code_points_layout(p.m)) + instruction(STRUCT_NEW, [text_type(p.m)]))
+		"text.view" => held_operation(f, [text, I32, I32], [text], at => text_field_set(at#1, TEXT_SHARES_AT, text_field(at#1, TEXT_SHARES_AT, p) + i32_const(1) + I32_ADD, p) + text_field(at#1, TEXT_BYTES_AT, p) + text_place(at#1, at#2, p) + local_get(at#3) + local_get(at#2) + I32_SUB + i32_const(1) + default_of(CODE_POINTS_LAYOUT) + instruction(STRUCT_NEW, [text_type(p.m)]))
 		"text.unshare" => held_operation(f, [text], [], at => text_field(at#1, TEXT_SHARES_AT, p) + if_block(text_field_set(at#1, TEXT_SHARES_AT, text_field(at#1, TEXT_SHARES_AT, p) + i32_const(1) + I32_SUB, p)))
 		_ => ø
 	}
@@ -58,11 +58,14 @@ held_operation(f: Frame, takes: list<list<int>>, gives: list<list<int>>, body: (
 text_field(local: int, field: int, p: Emission) as list<int> := local_get(local) + instruction(STRUCT_GET, [text_type(p.m), field])
 text_field_set(local: int, field: int, value: list<int>, p: Emission) as list<int> := local_get(local) + value + instruction(STRUCT_SET, [text_type(p.m), field])
 text_place(local: int, offset: int, p: Emission) as list<int> := text_field(local, TEXT_START_AT, p) + local_get(offset) + I32_ADD
-# The text in the local holds bytes no other text shares: where it shares them, it copies its own first.
-text_owned(local: int, p: Emission) as list<int> := text_field(local, TEXT_SHARES_AT, p) + if_block(local_get(local) + helper_call(p, "text.owned", owning_function))
+/* The text in the local holds bytes no other text shares, its kept code points dropped: where it shares them, it
+   copies its own first. */
+text_owned(local: int, p: Emission) as list<int> := text_field_set(local, TEXT_CODE_POINTS_AT, default_of(CODE_POINTS_LAYOUT), p) + text_field(local, TEXT_SHARES_AT, p) + if_block(local_get(local) + helper_call(p, "text.owned", owning_function))
+# A text's kept code points are a field of any value, read as the list its definition writes.
+code_points_field(access: list<int>, p: Emission) as list<int> := instruction(access, [text_type(p.m), TEXT_CODE_POINTS_AT])
 owning_function(p: Emission) as int := {
 	copied = local_get(1) + i32_const(0) + text_field(0, TEXT_BYTES_AT, p) + text_field(0, TEXT_START_AT, p) + text_field(0, TEXT_COUNT_AT, p) + instruction(ARRAY_COPY, [bytes_type(p.m), bytes_type(p.m)])
-	fresh = text_field_set(0, TEXT_BYTES_AT, local_get(1), p) + text_field_set(0, TEXT_START_AT, i32_const(0), p) + text_field_set(0, TEXT_SHARES_AT, i32_const(0), p) + text_field_set(0, TEXT_CODE_POINTS_AT, default_of(code_points_layout(p.m)), p)
+	fresh = text_field_set(0, TEXT_BYTES_AT, local_get(1), p) + text_field_set(0, TEXT_START_AT, i32_const(0), p) + text_field_set(0, TEXT_SHARES_AT, i32_const(0), p)
 	added_function(p.m, [text_layout(p.m)], [], [nullable(bytes_type(p.m))], text_field(0, TEXT_COUNT_AT, p) + instruction(ARRAY_NEW_DEFAULT, [bytes_type(p.m)]) + local_set(1) + copied + fresh)
 }
 /* The code of an operation of wasm types takes its operands, wrapping each int it takes as an i32, then runs its
@@ -127,6 +130,10 @@ primitive_code(form: Node, operation: Node, arguments: list<Code>, p: Emission, 
 		return wasm_called(form, arguments, taking, p)
 	}
 	if ItemBytes == name { return ending(DROP + i64_const(layout_bytes(item_layout(first_operand_type(form), p)))) }
+	if "text.code_points" == name {
+		return ending(code_points_field(STRUCT_GET, p) + REF_CAST_NULL + heap_of(typed_layout(form, p)))
+	}
+	if "text.code_points_kept" == name { return ending(code_points_field(STRUCT_SET, p)) }
 	operation = text_operation(name, p, f)
 	if operation != ø { return wasm_called(form, arguments, operation!, p) }
 	refused(form, "no primitive of this name")
