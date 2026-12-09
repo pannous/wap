@@ -145,3 +145,7 @@ printf 'rule missing($x: text?) => not $x\n' >"$project/truthy.wap"
 printf 'f(s: text?, n: int?) as bool := s == ø or n == ø   # both\n' >"$project/tested.wap"
 check "apply of a typed rule replaces the whole site the compiler read it from, a site of another type kept" "$(run_in_project apply truthy.wap tested.wap; cat "$project/tested.wap")" "exit 0
 f(s: text?, n: int?) as bool := not s or n == ø   # both"
+printf 'x=1+2\n' >"$project/ended.wap"
+check "fix writes the canonical layout ending in one line end, no blank line added" "$(run_in_project fix ended.wap; cat "$project/ended.wap"; echo '|')" "exit 0
+x = 1 + 2
+|"

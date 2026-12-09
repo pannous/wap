@@ -487,4 +487,10 @@ ho"
 # wap format writes an escape and a nul of a text as \e and \0, never the raw bytes
 printf '%s\n' 'x = "a\eb\0c"' >"$stage/escapes.wap"
 check "wap format keeps \e and \0 written as escapes" "$(cd "$stage" && "$native_wap" format escapes.wap 2>&1 | head -1)" 'x = "a\eb\0c"'
+# wap format check names each line format rewrites, the lines after one it drops or joins not shifted with it
+printf 'x = 1\n\n\n\ny = 2\nz=3+4\nw = 5\n' >"$stage/dropped.wap"
+check "wap format check lists the lines format drops and rewrites, not the unchanged ones after them" "$(cd "$stage" && "$native_wap" format check dropped.wap 2>&1; echo $?)" "dropped.wap:3: layout: 
+dropped.wap:4: layout: 
+dropped.wap:6: layout: z = 3 + 4
+1"
 exit $((failures > 0))
