@@ -811,7 +811,7 @@ unless its line says so.
 | C32 | verify mode is one value; refusals kept once | −6, extensions −3 | low | small |  |
 | C45 | "last place" is a parameter of `code` | −6 | low | small | wap-int-split |
 | C8 | the program's signature lists are one record | −6 | low | small | wap-worker-4 |
-| C21 | the candidates counted once per call | −5 | low-med | small |  |
+| C21 | the candidates counted once per call | none (measured −0.03%) | low-med | small |  |
 | C33 | a bool choice built once; the typed function a call names | −10 | low | small | wap-worker-5 |
 | C34 | `by_key` is the state's, not a parameter | −5 | med | big touch |  |
 | C9 | `with_part` is `substituted` | −5 | low | small | wap-worker-4 |
@@ -825,7 +825,7 @@ unless its line says so.
 | C64 | the kernel's bool and Equal theorems are laws in wap/types | kernel −90, types +25 | high | big, approved | wap-fable-match |
 | C66 | `embedded` is a library word with a wiki section | −4, types +2 | low | small |  |
 | C67 | every currency symbol is read one way | −2 | low | small |  |
-| C65 | library words core names: small moves | −13, extensions −7 | low-med | small |  |
+| C65 | library words core names: small moves | blocked (B27, S54, C4, bug 27, seed) | low-med | small |  |
 | C63 | typer small shrinks | −20 | low-med | small |  |
 | C59 | a `while` round is read as statements.wap reads a block | −25 to −30 | high | big |  |
 | C60 | effects, flow, scope and recursion small shrinks | −45 | low-med | small |  |
@@ -1038,10 +1038,11 @@ before it. What repeats is around it.
   interviewer. **Tests**: enum_page, records, proof_page, universe. **Size**: big.
 
 ### C21. The candidates counted once per call
-- **Now**: the candidate list is flattened and owned at calls.wap:117, :463, :199 and laws.wap:26, and filtered by
-  count at :120, dispatch.wap:58, laws.wap:26, dispatch.wap:316.
-- **Becomes**: `by_count` computed in `call_typed` and passed to `call_chosen`, `chosen_definition`, `counted_for`,
-  `proved_given`; `scopes` stays for `innermost`. **Net**: core −5. **Tests**: overloading, modules. **Size**: small.
+- `call_chosen` (core/analyze/calls.wap) finds its candidates three times: twice through `chosen_definition`, once
+  for `lone_narrowing`; `proved_given` (laws.wap) flattens the scopes again. Found once and passed to all four: core
+  +1 (function_values.wap names its scopes), self 558.33 G vs 558.48 G (−0.03%). The scopes `call_typed` counts by
+  change before `call_chosen` (owned_first, a compound's operator), so its `by_count` cannot be passed down.
+- **Net**: no gain, measured. **Size**: small.
 
 ### C22. Arity, placement, ranking and level filters once
 - Arity: `takes_count` (calls.wap:292) reads the Define's defaults; ten other places compare `#parameters` by hand
@@ -1517,24 +1518,23 @@ declarations.wap:6-7 names `declares`/`declarations` facts nothing writes.
   **Size**: big.
 
 ### C65. Library words core names: small moves
-- The uncaught raise names WASI: `RAISING_CALLS = ["fd_write", "proc_exit"]` (core/emit/host.wap:39, :92, :96,
-  emitter.wap:88), an iovec written in bytecode (extensions/native/memory.wap:17-22) that `write_failed`
-  (types/texts.wap:110-115) writes in wap, and `STDERR`, `RAISED_STATUS`, `IOVEC_ADDRESS`, `WRITTEN_ADDRESS`
-  (host.wap:16-31) beside types/host.wap:10, :11, :39 and types/texts.wap:25: the emitter calls one types word, as
-  it calls `write`. core −6, extensions −7. Needs B27, S54. Tests: raise, errors, native, hello.
-- `Range` leaves `CORE_WORDS` once C4 lands (core/type_notation.wap:74, :114, :118, :123; one reader,
-  analyze/data.wap:164). −3, with a seed refresh (the ids after it move). Tests: ranges, range_page.
+- The uncaught raise names WASI: `RAISING_CALLS = ["fd_write", "proc_exit"]` (core/emit/host.wap), an iovec written
+  in bytecode (extensions/native/memory.wap) that `write_failed` (types/texts.wap) writes in wap, and `STDERR`,
+  `RAISED_STATUS`, `IOVEC_ADDRESS`, `WRITTEN_ADDRESS` (host.wap) beside types/host.wap and types/texts.wap: the
+  emitter calls one types word, as it calls `write`. **Blocked** by B27 and S54. Tests: raise, errors, native, hello.
+- `Range` leaves `CORE_WORDS` (core/type_notation.wap; one reader, analyze/data.wap), with a seed refresh (the ids
+  after it move). **Blocked** by C4. Tests: ranges, range_page.
 - `embedded("file")`: C66.
-- `is_plain` (analyze/fits.wap:359) lists four type names beside `BOXED_WORDS` (kernel/primitives.wap:61), which
-  the same file reads at :75. 0; see bug 27.
-- `EQUAL_CHAIN_WORD` (core/stage.wap:312) belongs with its siblings in types/questions.wap:6-14. A constant in the
-  types module that core imports is B23's cheap road for `MISSING_WORD`, `NOT_WORD`, `TRUTHY`, `SET_WORD`,
-  `GETTER_WORD`, `PLUS`, `SLICE`, `RAISE_WORD` too.
-- For S21: `LIST_SLICE`, `NO_ITEM_LAYOUT` (core/emit/lists.wap:17, :19) have no reader. −2. For S51:
-  `INIT_EXPORT` (core/emit/functions.wap:18) and `TABLE_EXPORT` (kernel/opcodes.wap:56) are written again at
-  extensions/native/run.wap:69, :72. `SHAPES` (rules/patterns.wap:32) is `SHAPES_SAID.keys`
-  (rules/templates.wap:23).
-- **Net**: core −13, extensions −7. **Size**: small, a commit per bullet.
+- `is_plain` (analyze/fits.wap) lists four type names beside `BOXED_WORDS` (kernel/primitives.wap). 0; **blocked** by
+  bug 27.
+- `EQUAL_CHAIN_WORD` (core/stage.wap) belongs with its siblings in types/questions.wap. **Blocked** by the seed rule:
+  the word enters types/questions.wap first, and core reads it from there after the seed refresh that carries it
+  (stage.wap's TODO). The same road serves B23's `MISSING_WORD`, `NOT_WORD`, `TRUTHY`, `SET_WORD`, `GETTER_WORD`,
+  `PLUS`, `SLICE`, `RAISE_WORD`.
+- `INIT_EXPORT` (core/emit/functions.wap) and `TABLE_EXPORT` (kernel/opcodes.wap) written again in
+  extensions/native/run.wap: S51 (module-format-once).
+- Stale: `LIST_SLICE` and `NO_ITEM_LAYOUT` (core/emit/lists.wap) have readers; `SHAPES` is gone.
+- **Size**: small, a commit per bullet, each once its blocker is gone.
 
 ### C66. `embedded` is a library word with a wiki section
 - **Now**: `embedded("file")` is known by name in lowering (core/rules/lowering.wap:47, :78, :99-100) and defined
