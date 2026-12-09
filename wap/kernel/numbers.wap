@@ -1,9 +1,7 @@
-/* Numbers and texts in the theory (notes/coc-plan.md 5.4 and 6.7; this folder's files: notes/theory.md "The
-   declarations that bind names"). A number literal is a count of any size, a short way to write `successor(… zero)`,
-   and eight shortcuts compute arithmetic on two literals at once. A text literal is a short way to write the texts
-   statement's function of the list of its code points. The numbers statement names the number type; each shortcut
-   statement binds a library function by naming the theorems that fix it on every number. The kernel itself names no
-   library word. */
+/* Numbers in the theory (notes/coc-plan.md 6.7; this folder's files: notes/theory.md "The declarations that bind
+   names"). A number literal is a count of any size, a short way to write `successor(… zero)`, and eight shortcuts
+   compute arithmetic on two literals at once. The count's declaration names the number type (counting.wap); each
+   shortcut is bound to a function once the theorems that fix it on every number are declared. */
 
 use kernel.magnitude
 use kernel.terms
@@ -17,16 +15,15 @@ use kernel.quotients
 use kernel.primitives
 use kernel.logic
 
-# The theorems fix each shortcut for every number; a divide statement also binds the remainder.
+# The theorems fix each shortcut for every number; divide also binds the remainder.
 enum Shortcut { Add, Subtract, Multiply, Power, Equal, AtMost, Divide, Remainder, Difference }
-/* the names a numbers statement takes: the number type, the yes case, equality
-   the largest count a Numeral holds, i64's (primitives.wap); a larger one is a Large (6.7) */
+# the largest count a Numeral holds, i64's (primitives.wap); a larger one is a Large (6.7)
 LARGEST_MAGNITUDE := magnitude(WHOLE_LARGEST)
 # The power shortcut takes exponents up to Lean's limit; larger exponents unfold by power's theorems.
 POWER_LARGEST := magnitude(16777216)
 
-/* The numbers statement binds constants for the number type and its two cases, the truth values' type and
-   cases, the type of equality, and the functions bound to shortcuts. */
+/* The constants of the number type and its two cases, the truth values' type and cases, the type of equality, and
+   the functions bound to shortcuts. */
 class Numbers {
 	number: Term
 	zero: Term
@@ -60,133 +57,10 @@ class Quantified { id: int; binder: text }
 FOR_M := Quantified(1, "m")
 FOR_N := Quantified(2, "n")
 
-# --- the statements
-
-/* `numbers(number, yes_case, equality)`: the number type is a block of one type in Type with a case without fields
-   and a case with one number; the yes case is a case of a block of one type in Type with two cases without fields;
-   equality has the shape of `Equal`. It stands once */
-numbers_declared(e: Environment, whole: Term, yes_case: Term, equality: Term) := {
-	if e.numbers is not ø { refused(NUMBERS, "the numbers are declared already") }
-	block = block_of(e, whole, NUMBERS)
-	if not block_shaped(block, 0, 0, TYPE, [whole, pi("n", whole, whole)]) {
-		refused(NUMBERS, "${constant_name(whole)} is no block of a case without fields and a case of one ${constant_name(whole)}")
-	}
-	truth = match declaration_of(e, yes_case).kind {
-		Constructor(of, place, fields) => of
-		_ => refused(NUMBERS, "${constant_name(yes_case)} is no case of a block")
-	}
-	truths = block_of(e, truth, NUMBERS)
-	if not block_shaped(truths, 0, 0, TYPE, [truth, truth]) {
-		refused(NUMBERS, "${constant_name(truth)} is no block like `enum bool { no; yes }`")
-	}
-	equality_checked(e, equality, NUMBERS)
-	no_case = block_case(truths, truth, if is_constant(block_case(truths, truth, 1), yes_case) then 2 else 1)
-	e.numbers = Numbers(whole, block_case(block, whole, 1), block_case(block, whole, 2), truth, yes_case, no_case, equality)
-}
-
-/* The texts statement binds the function a text literal stands for, the list's two cases its argument is made
-   of, each a constant, and the type the function gives. */
-class Texts { function: Term; empty_case: Term; item_case: Term; type: Term }
-# The list of code points has this level because its numbers lie in Type.
-POINTS_LEVEL := Successor(Zero)
-/* the texts statement, `texts(text_of, list.empty, list.item)`: a list block like the prelude's, `enum list(T:
-   Sort(u)): Sort(max(1, u)) { empty: list(T), item(first: T, rest: list(T)): list(T) }`, and a function of a list of
-   numbers; bound once, after the numbers statement */
-texts_declared(e: Environment, function: Term, empty_case: Term, item_case: Term) := {
-	n = e.numbers ?? refused(TEXTS, "no numbers are declared")
-	if e.texts is not ø { refused(TEXTS, "texts are declared already") }
-	list = match declaration_of(e, empty_case).kind {
-		Constructor(of, place, fields) => of
-		_ => refused(TEXTS, "${constant_name(empty_case)} is no case of a block")
-	}
-	cases = block_of(e, list, TEXTS)
-	if #cases.block.levels != 1 {
-		refused(TEXTS, "${constant_name(list)} has ${#cases.block.levels} level parameters, and a list has one")
-	}
-	u = Parameter(cases.block.levels#1)
-	listed = (rest: Term) => apply(at_levels(list, [u]), rest)
-	type = pi("T", universe(u), universe(Max(Successor(Zero), u)))
-	empty_type = pi("T", universe(u), listed(bound(0)))
-	item_type = pi("T", universe(u), pi("first", bound(0), pi("rest", listed(bound(1)), listed(bound(2)))))
-	if not block_shaped(cases, 1, 1, type, [empty_type, item_type]) or not is_constant(block_case(cases, list, 1), empty_case) or not is_constant(block_case(cases, list, 2), item_case) {
-		refused(TEXTS, "${constant_name(list)} is no block like `enum list(T: Sort(u)): Sort(max(1, u)) { ${constant_name(empty_case)}: list(T), ${constant_name(item_case)}(first: T, rest: list(T)): list(T) }`")
-	}
-	d = declaration_of(e, function)
-	points = apply(at_levels(list, [POINTS_LEVEL]), number_type(n))
-	result = match d.type.shape {
-		Pi(binder, domain, body) => if d.levels is empty and body.loose == 0 and computes_as(e, domain, points) then body else ø
-		_ => ø
-	}
-	if result is ø {
-		refused(TEXTS, "${constant_name(function)} is a ${shown(d.type, e)}, and a text literal needs a function of one ${shown(points, e)}")
-	}
-	e.texts = Texts(function, empty_case, item_case, result!)
-}
-# A rule computes a text literal by applying the bound function to its list of code points, each a number.
-text_opened(c: Checker, value: text) as Term := {
-	n = c.environment.numbers ?? refused(TEXTS, "no numbers are declared")
-	texts = c.environment.texts ?? refused(TEXTS, "no texts are declared, so a text literal means nothing")
-	whole = number_type(n)
-	points = value.codepoints.reverse().fold(apply(at_levels(texts.empty_case, [POINTS_LEVEL]), whole), (rest, point) => apply_all(at_levels(texts.item_case, [POINTS_LEVEL]), [whole, numeral(ord(point)), rest]))
-	apply(texts.function, points)
-}
-
-/* A shortcut statement, `shortcut(add, plus, plus_zero, plus_successor)`, names the functions it binds and
-   the theorems that fix them. */
-shortcut_bound(e: Environment, kind: Shortcut, constants: list<Term>) := {
-	count = #bound_kinds(kind)
-	shortcut_declared(e, kind, constants.take(count), constants.drop(count))
-}
-# A shortcut statement binds these functions; a divide statement also binds the remainder.
+# A shortcut binds these functions; divide also binds the remainder.
 bound_kinds(kind: Shortcut) as list<Shortcut> := if kind == Divide then [Divide, Remainder] else [kind]
 
-/* `shortcut(kind, functions, theorems)`: each function has the shortcut's type and the theorems fix it on every number
-   (the table in notes/theory.md); neither rests on an axiom, and a function the statements name is bound already */
-shortcut_declared(e: Environment, kind: Shortcut, functions: list<Term>, theorems: list<Term>) := {
-	n = e.numbers ?? refused(SHORTCUT, "no numbers are declared")
-	kinds = bound_kinds(kind)
-	if kind == Remainder or #functions != #kinds {
-		refused(SHORTCUT, "${kind} binds ${#kinds} functions, and is given ${#functions}")
-	}
-	for at in 1 to #kinds {
-		if bound_function(n, kinds#at) is not ø { refused(SHORTCUT, "${kinds#at} is bound already") }
-		axiom_free(e, functions#at)
-		d = declaration_of(e, functions#at)
-		wanted = function_type(e, kinds#at)
-		if d.levels is not empty or not computes_as(e, d.type, wanted) {
-			refused(SHORTCUT, "${d.name} is a ${shown(d.type, e)}, and ${kinds#at} takes a ${shown(wanted, e)}")
-		}
-	}
-	statements = shortcut_statements(e, kind, functions)
-	if #theorems != #statements {
-		refused(SHORTCUT, "${kind} is fixed by ${#statements} theorems, and is given ${#theorems}")
-	}
-	for at in 1 to #statements { theorem_fixes(e, theorems#at, statements#at) }
-	for at in 1 to #kinds { n.shortcuts += [BoundFunction(functions#at, kinds#at, statements)] }
-}
-
 TYPE := type_at(Zero)
-
-# A declared type matches the wanted type up to computing, with `0` standing for `nat.zero`.
-computes_as(e: Environment, type: Term, wanted: Term) as bool := equal(checker(e, []), type, wanted)
-
-# The declaration rests on no axiom.
-axiom_free(e: Environment, constant: Term) := {
-	resting = axioms_of(e, constant)
-	if resting is not empty { refused(SHORTCUT, "${constant_name(constant)} rests on the axiom ${resting#1}") }
-}
-# The theorem has the statement as its type and rests on no axiom.
-theorem_fixes(e: Environment, theorem: Term, statement: Term) := {
-	d = declaration_of(e, theorem)
-	match d.kind {
-		Theorem(value) => ø
-		_ => refused(SHORTCUT, "${d.name} is no theorem")
-	}
-	if d.levels is not empty or not computes_as(e, d.type, statement) {
-		refused(SHORTCUT, "${d.name} states ${shown(d.type, e)}, and the shortcut needs ${shown(statement, e)}")
-	}
-	axiom_free(e, theorem)
-}
 
 /* the function bound to a shortcut, ø while none is
    the type of the numbers */
@@ -383,7 +257,6 @@ gap_case(case: Term, larger: Magnitude, smaller: Magnitude) as Term := apply(cas
 /* a count or a text taken as the case it stands for, any other term as it is: a recursor's major premise, a
    structure's value. A literal stays as written while computing, so a row reads it, and opens only here */
 as_case(c: Checker, t: Term) as Term := match t.shape {
-	Quoted(value) => computed(c, text_opened(c, value))
 	_ => opened(c.environment.numbers ?? return t, t)
 }
 is_literal(t: Term) as bool := is_count(t) or t.shape is Quoted
