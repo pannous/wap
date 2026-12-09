@@ -4,6 +4,8 @@
 source "$(dirname "${BASH_SOURCE[0]}")/wap-host.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/platform.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/slots.sh"
+# this file by its real path, sourced again by functions that run after the caller changed folder
+WAP_BESIDE_SCRIPT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/wap-beside.sh
 # the warm state a built compiler embeds (wap/compiler.wap WARM_STATE), written from the sources before each build
 WAP_WARM=wap/warm.packed
 # the library compiled once a built compiler holds (wap/compiler.wap LIBRARY), written before each build
@@ -70,7 +72,7 @@ wap_compiler_key() {
 # in its folder, so the tool links the library module by its name beside it and the folder can move; each put in place
 # whole, so two runs building at once never read half a tool
 wap_tools_built() {
-	"${QUEUE_LOCK[@]}" "$(dirname "$2")/$WAP_TOOLS_LOCK" bash -c 'source "$0" && wap_tools_compiled "$@"' "${BASH_SOURCE[0]}" "$@"
+	"${QUEUE_LOCK[@]}" "$(dirname "$2")/$WAP_TOOLS_LOCK" bash -c 'source "$0" && wap_tools_compiled "$@"' "$WAP_BESIDE_SCRIPT" "$@"
 }
 wap_tools_compiled() {
 	local tool tree module building
