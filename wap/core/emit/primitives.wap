@@ -29,14 +29,21 @@ MAP_FIELDS = { "map_keys_held": MAP_KEYS, "map_values_held": MAP_VALUES, "map_sl
 /* Each operation on a text's bytes has the wasm types it takes and gives and its instructions, like a host
    operation's row (kernel/primitives.wap). An int given where it takes an i32 is wrapped to one; an i32 it gives is
    extended to an int. An operand of another type than it takes is refused. */
-item_loaded(type: list<int>) as WasmOperation := WasmOperation([I32], [type], instruction(item_access(type).load, [2, 0]))
-item_stored(type: list<int>) as WasmOperation := WasmOperation([I32, type], [], instruction(item_access(type).store, [2, 0]))
+item_loaded(type: list<int>) as WasmOperation := {
+	WasmOperation([I32], [type], instruction(item_access(type).load, [2, 0]))
+}
+item_stored(type: list<int>) as WasmOperation := {
+	WasmOperation([I32, type], [], instruction(item_access(type).store, [2, 0]))
+}
 text_operations(p: Emission) as map<text, WasmOperation> := {
 	bytes = text_type(p.m)
 	text = text_layout(p.m)
 	{
-		"array.get_u": WasmOperation([text, I32], [I32], instruction(ARRAY_GET_U, [bytes])), "array.len": WasmOperation([text], [I32], ARRAY_LEN), "ref.eq": WasmOperation([text, text], [I32], REF_EQ),
-		"array.new_default": WasmOperation([I32], [text], instruction(ARRAY_NEW_DEFAULT, [bytes])), "array.set": WasmOperation([text, I32, I32], [], instruction(ARRAY_SET, [bytes])),
+		"array.get_u": WasmOperation([text, I32], [I32], instruction(ARRAY_GET_U, [bytes]))
+		"array.len": WasmOperation([text], [I32], ARRAY_LEN)
+		"ref.eq": WasmOperation([text, text], [I32], REF_EQ)
+		"array.new_default": WasmOperation([I32], [text], instruction(ARRAY_NEW_DEFAULT, [bytes]))
+		"array.set": WasmOperation([text, I32, I32], [], instruction(ARRAY_SET, [bytes]))
 		"array.copy": WasmOperation([text, I32, text, I32, I32], [], instruction(ARRAY_COPY, [bytes, bytes]))
 	}
 }
@@ -48,13 +55,26 @@ wasm_called(form: Node, arguments: list<Code>, operation: WasmOperation, p: Emis
 	if #arguments != #operation.takes {
 		refused(form, "this primitive takes ${#operation.takes} operands, not ${#arguments}")
 	}
-	narrowed = (1 to #arguments).flat_map(at => arguments#at.instructions + (if arguments#at.type == operation.takes#at or arguments#at.type == NEVER then [] else if arguments#at.type == I64 and operation.takes#at == I32 then I32_WRAP_I64 else refused(form, "operand ${at} of this primitive is not of the wasm type it takes")))
+	wrapping = at => {
+		operand = arguments#at.type
+		expected = operation.takes#at
+		if operand == expected or operand == NEVER then []
+		else if operand == I64 and expected == I32 then I32_WRAP_I64
+		else refused(form, "operand ${at} of this primitive is not of the wasm type it takes")
+	}
+	narrowed = (1 to #arguments).flat_map(at => arguments#at.instructions + wrapping(at))
 	type = typed_layout(form, p)
-	given = if operation.gives == [type] or operation.gives is empty and type is empty then [] else if operation.gives == [I32] and type == I64 then I64_EXTEND_I32_U else if operation.gives is empty and type == NEVER then UNREACHABLE else refused(form, "this primitive gives a value of another wasm type than its definition writes")
-	Code(type, narrowed + operation.code + given)
+	performed = narrowed + operation.code
+	if operation.gives == [type] or operation.gives is empty and type is empty then Code(type, performed)
+	else if operation.gives == [I32] and type == I64 then Code(type, performed + I64_EXTEND_I32_U)
+	else if operation.gives is empty and type == NEVER then Code(type, performed + UNREACHABLE)
+	else refused(form, "this primitive gives a value of another wasm type than its definition writes")
 }
 
-case_numbered(enum: Term, p: Emission) as list<int> := tagged(p.m) + i32_const(declared_tag(cases_of(record_named(p.records, enum) ?? raise("${type_text(enum)} is no enum"))#1, p)) + I32_SUB + I64_EXTEND_I32_U
+case_numbered(enum: Term, p: Emission) as list<int> := {
+	record = record_named(p.records, enum) ?? raise("${type_text(enum)} is no enum")
+	tagged(p.m) + i32_const(declared_tag(cases_of(record)#1, p)) + I32_SUB + I64_EXTEND_I32_U
+}
 /* A primitive's code runs its arguments, then its instruction or a call of its helper, giving the value its
    built-in's definition writes. */
 primitive_code(form: Node, operation: Node, arguments: list<Code>, p: Emission) as Code := {
@@ -65,7 +85,9 @@ primitive_code(form: Node, operation: Node, arguments: list<Code>, p: Emission) 
 	if Missing == name { return ending(missing_tested(p.m)) }
 	if HELPERS.has(name) { return helper_called(form, operands, name, HELPERS[name], p) }
 	if BoxedTest == name {
-		return boxed_test(form, operands, fact_type(fact_of(form, TESTED)) ?? refused(form, "this test reached the emitter without the type it tests"), p)
+		test_fact = fact_of(form, TESTED)
+		test_type = fact_type(test_fact) ?? refused(form, "this test reached the emitter without the type it tests")
+		return boxed_test(form, operands, test_type, p)
 	}
 	if Primitive.Box == name { return ending(box_made(plain_word(boxed_operand(form)), p)) }
 	if Cast == name { return finished(ending(cast_called(typed_layout(form, p), type_text(type_of(form)), form, p))) }
@@ -83,7 +105,8 @@ primitive_code(form: Node, operation: Node, arguments: list<Code>, p: Emission) 
 	if ItemLoad == name { return wasm_called(form, arguments, item_loaded(typed_layout(form, p)), p) }
 	if ItemStore == name { return wasm_called(form, arguments, item_stored(arguments#2.type), p) }
 	if MemoryTaken == name {
-		return wasm_called(form, arguments, WasmOperation([I32], [I32], helper_call(p, text(MemoryTaken), memory_taking_function)), p)
+		taking = WasmOperation([I32], [I32], helper_call(p, text(MemoryTaken), memory_taking_function))
+		return wasm_called(form, arguments, taking, p)
 	}
 	if ItemBytes == name { return ending(DROP + i64_const(layout_bytes(item_layout(first_operand_type(form), p)))) }
 	operations = text_operations(p)
@@ -114,17 +137,31 @@ optional_value(form: Node, p: Emission) as list<int> := {
 	else present(p) + box_opened_of(type_of(form), p) + cast_down(held ?? [], typed, p)
 }
 # A reference to a struct is cast to a reference to one of its subtypes; any other two types need no cast.
-cast_down(given: list<int>, wanted: list<int>, p: Emission) as list<int> := if is_reference(given) and supertype_passes(wanted, given, p.m) then REF_CAST_NULL + heap_of(wanted) else []
+cast_down(given: list<int>, wanted: list<int>, p: Emission) as list<int> := {
+	if is_reference(given) and supertype_passes(wanted, given, p.m) then REF_CAST_NULL + heap_of(wanted)
+	else []
+}
 # A plain value of a type word, `int`, goes in its box; a box on the stack gives its value.
 box_made(word: text, p: Emission) as list<int> := struct_made([WORD_LAYOUTS[word]], () => box_index(p.m, word), p)
-box_opened(word: text, p: Emission) as list<int> := if p.m.memory != ø then item_loaded(WORD_LAYOUTS[word]).code else instruction(STRUCT_GET, [box_index(p.m, word), 0])
+box_opened(word: text, p: Emission) as list<int> := {
+	if p.m.memory != ø then item_loaded(WORD_LAYOUTS[word]).code
+	else instruction(STRUCT_GET, [box_index(p.m, word), 0])
+}
 # A value of this type comes out of its box; a type whose values are boxed by no word needs nothing.
 box_opened_of(type: Term, p: Emission) as list<int> := box_opened(boxed_word(type) ?? return [], p)
 /* An optional on the stack is known to be there and traps when it is ø: GC uses a non-null reference, or memory uses
    its address, which a helper tests. */
-present(p: Emission) as list<int> := if p.m.memory != ø then helper_call(p, text(Missing), q => added_function(q.m, [I32], [I32], [], local_get(0) + I32_EQZ + if_block(UNREACHABLE) + local_get(0))) else REF_AS_NON_NULL
+present(p: Emission) as list<int> := {
+	if p.m.memory == ø { return REF_AS_NON_NULL }
+	helper_call(p, text(Missing), q => {
+		trapping = local_get(0) + I32_EQZ + if_block(UNREACHABLE)
+		added_function(q.m, [I32], [I32], [], trapping + local_get(0))
+	})
+}
 # A primitive's helper function performs this code.
-helper_called(form: Node, operands: list<int>, key: text, build: (Emission) -> int, p: Emission) as Code := finished(Code(typed_layout(form, p), operands + helper_call(p, key, build)))
+helper_called(form: Node, operands: list<int>, key: text, build: (Emission) -> int, p: Emission) as Code := {
+	finished(Code(typed_layout(form, p), operands + helper_call(p, key, build)))
+}
 /* the wasm type of the value a primitive gives, [] when its definition writes none, NEVER when it never finishes
    a test of an any for a type: for each type whose values pass it (type_notation.wap passing_types), a char's for a
    text, an int's or a float's for a number, its test, any of them passing */
@@ -136,20 +173,34 @@ boxed_test(form: Node, operands: list<int>, type: Term, p: Emission) as Code := 
 # The test of the any on the stack uses a class's struct and tag, or another type's struct or box.
 type_tested(type: Term, at: Node, p: Emission) as list<int> := {
 	record = record_named(p.records, type)
-	if record != ø and cases_of(record!) is empty then helper_call(p, "is ${place_key(record_declared(record!))}", q => class_test_function(record!, q)) else held_in_any(type, at, p).test
+	if record != ø and cases_of(record!) is empty {
+		return helper_call(p, "is ${place_key(record_declared(record!))}", q => class_test_function(record!, q))
+	}
+	held_in_any(type, at, p).test
 }
 # The test of an any for any of these types holds the value in local 0.
-passing_test_function(types: list<Term>, at: Node, p: Emission) as int := added_function(p.m, [ANYREF], [I32], [], types.flat_map(each => local_get(0) + type_tested(each, at, p)) + types.drop(1).flat_map(each => I32_OR))
+passing_test_function(types: list<Term>, at: Node, p: Emission) as int := {
+	tests = types.flat_map(each => local_get(0) + type_tested(each, at, p))
+	added_function(p.m, [ANYREF], [I32], [], tests + types.drop(1).flat_map(each => I32_OR))
+}
 /* The test of an any for a class checks its struct, then its tag, for the class or one extending it. Its locals: 0
    holds the value, 1 its tag. */
 class_test_function(record: Record, p: Emission) as int := {
 	type = struct_of(record, p.m, p.records)
 	tags = kin(record, p.records).map(class_tag)
 	tag_is = tags.flat_map(tag => local_get(1) + i32_const(tag) + I32_EQ) + tags.drop(1).flat_map(tag => I32_OR)
-	added_function(p.m, [ANYREF], [I32], [I32], local_get(0) + heap_instruction(REF_TEST, type) + IF + I32 + local_get(0) + heap_instruction(REF_CAST_NULL, type) + tagged(p.m) + local_set(1) + tag_is + ELSE + i32_const(0) + END)
+	struct_tested = local_get(0) + heap_instruction(REF_TEST, type)
+	downcast = local_get(0) + heap_instruction(REF_CAST_NULL, type) + tagged(p.m) + local_set(1)
+	added_function(p.m, [ANYREF], [I32], [I32], struct_tested + IF + I32 + downcast + tag_is + ELSE + i32_const(0) + END)
 }
 # A class and the classes extending it at any depth.
-kin(record: Record, records: Records) as list<Record> := [record] + records.items.filter(each => class_extended(each) != ø and record_named(records, type_term(class_extended(each)!)) == record).flat_map(each => kin(each, records))
+kin(record: Record, records: Records) as list<Record> := {
+	extensions = records.items.filter(each => {
+		parent = class_extended(each)
+		parent != ø and record_named(records, type_term(parent!)) == record
+	})
+	[record] + extensions.flat_map(each => kin(each, records))
+}
 # The operation's helper function is added by `build` the first time.
 helper(p: Emission, operation: text, build: (Emission) -> int) as int := made_once(p.helpers, operation, () => {
 	index = build(p)
@@ -157,25 +208,38 @@ helper(p: Emission, operation: text, build: (Emission) -> int) as int := made_on
 	index
 })
 # This calls the operation's helper function.
-helper_call(p: Emission, operation: text, build: (Emission) -> int) as list<int> := instruction(CALL, [helper(p, operation, build)])
+helper_call(p: Emission, operation: text, build: (Emission) -> int) as list<int> := {
+	instruction(CALL, [helper(p, operation, build)])
+}
 # This calls one of the types library's functions that the emitter calls itself (kernel/primitives.wap RUNTIME_WORDS).
-runtime_call(p: Emission, word: text) as list<int> := instruction(CALL, [p.helpers.get(word) ?? refused(Text(word), "the types library defines no such function")])
+runtime_call(p: Emission, word: text) as list<int> := {
+	function = p.helpers.get(word) ?? refused(Text(word), "the types library defines no such function")
+	instruction(CALL, [function])
+}
 
 # The body runs for each count from 0 while it stays below the limit, with the count in that local.
 counted(local: int, limit: list<int>, body: list<int>) as list<int> := {
 	count = local_get(local)
-	i32_const(0) + local_set(local) + looped(count + limit + I32_GE_U + instruction(BRANCH_IF, [1]) + body + count + i32_const(1) + I32_ADD + local_set(local) + instruction(BRANCH, [0]))
+	exit_test = count + limit + I32_GE_U + instruction(BRANCH_IF, [1])
+	step = count + i32_const(1) + I32_ADD + local_set(local)
+	i32_const(0) + local_set(local) + looped(exit_test + body + step + instruction(BRANCH, [0]))
 }
 
 /* A slice's new array of an array type in local 3 copies `count` (local 2) items from the array `source` gives, from
    the place `from` (local 1), both ints. */
-slice_copied(array: int, source: list<int>) as list<int> := int_local(2) + instruction(ARRAY_NEW_DEFAULT, [array]) + local_set(3) + local_get(3) + i32_const(0) + source + int_local(1) + int_local(2) + instruction(ARRAY_COPY, [array, array])
+slice_copied(array: int, source: list<int>) as list<int> := {
+	destination = int_local(2) + instruction(ARRAY_NEW_DEFAULT, [array]) + local_set(3) + local_get(3) + i32_const(0)
+	destination + source + int_local(1) + int_local(2) + instruction(ARRAY_COPY, [array, array])
+}
 # An int local is represented as an i32.
 int_local(slot: int) as list<int> := local_get(slot) + I32_WRAP_I64
 /* The helper gives a case's name by its tag, among the cases of every enum the program declares (patterns.wap
    tag_of). Its local 0 holds the case. */
 case_naming_function(p: Emission) as int := {
 	cases = p.records.items.flat_map(cases_of)
-	named = (1 to #cases).flat_map(at => local_get(0) + tagged(p.m) + i32_const(at - 1) + I32_EQ + if_block(text_literal(text(case_name(cases#at)), p.m).instructions + RETURN))
+	named = (1 to #cases).flat_map(at => {
+		label = text_literal(text(case_name(cases#at)), p.m).instructions
+		local_get(0) + tagged(p.m) + i32_const(at - 1) + I32_EQ + if_block(label + RETURN)
+	})
 	added_function(p.m, [enum_layout(p.m)], [text_layout(p.m)], [], named + UNREACHABLE)
 }

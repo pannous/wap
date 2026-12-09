@@ -22,7 +22,8 @@ type_equality(type: Term, p: Emission) as list<int> := {
 	}
 	record = record_named(p.records, type)
 	if type_text(type) == ENUM_TYPE or record != ø and cases_of(record) is not empty {
-		return if plain_enums(p.m) then equality(I32, p) else parts_compared(p, "tag_equal", nullable(enum_base(p.m)), cases_compared(p))
+		if plain_enums(p.m) { return equality(I32, p) }
+		return parts_compared(p, "tag_equal", nullable(enum_base(p.m)), cases_compared(p))
 	}
 	if record != ø { return by_parts("record_equal ${place_key(record_declared(record!))}", records_compared(record, p)) }
 	# Compare a text by its bytes in any layout: a memory build's text is an address, which compares only itself.
@@ -53,26 +54,39 @@ pair_compared(read: function, compare: list<int>) as list<int> := read(0) + read
 
 /* Two cases are equal when their tags match and, for a case with fields, their fields are equal. Tags count the cases
    of every enum, so one helper serves them all. Locals 0 and 1 hold the cases. */
-cases_compared(p: Emission) as function := () => Compared([], pair_compared(local => tag_in(local, p), I32_EQ) + p.records.items.flat_map(record => cases_of(record).filter(case => case_fields(case) is not empty).flat_map(case => fields_compared(record, case, p))))
+cases_compared(p: Emission) as function := () => {
+	tags = pair_compared(local => tag_in(local, p), I32_EQ)
+	fielded = record => cases_of(record).filter(case => case_fields(case) is not empty)
+	fields = p.records.items.flat_map(record => fielded(record).flat_map(case => fields_compared(record, case, p)))
+	Compared([], tags + fields)
+}
 tag_in(local: int, p: Emission) as list<int> := local_get(local) + tagged(p.m)
 # When both cases are this one, compare each pair of fields using the field's equality.
 fields_compared(record: Record, case: Node, p: Emission) as list<int> := {
 	cast = case_struct_of(record, case, p.m, p.records)
 	field = (local, at) => local_get(local) + case_field_read(cast, record, at)
 	fields = case_fields(case)
-	compared = (1 to #fields).flat_map(at => pair_compared(local => field(local, at), type_equality(field_declared(fields#at, record), p)))
+	field_pair = at => pair_compared(local => field(local, at), type_equality(field_declared(fields#at, record), p))
+	compared = (1 to #fields).flat_map(field_pair)
 	tag_in(0, p) + i32_const(declared_tag(case, p)) + I32_EQ + if_block(compared)
 }
 # Two instances of a class are equal when each field is equal. Locals 0 and 1 hold the instances.
 records_compared(record: Record, p: Emission) as function := () => {
 	at = [struct_of(record, p.m, p.records)]
 	# Field 0 holds the class's tag: two classes of one shape share a struct type.
-	Compared([], (0 to #fields_of(record)).flat_map(field => pair_compared(local => local_get(local) + instruction(STRUCT_GET, at + [field]), if field == 0 then I32_EQ else type_equality(field_declared(fields_of(record)#field, record), p))))
+	field_value = (local, field) => local_get(local) + instruction(STRUCT_GET, at + [field])
+	field_equality = field => {
+		if field == 0 then I32_EQ
+		else type_equality(field_declared(fields_of(record)#field, record), p)
+	}
+	field_compared = field => pair_compared(local => field_value(local, field), field_equality(field))
+	Compared([], (0 to #fields_of(record)).flat_map(field_compared))
 }
 # Lists are equal when their counts match and their items are equal in order. Locals 0 and 1 hold the lists, 2 a count.
 lists_compared(type: Term, p: Emission) as function := () => {
 	item = local => item_read(type, local, local_get(2), p)
-	Compared([I32], pair_compared(local => count_in(type, local, p), I32_EQ) + counted(2, count_in(type, 0, p), pair_compared(item, type_equality(list_item(type), p))))
+	counts = pair_compared(local => count_in(type, local, p), I32_EQ)
+	Compared([I32], counts + counted(2, count_in(type, 0, p), pair_compared(item, type_equality(list_item(type), p))))
 }
 # Two optionals are equal when both are ø, or both are present and their values are equal. Locals 0 and 1 hold them.
 optionals_compared(type: Term, p: Emission) as function := () => {
@@ -82,20 +96,29 @@ optionals_compared(type: Term, p: Emission) as function := () => {
 }
 
 # When either local 0 or 1 is ø, give yes if both are ø and no otherwise.
-missing_compared(m: WasmModule) as list<int> := local_get(0) + missing_tested(m) + if_block(local_get(1) + missing_tested(m) + RETURN) + local_get(1) + missing_tested(m) + if_block(i32_const(0) + RETURN)
+missing_compared(m: WasmModule) as list<int> := {
+	missing_at = local => local_get(local) + missing_tested(m)
+	missing_at(0) + if_block(missing_at(1) + RETURN) + missing_at(1) + if_block(i32_const(0) + RETURN)
+}
 
 /* The helper of equality of two values of `any` or `number`: two ø are equal; two plain values of one type in their
    boxes and two texts by their values; any other two references only when they are the same one. Its locals: 0 and 1
    the values. */
 any_equality_function(p: Emission) as int := {
-	boxed = BOXED_WORDS.flat_map(word => compared_as(box_index(p.m, word), box_opened(word, p), equality(WORD_LAYOUTS[word], p)))
+	box_compared = word => compared_as(box_index(p.m, word), box_opened(word, p), equality(WORD_LAYOUTS[word], p))
+	boxed = BOXED_WORDS.flat_map(box_compared)
 	texts = compared_as(text_type(p.m), [], runtime_call(p, TEXT_EQUALITY))
-	instances = p.records.items.filter(record => cases_of(record) is empty and subtype_base(record_term(record), p.records) == ø).flat_map(record => compared_as(struct_of(record, p.m, p.records), [], type_equality(record_term(record), p)))
+	base_class = record => cases_of(record) is empty and subtype_base(record_term(record), p.records) == ø
+	classes = p.records.items.filter(base_class)
+	instance_compared = record => compared_as(struct_of(record, p.m, p.records), [], type_equality(record_term(record), p))
+	instances = classes.flat_map(instance_compared)
 	same = local_get(0) + REF_CAST + EQ_HEAP + local_get(1) + REF_CAST + EQ_HEAP + REF_EQ
 	added_function(p.m, [ANYREF, ANYREF], [I32], [], missing_compared(p.m) + boxed + texts + instances + same)
 }
 # When the value in local 0 is of a type, give no unless local 1 is too; otherwise take both out and compare them.
 compared_as(type: int, taken: list<int>, compare: list<int>) as list<int> := {
-	both = local_get(0) + heap_instruction(REF_CAST, type) + taken + local_get(1) + heap_instruction(REF_CAST, type) + taken
-	local_get(0) + heap_instruction(REF_TEST, type) + if_block(local_get(1) + heap_instruction(REF_TEST, type) + NO_UNLESS_YES + both + compare + RETURN)
+	cast_value = local => local_get(local) + heap_instruction(REF_CAST, type) + taken
+	instance_test = local => local_get(local) + heap_instruction(REF_TEST, type)
+	both = cast_value(0) + cast_value(1)
+	instance_test(0) + if_block(instance_test(1) + NO_UNLESS_YES + both + compare + RETURN)
 }

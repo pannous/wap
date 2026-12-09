@@ -120,7 +120,10 @@ local_set(local: int) as list<int> := instruction(LOCAL_SET, [local])
 null_of(heap_type: list<int>) as list<int> := REF_NULL + heap_type
 
 # A variable starts with zero or the null reference for its type.
-default_of(value_type: list<int>) as list<int> := if number_layout(value_type) != ø then (number_layout(value_type)!).zero else REF_NULL + heap_of(value_type)
+default_of(value_type: list<int>) as list<int> := {
+	if number_layout(value_type) != ø then (number_layout(value_type)!).zero
+	else REF_NULL + heap_of(value_type)
+}
 
 # Check whether a value type is a nullable reference and find the heap type it refers to.
 is_reference(type: list<int>) as bool := type == ANYREF or #type > 1 and type#1 == NULLABLE_REFERENCE
@@ -129,7 +132,10 @@ heap_of(reference: list<int>) as list<int> := if reference#1 == NULLABLE_REFEREN
 nullable(type_index: int) as list<int> := [NULLABLE_REFERENCE] + signed(type_index)
 /* A nullable reference to a declared type holds its index, nullable(3) → 3; an abstract one, as arrayref, gives ø.
    Every reference wap makes is nullable, so this does not read a non-null one (0x64). */
-referenced(reference: list<int>) as int? := if #reference < 2 or reference#1 != NULLABLE_REFERENCE then ø else (2 to #reference).map(at => reference#at % 0x80 * 0x80 ^ (at - 2)).sum()
+referenced(reference: list<int>) as int? := {
+	if #reference < 2 or reference#1 != NULLABLE_REFERENCE then ø
+	else (2 to #reference).map(at => reference#at % 0x80 * 0x80 ^ (at - 2)).sum()
+}
 
 # The format's lists: their length, then the items. `counted` takes items already in bytes, `bytes_vector` raw bytes.
 counted(items: list<list<int>>) as list<int> := unsigned(#items) + items.flat_map(item => item)
@@ -142,7 +148,9 @@ section(id: int, items: list<list<int>>) as list<int> := {
 }
 
 # Types: a function's, a struct's, an array's. A field is its storage type and whether it is mutable.
-function_type(parameters: list<list<int>>, results: list<list<int>>) as list<int> := [FUNCTION_TYPE] + counted(parameters) + counted(results)
+function_type(parameters: list<list<int>>, results: list<list<int>>) as list<int> := {
+	[FUNCTION_TYPE] + counted(parameters) + counted(results)
+}
 field_type(storage: list<int>, mutability: int) as list<int> := storage + [mutability]
 struct_type(fields: list<list<int>>) as list<int> := [STRUCT_TYPE] + counted(fields)
 array_type(item: list<int>) as list<int> := [ARRAY_TYPE] + item
@@ -198,7 +206,9 @@ named_added(m: WasmModule, name: text, type: list<int>) as int := {
 	at
 }
 # A type's index belongs to a group; the format treats a type declared alone as a group of one.
-grouped(m: WasmModule, index: int) as RecursionGroup := m.groups.find(group => index >= group.first and index < group.first + group.count) ?? RecursionGroup(index, 1, no)
+grouped(m: WasmModule, index: int) as RecursionGroup := {
+	m.groups.find(group => index >= group.first and index < group.first + group.count) ?? RecursionGroup(index, 1, no)
+}
 # The type section writes a group of one as its type and a larger group as one entry containing its types.
 type_entries(m: WasmModule) as list<list<int>> := {
 	entries = []
@@ -215,7 +225,8 @@ type_entries(m: WasmModule) as list<list<int>> := {
 
 # An imported function, `wasi_snapshot_preview1.fd_write`: its index among the functions.
 imported(m: WasmModule, module: text, name: text, parameters: list<list<int>>, results: list<list<int>>) as int := {
-	m.imports += [named(module) + named(name) + [FUNCTION_KIND] + unsigned(added_type(m, function_type(parameters, results)))]
+	type_index = added_type(m, function_type(parameters, results))
+	m.imports += [named(module) + named(name) + [FUNCTION_KIND] + unsigned(type_index)]
 	m.imported_functions += [ImportedFunction(module, name, parameters, results)]
 	#m.imports - 1
 }
@@ -241,7 +252,9 @@ bodied(m: WasmModule, index: int, locals: list<list<int>>, body: list<int>) := {
 	if m.places != ø { function.marked = body }
 }
 # A function's code contains its size, one entry per local, its instructions and `end`.
-code_entry(locals: list<list<int>>, body: list<int>) as list<int> := bytes_vector(counted(locals.map(local => unsigned(1) + local)) + body + END)
+code_entry(locals: list<list<int>>, body: list<int>) as list<int> := {
+	bytes_vector(counted(locals.map(local => unsigned(1) + local)) + body + END)
+}
 
 # A global of that type, mutable or not, set at start by the constant instructions `initial`: its index.
 added_global(m: WasmModule, type: list<int>, mutability: int, initial: list<int>) as int := {
@@ -276,11 +289,14 @@ added_tag(m: WasmModule, parameters: list<list<int>>) as int := {
 }
 # An imported exception tag has these types and is numbered before the module's own tags.
 imported_tag(m: WasmModule, module: text, name: text, parameters: list<list<int>>) as int := {
-	m.tag_imports += [named(module) + named(name) + [TAG_KIND, EXCEPTION_TAG] + unsigned(added_type(m, function_type(parameters, [])))]
+	tag_type = added_type(m, function_type(parameters, []))
+	m.tag_imports += [named(module) + named(name) + [TAG_KIND, EXCEPTION_TAG] + unsigned(tag_type)]
 	#m.tag_imports - 1
 }
 # a block of a type running `body`, an exception of the tag thrown in it caught: its values taken to the label that far out
-try_table(type: list<int>, tag: int, label: int, body: list<int>) as list<int> := TRY_TABLE + type + unsigned(1) + [CATCH] + unsigned(tag) + unsigned(label) + body + END
+try_table(type: list<int>, tag: int, label: int, body: list<int>) as list<int> := {
+	TRY_TABLE + type + unsigned(1) + [CATCH] + unsigned(tag) + unsigned(label) + body + END
+}
 /* A text's bytes in the memory, a zero after them (a C string): their address. The data lies past the first page, whose
    bytes from 16 on the host's words borrow (core/emit/host.wap BYTES_ADDRESS) */
 data_placed(m: WasmModule, bytes: list<int>) as int := {
@@ -311,7 +327,11 @@ constant_built(m: WasmModule, type: list<int>, instructions: list<int>) as int :
 /* the start of a module: for the functions it refers to, the shared table grown by their count, its old size the
    first slot of theirs, set from the one passive segment naming them; then its constants built */
 started(m: WasmModule) := {
-	slots = if m.referenced then REF_NULL + FUNCREF + i32_const(#m.referenced) + TABLE_GROW + [0] + instruction(GLOBAL_SET, [m.slots_from]) + instruction(GLOBAL_GET, [m.slots_from]) + i32_const(0) + i32_const(#m.referenced) + TABLE_INIT + [0, 0] else []
+	slots: list<int> = []
+	if m.referenced {
+		slots = REF_NULL + FUNCREF + i32_const(#m.referenced) + TABLE_GROW + [0] + instruction(GLOBAL_SET, [m.slots_from])
+		slots += instruction(GLOBAL_GET, [m.slots_from]) + i32_const(0) + i32_const(#m.referenced) + TABLE_INIT + [0, 0]
+	}
 	if slots or m.constants_built { m.start = added_function(m, [], [], [], slots + m.constants_built) }
 }
 # Check whether the module uses the memory and table of the compiled library it reads.
@@ -320,10 +340,17 @@ shares_library(m: WasmModule) as bool := m.imported_functions.any(function => fu
 module_bytes(m: WasmModule) as list<int> := {
 	declarations = m.functions.map(function => unsigned(function.type_index))
 	codes = m.functions.map(function => function.code)
-	passive = m.texts.map(bytes => [PASSIVE_SEGMENT] + bytes_vector(bytes)) + (if #m.memory_data == 0 then [] else [[ACTIVE_SEGMENT] + i32_const(DATA_ADDRESS) + END + bytes_vector(m.memory_data)])
+	passive = m.texts.map(bytes => [PASSIVE_SEGMENT] + bytes_vector(bytes))
+	if #m.memory_data != 0 { passive += [[ACTIVE_SEGMENT] + i32_const(DATA_ADDRESS) + END + bytes_vector(m.memory_data)] }
 	memory_pages = [[0x00] + unsigned(1 + (#m.memory_data + PAGE_BYTES - 1) ÷ PAGE_BYTES)]
 	# A program calling the compiled library uses the library's memory and table.
-	library_imports = if not shares_library(m) then [] else [named(m.tag_module) + named(MEMORY_EXPORT) + [MEMORY_KIND] + memory_pages#1, named(m.tag_module) + named(TABLE_EXPORT) + [TABLE_KIND] + FUNCREF + [0x00, 0x00]]
+	library_imports: list<list<int>> = []
+	if shares_library(m) {
+		library_imports = [
+			named(m.tag_module) + named(MEMORY_EXPORT) + [MEMORY_KIND] + memory_pages#1,
+			named(m.tag_module) + named(TABLE_EXPORT) + [TABLE_KIND] + FUNCREF + [0x00, 0x00]
+		]
+	}
 	segment_count = [DATA_COUNT_SECTION] + bytes_vector(unsigned(#passive))
 	table = if library_imports is empty then [FUNCREF + [0x00, 0x00]] else []
 	memory = if library_imports is empty then memory_pages else []
@@ -359,7 +386,8 @@ WAP_SECTION := "wap"
 MODULE_ENDING := ".wasm"
 names_section(m: WasmModule) as list<int> := {
 	known = m.functions.map(function => function.name)
-	names = counted((0 to #known - 1).filter(index => known[index] is not empty).map(index => unsigned(#m.imported_functions + index) + named(known[index])))
+	named_indices = (0 to #known - 1).filter(index => known[index] is not empty)
+	names = counted(named_indices.map(index => unsigned(#m.imported_functions + index) + named(known[index])))
 	custom_section(NAME_SECTION, [FUNCTION_NAMES] + bytes_vector(names))
 }
 custom_section(name: text, bytes: list<int>) as list<int> := [CUSTOM_SECTION] + bytes_vector(named(name) + bytes)
