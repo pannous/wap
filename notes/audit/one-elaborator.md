@@ -68,6 +68,14 @@ Core and kernel costs are net lines, rough. Each step builds itself and lands al
      Subtyped and Narrowed leave `conversion()`.
    - Core: −35 +40. Kernel: 0.
    - Risk: medium; every subtype-typed name's term changes, the run does not. Needs S1.
+   - Before it, its own step (R1 1b d, the change rule): a list<S> fits list<T> only where it is never written; each
+     refusal's fix-it is `as list<T>`. Typing records a pending (call, callee, position) where it accepts one, and one
+     check after effects, beside claims_checked (types.wap:287), reads them:
+     - a parameter: the callee's written position, effects.wap:51-52 and :306-326 (about +10);
+     - a local name: effects' sources path, :376-381 (about +6);
+     - stored away: refused at the store, a typing check (about +4);
+     - a function value: refused unless its type's claim leaves out State (about +4).
+     - Core: about +24. Kernel: 0. Owner: wap-worker.
 4. **S4 Curried function types** (R1 3)
    - What: typing builds `pis`. `PARAMETERS_WORD`/`NO_PARAMETERS_WORD`, `kernel_pi`, `lists_parameters`,
      `parameters_pied` and `kernel_headed`'s reshaping go. calls.wap reads arity through binders.
@@ -97,7 +105,15 @@ Core and kernel costs are net lines, rough. Each step builds itself and lands al
      variables, calls, lambdas, match, if), the remaining forms still going through `term_of`, until it is empty.
 8. **S8 One answer to "a proposition?"**
    - What: `in_prop` / `is_prop` read the kernel's `is_proposition` of the TYPE fact; erasure reads that too.
-   - Core: about −10. Kernel: 0.
+   - Bool and proposition are one by reflection (wiki/proposition.md:7, :60; SSReflect, Lean's Decidable):
+     - A condition is one bool function, S1's hoisted `T·holds`. As a proposition it is `c == yes`, proved by
+       computing c.
+     - A proposition is a bool only through a declared decision function. One with none, a ∀ over nat, is refused
+       in an `if`, as the wiki says.
+     - The double reading goes: type_notation.wap:654-657 (`BOOL_TERM` for a statement where a signature is read)
+       and calls.wap:77-104.
+   - Core: about −40 with the double reading. Kernel: 0. Tied to S1: its function returns bool, its proposition is
+     that it returns yes.
    - Risk: low after S7.
 
 9. **S9 Certificates on the pull point** (notes/proof-cache-plan.md §5; notes/theory.md "Proof certificates"; the
@@ -167,19 +183,10 @@ A probe and two outcome lines, none a line count:
 
 ## 5. What would need a hook (to the user, not in the plan)
 
-- **H1, the change rule's aliases** (R1 1b d).
-  - Refusing a list of a subtype handed to a function that changes it needs the callee's effects at the call.
-  - Reading the callee's own written parameters is plain: a check after effects, pulled by the call.
-  - The other cases subtype.md:102 counts as a change are not: a local name given the list, a list stored away, one
-    handed to a function value. They need flow analysis of aliases, a mechanism of its own.
-  - Recommended: build the parameter case and ask the user whether the alias cases stay a run check.
-- **H2, a statement as both a bool and a truth.**
-  - `written_type` gives `BOOL_TERM` for a statement where a signature is read, and its truth where typing reads the
-    function (type_notation.wap:654-657; calls.wap:77-104).
-  - With one elaborator, a statement in a type's place has one type, its proposition (`proposition_of`). A bool-valued
-    reading of it is the decision `Equal(bool, s, yes)`, a declared conversion (R5).
-  - No hook if the wiki's bool reading (wiki/proof.md) is that conversion. If the wiki needs the bool type itself in
-    the signature (a law called as a bool function), that is a second reading: to the user.
+- **H1, the change rule's aliases:** no hook. subtype.md counts a stored list and one handed to a function value as
+  changed, so all four cases are refusals at compile time without flow analysis: the step before S3.
+- **H2, a statement as both a bool and a truth:** decided, unified by reflection; it is S8, no hook. HOL's
+  Prop = bool is not taken: it is classical and gives bools that cannot run.
 - **H3, the any/union/dispatch boundary.**
   - A function whose signature holds `any` or a union enters the kernel as an assumption over opaque words.
   - No hook as long as nothing asks the kernel to look inside it.
