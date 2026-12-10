@@ -201,6 +201,13 @@ k10 10
 13 ages, k7 is 7, has zed: no"
 check "a native program's slices" "$(native_ran slices 'xs = ["a", "b", "c"]
 print xs[.. 2].join("+") + " " + xs.drop(1).join("+")')" "a+b b+c"
+check "a native slice and its list each keep their items when the other is written" "$(native_ran slice_writes 'xs = [1, 2, 3, 4]
+ys = xs[1 .. 3]
+xs#2 = 20
+ys#2 = 30
+ys.add(5)
+xs.add(6)
+print xs.join(",") + " " + ys.join(",")')" "1,20,3,4,6 2,30,5"
 # a module's `export` is exported by the program that uses it too, under its plain name: C calls back the module's
 # c_callback_fired though the program defines none
 cat >"$stage/comparing.wap" <<'MODULE'
