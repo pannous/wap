@@ -20,6 +20,8 @@ SIGNER=wap
 NAMESPACE=wap-certificate
 tree=$(cd "$(dirname "$0")/.." && pwd)
 source "$tree/scripts/lib/wap-beside.sh"
+# the ending of the declarations a certificates file keeps beside it, signed with it
+KEPT_ENDING=${WAP_CERTIFIED[2]#"${WAP_CERTIFIED[0]}"}
 installed=$(dirname "$(wap_seed_found)")
 signers=$tree/wap/certificates/allowed_signers
 library_signature=lib/library.certs.sig
@@ -76,7 +78,7 @@ given=()
 # certified <file> <program>…: the programs verified in turn into the file, each given the ones the file holds so far
 certified() {
 	local file=$1 program; shift
-	rm -f "$file"
+	rm -f "$file" "$file$KEPT_ENDING"
 	for program; do "$wap" "$seed/verify.wasm" --seed "$seed" --certificates "${given[@]}" --certify "$file" "$program" >/dev/null 2>&1 || true; done
 	[[ -f $file ]]
 }
@@ -103,8 +105,10 @@ ordered() {
 if [[ -z $library_only ]]; then
 	types=$tree/data/types.certs.so-far
 	certified "$types" "${programs[@]}" || { echo "certify: no program answered a question" >&2; exit 1; }
-	signed "$types.sig" "$types"
+	kept=(); [[ -f $types$KEPT_ENDING ]] && kept=("$types$KEPT_ENDING")
+	signed "$types.sig" "$types" "${kept[@]}"
 	mv -f "$types" "$seed/${WAP_CERTIFIED[0]}" && mv -f "$types.sig" "$seed/${WAP_CERTIFIED[1]}"
+	rm -f "$seed/${WAP_CERTIFIED[2]}"; [[ -z ${kept[*]} ]] || mv -f "${kept[0]}" "$seed/${WAP_CERTIFIED[2]}"
 	[[ -z $install ]] || wap_certified_copied "$seed" "$installed"
 	echo "certify: the types module's certificates from ${#programs[@]} programs, $(wc -c <"$seed/${WAP_CERTIFIED[0]}" | tr -d ' ') bytes, signed, in $seed${install:+ and $installed}"
 fi

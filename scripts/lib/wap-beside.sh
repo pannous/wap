@@ -39,10 +39,10 @@ WAP_TOOLS_LOCK=.tools.lock
 WAP_LIBRARY_LINKED='types-*.wasm'
 # a seed folder's parts, by name: the compiler, what it reads beside itself, the tools (its machine code *.cwasm is none)
 WAP_PARTS=(wap.wasm "${WAP_BESIDE[@]}" "$WAP_LIBRARY" "${WAP_TOOLS[@]%%:*}")
-# the types module's certificates and their signature, written into the installed seed's folder by scripts/certify.sh
-# and published with the seed (scripts/refresh-seed.sh); a tree holds only the key that signs them
+# the types module's certificates, their signature and the declarations kept beside them (typed_cache.wap), written
+# into the installed seed's folder by scripts/certify.sh and published with the seed (scripts/refresh-seed.sh); a tree holds only the key that signs them
 # (wap/certificates/allowed_signers), and a seed folder without them verifies by searching
-WAP_CERTIFIED=(types/types.certs types/types.certs.sig)
+WAP_CERTIFIED=(types/types.certs types/types.certs.sig types/types.certs.declarations)
 # wap_certified_copied <seed folder> <folder>: the certificates the seed folder has, copied into the other one, each
 # put in place by a move, so a link standing there is replaced, never written through
 wap_certified_copied() {
