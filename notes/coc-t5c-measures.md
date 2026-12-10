@@ -51,7 +51,7 @@ step 4).
    and c, b split at each step: a zero computes to yes, a successor against zero refutes the premise by
    no_is_not_yes, two successors are the law one below. prove +16.
 6. **`decreasing m`.** After the body, `f(n, m) := … decreasing m + n`: the measure written, a count or an int (its
-   size), read under the parameters. A wiki passage first (wiki/effects.md "Div" names the measure; the spelling
+   size), read under the parameters. A wiki passage first (wiki/effect.md "Div" names the measure; the spelling
    goes to the interviewer with this plan), then a sugar rule writing it as a fact on the Define. sugar +2, recursion
    +3.
 7. **Recursion through map** (nested-courses' second half). `xs.map(f)` with xs a container field of the case taken
@@ -74,7 +74,7 @@ members, is the next step, on the card of recursion through nested types (nested
 ## Outcome lines
 
 - `gcd(a: nat, b: nat): nat := if b == 0 then a else gcd(b, a % b) decreasing b` with `law g: gcd(12, 18) == 6 :=
-  refl` proved and `effects of gcd` Pure: `a % b < b` under the arm's premise `b != 0`. wiki/effects.md "Div".
+  refl` proved and `effects of gcd` Pure: `a % b < b` under the arm's premise `b != 0`. wiki/effect.md "Div".
 - the same gcd without `decreasing b` is Div and runs: the default a + b does not fall (gcd(3, 5) calls gcd(5, 3)).
 - a function of two parameters where one falls and the other stays, `steps(n: nat, k: nat) := if n == 0 then k else
   steps(n - 1, k)` written through a subtraction no guard reads, is Pure by the default measure.

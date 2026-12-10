@@ -16,7 +16,7 @@ written. What it builds on, read on main ccf63462:
   and of the next round, and `return` giving the block's value at once.
 - **Loops:** `For(at, n, body)` (kernel/forms.wap) always ends and is a recursion over the count. `While` is a
   recursion over its state: the T5c1 ending test applied to it would make a `while i < n { …; i += 1 }` no Div, but
-  wiki/effects.md says "a `while` that may run" is Div. That is a spec question for wap-interviewer: the general rule
+  wiki/effect.md says "a `while` that may run" is Div. That is a spec question for wap-interviewer: the general rule
   (a loop is a recursion, with one ending test for both) against the wiki's present wording (0 lines: every while is
   Div).
 - **`T or Error` and try:** the failable type landed (`int??` holds an int, ø or an Error; `int or Error` its
