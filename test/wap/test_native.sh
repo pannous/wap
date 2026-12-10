@@ -422,6 +422,10 @@ else { print 3 }
 printf '%s\n' 'f(x: int) as int := x + 1' 'g(x: int): int := x * 2' >"$stage/result_type.wap"
 check "wap format writes a result type after as" "$(cd "$stage" && "$native_wap" format result_type.wap 2>&1)" "f(x: int) as int := x + 1
 g(x: int) as int := x * 2"
+# wap format keeps a range's atom unbracketed, `"abc"[1 .. 2]`, and the formatted program runs
+printf '%s\n' 'print("abc"[1 .. 2])' >"$stage/range_index.wap"
+check "wap format keeps an atom before .. unbracketed" "$(cd "$stage" && "$native_wap" format range_index.wap >range_index_formatted.wap && cat range_index_formatted.wap && "$native_wap" range_index_formatted.wap 2>&1)" 'print("abc"[1 .. 2])
+b'
 # a program compiled by a compiler named by a path from the current folder runs from any folder: its library is named
 # from the root (the user's rule 2026-11-26: a compiler's modules are found through its own folder)
 printf '%s\n' 'print "relative"' >"$stage/relative.wap"
