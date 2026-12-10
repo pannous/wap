@@ -104,6 +104,15 @@ Core and kernel costs are net lines, rough. Each step builds itself and lands al
    - Core: −400 +120. Kernel: 0.
    - Risk: high; it needs S3-S5 so the fact's type is the typing type. Land it one form at a time (literals and
      variables, calls, lambdas, match, if), the remaining forms still going through `term_of`, until it is empty.
+   - Requirements from S8 (bool statements), each a red line in test/reds.txt:
+     - A proof body of a bool statement is read by the kernel. `law bool_self_implies(a: bool): a implies a := h =>
+       h` and `doubly_negated` (assume → a function value) state a kernel Π over the parameter's variable
+       (`a == yes -> a == yes`); a function value's own type cannot meet it (function_values.wap adapted_name
+       refuses a type holding a variable). The lambda is the kernel's λ, checked against the Π
+       (test_theory_verify: "a bool implies itself…", "assume a: p, then assume the opposite…").
+     - An `or` between statements in a type's place reads as its bool term. `A or not A` of a bool A stays the
+       code block `{ held = A; If(held, held, not A) }`, which a result's place reads as a record literal
+       (test_proposition_refusals_wanted: "excluded middle needs no use").
 8. **S8 One answer to "a proposition?"**
    - What: `in_prop` / `is_prop` read the kernel's `is_proposition` of the TYPE fact; erasure reads that too.
    - Bool and proposition are one by reflection (wiki/proposition.md:7, :60; SSReflect, Lean's Decidable):
