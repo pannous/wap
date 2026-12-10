@@ -108,7 +108,7 @@ Core and kernel costs are net lines, rough. Each step builds itself and lands al
    - Bool and proposition are one by reflection (wiki/proposition.md:7, :60; SSReflect, Lean's Decidable):
      - A condition is one bool function, S1's hoisted `T·holds`. As a proposition it is `c == yes`, proved by
        computing c.
-     - One `bool` (HOL's, with computability tracked): a proposition is a bool that may not compute. Whether it
+     - One `bool` (HOL's, with computability tracked): a proposition is an expression of type bool, a predicate a function to bool. Whether it
        computes is an effect, **Noncomputable** (S8a); an `if` or a `while` refuses it like any effect its context
        does not allow. A ∀ over nat is a Noncomputable bool.
      - The double reading goes: type_notation.wap:654-657 (`BOOL_TERM` for a statement where a signature is read)
