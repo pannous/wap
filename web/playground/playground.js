@@ -73,10 +73,11 @@ const REPORT_KEY = "warp-playground-report";
 const REPORT_OFF = "off";
 const ISSUE_URL = "https://github.com/pannous/wap/issues/new";
 const REPORT_LIMITS = { code: 6000, output: 1500 }; // characters: an issue address stays under GitHub's 8 KB
-// the bug button sends a comment, the program and its output to pannous.com (warp scripts/bug_report.py --project wap,
-// unit wap-bug-report), which makes it a card on wap's board. The page carries the shared token (user: the abuse risk is accepted); another
+// the bug button sends a comment, the program and its output to pannous.com (~/dev/bin/bug-report, one service for every
+// project), which makes it a card on the board of BUG_PROJECT. The page carries the shared token (user: the abuse risk is accepted); another
 // one given as ?bug_token=<token> (bug_report.py token) is stored in this browser and used instead
-const BUG_REPORT_URL = "https://pannous.com/wap-bug-report";
+const BUG_REPORT_URL = "https://pannous.com/bug-report";
+const BUG_PROJECT = "wap";
 const BUG_TOKEN_PARAMETER = "bug_token";
 const BUG_TOKEN_KEY = "warp-playground-bug-token";
 const BUG_TOKEN = "ON4YlqHqAtviYPgPzSeqx3QS_gSPFlY5";
@@ -1503,7 +1504,7 @@ function startBugButton() {
 function bugReport() {
 	const run = reportedRun();
 	const source = $("bug-source").checked ? { code: run.code, output: run.output } : { code: "", output: "" };
-	return { ...run, ...source, comment: $("bug-comment").value, express: $("bug-express").checked, quick: $("bug-quick").checked, console: consoleReport(),
+	return { ...run, ...source, comment: $("bug-comment").value, express: $("bug-express").checked, quick: $("bug-quick").checked, console: consoleReport(), project: BUG_PROJECT,
 		token: $("bug-token").value.trim() || stored(BUG_TOKEN_KEY) || BUG_TOKEN };
 }
 
