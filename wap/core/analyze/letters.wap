@@ -21,7 +21,6 @@ unknown_type(s: TypingState, letter: text = UNKNOWN_MARK, domain: Term = DATA_TE
 	unknown_hole
 }
 is_unknown(type: Term?) as bool := type != ø and variable_id(type!) != 0
-holds_type(type: Term, part: Term) as bool := type == part or (type_parts(type) ?? []).any(each => holds_type(each, part))
 has_unknowns(type: Term?) as bool := type != ø and (type!).holds_free
 /* a parameter of a bare `list` or `enum` takes any list or enum alike, so an unknown item type it is given forces no
    instance of its own: `#[]` is 0 (a typed instance found again once its unknowns settle) */
@@ -251,35 +250,44 @@ parameter_letter(parameter: Node) as Binding := match parameter {
 found_letters(definition: Signature) as list<LetterFound> := if definition.member != ø then case_letters(definition.member!, record_letter_terms(definition.record!)) else []
 # Check whether a type holds the hole of a call's letter, rather than an unknown item type.
 has_letter_holes(type: Term?, s: TypingState) as bool := type != ø and free_variables(type!).any(id => not s.unknowns.has(id))
-/* whether a wanted type binds against a given one, its letters and the unknowns either holds answered in the typing
-   state's elaboration; code that never gives a value, `return 0`, binds none */
-bound_into(wanted: Term, given: Term?, s: TypingState) as bool := {
-	if given == ø { return no }
+/* whether a wanted type binds against a given one: the given one adapted where a conversion takes it in, then made one
+   with it by the unifier, which answers the letters and unknowns either holds; code that never gives a value, `return
+   0`, binds none */
+bound_into(wanted: Term, given: Term?, s: TypingState) as bool := unified(s.el, wanted, adapted(wanted, given ?? return no, s) ?? return no)
+/* the given type as the wanted one takes it, part by part: as it is where the unifier makes the two one, a letter or
+   an unknown not answered yet among them; the wanted part where a conversion takes the given one into it; ø where
+   none does */
+adapted(wanted: Term, given: Term, s: TypingState) as Term? := {
 	# a bare ø binds as the optional of a type its uses settle, as a name given only ø holds one
-	if given == EMPTY_TERM { return bound_into(wanted, optional_type(unknown_type(s)), s) }
-	if is_unknown(wanted) { return bound_as(wanted, given, s) }
-	if is_unknown(given) { return bound_as(given, wanted, s) }
+	if given == EMPTY_TERM { return adapted(wanted, optional_type(unknown_type(s)), s) }
+	letter = if is_unknown(wanted) then wanted else if is_unknown(given) then given else ø
+	if letter != ø {
+		other = if letter == wanted then given else wanted
+		if answer_of(s.el, variable_id(letter!)) == ø and not holes_in(s.el, filled(s.el, other)).contains(variable_id(letter!)) {
+			return given
+		}
+		return if bound_as(letter!, other, s) then wanted else ø
+	}
 	# a value binds an optional's type as its own, `T?` given an int binds T to int, given an any or ø binds T to any
-	if wraps(wanted, given) { return bound_into(base_of_optional(wanted)!, given, s) }
+	if wraps(wanted, given) { return applied(OPTIONAL_TERM, [adapted(base_of_optional(wanted)!, given, s) ?? return ø]) }
 	wanted_function = function_parts(wanted)
-	if wanted_function != ø and function_value_parts(given) != ø { return function_value_bound(wanted_function, given, s) }
+	if wanted_function != ø and function_value_parts(given) != ø {
+		return if function_value_bound(wanted_function!, given, s) then wanted else ø
+	}
 	# a value binds as the type it reads as, a range's `T` of a list<T> an int
 	read = read_type(given, wanted, s)
-	if read != ø and type_parts(read) != ø and type_parts(wanted) != ø { return bound_into(wanted, read, s) }
-	/* two universes, or two of one constant, are one where the unifier makes their levels one: `Sort(u)` given a
-	   `Sort(1)` finds u, quotient[u] given a quotient[1] too */
-	if universe_level(wanted) != ø and universe_level(given) != ø or is_constant(wanted, given!) and wanted != given {
-		return unified(s.el, wanted, given!)
-	}
+	if read != ø and type_parts(read) != ø and type_parts(wanted) != ø { return adapted(wanted, read!, s) }
 	wanted_parts = type_parts(wanted)
 	given_parts = type_parts(given)
 	# a subtype binds as the type it narrows: a `pair = list<int> where #it == 2` as its list<int>
 	if given != wanted and given_parts == ø and narrowed_type(given) != ø {
-		return bound_into(wanted, narrowed_type(given)!, s)
+		return adapted(wanted, narrowed_type(given)!, s)
 	}
 	# a type that fits as it is binds nothing: a shape's value where its type is wanted, a Call where a Node is
-	if wanted_parts == ø or given_parts == ø or #wanted_parts != #given_parts { return given == wanted }
-	(1 to #wanted_parts).all(at => bound_into(wanted_parts#at, given_parts#at, s))
+	if wanted_parts == ø or given_parts == ø or #wanted_parts != #given_parts { return given }
+	parts: list<Term> = []
+	for at in 1 to #wanted_parts { parts += [adapted(wanted_parts#at, given_parts#at, s) ?? return ø] }
+	type_built(parts#1, parts.drop(1))
 }
 # Check whether a wanted type binds against a given type, then take back the answers, as when choosing an overload.
 binds(wanted: Term, given: Term?, s: TypingState) as bool := taken_back(s.el, () => bound_into(wanted, given, s))
@@ -290,9 +298,8 @@ wraps(written: Term?, given: Term?) as bool := base_of_optional(written) != ø a
 bound_as(letter: Term, type: Term, s: TypingState) as bool := {
 	hole = variable_id(letter)
 	answer = answer_of(s.el, hole)
-	if answer == ø {
-		return type == letter or (if holes_in(s.el, filled(s.el, type)).contains(hole) then itself_bound(letter, s) else answered_now(hole, type, s))
-	}
+	# not answered yet, the letter is in the type: the unifier answers every other one
+	if answer == ø { return type == letter or itself_bound(letter, s) }
 	held = filled(s.el, answer!)
 	# a letter bound to any, or to number, takes each value that boxes into it: a map as a map<text, any>'s value
 	if held == type or conversion(type, held, s) == Conversion.Read or boxed_fit(type, held, s.reads) { return yes }
