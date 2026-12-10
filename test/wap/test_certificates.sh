@@ -17,13 +17,17 @@ law r: p(2) == 18 := refl
 EOF
 verified() { "$wap" "$seed/verify.wasm" --seed "$seed" "$@" "$folder/let_result.wap" 2>&1 | head -1; }
 check "wap verify proves a law" "$(verified)" "r: Proved"
-check "wap verify --certify writes the certificates of the proofs it found" "$(verified --certify "$folder/run.certs") $(test -s "$folder/run.certs" && echo written)" "r: Proved written"
-check "a law proved with the certificates of an earlier run is proved" "$(verified --certificates "$folder/run.certs")" "r: Proved"
+# wap verify uses the certificates beside the program and writes the ones of the proofs it found there (wiki/cli.md)
+own="$folder/let_result.certs"
+proved() { "$wap" verify "$@" "$folder/let_result.wap" 2>/dev/null | head -1; }
+check "wap verify writes the certificates of the proofs it found beside the program" "$(proved) $(test -s "$own" && echo written)" "r: Proved written"
+check "a law proved with the certificates of an earlier run is proved" "$(proved)" "r: Proved"
+check "wap verify --again trusts no certificate and writes them afresh" "$(printf 'no certificates' >"$own"; echo $("$wap" verify --again "$folder/let_result.wap" 2>&1 | grep -c 'let_result.certs holds') $(proved) $("$wap" verify "$folder/let_result.wap" 2>&1 | grep -c 'let_result.certs holds'))" "0 r: Proved 0"
 # a wap without its certificate file, or with one wap's key did not sign, says so in a line and proves by searching
 cloned "$(dirname "$wap")" "$folder/bin" && rm -f "$folder/bin/wap-seed/types/types.certs"*
 cloned_verified() { "$folder/bin/wap" verify "$folder/let_result.wap"; }
 check "a missing certificate file is said in a line, the law proved by searching" "$(cloned_verified 2>&1 >/dev/null | grep -c 'types.certs is missing') $(cloned_verified 2>/dev/null | head -1)" "1 r: Proved"
-cp "$folder/run.certs" "$folder/bin/wap-seed/types/types.certs"
+cp "$own" "$folder/bin/wap-seed/types/types.certs"
 check "a certificate file wap's key did not sign is refused by name" "$(cloned_verified 2>&1 >/dev/null | grep -o 'types.certs is not signed by the key')" "types.certs is not signed by the key"
 check "the types module's certificates leave every verdict as it is without them" "$("$wap" verify "$folder/let_result.wap" 2>/dev/null)" "$(cloned_verified 2>/dev/null)"
 # a law its search leaves open stays open with the certificates of that search: a certificate never upgrades a verdict
@@ -34,8 +38,22 @@ law used(a: int, b: int): b + a == a + b := by turned
 axioms of added_alike
 axioms of used
 EOF
-verdicts() { "$wap" "$seed/verify.wasm" --seed "$seed" "$@" "$folder/open_law.wap" 2>/dev/null; }
-check "certified runs say what runs without certificates say, the axioms too" "$(verdicts --certify "$folder/open.certs"; verdicts --certificates "$folder/open.certs")" "$(verdicts; verdicts)"
+verdicts() { "$wap" verify "$@" "$folder/open_law.wap" 2>/dev/null; }
+cold=$(verdicts --again)
+check "certified runs say what runs without certificates say, the axioms too" "$(verdicts)" "$cold"
+# --all checks the laws of the modules the program uses too, each module's certificates beside it
+cat >"$folder/helper.wap" <<'EOF'
+law swapped(a: int, b: int): a * b == b * a
+twice(n: int) as int := n * 2
+EOF
+printf 'use "helper.wap"\nlaw own(n: int): twice(n) == n + n\n' >"$folder/app.wap"
+check "wap verify --all checks the laws of the modules the program uses" "$("$wap" verify --all "$folder/app.wap" 2>/dev/null | grep '^helper.swapped:') $(test -s "$folder/helper.certs" && echo written)" "helper.swapped: Proved written"
+# a plain build reads and writes no certificates; wap build --certificates proves what it builds and writes them
+mkdir -p "$folder/plain" "$folder/proving"
+cp "$folder/let_result.wap" "$folder/plain/"; cp "$folder/let_result.wap" "$folder/proving/"
+(cd "$folder/plain" && "$wap" build --wasm let_result.wap >/dev/null 2>&1)
+(cd "$folder/proving" && "$wap" build --wasm --certificates let_result.wap >/dev/null 2>&1)
+check "only wap build --certificates writes certificates" "$(ls "$folder/plain" "$folder/proving" | grep -c '\.certs$') $(test -s "$folder/proving/let_result.certs" && echo proving)" "1 proving"
 check "every law program has the verdicts of a search whether it reads the certificates its own first run wrote" "$(bash "$(dirname "$0")/../../scripts/certify.sh" --check --wap "$wap" >/dev/null 2>&1; echo $?)" "0"
 rm -rf "$folder"
 exit $((failures > 0))
