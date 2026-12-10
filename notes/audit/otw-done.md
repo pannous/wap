@@ -104,7 +104,7 @@ conversion and code choice, which the kernel does not decide. A criterion that c
 
 ## Left
 
-(a) left at c95b0f20c: 38 definition lines (wap-fable-match 20, wap-t4e-port 13, wap-int-split 5); definition lines, the comments above them not counted (the 431 above counts them); an item still defined whose question is a kernel call now, or asks none, is done.
+(a) left at 2f199743c: 33 definition lines (wap-fable-match 20, wap-t4e-port 13); definition lines, the comments above them not counted (the 431 above counts them); an item still defined whose question is a kernel call now, or asks none, is done.
 
 | step | owner | branch | items left | definition lines |
 |---|---|---|---|---:|
@@ -118,7 +118,7 @@ conversion and code choice, which the kernel does not decide. A criterion that c
 | OTW 7 match-on-kernel-cases | wap-fable-match | otw7-kernel-coverage | none: done | 0 |
 | OTW 5 run-check-by-obligation | wap-miner | run-check-by-obligation | none: done | 0 |
 | rule-hole-fit | wap-fable-match | rule-hole-fit | none: done | 0 |
-| letters by position | wap-int-split | (none yet) | fits:letters_filled | 5 |
+| letters by position | wap-int-split | (none yet) | none: done | 0 |
 
 Still defined, done in place:
 - kernel_equal: already a kernel call (otw-done)
@@ -176,6 +176,7 @@ Still defined, done in place:
 - holder_of: builds the record's type from given letters or fresh unknowns: no type question
 - holder_bound: the unifier settles the member against the one wanted (otw-holder-unify c95b0f20c); the head test only guards the call
 - subject_holder: holder_bound's
+- letters_filled: unifies the holder with the record's head over a hole per letter, then filled (otw-letters-filled 2f199743c)
 
 Unclear, not counted above:
 - unknown_kept (13 definition lines): filled and answer_kept, but also functions_joined and adapted_name (supervisor audit)
