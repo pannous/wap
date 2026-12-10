@@ -37,6 +37,15 @@ A comment is a note for people. The computer skips it.
 3 // a note
 ```
 
+Wap is great for calculations 
+```wap => 3
+9 / 3       # a normal division 
+10 / 3     # division resulting in a fraction 
+10 ÷ 3    # a rounded integer division 
+π / 3       # either a float or an exact real number, depending on application 
+```
+
+
 Examples: hello; samples: comments, sample, natural, phrases
 
 ## Variables
