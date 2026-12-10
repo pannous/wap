@@ -163,8 +163,8 @@ measured on the merge with main, named in the merge message: the change's approv
   starts the routine "wap landing suite (cloud)" (trig_011cmHALEcetTyXhmnbBcZjW); its report compares against branch cloud-baseline,
   and it saves its own results as `cloud-results/<name>`. A cloud-green batch lands like a Mac-green one: push its tip
   to main, make its results the baseline (`git push origin --delete cloud-baseline`, then `git push origin
-  origin/cloud-results/<name>:refs/heads/cloud-baseline`: the hooks refuse a forced push) and delete the land-cloud and
-  cloud-results branches. Delete it after a red report too: while any land-cloud-* branch exists, the hourly suite skips, and it skips
+  origin/cloud-results/<name>:refs/heads/cloud-baseline`: the hooks refuse a forced push) and delete the land-cloud,
+  cloud-results and cloud-claim branches (the cloud run cannot delete its claim: its git proxy refuses deletes). Delete it after a red report too: while any land-cloud-* branch exists, the hourly suite skips, and it skips
   too when main has not moved since its last run; under the usage limit the landing routine comes first. Speed and size (test_self, census) are measured on the Mac only, for the batches that change compiler code.
   Before the Mac's hello on a cloud-green tip, place the compiler the cloud built, so hello takes seconds, not 15 min:
   `mkdir -p data/cloud-builds && git show origin/cloud-results/<name>:build.tar.xz > data/cloud-builds/<name>.tar.xz && scripts/compiler-build.sh
