@@ -594,9 +594,10 @@ Small items first (low risk, do now), then big ones. Within each block the best 
   the curried Π; a proposition is the kernel's sort.
 - **Net**: core about −350 over the steps. **Tests**: the typing areas wide (universe, type, trait_wanted,
   records_used, overloading, theory). **Size**: big, the roadmap's lane.
-- **Step 3 follow-ups**: `bound_into` hands universes and a constant's levels to `unified` (core −5, branch
-  bound-into-conversions); its part-by-part walk stays, since it carries the conversions (boxing, Read, an optional's
-  wrap) into nested letters, which `unified` does not know. Dropped: `narrowed_type` reading `kernel_type` (net ≥ 0:
+- **Step 3 follow-ups**: `bound_into` is `adapted`, then `unified`: the part-by-part walk only chooses conversions
+  (boxing, Read, an optional's wrap, a subtype as its parent, a letter answered already widened), taking the wanted
+  part where one applies, and the unifier answers every letter and unknown, universes and a constant's levels
+  included (branch otw-bound-unify). Dropped: `narrowed_type` reading `kernel_type` (net ≥ 0:
   a shape's narrowing has no kernel declaration, so `TYPES.narrows` stays); one undo regime without the `kept` flag
   (≈ −1: the flag is four small pieces, and a store of settled unknowns outside the trail costs as many).
 
