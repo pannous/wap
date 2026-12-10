@@ -144,7 +144,12 @@ Core and kernel costs are net lines, rough. Each step builds itself and lands al
      - A TERM holding a local, a variable's or a call's built from one, is read only where it was made: the
        reading's binders hold that place and its checker is the one the fact was made on. Elsewhere (another
        instance of a shared body, a generic typed again, a recursion's reread) `term_of` walks. A closed TERM is
-       read anywhere.
+       read anywhere. Such a TERM is written only on nodes of one instance's own Define (`typed.define`, refitted
+       per instance), never on a node two instances share; a generic function called at two types inside a law
+       tests it.
+     - A lambda's TERM is the next form: written only where it is typed against an expected function type. A
+       lambda at a family's value place has none yet and stays with `term_of` (red: test_theory_logic "Exists
+       eliminates into Prop only").
      - A call's TERM applies the callee's constant to the arguments' TERMs. That constant is the callee's
        declaration where it is entered, else a promise of its name (`instance_key`) at its kernel type, the S4 Πs
        of its signature. A call missing an argument's TERM writes none. So do a call of its own recursion
@@ -158,7 +163,8 @@ Core and kernel costs are net lines, rough. Each step builds itself and lands al
        anything, and entering keeps the promises it reaches. `promises_kept` checks those promises, not every
        promise typing named. An unreached promise is no declaration and vouches for nothing.
      - Goes: `waiting` / `s.waiting`, `typed.done`'s wait (a promise needs no typed callee), `called_term`'s walk,
-       and `binder_term`'s place search. Core about +30 and kernel about +15 for C; the −400 needs D (variables)
+       `binder_term`'s place search, and a family value's `value_term` → `term_of` walk under the parameters
+       (`case_index`, `kernel_result`), which reads the value's TERM. Core about +30 and kernel about +15 for C; the −400 needs D (variables)
        too.
 8. **S8 One answer to "a proposition?"**
    - What: `in_prop` / `is_prop` read the kernel's `is_proposition` of the TYPE fact; erasure reads that too.
