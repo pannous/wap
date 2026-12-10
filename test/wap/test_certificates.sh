@@ -36,5 +36,6 @@ axioms of used
 EOF
 verdicts() { "$wap" "$seed/verify.wasm" --seed "$seed" "$@" "$folder/open_law.wap" 2>/dev/null; }
 check "certified runs say what runs without certificates say, the axioms too" "$(verdicts --certify "$folder/open.certs"; verdicts --certificates "$folder/open.certs")" "$(verdicts; verdicts)"
+check "every law program has the verdicts of a search whether it reads the certificates its own first run wrote" "$(bash "$(dirname "$0")/../../scripts/certify.sh" --check --wap "$wap" >/dev/null 2>&1; echo $?)" "0"
 rm -rf "$folder"
 exit $((failures > 0))
