@@ -54,7 +54,7 @@ whole=$(awk -v files="${THEORY_FILES[*]}" 'BEGIN { split(files, theory, " ") }
 	/^== / { file = $2; gated = 0; for (i in theory) if (index(file, theory[i]) == 1) gated = 1 }
 	gated && /^ok\t/ && /typed: yes/ { whole++ }
 	gated && /^ok\t/ && /as every program.s library/ { library[file] = 1 }
-	gated && library[file] && /^functions\ttyped / { split($0, w, " "); if (w[2] == w[4]) whole++ }
+	gated && library[file] && /^functions\ttyped / { split($0, w, /[ \t]+/); if (w[3] == w[5]) whole++ }
 	END { print whole + 0 }' "$report")
 # the census's lines of a kind, `defined_in` or `enum_in`, whose file is one of the theory's, counted
 in_theory() { grep "^$1	" "$report" | cut -f2 | grep -cE "^($(IFS='|'; echo "${THEORY_FILES[*]}"))"; }
