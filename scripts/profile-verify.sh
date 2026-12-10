@@ -12,7 +12,7 @@ FEATURES=(--mvp-features --enable-gc --enable-reference-types --enable-exception
 	--enable-multivalue --enable-sign-ext --enable-nontrapping-float-to-int --enable-mutable-globals --rename-export-conflicts)
 WASMTIME_FEATURES=gc=y,function-references=y,exceptions=y,tail-call=y
 tree=$(cd -P "$(dirname "$0")/.." && pwd -P)
-usage() { sed -n '2,8p' "$0" | sed 's/^# //'; }
+usage() { awk 'NR > 1 { if (!/^#/) exit; sub(/^# ?/, ""); print }' "$0"; }
 [[ ${1-} == --help || ${1-} == -h ]] && { usage; exit 0; }
 [[ $# -ge 2 ]] || { usage >&2; exit 2; }
 program=$(cd -P "$(dirname "$1")" && pwd -P)/$(basename "$1")
