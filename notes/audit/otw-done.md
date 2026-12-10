@@ -104,7 +104,7 @@ conversion and code choice, which the kernel does not decide. A criterion that c
 
 ## Left
 
-(a) left at 2f199743c: 33 definition lines (wap-fable-match 20, wap-t4e-port 13); definition lines, the comments above them not counted (the 431 above counts them); an item still defined whose question is a kernel call now, or asks none, is done.
+(a) left at 7b83b28a5: 20 definition lines (wap-fable-match 20); definition lines, the comments above them not counted (the 431 above counts them); an item still defined whose question is a kernel call now, or asks none, is done.
 
 | step | owner | branch | items left | definition lines |
 |---|---|---|---|---:|
@@ -114,7 +114,7 @@ conversion and code choice, which the kernel does not decide. A criterion that c
 | r1 step 3 occurs | wap-fable-match | kernel-occurs | none: done | 0 |
 | r1 step 3 kernel calls | wap-fable-match | one-family-kernel | none: done | 0 |
 | case-calls-on-pi | wap-int-split | otw-holder-unify | none: done | 0 |
-| OTW 4 one-discharge-channel | wap-t4e-port | subset-by-kernel | conditions:subset_found, conditions:holds_parent, conditions:is_variable | 13 |
+| OTW 4 one-discharge-channel | wap-t4e-port | subset-by-kernel | none: done | 0 |
 | OTW 7 match-on-kernel-cases | wap-fable-match | otw7-kernel-coverage | none: done | 0 |
 | OTW 5 run-check-by-obligation | wap-miner | run-check-by-obligation | none: done | 0 |
 | rule-hole-fit | wap-fable-match | rule-hole-fit | none: done | 0 |
@@ -177,6 +177,8 @@ Still defined, done in place:
 - holder_bound: the unifier settles the member against the one wanted (otw-holder-unify c95b0f20c); the head test only guards the call
 - subject_holder: holder_bound's
 - letters_filled: unifies the holder with the record's head over a hole per letter, then filled (otw-letters-filled 2f199743c)
+- subset_found: the condition's statement unified with the subtype's condition over a hole for it, the subject's type checked by equal (subset-by-kernel 7b83b28a5)
+- is_variable: a symbol with a definition: no type question
 
 Unclear, not counted above:
 - unknown_kept (13 definition lines): filled and answer_kept, but also functions_joined and adapted_name (supervisor audit)
