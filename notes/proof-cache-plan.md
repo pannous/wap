@@ -54,8 +54,10 @@ the library's, the same each time: what the library's certificates (step two) ca
 
 ## 3. Step two, trust: signed certificates
 
-What notes/theory.md "Proof certificates" describes; its speed gain is the 2% above, its point is that a library's
-proved laws travel with it and no program proves them again.
+What notes/theory.md "Proof certificates" describes: a certificate is the proof, so a question it answers is neither
+searched nor checked. Its gain is the search, about half the theory scripts' time, not the kernel's 2%: it is looked up
+by the question's stable key before any search, never at a declaration after the search has run. A library's proved
+laws travel with it and no program proves them again.
 
 - **The dependency set D**, recorded by the kernel while it checks one declaration, on its Checker:
   - kernel/typing.wap:73 `constant_rule`: a constant used, by the hash of its type;
