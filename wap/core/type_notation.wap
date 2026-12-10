@@ -32,12 +32,13 @@ use core.analyze.courses
 
 # A written `block` is code run by its call, a function with no parameters (wiki/block.md).
 BLOCK_WORD := "block"
-/* A function type, `(int, text) -> bool`: the parameters' types in round brackets, an arrow, the result's type; its
-   parameters' types are a list of two words, the one of a type before others and the one of none. The arrow heads a
-   function type's parts as type_parts lists them, its parameters' types and its result's, never a term */
+/* A function type, `(int, text) -> bool`: the parameters' types in round brackets, an arrow, the result's type; the
+   kernel's Π for each parameter, its result marked by the word a call returns, so a call's parameters are the Πs before
+   it: `(A, B) -> C` is A -> B -> returns(C), `(A) -> (B) -> C` A -> returns(B -> returns(C)), `() -> C` returns(C).
+   The kernel reads a function type without the mark (analyze/terms.wap kernel_headed). The arrow heads a function
+   type's parts as type_parts lists them, its parameters' types and its result's, never a term */
 FUNCTION_ARROW := "->"
-PARAMETERS_WORD := "and"
-NO_PARAMETERS_WORD := "none"
+RETURNS_WORD := "returns"
 # a function type's parameters as written, named `(n: int) -> text` or not: their names its Π's binder holds, apart
 UNNAMED_PARAMETER := "_"
 PARAMETER_NAMES_APART := ", "
@@ -117,7 +118,7 @@ LIST_WORD = CoreWord(LIST_TYPE, 1, LIST_CASES, [HOLDING_NOTHING, pi("T", DATA_TE
 # an optional's block, `?(T) { none; some(value: T) }`, so a record holding an optional of itself is nested in it as in a list
 OPTIONAL_WORD = CoreWord(OPTIONAL_MARK, 1, OPTIONAL_CASES, [HOLDING_NOTHING, pi("T", DATA_TERM, pi("value", bound(0), apply(bound(2), bound(1))))])
 # todo turn all of these into Enum(s) AFTER The theory is done. This is a big refactoring for all files to replace all magic keywords with enums!
-CORE_WORDS = [CoreWord(ANY_TYPE), CoreWord(EMPTY_TYPE), CoreWord(NEVER_TYPE), CoreWord(NODE_TYPE), LIST_WORD, CoreWord(RANGE_TYPE), CoreWord(INT_TYPE), CoreWord(FLOAT_TYPE), CoreWord(TEXT_TYPE), CoreWord(CODEPOINT_TYPE), CoreWord(NUMBER_TYPE), BOOL_WORD, CoreWord(MAP_TYPE, 2), CoreWord(ENUM_TYPE), CoreWord(FUNCTION_WORD), CoreWord(BLOCK_WORD), OPTIONAL_WORD, CoreWord(UNION_WORD, 2), CoreWord(FUNCTION_ARROW), CoreWord(PARAMETERS_WORD, 2), CoreWord(NO_PARAMETERS_WORD)]
+CORE_WORDS = [CoreWord(ANY_TYPE), CoreWord(EMPTY_TYPE), CoreWord(NEVER_TYPE), CoreWord(NODE_TYPE), LIST_WORD, CoreWord(RANGE_TYPE), CoreWord(INT_TYPE), CoreWord(FLOAT_TYPE), CoreWord(TEXT_TYPE), CoreWord(CODEPOINT_TYPE), CoreWord(NUMBER_TYPE), BOOL_WORD, CoreWord(MAP_TYPE, 2), CoreWord(ENUM_TYPE), CoreWord(FUNCTION_WORD), CoreWord(BLOCK_WORD), OPTIONAL_WORD, CoreWord(UNION_WORD, 2), CoreWord(FUNCTION_ARROW), CoreWord(RETURNS_WORD, 1)]
 core_word(word: text) as Term := constant(core_place(word) ?? raise("${word} is no word core builds types of"), word, [])
 core_place(word: text) as int? := {
 	at = (1 to #CORE_WORDS).find(at => CORE_WORDS#at.word == word) ?? return ø
@@ -150,8 +151,7 @@ BLOCK_TERM = core_word(BLOCK_WORD)
 OPTIONAL_TERM = core_word(OPTIONAL_MARK)
 UNION_TERM = core_word(UNION_WORD)
 ARROW_TERM = core_word(FUNCTION_ARROW)
-PARAMETERS_TERM = core_word(PARAMETERS_WORD)
-NO_PARAMETERS_TERM = core_word(NO_PARAMETERS_WORD)
+RETURNS_TERM = core_word(RETURNS_WORD)
 NEVER_TERM = core_word(NEVER_TYPE)
 # A type test may name these type words as well as records and letters.
 TYPE_WORDS := [CODEPOINT_TYPE, INT_TYPE, FLOAT_TYPE, NUMBER_TYPE, TEXT_TYPE, BOOL_TYPE, ANY_TYPE] + COLLECTION_WORDS + [ENUM_TYPE, FUNCTION_WORD]
@@ -509,37 +509,32 @@ parts_of(type: Term) as list<Term> := spine(type).drop(1)
 # any type's word and parts, `list` and `int` of `list<int>`, a function type's under the arrow; ø for a word alone
 type_parts(type: Term?) as list<Term>? := if type == ø then ø else match (type!).shape {
 	Apply(function, argument) => spine(type!)
-	Pi(binder, domain, body) => [ARROW_TERM] + parameters_listed(domain) + [body]
+	Pi(binder, domain, body) => {
+		function = function_parts(type) ?? return ø
+		[ARROW_TERM] + function.parameters + [function.result]
+	}
 	_ => ø
 }
 # A function's signature, its parameter types and its result type, as a function type writes them; ø for any other type
 class FunctionType { parameters: list<Term>, result: Term }
-function_type_of(parameters: list<Term>, result: Term) as Term := pi("_", parameters.reverse().fold(NO_PARAMETERS_TERM, (rest, parameter) => applied(PARAMETERS_TERM, [parameter, rest])), result)
-function_parts(type: Term?) as FunctionType? := if type == ø then ø else match (type!).shape {
-	Pi(binder, domain, body) => if lists_parameters(domain) then FunctionType(parameters_listed(domain), body) else ø
-	_ => ø
+function_type_of(parameters: list<Term>, result: Term) as Term := parameters.reverse().fold(applied(RETURNS_TERM, [result]), (rest, parameter) => pi(UNNAMED_PARAMETER, parameter, rest))
+# a call's parameters, the Πs before the mark of what it returns; ø for a Π of the kernel's, `(T: Type) -> T -> T`
+function_parts(type: Term?) as FunctionType? := {
+	parameters: list<Term> = []
+	at = type ?? return ø
+	while at.shape is Pi {
+		match at.shape { Pi(binder, domain, body) => { parameters += [domain]; at = body }; _ => {} }
+	}
+	FunctionType(parameters, only_term(parts_of_type(RETURNS_WORD, at)) ?? return ø)
 }
-# a Π as the kernel writes it, `(T: Type) -> T -> T`, over no parameter list of a function type
-kernel_pi(type: Term) as bool := match type.shape { Pi(binder, domain, body) => not lists_parameters(domain); _ => no }
-# a function type's parameter list or its word, `none` or `and(int, none)`, which no Π of the kernel reads
-lists_parameters(type: Term) as bool := same(type, NO_PARAMETERS_TERM) or word_of(type) == PARAMETERS_WORD
-# whether a type writes a function type over a parameter list anywhere in it
-writes_function(t: Term) as bool := match t.shape {
-	Pi(binder, domain, body) => lists_parameters(domain) or writes_function(domain) or writes_function(body)
-	Apply(function, argument) => writes_function(function) or writes_function(argument)
-	Lambda(binder, domain, body) => writes_function(domain) or writes_function(body)
-	_ => no
-}
-/* a function type over a parameter list as the kernel's Πs, one for each parameter, `(A, B) -> C` as `A -> B -> C`,
-   each part read on; over none its result, and any other type as it is */
-parameters_pied(type: Term, read: (Term) -> Term) as Term := match type.shape {
-	Pi(binder, domain, body) => if lists_parameters(domain) then parameters_listed(domain).reverse().fold(read(instantiated(body, domain)), (rest, parameter) => pi(binder, read(parameter), rest)) else type
-	_ => type
-}
-kernel_pis(type: Term) as Term := parameters_pied(type, kernel_pis)
-parameters_listed(parameters: Term) as list<Term> := {
-	parts = parts_of_type(PARAMETERS_WORD, parameters) ?? return []
-	[parts#1] + parameters_listed(parts#2)
+# whether a type writes a function type anywhere in it, which the kernel reads without the mark of what it returns
+writes_function(t: Term) as bool := constants_in(t).any(word => same(word, RETURNS_TERM))
+# a type as the kernel reads it, each function type's mark of what it returns left out: `() -> C` is C
+returns_dropped(t: Term) as Term := if not writes_function(t) then t else match t.shape {
+	Apply(function, argument) => if same(function, RETURNS_TERM) then returns_dropped(argument) else apply(returns_dropped(function), returns_dropped(argument))
+	Pi(binder, domain, body) => pi(binder, returns_dropped(domain), returns_dropped(body))
+	Lambda(binder, domain, body) => lambda(binder, returns_dropped(domain), returns_dropped(body))
+	_ => t
 }
 # what a rest or repetition took; none taken is Empty, as the host gives an empty list
 items_or_one(n: Node) as list := match n { List(items, bracket, separator) => items; Empty => []; _ => [n] }
@@ -589,13 +584,13 @@ type_text(type: Term?, whole: bool = no) as text := {
 		return if is_union(base) then failable_text(base!, whole) ?? "(${type_text(base, whole)})${OPTIONAL_MARK}" else type_text(base, whole) + OPTIONAL_MARK
 	}
 	if is_union(type) { return union_parts(type!).map(part => type_text(part, whole)).join(" ${UNION_WORD} ") }
-	if kernel_pi(type!) { return shown(type!, TYPES.environment) }
-	family = family_header(type!)
-	if family != ø { return family_text(type!, family!, whole) }
 	function = function_parts(type)
 	if function != ø {
 		return "(${parameters_text(type!, function.parameters, whole)}) ${FUNCTION_ARROW} ${type_text(function.result, whole)}"
 	}
+	if type!.shape is Pi { return shown(type!, TYPES.environment) }
+	family = family_header(type!)
+	if family != ø { return family_text(type!, family!, whole) }
 	# a subtype applied to its letters as its parent with them given, and its condition
 	if subtype_of(type) != ø { return "${type_text(narrowed_type(type), whole)} ${Keyword.Where} ${condition_shown(subset_condition(type)!)}" }
 	# a kernel term no word applied heads, `1` in `Two(1)`, as the kernel shows it
@@ -706,22 +701,23 @@ type_term(n: Node) as Term := {
 		_ => any_instance(word_named(n))
 	}
 }
-/* a function type keeps its parameters' names as written in its Π's binder, `n` of `(n: int) -> text`: only its text
+/* a function type keeps its parameters' names as written in its Πs' binders, `n` of `(n: int) -> text`: only its text
    reads them, as two function types of one signature are one type whatever their parameters are named */
 parameters_named(type: Term, written: list<Node>) as Term := match type.shape {
 	Pi(binder, domain, body) => {
-		names = written.take(#written - 1).map(part => match part {
-			Key(name, Op.Colon, _) => text(name)
-			_ => UNNAMED_PARAMETER
-		})
-		pi(if names.all(name => name == UNNAMED_PARAMETER) then UNNAMED_PARAMETER else names.join(PARAMETER_NAMES_APART), domain, body)
+		name = match written#1 { Key(name, Op.Colon, _) => text(name); _ => UNNAMED_PARAMETER }
+		pi(name, domain, parameters_named(body, written.drop(1)))
 	}
 	_ => type
 }
 # a function type's parameters as its text shows them, each by its name where the type was written with names
 parameters_text(type: Term, parameters: list<Term>, whole: bool) as text := {
-	names = match type.shape { Pi(binder, domain, body) => binder.split(PARAMETER_NAMES_APART); _ => [] }
-	(1 to #parameters).map(at => (if #names == #parameters and names#at != UNNAMED_PARAMETER then "${names#at}: " else "") + type_text(parameters#at, whole)).join(PARAMETER_NAMES_APART)
+	names = binder_names(type, #parameters)
+	(1 to #parameters).map(at => (if names#at != UNNAMED_PARAMETER then "${names#at}: " else "") + type_text(parameters#at, whole)).join(PARAMETER_NAMES_APART)
+}
+binder_names(type: Term, count: int) as list<text> := if count == 0 then [] else match type.shape {
+	Pi(binder, domain, body) => [binder] + binder_names(body, count - 1)
+	_ => []
 }
 /* a trait in a value's place, a type's part, `list<shape>`, is the class holding its values with their words,
    `@held(held_shape)` on its name (wap/sugar/records.wap); a parameter of the trait itself stays it, typed per type */
@@ -912,7 +908,7 @@ universe_level(type: Term?) as Level? := if type == ø then ø else match (type!
    else Type, the universe of every data type (a letter, a union, a type former the kernel holds no judgement of) */
 universe_of(type: Term) as Term := match type.shape {
 	Sort(level) => judged_universe(type)
-	Pi(binder, domain, body) => judged_universe(kernel_pis(type))
+	Pi(binder, domain, body) => judged_universe(returns_dropped(type))
 	Apply(function, argument) => applied_universe(type)
 	_ => record_sort(declared_by(type) ?? return constant_sort(type) ?? DATA_TERM) ?? DATA_TERM
 }
