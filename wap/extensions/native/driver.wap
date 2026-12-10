@@ -42,11 +42,6 @@ CHECK_PART := "check.wasm"
 # the line of what the verdicts rest on: the axioms, the kernel claims and the kernel files, each after the one before
 REST_HEADING := "rests on:"
 REST_SEPARATOR := ", "
-/* the check tool's option refusing a condition left to the run (wap/extensions/options.wap CommandOption.Strict)
-   the check tool's option naming where it writes the obligations it proved, and the compiler's reading them
-   (wap/extensions/options.wap CommandOption.ProvedLines and Proved); their file's template */
-PROVED_TEMPLATE := "/wap-proved-XXXXXX.txt"
-PROVED_SUFFIX := ".txt"
 /* the verdicts of the kernel and of the run each written to a temporary file of this template, and how a verdict line
    reads; the verify program's option naming where it writes the program compiled, its laws' trial callers exported */
 VERDICTS_TEMPLATE := "/wap-verdicts-XXXXXX.txt"
@@ -148,16 +143,15 @@ verified(words: list<text>) := {
 	strict = words.contains(Strict as text)
 	forwarded = forwarded_options(words.filter(word => not Strict == word), VERIFY_FORWARDED)
 	given = forwarded.rest
-	checked = if #given < 2 then LawsChecked([], [], no) else laws_checked(given#2, forwarded.value)
+	/* a module path after the program, `wap verify app.wap out.wasm`: the program built there by the check, without the
+	   run checks of the conditions it proved */
+	module = if #given > 2 and given.last.ends_with(MODULE_SUFFIX) then given.last else ""
+	checked = if #given < 2 then LawsChecked([], [], no) else laws_checked(given#2, forwarded.value, module)
 	for line in checked.said { eprint(line) }
 	for line in checked.verdicts { print line }
 	verdicts = checked.verdicts.map(verdict_read).compact()
-	/* a module path after the program, `wap verify app.wap out.wasm`: the program compiled there with the checks of the
-	   conditions the check proved left out, their lines handed from the check to the compiler in a temporary file */
-	module = if #given > 2 and given.last.ends_with(MODULE_SUFFIX) then given.last else ""
-	proved = if module == "" then "" else temporary_made(PROVED_TEMPLATE, PROVED_SUFFIX)
 	# a program typing refused has no run to leave conditions to, and its refusals are said once, above
-	left = #given >= 2 and not checked.refused and check_status((if strict then [(CommandOption.Strict as text)] else []) + (if module == "" then [] else [(CommandOption.ProvedLines as text), proved]) + [given#2]) != 0
+	left = #given >= 2 and not checked.refused and check_status((if strict then [(CommandOption.Strict as text)] else []) + [given#2]) != 0
 	claims = seed_listed("grep -o '${KERNEL_CLAIM}[^)]*)' ${TYPES_FOLDER}/*${WAP_SUFFIX}").map(claim => "${claim.split(KERNEL_CLAIM).last.split(")")#1} (${claim.split(":")#1})")
 	kernel = seed_listed("ls ${KERNEL_FOLDER}/*${WAP_SUFFIX}")
 	if kernel is empty { eprint("wap verify: ${seed_part("")} holds no kernel sources to list") }
@@ -165,7 +159,6 @@ verified(words: list<text>) := {
 	failed = checked.refused or verdicts.any(verdict => verdict.said.starts_with(FAILED))
 	unproved = left or verdicts.any(verdict => not (verdict.said.starts_with(PROVED) or verdict.said == AXIOM))
 	if failed or strict and unproved { exit(1) }
-	if module != "" { module_file_ran([words#1, compiler_path, (CommandOption.Proved as text), proved, given#2, module]) }
 }
 # The options among the words, each as the verify tool is handed it, and the words without them.
 forwarded_options(words: list<text>, options: list<CommandOption>) as Taken := options.fold(Taken("", words), (forwarded, option) => {
@@ -280,13 +273,15 @@ rested_on(verdict: text) as list<text> := {
    main), then the laws of each module it uses by their stamps (wap build --wasm writes them); what was said beside, the
    theory's refusal; each law's statement the kernel proved, where the run broke none of them;
    and whether the verify program itself exited failing (prove/options.wap FAILED_EXIT) */
-class LawsChecked { verdicts: list<text>; said: list<text>; refused: bool; statements: list<text> = [] }
-laws_checked(program: text, lean: text = "") as LawsChecked := {
+class LawsChecked { verdicts: list<text>; said: list<text>; refused: bool }
+# the laws checked, and the program built into `built` where one is named, a file the check removes first
+laws_checked(program: text, lean: text = "", built: text = "") as LawsChecked := {
 	proved = temporary_made(VERDICTS_TEMPLATE, VERDICTS_SUFFIX)
 	ran = temporary_made(VERDICTS_TEMPLATE, VERDICTS_SUFFIX)
 	module = temporary_made(MODULE_TEMPLATE, MODULE_SUFFIX)
-	statements = temporary_made(VERDICTS_TEMPLATE, VERDICTS_SUFFIX)
-	refused = system("'${executable_path}' '${seed_part(VERIFY_PART)}' ${CommandOption.Seed} '${seed_part("")}' ${CommandOption.Module} '${module}' ${CommandOption.Statements} '${statements}' ${lean} ${certificates_given(lean)} '${program}' >'${proved}'") != 0
+	building = if built == "" then "" else "${CommandOption.Built} '${built}'"
+	if built != "" { unlink(built) }
+	refused = system("'${executable_path}' '${seed_part(VERIFY_PART)}' ${CommandOption.Seed} '${seed_part("")}' ${CommandOption.Module} '${module}' ${building} ${lean} ${certificates_given(lean)} '${program}' >'${proved}'") != 0
 	laws = if file_text(module) is empty then 0 else module_compiled(module)
 	trapped = if laws == 0 then [] else laws_ran(laws, program, ran)
 	kernel = lines_of(file_text(proved))
@@ -294,9 +289,8 @@ laws_checked(program: text, lean: text = "") as LawsChecked := {
 	said = kernel.filter(line => verdict_read(line) == ø)
 	used = if laws == 0 then [] else imported_modules(laws).map(name => module_path(name, program))
 	stamped = used.filter(path => path != "" and not path.starts_with(seed_part(""))).flat_map(stamps_of)
-	held = lines_of(file_text(statements)).filter(line => still_proved(line, shown))
-	for path in [proved, ran, module, statements] { unlink(path) }
-	LawsChecked(shown + stamped, said, refused, held)
+	for path in [proved, ran, module] { unlink(path) }
+	LawsChecked(shown + stamped, said, refused)
 }
 # the run's verdict lines, each trapped law's FAILED among them where its export stands, the program's order
 run_lines_with(lines: list<text>, trapped: list<Trapped>) as list<text> := ((0) .. #lines + 1).flat_map(at => trapped.filter(t => t.written == at).map(t => t.law + LAW_SEPARATOR + FAILED) + lines.drop(at).take(1))
@@ -304,12 +298,7 @@ run_lines_with(lines: list<text>, trapped: list<Trapped>) as list<text> := ((0) 
    stamps, its section's lines; a module without the section was never checked, so its laws are Untested */
 stamps_of(path: text) as list<text> := {
 	stamps = section_text(path, LAWS_SECTION)
-	if stamps is empty then [path.split("/").last + LAW_SEPARATOR + UNTESTED] else lines_of(stamps).filter(line => not line.starts_with(LAW_LINE))
-}
-# whether a proved law's statement, `law <name>: …`, is still of a Proved law once the run's verdicts joined the kernel's
-still_proved(statement: text, verdicts: list<text>) as bool := {
-	law = statement[byte_count(LAW_LINE) ..].split(LAW_SEPARATOR)#1
-	verdicts.map(verdict_read).compact().any(verdict => verdict.law == law and verdict.said.starts_with(PROVED))
+	if stamps is empty then [path.split("/").last + LAW_SEPARATOR + UNTESTED] else lines_of(stamps)
 }
 # A law's verdict has the form `wap verify` prints, `positive: Tested`.
 class Verdict { law: text; said: text }
@@ -404,7 +393,11 @@ built(words: list<text>) := {
 # the program compiled into app.mod.wasm (with the compiler options given, `-g`), linked with the modules it uses into app.full.wasm, trimmed into app.wasm
 wasm_built(program: text, base: text, passes: text, compiling: list<text>) := {
 	module = base + MOD_ENDING
-	if not module_ran(module_loaded(compiler_path), [compiler_path] + compiling + [program, module], compiler_path) {
+	/* app.wasm, compiled for others to use, carries its laws' verdicts, checked once here: a use never checks them again.
+	   The check builds it, each condition it proved without its run check and each law it proved carried as a theorem
+	   for the programs using it; a build given compiler options, or one the check could not build, is compiled */
+	checked = laws_checked(program, built: if compiling is empty then module else "")
+	if (compiling is not empty or access(module, EXISTS) != 0) and not module_ran(module_loaded(compiler_path), [compiler_path] + compiling + [program, module], compiler_path) {
 		exit(1)
 	}
 	# the program first, so its exports (main, warp/start, memory) keep their names; a module's clashing ones are renamed
@@ -414,10 +407,7 @@ wasm_built(program: text, base: text, passes: text, compiling: list<text>) := {
 		eprint(BINARYEN_MISSING)
 		exit(1)
 	}
-	/* app.wasm, compiled for others to use, carries its laws' verdicts, checked once here: a use never checks them again;
-	   then each proved law's statement, a theorem for the programs using it */
-	checked = laws_checked(program)
-	section_added(base + MODULE_SUFFIX, LAWS_SECTION, (checked.verdicts + checked.statements).join("\n"))
+	section_added(base + MODULE_SUFFIX, LAWS_SECTION, checked.verdicts.join("\n"))
 	# A linked module imports no module, so it names no folder to find one in.
 	for linked in [full, base + MODULE_SUFFIX] { section_dropped(linked, LIBRARY_SECTION) }
 }

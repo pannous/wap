@@ -57,12 +57,6 @@ AXIOMS_OF_WORD := "axioms_of"
 # A proof is refused when verify does not recognize its form.
 PROOF_REFUSED := "proof"
 
-/* a law as it is written, `item_in(xs: list<T>, i: int) := xs#i in xs`, the function of its binders that gives its
-   statement (law_statements.wap) under the name the user wrote it with; none for a law with hypotheses or a proof, or none of binders */
-written_law(language: Language, code: Node, function: text, given: list<Given>) as text := {
-	definition = top_level_statements(code).find(statement => statement is Define and text(defined_name(statement)) == function)
-	if definition == ø or given is not empty or proof_of(definition!) != ø then "" else formatted(language, definition!)[#LAW_FUNCTION ..]
-}
 /* a law analyze typed: its name, its function's key and id in the environment, the first function its body calls
    that the kernel only assumes with that function's effects, all found while analyze's names are in scope, and the ids
    of its hypotheses' functions */
@@ -75,7 +69,6 @@ class TypedLaw {
 	binders: list<text> = []
 	refused: text? = ø
 	unproved: text? = ø
-	written: text = ""
 	assumed: text? = ø
 }
 # A law's hypothesis has its binder's name and its function's id.
@@ -120,9 +113,9 @@ program_typed(wap_folder: text, program: text, tried: bool = no, rules: text = "
 }
 /* the program as typed, as a module's bytes (extensions/wasm/library.wap module_written), so the laws typing kept run:
    what it refused left out, which stays untyped, and the trial of a law it refused, which that law's verdict judges */
-program_module(typed: LawsTyped) as list<int> := {
+program_module(typed: LawsTyped, tried: bool = yes) as list<int> := {
 	front = typed.front
-	trials = typed.laws.filter(law => law.refused != ø).map(law => TRIAL_FUNCTION + law.name)
+	trials = typed.laws.filter(law => law.refused != ø or not tried).map(law => TRIAL_FUNCTION + law.name)
 	kept = statements_in(front.typed).filter(statement => if statement is Define then not trials.contains(text(defined_name(statement))) else statement is Record or fact_of(statement, TYPE) != ø)
 	module_written(front.language, front.folder, front.warm, front.modules, refitted(Block(kept), front.typed), front.program)
 }
@@ -185,7 +178,7 @@ laws_typed(wap_folder: text, program: text, tried: bool = no) as LawsTyped := {
 		premised = premises(given, id)
 		why = parts.map(part => if keys.has(part) then rested_why(keys[part], refusals, said) else "typing left ${part} out").find(reason => reason != ø) ?? (if premised == ø then "its hypothesis ${given.find(each => id(each.function) == ø)!.binder} is no statement the kernel holds" else ø)
 		if why != ø { laws += [TypedLaw(name, key, ø, refused: why!)]; continue }
-		laws += [TypedLaw(name, key, named_id(TYPES.environment, key), premised!, proof, split.binders.get(function) ?? [], written: written_law(front.language, split.code, function, given), assumed: assumed_callee(TYPES.environment, statement, effects))]
+		laws += [TypedLaw(name, key, named_id(TYPES.environment, key), premised!, proof, split.binders.get(function) ?? [], assumed: assumed_callee(TYPES.environment, statement, effects))]
 	}
 	/* each `@axiom` definition is a verdict of its own, Axiom, or refused where the kernel holds none of it
 	   each `@axiom` definition is a verdict of its own, Axiom, or refused where the kernel holds none of it */
@@ -458,13 +451,4 @@ law_statement(e: Environment, type: Term, value: Term, given: list<Premise>) as 
 	values = variables(parameters)
 	hypotheses = given.map(each => entered(c, each.binder, truth_stated(e, apply_all(constant(each.id, (declared_at(e, each.id)!).name, []), values))))
 	pis(parameters + hypotheses, proposition_of(e, beta(value, values)))
-}
-/* A proved law's statement, one line, `law item_in: item_in(xs: list<T>, i: int) := xs#i in xs` as written, else as the kernel states it, `law double_twice: (n: int) -> …`: what a module's stamp
-   carries beside its verdict (native/driver.wap), so a program using the module may take it as a theorem. A proof's
-   statement is its function's type, a law with binders the theorem the provers declared, a closed one its value yes */
-stated(law: TypedLaw) as text := {
-	e = TYPES.environment
-	d = declared_at(e, law.id!)!
-	statement = if law.proof != ø then d.type else if d.type.shape is Pi then statement_of(e, law, d) else truth_stated(e, constant(law.id!, law.key, []))
-	"${LAW_LINE}${law.name}${LAW_SEPARATOR}${if law.written != "" then law.written else shown(statement)}"
 }
