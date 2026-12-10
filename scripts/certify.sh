@@ -30,8 +30,8 @@ heredoc_programs() {
 	local script=$1 folder=$2
 	awk -v dir="$folder" -v base="$(basename "$script" .sh)" '/<<.?EOF.?$/ {n++; out=sprintf("%s/%s-%d.wap", dir, base, n); next} /^EOF$/ {out=""; next} out {print > out}' "$script"
 }
-# the verdict lines of a verify run: the verdict's word, never what it rests on
-verdicts() { { grep -E '^[A-Za-z_0-9.]+: ' || true; } | sed -E 's/, rests on.*//'; }
+# the verdict lines of a verify run: the verdict's word, never what it rests on, nor the count of certificates it used
+verdicts() { { grep -E '^[A-Za-z_0-9.]+: ' | grep -v '^certificates: ' || true; } | sed -E 's/, rests on.*//'; }
 
 check= library_only= install= given_wap=
 while [[ ${1-} == -* ]]; do
