@@ -132,6 +132,29 @@ Core and kernel costs are net lines, rough. Each step builds itself and lands al
      | Text, a type as a value | 2 | denoted_term | worker-5 (after parameters) |
      When the table is empty, the walk goes, and with it `value_headed`, `kernel_headed`, `kernel_value`,
      `kernel_settled`, `entered_type`, `waiting` / `s.waiting` and `typed.done`'s wait.
+   - **Calls and variables** (the forms after literals and closed enum cases):
+     - What TERM means: a node's kernel term at its typing type, its subset read-out included (`called_term`'s
+       `read_out`, `argument_headed`), in the context of the binders around it. It is data on the node; typing enters
+       nothing into the kernel.
+     - A variable's TERM is its binder's kernel local in context. A typed function's checker already holds a
+       local per parameter (`parameters_locals`); a `let` binder takes one the same way. Entering the function
+       abstracts over these same locals, so `binder_term` becomes the read of the fact. A term naming a local is
+       read only inside its binder, which is the only place it is read today.
+     - A call's TERM applies the callee's constant to the arguments' TERMs. That constant is the callee's
+       declaration where it is entered, else a promise of its name (`instance_key`) at its kernel type, the S4 Πs
+       of its signature. A call missing an argument's TERM writes none. So do a call of its own recursion
+       group (`recursive_called`) and a call whose term the provers give (`settled_term`, `kernel_called`,
+       `by_term`): those stay with `term_of`, since builds prove nothing.
+     - Where the purity gate sits: at pull, never at typing. When the kernel enters a definition
+       (`instance_entered`), it enters the promised constants its term names. A definition whose term names an
+       acting constant (`computes_unknown` and not `ends_pure`) is assumed, as `called_term` decides today.
+       Typing is done by then, so the effects are joined over every function and the purity answer is final.
+     - Why it stays sound with S2 lazy: a TERM on a node is never a kernel declaration. Only a pulled root enters
+       anything, and entering keeps the promises it reaches. `promises_kept` checks those promises, not every
+       promise typing named. An unreached promise is no declaration and vouches for nothing.
+     - Goes: `waiting` / `s.waiting`, `typed.done`'s wait (a promise needs no typed callee), `called_term`'s walk,
+       and `binder_term`'s place search. Core about +30 and kernel about +15 for C; the −400 needs D (variables)
+       too.
 8. **S8 One answer to "a proposition?"**
    - What: `in_prop` / `is_prop` read the kernel's `is_proposition` of the TYPE fact; erasure reads that too.
    - Bool and proposition are one by reflection (wiki/proposition.md:7, :60; SSReflect, Lean's Decidable):
