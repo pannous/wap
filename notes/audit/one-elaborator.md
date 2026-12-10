@@ -115,8 +115,14 @@ Core and kernel costs are net lines, rough. Each step builds itself and lands al
      - Proofs may be classical: excluded middle is a named library axiom, shown in "rests on". A noncomputable
        definition through it is refused where it would run.
      - Data from a proof only where it cannot tell two proofs apart (subsingleton elimination, accessibility, a
-       decision procedure carrying its proof; `assert(c)` is one). The rules and the alternatives, should the plan
-       change: notes/decidability.md.
+       decision procedure carrying its proof; `assert(c)` is one). The rules: wiki/decidability.md.
+     - Alternatives, should the plan change:
+       - `Prop = bool` (HOL, Isabelle): every proposition a bool, classical; but `for n: nat …` would be a bool no
+         algorithm computes, breaking "a bool runs".
+       - Constructive only (no classical axiom): sound and computable everywhere, unbounded statements need
+         constructive proofs. The smallest change: drop the axiom, keep the data-from-proof rules.
+       - Proofs as data (no erasure, no proof irrelevance, Agda without Prop): any proof may decide data, but proofs
+         run and cost at run time, and the classical axiom blocks computation.
    - Core: about −40 with the double reading. Kernel: 0. Tied to S1: its function returns bool, its proposition is
      that it returns yes.
    - Risk: low after S7.
