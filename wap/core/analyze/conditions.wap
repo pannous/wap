@@ -67,7 +67,7 @@ found(condition: Node, tested: Node, s: TypingState, f: TypeFrame) as list<Findi
 		return (found(parts.first, typed_parts.first, s, f) + found(parts.second, typed_parts.second, s, f)).filter(finding => finding.arm == parts.arm)
 	}
 	# a test typing writes anew, a subtype's condition called, keeps what it tests on the code as written
-	one = present_tested(condition, tested, s, f) ?? type_tested(tested) ?? type_tested(condition) ?? subset_found(condition, tested, s)
+	one = present_tested(condition, tested, s, f) ?? type_tested(tested) ?? type_tested(condition) ?? subset_found(tested, s)
 	if one == ø then [] else [one]
 }
 /* the path a condition finds present, of its value's type: `not missing(x)`, `not missing(m.pattern)` and `if x` in the
@@ -110,27 +110,26 @@ type_tested(tested: Node) as Finding? := {
 }
 /* a path found of the type a test names, in the then-arm; ø for none, and for a bare list or map, whose any's calls
    reach the definitions for the type it holds when the program runs */
-found_of_type(path: Node, type: Term?) as Finding? := {
-	key = path_key(path) ?? return ø
+found_of_type(path: Node, type: Term?) as Finding? := found_keyed(path_key(path) ?? return ø, type)
+found_keyed(key: text, type: Term?) as Finding? := {
 	if names_bare_kind(type) { return ø }
 	Finding(key, 1, type ?? return ø)
 }
-/* a variable a condition finds of a subtype, in the then-arm: the condition is the subtype's, `it` read as the
-   variable, which holds the subtype's parent: `#line == 1` of a text line, `text where #it == 1`, never of a list;
-   both compared as bound code */
-subset_found(condition: Node, tested: Node, s: TypingState) as Finding? := {
-	for subtype in TYPES.subtypes.values.filter(each => dependency_of(each.condition) is empty) {
-		body = condition_body(subtype.word, s)
-		variable = nodes_in(condition).find(n => is_variable(n) and substituted(body, IT_WORD, n) == condition)
-		if variable != ø and holds_parent(tested, variable!, subtype.word) { return found_of_type(variable!, subtype.word) }
+/* a variable a condition finds of a subtype, in the then-arm: the kernel finds the condition the subtype's at the
+   variable, which holds the subtype's parent: `#line == 1` of a text line, `text where #it == 1`, never of a list */
+subset_found(tested: Node, s: TypingState) as Finding? := {
+	by_key = instances_keyed(s.functions)
+	reading = variables_reading(tested, path_key, by_key, s)
+	subtypes = TYPES.subtypes.values.filter(each => dependency_of(each.condition) is empty)
+	statement = entered_only(s, () => term_of(tested, reading)) ?? return ø
+	for subtype in subtypes {
+		subject = condition_subject(statement, subtype.word, reading) ?? continue
+		place = (1 to #reading.variables).list().find(at => variable_id(reading.variables#at) == variable_id(subject)) ?? continue
+		return found_keyed(reading.binders#place, subtype.word)
 	}
 	ø
 }
 is_variable(n: Node) as bool := n is symbol and fact_of(n, DEFINED_AT) != ø
-holds_parent(tested: Node, variable: Node, type: Term) as bool := {
-	typed = nodes_in(tested).find(n => is_variable(n) and path_key(n) == path_key(variable)) ?? return no
-	value_type(typed) != ø and narrowed_type(type) != ø and same(value_type(typed)!, narrowed_type(type)!)
-}
 MISSING_WORD := "missing"
 NOT_WORD := "not"
 # A condition's negation finds in one arm what the condition finds in the other.
