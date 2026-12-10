@@ -60,6 +60,8 @@ class Own {
 	globals: list<text> = []
 	named_set: list<text> = []
 	whole: list<text> = []
+	# whether the function is the library's, whose loops a build takes as ending and wap verify checks (wiki/effect.md)
+	library: bool = no
 	sources: map<text, Node> = {}
 	holds: Root? = ø
 	fresh: bool = no
@@ -184,7 +186,8 @@ own_of(key: text, x: Joining) as Own := {
 	if x.own.has(key) { return x.own[key] }
 	# A call back to the function may fail for any input while its body is being read.
 	x.own[key] = Own([], [], [], ø)
-	own = Own([], [], parameter_nodes(x.by_key[key]).map(place_key))
+	# the types module compiled as the program is its own library, with no scopes around it (pipeline.wap typed_modules)
+	own = Own([], [], parameter_nodes(x.by_key[key]).map(place_key), library: x.s.library_scopes is empty or x.s.library_scopes.has(file_of(x.by_key[key].define) ?? ""))
 	body = body_of(x.by_key[key])
 	# An axiom has no computation: Noncomputable. Reading a module's value has no effect because the module computed it.
 	if is_axiom(x.by_key[key].define) {
@@ -298,7 +301,8 @@ effects_in(n: Node, caught: bool, own: Own, x: Joining) := match n {
 		}
 	}
 	_ => {
-		if n is While and not loop_ends(n, x) { effect_added(Effect.Div, caught, own) }
+		# a build proves no loop's ending: there every `while` of the program is Div (wiki/effect.md)
+		if n is While and not (if TYPES.proving then loop_ends(n, x) else own.library) { effect_added(Effect.Div, caught, own) }
 		if n is Block { for global in globals_named(n) { added_once(own.globals, global) } }
 		match unwrapped(n) { Set(place, value) => {
 			own.assigned += [parameter_at(place, own)]
@@ -541,8 +545,9 @@ claims_checked(s: TypingState, joining: Joining) := {
 	for typed in claimed {
 		body = body_of(typed)
 		key = instance_key(typed)
-		# a proof may rest on an axiom: Noncomputable is no effect past a proof's claim
-		beyond = shown_of(key, joining).filter(effect => not claimed_effects(body).contains(effect) and not (effect == Effect.Noncomputable and annotation(typed.define, Proof) != ø))
+		# a proof may rest on an axiom: Noncomputable is no effect past a proof's claim; an ending is a proof, so a build
+		# leaves a claim over Div to wap verify
+		beyond = shown_of(key, joining).filter(effect => not claimed_effects(body).contains(effect) and not (effect == Effect.Noncomputable and annotation(typed.define, Proof) != ø) and (TYPES.proving or effect != Effect.Div))
 		if beyond is not empty {
 			refused(fact_of(body, CLAIMED)!, "${REFUSED}${EFFECT}: ${typed.function.name} is declared ! ${fact_of(body, CLAIMED)!} but has ${beyond#1} via ${chain_to(key, beyond#1, [], joining)}")
 		}
