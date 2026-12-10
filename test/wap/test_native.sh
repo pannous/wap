@@ -462,6 +462,9 @@ for refused in no yes; do
 	check "wap format spaces an operator of a used module$([ $refused = yes ] && echo ' that refuses a form')" "$(cd "$stage/format_$refused" && "$native_wap" format p.wap 2>&1)" 'use "m.wap"
 x = 1 ⊕ 2'
 done
+# a file is one definition: one both included and used is refused, naming both (wiki/use.md)
+mkdir -p "$stage/included_used" && printf '%s\n' 'twice(x: int) as int := x * 2' >"$stage/included_used/b.wap" && printf '%s\n' 'include "b.wap"' 'use "b.wap"' 'print twice(3)' >"$stage/included_used/p.wap"
+check "a file both included and used is refused, naming both" "$(cd "$stage/included_used" && "$native_wap" run p.wap 2>&1 | grep -o 'b is included by p and used as a module: keep one of the two')" "b is included by p and used as a module: keep one of the two"
 # `wap build --wasm app.wap` links the program and the modules it uses, its own compiled ones too, into one module that
 # plain wasmtime runs without wap's loader: app.full.wasm as linked, app.wasm trimmed (wiki/cli.md)
 WASMTIME_RUN="wasmtime -W gc,exceptions,function-references --invoke main"
