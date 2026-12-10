@@ -71,18 +71,19 @@ const NOTIFICATION_TITLE = "wap";
 const REPORT_PARAMETER = "report";
 const REPORT_KEY = "warp-playground-report";
 const REPORT_OFF = "off";
-const ISSUE_URL = "https://github.com/pannous/warp/issues/new";
+const ISSUE_URL = "https://github.com/pannous/wap/issues/new";
 const REPORT_LIMITS = { code: 6000, output: 1500 }; // characters: an issue address stays under GitHub's 8 KB
-// the bug button sends a comment, the program and its output to pannous.com (scripts/bug_report.py),
-// which the Mac turns into a board card. The page carries the shared token (user: the abuse risk is accepted); another
-// one given as ?bug_token=<token> (bug_report.py token) is stored in this browser and used instead
-const BUG_REPORT_URL = "https://pannous.com/warp-bug-report";
+// the bug button sends a comment, the program and its output to pannous.com (~/dev/bin/bug-report, one service for every
+// project), which makes it a card on the board of BUG_PROJECT. The page carries the shared token (user: the abuse risk is accepted); another
+// one given as ?bug_token=<token> (bug-report token) is stored in this browser and used instead
+const BUG_REPORT_URL = "https://pannous.com/bug-report";
+const BUG_PROJECT = "wap";
 const BUG_TOKEN_PARAMETER = "bug_token";
 const BUG_TOKEN_KEY = "warp-playground-bug-token";
 const BUG_TOKEN = "ON4YlqHqAtviYPgPzSeqx3QS_gSPFlY5";
 const FORBIDDEN = 403; // a wrong token: the field asks for the right one, the report is not sent
-// how the owner gets the token that files reports as theirs (bug_report.py token prints the address that stores it)
-const OWNER_TOKEN_HINT = "open the page once with ?bug_token=<token> (python3 scripts/bug_report.py token)";
+// how the owner gets the token that files reports as theirs (bug-report token prints the address that stores it)
+const OWNER_TOKEN_HINT = "open the page once with ?bug_token=<token> (bug-report token)";
 // a page event, or one element's (`on click·1`: the markup's data-warp-click="1", lib/markup.warp page_render)
 const PAGE_EVENT = /^on ((?:click|key|input)|\w+·\d+)$/;
 const DARK_MODE_QUERY = "(prefers-color-scheme: dark)";
@@ -1503,7 +1504,7 @@ function startBugButton() {
 function bugReport() {
 	const run = reportedRun();
 	const source = $("bug-source").checked ? { code: run.code, output: run.output } : { code: "", output: "" };
-	return { ...run, ...source, comment: $("bug-comment").value, express: $("bug-express").checked, quick: $("bug-quick").checked, console: consoleReport(),
+	return { ...run, ...source, comment: $("bug-comment").value, express: $("bug-express").checked, quick: $("bug-quick").checked, console: consoleReport(), project: BUG_PROJECT,
 		token: $("bug-token").value.trim() || stored(BUG_TOKEN_KEY) || BUG_TOKEN };
 }
 
@@ -1547,7 +1548,7 @@ async function sendBugReport() {
 }
 
 // after the text, `issue #1762 · card`: the issue the report became and its card on the board (`board`
-// of scripts/bug_report.py), each a link named, no raw address
+// of ~/dev/bin/bug-report), each a link named, no raw address
 function showBugStatus(text, failed = false, card = null, board = null) {
 	const status = Object.assign($("bug-status"), { textContent: text, className: failed ? "failed" : "" });
 	const link = (href, name) => Object.assign(document.createElement("a"), { href, target: "_blank", rel: "noopener", textContent: name });

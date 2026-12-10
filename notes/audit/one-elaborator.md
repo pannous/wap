@@ -141,22 +141,23 @@ Core and kernel costs are net lines, rough. Each step builds itself and lands al
    - What: long proofs reuse proofs already certified, above all in code that did not change. Where the kernel judges
      on demand, it first looks up a certificate by the question's stable key; if there is none, it checks and writes
      one.
-   - The judging points, all three pulled through S2's one entry:
-     - `declared` in `instance_entered` (terms.wap:107-112);
-     - `statement_proved` (extensions/prove/laws.wap:383-385);
-     - `lemma_declared` (extensions/prove/linear.wap:288).
-   - Order:
-     - §5 step 1, the term writer: extensions, a new file, about +50.
-     - §5 step 2, the stable key: about +3.
-     - Neither touches the elaborator's files, so both run now.
-     - §5 step 3, kept proofs on the writer: lands only where warm is faster than none.
-     - §5 step 4, the dependency set D on the Checker: **kernel +6**, core +3. This is the plan's only kernel growth;
-       its kernel lines are named here so the user sees them.
-     - §5 step 5, signed certificates: extensions about +60.
-   - The hook into judging waits for S2, so a certificate is looked up where the one pull is, not at each of
-     today's eager entries.
+   - In place: the term writer (extensions/term_bytes.wap), the stable key (lasting names in declaration_asked), the
+     dependency set D (Checker.named, kernel/compute.wap and typing.wap), signed certificates (certify.sh,
+     wap/certificates/allowed_signers, types.certs carried by refresh-seed and compile.sh), kept proofs
+     (certified_or), and the hook: `e.vouched` in the kernel's `declared`, the one entry S2 pulls through.
+   - Left:
+     - builds and the census never read the certificates: the build wiring measured +0.4% (self) to +3.3% (hello),
+       its own certificates included, and is parked on branch build-certs; `wap verify` keeps them;
+     - §5 step 3's gate, kept proofs only where warm is faster than none: `wap verify` over the 171 programs, none /
+       cold / warm (**t4e-port**: certificates.wap, kernel D, term_bytes, certify.sh).
    - Risk: medium. A certificate applies only where every dependency in D still hashes the same, so changed code is
      checked again.
+   - **Builds prove nothing** (wiki/proof.md, cli.md, effect.md): a build types and compiles; theorems, laws, loop
+     endings, `! Pure` claims on loops and proof obligations are checked only by `wap verify`, which runs apart from
+     the build and never stops it. Every prover leaves the build path: loops.wap, the linear prover, laws tried,
+     statement_proved. Loop endings alone measured core about −160 and self about −13% (R2 step 1: laws pulled for
+     loop endings are most of what is left). Tests that expect a build to refuse a proof move to `wap verify`
+     lines. Certificates then serve `wap verify` only. **t4e-port** leads, right now; the gate measurement waits.
 
 The adapted walk (letters.wap:278-311) and the remaining `conversion()` arms (Boxed, Wrapped, Held, Checked,
 Settled) are about `any`, unions and boxing. They stay typing's, outside the kernel by the scope above.

@@ -168,8 +168,8 @@ unfolding(d: Declaration) as Term? := match d.kind {
 
 /* The declarations accepted so far, by id: the id is the place in the order of declaring, from 1, so of two
    definitions the later one unfolds first (6.5). Ids are never given twice: a declaration taken back (`back_to`) keeps
-   its place in the log and is never found again. An axiom is filled where a declaration of its name and type arrives:
-   the declaration takes its place, so every term naming the assumed word means the definition from then on */
+   its place in the log and is never found again. A promise is an axiom whose id waits for its declaration (`promise`):
+   the declaration of its name and type takes its place, so every term naming the promised word means it from then on */
 class Environment {
 	log: list<Declaration> = []
 	# The ids of declarations taken back.
@@ -202,14 +202,14 @@ class Environment {
 	vouched: (Declaration) -> bool = declaration => no
 	# the ids of the courses core/analyze/courses.wap made, so a course of the same name the program declared is never taken for one
 	courses: list<int> = []
-	# the axioms filled, in order, each with the assumption it replaced, which a take-back puts back
-	fills: list<Fill> = []
+	# the ids promised a declaration, each opaque until it comes, and the promises kept, in order, a take-back makes promises again
+	promised: map<int, bool> = {}
+	kept: list<int> = []
 	/* the provers' laws by the head constant of their trigger, and how far into the log they are read, so a proof
 	   meets the laws of its atoms without reading every declaration (extensions/prove/linear.wap) */
 	law_heads: map<int, list<int>> = {}
 	laws_read: int = 0
 }
-class Fill { id: int; assumed: Declaration }
 /* a type whose `==` decides Equal: its equality function, and once the provers declared them the two theorems joining
    them, `(a == b) == yes -> Equal(T, a, b)` and back */
 class Bridge { type: Term; equality: Term; sound: Term? = ø; complete: Term? = ø }
@@ -237,13 +237,7 @@ declaration_of(e: Environment, constant: Term) as Declaration := match constant.
    before it are added. Where making or a check refuses, none is added */
 declared_together(e: Environment, names: list<text>, made: (list<int>) -> list<Declaration>, checked: (Declaration) -> T, core: bool = no) as list<Declaration> := kept_if_given(e, () => {
 	size = #e.log
-	declarations = made(ids_given(e, names, name => assumed_id(e, name)))
-	/* a name meaning an axiom of another type fills nothing: made again, it takes a new id, so it is refused as taken or,
-	   in a module's scope, hides the assumption */
-	unfilling = declarations.filter(d => assumed_id(e, d.name) is not ø and filled_id(e, d) is ø).map(d => d.name)
-	if unfilling is not empty {
-		declarations = made(ids_given(e, names, name => if unfilling.contains(name) then ø else assumed_id(e, name)))
-	}
+	declarations = made(ids_given(e, names))
 	if #e.log != size or declarations.map(d => d.name) != names {
 		raise "declarations made together are added by declared_together alone, in the order of their names"
 	}
@@ -253,10 +247,10 @@ declared_together(e: Environment, names: list<text>, made: (list<int>) -> list<D
 	}
 	declarations
 })!
-# the ids declarations of these names take: an assumption's own where it is to be filled, else the next new ones
-ids_given(e: Environment, names: list<text>, kept: (text) -> int?) as list<int> := {
+# the ids declarations of these names take: a promise's own where one waits for the name, else the next new ones
+ids_given(e: Environment, names: list<text>) as list<int> := {
 	ids: list<int> = []
-	for name in names { ids += [kept(name) ?? #e.log + #ids.filter(id => id > #e.log) + 1] }
+	for name in names { ids += [promise_of(e, name) ?? #e.log + #ids.filter(id => id > #e.log) + 1] }
 	ids
 }
 # A name resolves to its axiom's id, or ø when it names no axiom.
@@ -264,12 +258,17 @@ assumed_id(e: Environment, name: text) as int? := {
 	id = named_id(e, name) ?? return ø
 	if (declared_at(e, id) ?? return ø).kind is Axiom then id else ø
 }
-# A declaration fills an axiom with the same name, levels and type; this is the axiom's id.
-filled_id(e: Environment, d: Declaration) as int? := {
-	id = assumed_id(e, d.name) ?? return ø
-	assumed = e.log#id
-	if same(assumed.type, d.type) and assumed.levels == d.levels then id else ø
+# A name resolves to the id promised its declaration, or ø when no promise waits for it.
+promise_of(e: Environment, name: text) as int? := {
+	id = named_id(e, name) ?? return ø
+	if e.promised.has(id) then id else ø
 }
+# a compile keeps every promise it makes (typing.wap promise)
+promises_kept(e: Environment) := if e.promised is not empty {
+	raise "promised and never declared: ${e.promised.keys().map(id => e.log#id.name).join(", ")}"
+}
+# whether a declaration names a constant still promised, which no certificate may vouch for
+names_promised(e: Environment, d: Declaration) as bool := ([d.type] + (if unfolding(d) is ø then [] else [unfolding(d)!])).flat_map(constants_in).any(used => e.promised.has(constant_id(used)))
 # a declaration by its name as a constant at these levels
 constant_of(e: Environment, name: text, levels: list<Level>) as Term := constant(place(e, name), name, levels)
 place(e: Environment, name: text) as int := named_id(e, name) ?? 0
@@ -303,16 +302,20 @@ rests_on(e: Environment, id: int, terms: list<Term>, own: bool) := {
 /* a declaration becomes part of the environment, checked first by typing.wap's `declared` or inductive.wap, its name
    new in the scope being read, or in core's, under every other */
 added(e: Environment, d: Declaration, core: bool = no) := {
-	filled = if core then ø else filled_id(e, d)
-	if filled is not ø {
-		e.fills += [Fill(filled!, e.log#filled!)]
-		at = filled!
+	kept = if core then ø else promise_of(e, d.name)
+	if kept is not ø {
+		at = kept!
+		if not same(e.log#at.type, d.type) or e.log#at.levels != d.levels {
+			refused(NAME_TAKEN, "${d.name} is promised another type than the one it is declared")
+		}
+		e.promised.remove(at)
+		e.kept += [at]
 		e.log#at = d
 	} else {
 		if (if core then e.core else e.ids).has(d.name) { refused(NAME_TAKEN, "${d.name} is declared already") }
 		e.log += [d]
 	}
-	if core { e.core[d.name] = #e.log } else { e.ids[d.name] = filled ?? #e.log }
+	if core { e.core[d.name] = #e.log } else { e.ids[d.name] = kept ?? #e.log }
 }
 
 /* How far the environment reached, so what was declared after is taken back: a refused statement, a search that
@@ -320,9 +323,9 @@ added(e: Environment, d: Declaration, core: bool = no) := {
 class Reach {
 	size: int = 0
 	courses: int = 0
-	fills: int = 0
+	kept: int = 0
 }
-mark(e: Environment) as Reach := Reach(#e.log, #e.courses, #e.fills)
+mark(e: Environment) as Reach := Reach(#e.log, #e.courses, #e.kept)
 /* the environment taken back to a reach: each declaration made since is taken back and loses its name, its id stays
    given, so a term or a kept answer naming it finds nothing; the bindings and the courses are what they were then */
 back_to(e: Environment, reach: Reach) := {
@@ -330,17 +333,19 @@ back_to(e: Environment, reach: Reach) := {
 		e.taken_back[id] = yes
 		e.axioms.remove(id)
 		e.held_as.remove(id)
+		e.promised.remove(id)
 		name = e.log#id.name
 		if e.ids.get(name) == id { e.ids.remove(name) }
 		if e.core.get(name) == id { e.core.remove(name) }
 	}
 	e.courses = e.courses.take(reach.courses)
-	for fill in e.fills.drop(reach.fills).reverse {
-		at = fill.id
-		e.log#at = fill.assumed
-		e.axioms[fill.id] = [fill.id]
+	for at in e.kept.drop(reach.kept) {
+		d = e.log#at
+		e.log#at = Declaration(d.name, d.levels, d.type, DeclarationKind.Axiom)
+		e.promised[at] = yes
+		e.axioms[at] = [at]
 	}
-	e.fills = e.fills.take(reach.fills)
+	e.kept = e.kept.take(reach.kept)
 }
 /* Every take-back is this: what an attempt gives, kept with what it declared; where it gives ø or refuses, the
    environment taken back to where it was before it, never by hand */
