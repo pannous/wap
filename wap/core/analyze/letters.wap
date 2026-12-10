@@ -214,24 +214,41 @@ letters_filled(definition: Signature, type: Term?, letters: list<Binding>, s: Ty
 	count = #lettered(definition, s).names
 	levels = letters.drop(count)
 	# rebuilt from its parts, so a letter given an optional or an any reads as if written: `T?` given an any is any
-	filled = type_remade(with_levels(instantiated_all(type!, letters.take(count).map(letter => letter.type)), levels.map(level => level.key), levels.map(level => universe_level(level.type)!)))
-	if universe_level(filled) != ø then universe_plain(universe_level(filled)!) else filled
+	at_levels(type_remade(instantiated_all(type!, letters.take(count).map(letter => letter.type))), levels.map(level => level.key), levels.map(level => universe_level(level.type)!))
 }
+# a type at these levels of its level letters, a universe of a known level written plainly
+at_levels(type: Term, names: list<text>, levels: list<Level>) as Term := {
+	levelled = with_levels(type, names, levels)
+	if universe_level(levelled) != ø then universe_plain(universe_level(levelled)!) else levelled
+}
+# a type with each letter given its type, by the kernel's instantiation of the letters' binders
+letters_given(type: Term, given: list<Binding>) as Term := instantiated_all(under_letters(given.map(letter => letter.key), type), given.map(letter => letter.type))
 /* a definition's letters as the kernel's binders, found once, at its first call: a family's found letters, those its
-   parameters name, then those its types write, each a variable of its own closed over again */
+   parameters name, then those its types write, each letter's word made its binder's variable by the kernel */
 lettered(definition: Signature, s: TypingState) as Lettered := {
 	if definition.lettered != ø { return definition.lettered! }
-	bound: list<Binding> = []
+	names: list<text> = []
 	domains: list<Term> = []
 	for letter in letters_found(definition, s) {
-		if type_keyed(letter.key, bound) == ø {
-			domains += [under(bound, type_substituted(letter.type, bound))]
-			bound += [Binding(letter.key, free(#bound + 1))]
+		if not names.contains(letter.key) {
+			domains += [under_letters(names, letter.type)]
+			names += [letter.key]
 		}
 	}
-	opening = (type: Term?) => if type == ø then ø else under(bound, type_substituted(type!, bound))
-	definition.lettered = Lettered(bound.map(letter => letter.key), domains, definition.parameters.map(opening), opening(definition.result))
+	opening = (type: Term?) => if type == ø then ø else under_letters(names, type!)
+	definition.lettered = Lettered(names, domains, definition.parameters.map(opening), opening(definition.result))
 	definition.lettered!
+}
+/* A type under these letters' binders, each letter's word a loose variable, the first outermost. A word the program
+   declared is its own type, never a letter of the same name */
+under_letters(names: list<text>, type: Term) as Term := {
+	# a subtype's parent holding letters is reached through the subtype's word (not done: letters-as-binders)
+	if constants_in(type).any(word => has_letters(narrowed_type(word))) {
+		bound = (1 to #names).map(at => Binding(names#at, free(at)))
+		return under(bound, type_substituted(type, bound))
+	}
+	letter = (body: Term, at: int) => constants_in(type).filter(word => type_text(word) == names#at and declared_by(word) == ø).fold(body, (inner, word) => bound_from(inner, #names - at, word_id(word), yes))
+	(1 to #names).list().fold(type, letter)
 }
 # A type under the letters' variables, each a loose variable again, the first outermost.
 under(letters: list<Binding>, type: Term) as Term := body_under(pis(letters.map(letter => Local(letter.key, DATA_TERM, letter.type)), type), #letters)
