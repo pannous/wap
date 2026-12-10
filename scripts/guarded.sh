@@ -46,6 +46,8 @@ tree_of() {
 			do { grown = 0; for (p in parent) if (!(p in inside) && (parent[p] in inside)) { inside[p] = 1; grown = 1 } } while (grown)
 			for (p in inside) if (p != root) waiting[parent[p]] = 1
 			for (p in inside) {
+				# none is older than the command it came from: a process born as ps reads the clock can show a wrapped age
+				if (age[p] > age[root]) age[p] = age[root]
 				total += resident[p]; pids = pids " " p
 				if (resident[p] >= most) { most = resident[p]; largest = line[p] }
 				if (p in waiting) continue
