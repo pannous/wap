@@ -7,3 +7,4 @@
 - `use logic` then `law u(a: Prop, h: a): not not a := (n) => n(h)`: "not's x is a type, and this is a value"
 - `law same: add_one == one_more` (wiki/quotient.md): a named function as a value is typed bare `function`, so "no == takes (function, function)"
 - a hypothesis `h: (n: int) -> f(n) == g(n)` is "(Call == f(n) g(n)) is no type": a statement as a function type's result
+- test/wap/run.sh can deadlock: every job slot held by a test that waits on the compiler's .tools.lock (scripts/lib/wap-beside.sh WAP_TOOLS_LOCK), whose holder waits for a slot to build verify/fix tools; the tools build should run in the slot its first test holds, or before the tests take slots (cloud run land-cloud-case-closed-values, 2 slots, deadlocked twice)
