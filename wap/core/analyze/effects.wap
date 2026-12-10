@@ -42,7 +42,7 @@ class Callee { key: text; caught: bool }
    variables of functions around it that it writes into; the arguments it gives its callees, and the functions it gives
    as values; the locals made whole, each part of them made too, and the value each other local was given, read where
    the function writes into it (Empty for one given two); where its result is reached from, `held_keys(m)` from its m,
-   and whether it gives back a value it made itself */
+   and whether it gives back a value it made itself; the shared lists it writes into or stores away (fits.wap shared) */
 class Own {
 	effects: list<Effect> = []
 	calls: list<Callee> = []
@@ -61,6 +61,7 @@ class Own {
 	sources: map<text, Node> = {}
 	holds: Root? = ø
 	fresh: bool = no
+	shared: list<Node> = []
 }
 # The caller also writes into any arguments that the callee writes into.
 class Pass { key: text; arguments: list<Node>; caught: bool }
@@ -263,6 +264,8 @@ effects_in(n: Node, caught: bool, own: Own, x: Joining) := match n {
 		settled = settled_value(n, x.s)
 		if settled != ø { return effects_in(settled!, caught, own, x) }
 		effects_in_each(arguments, caught, own, x)
+		# a value made holding a shared list stores it away
+		if is_made(n, x) { for argument in arguments.filter(argument => has_fact(argument, SHARED_AS)) { added_once(own.shared, argument) } }
 		named = fact_of(called, DEFINED_AT)
 		key = if named == ø then "" else place_key(named!)
 		if not x.by_key.has(key) { return effects_in(called, caught, own, x) }
@@ -362,7 +365,7 @@ divisor_met(divisor: Node, caught: bool, own: Own) as bool := {
    any other is State */
 written_into(target: Node, caught: bool, own: Own, x: Joining) := {
 	root = written_root(target, 0, own, x, yes) ?? return effect_added(Effect.State, caught, own)
-	if root.shared != ø { shared_refused(target, root.shared!) }
+	if root.shared != ø { added_once(own.shared, root.shared!) }
 	if root.fresh { return if root.steps > 0 { effect_added(Effect.State, caught, own) } }
 	at = parameter_at(root.name, own)
 	if at > 0 { return added_once(own.written, at) }
@@ -536,13 +539,15 @@ claims_checked(s: TypingState, joining: Joining) := {
 		}
 	}
 }
-# a list shared as one of wider parts (fits.wap shared), given to a callee that writes into it, is refused
+/* a list shared as one of wider parts (fits.wap shared) is refused where it is written into: given to a callee that
+   writes into it, written through a name, or stored away */
 shares_checked(bodies: list<Own>, joining: Joining) := for own in bodies {
 	for pass in own.passes {
 		for at in own_of(pass.key, joining).written.filter(at => at <= #pass.arguments and has_fact(pass.arguments#at, SHARED_AS)) {
-			shared_refused(pass.arguments#at, pass.arguments#at)
+			added_once(own.shared, pass.arguments#at)
 		}
 	}
+	for value in own.shared { shared_refused(value, value) }
 }
 # each subtype's condition, a type argument written into it too, refused where it acts beyond computing
 conditions_computing(conditions: list<Condition>, s: TypingState) := {
