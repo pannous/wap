@@ -7,6 +7,7 @@ job_slot="$(cd "$(dirname "$0")/../.." && pwd)/scripts/job-slot.sh"
 HOLD_SECONDS=3
 WORK_SECONDS=0.4
 ARRIVAL_SECONDS=0.3
+POLL_SECONDS=0.05
 scratch="$(cd "$(dirname "$0")/../.." && pwd)/data/job-slot-test/$$"
 trap 'rm -rf "$scratch"' EXIT
 
@@ -22,25 +23,35 @@ job_slot_run() {
 	shift
 	WARP_COMPILER_STORE=$scratch "$job_slot" "$@" bash -c 'echo "start $0" >>"$1"; sleep '$WORK_SECONDS'; echo "end $0" >>"$1"' "$name" "$scratch/log" &
 	waiter_pid=$!
+	arrived $waiter_pid
 }
-# hold_slot: a run that keeps one slot for HOLD_SECONDS, so the runs after it queue
+# arrived <pid>: wait until the run of that job-slot.sh holds a slot or its place in the queue, or has ended, so the
+# runs arrive in the test's order however loaded the machine
+arrived() {
+	until compgen -G "$scratch/job-slots/ticket.*.$1" >/dev/null || compgen -G "$scratch/job-slots/started.$1.*" >/dev/null || ! kill -0 "$1" 2>/dev/null; do sleep $POLL_SECONDS; done
+}
+# hold_slot: a run that keeps one slot until release_slots, so the runs after it queue
 hold_slot() {
-	WARP_COMPILER_STORE=$scratch "$job_slot" sleep $HOLD_SECONDS &
-	sleep $ARRIVAL_SECONDS
+	: >"$scratch/gate"
+	WARP_COMPILER_STORE=$scratch "$job_slot" bash -c 'while [ -e "$0" ]; do sleep '$POLL_SECONDS'; done' "$scratch/gate" &
+	arrived $!
 }
+release_slots() { rm -f "$scratch/gate"; }
 # the log as one line
 log_line() { tr '\n' ' ' <"$scratch/log"; }
 
 fresh_store 1
 hold_slot
-for name in A B C D; do job_slot_run $name; sleep $ARRIVAL_SECONDS; done
+for name in A B C D; do job_slot_run $name; done
+release_slots
 wait
 check "waiters run in the order they arrived" "$(log_line)" "start A end A start B end B start C end C start D end D "
 
 fresh_store 1
 hold_slot
-for name in A B C D; do job_slot_run $name; [ $name != B ] || killed=$waiter_pid; sleep $ARRIVAL_SECONDS; done
+for name in A B C D; do job_slot_run $name; [ $name != B ] || killed=$waiter_pid; done
 kill -9 "$killed"
+release_slots
 wait
 check "a waiter killed mid-queue is skipped, the next runs" "$(log_line)" "start A end A start C end C start D end D "
 
@@ -48,10 +59,9 @@ fresh_store 2
 hold_slot
 hold_slot
 job_slot_run A
-sleep $ARRIVAL_SECONDS
 job_slot_run ALONE --alone
-sleep $ARRIVAL_SECONDS
 job_slot_run B
+release_slots
 wait
 check "an --alone run waits its turn in the queue and runs by itself" "$(log_line)" "start A end A start ALONE end ALONE start B end B "
 
@@ -72,9 +82,31 @@ wait
 check "--alone runs inside slots of their own each run by itself, one after the other" "$(log_line)" "start A end A start B end B "
 
 fresh_store 1
-WARP_COMPILER_STORE=$scratch "$job_slot" bash -c 'sleep '$HOLD_SECONDS'; WARP_COMPILER_STORE=$2 "$1" --alone bash -c "echo start $0 >>$3; echo end $0 >>$3"' A "$job_slot" "$scratch" "$scratch/log" &
-sleep $ARRIVAL_SECONDS
+: >"$scratch/gate"
+WARP_COMPILER_STORE=$scratch "$job_slot" bash -c 'while [ -e "$4" ]; do sleep '$POLL_SECONDS'; done; WARP_COMPILER_STORE=$2 "$1" --alone bash -c "echo start $0 >>$3; echo end $0 >>$3"' A "$job_slot" "$scratch" "$scratch/log" "$scratch/gate" &
+arrived $!
 job_slot_run B
+release_slots
 wait
 check "an --alone run inside a slot goes before the runs queued behind its slot" "$(log_line)" "start A end A start B end B "
+
+# the tools beside a compiler (scripts/lib/wap-beside.sh wap_tools_built) asked for by a run outside the slots, as
+# test/wap/run.sh builds them, while the one slot's run asks for them too: both finish, a stand-in wap writing each tool
+fresh_store 1
+mkdir -p "$scratch/bin" "$scratch/compiler"
+printf '#!/usr/bin/env bash\nsleep %s; touch "$3"\n' $WORK_SECONDS >"$scratch/bin/wap" && chmod +x "$scratch/bin/wap"
+# tools_asked <name> <log> <pause>: the tools asked for after the pause, the name logged once they are there
+tools_asked=(env PATH="$scratch/bin:$PATH" WARP_COMPILER_STORE="$scratch" bash -c 'sleep "$5"; source "$0" && wap_tools_built "$1" "$2" && echo "built $3" >>"$4"' "$(dirname "$job_slot")/lib/wap-beside.sh" "$(dirname "$job_slot")/.." "$scratch/compiler/wap.wasm")
+WARP_COMPILER_STORE=$scratch "$job_slot" "${tools_asked[@]}" A "$scratch/log" $HOLD_SECONDS &
+in_slot=$!
+sleep $ARRIVAL_SECONDS
+"${tools_asked[@]}" B "$scratch/log" 0 &
+outside=$!
+for second in $(seq 60); do kill -0 $in_slot 2>/dev/null || kill -0 $outside 2>/dev/null || break; sleep 1; done
+check "the tools are built while a run outside the slots and the slot's run both ask for them" "$(sort "$scratch/log" | tr '\n' ' ')" "built A built B "
+# a run stuck behind the lock is stopped whole, its process tree collected before any of it is killed
+descendants() { local child; for child in $(pgrep -P "$1"); do echo "$child"; descendants "$child"; done; }
+stuck=$(for run in $in_slot $outside; do echo $run; descendants $run; done)
+kill $stuck 2>/dev/null
+wait
 exit $((failures > 0))

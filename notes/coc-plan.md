@@ -1638,8 +1638,9 @@ Decided by the user (2026-11-24):
 - A name can be given a value of another type; from there on it holds that type, and where two paths meet, their
   union. A name declared with `let`, `const` or a written type keeps its type (section 4, 9.5).
 - The theory's refusal tests are exempt from "no refusal tests": they pin `refused by <rule>`, never the message.
-- **Classical logic** is not in the prelude: it declares two axioms, `proposition_extensionality` and
-  `quotient_sound`; excluded middle and choice come only with `use classical`, and every report names them. A
+- **Classical logic** holds without a `use`: excluded middle and choice are axioms beside
+  `proposition_extensionality` and `quotient_sound`, every report names them, and `use constructive` refuses a proof
+  resting on excluded middle or choice. A
   condition of an `if` must be decidable either way.
 - **An obligation nobody proved** is checked when the program runs, is listed by `wap check`, and gives the function
   the effect Fail; a proof and `--strict` refuse instead (3.9).

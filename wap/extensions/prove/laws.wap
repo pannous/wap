@@ -28,6 +28,7 @@ use kernel.compute
 use kernel.show
 use kernel.numbers
 use kernel.equality
+use kernel.logic
 use kernel.forms
 use extensions.prove.prove
 use extensions.prove.goals
@@ -361,7 +362,7 @@ is_truth_written(statement: Node, language: Language) as bool := match unwrapped
    where it computes to no; one with binders holds where the provers prove its statement yes for every value of them,
    the proof checked by the kernel; any other is left open, for the run to test, one whose function the kernel only
    assumes too (float's `==`), which it can neither compute nor prove */
-enum TypedVerdict { Holds, Breaks, Open, Assumed, Axiom }
+enum TypedVerdict { Holds, Breaks, Open, Unproven, Axiom }
 typed_verdict(law: TypedLaw) as TypedVerdict := {
 	e = TYPES.environment
 	id = law.id ?? refused(ASSUMED_NAMED, "law ${law.name} is not typed")
@@ -381,8 +382,9 @@ law_proved(e: Environment, law: TypedLaw, d: Declaration) as bool := {
 	proved = declaration(e, law.name)
 	if proved != ø then (proved!).type == statement else statement_proved(e, law.name, statement)
 }
-# The provers declare a proof of the statement as the theorem of this name.
+# A certificate given for the statement, else the provers declare a proof of it as the theorem of this name.
 statement_proved(e: Environment, name: text, statement: Term) as bool := {
+	if theorem_given(e, name, statement) { return yes }
 	proof = proof_found(elaboration(e, []), statement, []) ?? return no
 	declared(e, Declaration(name, [], statement, Theorem(proof)))
 	yes
@@ -396,13 +398,13 @@ resting_on(name: text, own: bool = yes) as list<text> := {
 	id = (if own then e.ids.get(name) else named_id(e, name)) ?? return []
 	axioms_of(e, constant(id, name, [])).map(key_word)
 }
-# A law's proof can be `assume`.
-is_assume(proof: Node?) as bool := proof_word(proof) == ASSUME_WORD
-# a statement taken as true without a proof, an assume's or an axiom's verdict; ø for a proof
-taken_as(proof: Node) as TypedVerdict? := if proof_word(proof) == ASSUME_WORD then Assumed else if Axiomatic == proof_word(proof) then Axiom else ø
+# A law's proof can be left `unproven`.
+is_unproven(proof: Node?) as bool := proof_word(proof) == UNPROVEN_WORD
+# a statement taken as true without a proof, an unproven one's or an axiom's verdict; ø for a proof
+taken_as(proof: Node) as TypedVerdict? := if is_unproven(proof) then Unproven else if Axiomatic == proof_word(proof) then Axiom else ø
 proof_word(proof: Node?) as text := match unwrapped(proof ?? return "") { Symbol(word) => word; _ => "" }
 /* A proof's verdict: the kernel took its function's value, the proof, as of the statement its result states (core
-   checks it as it enters the function), so it holds; an assumed one is an assume's or an axiom's statement taken as
+   checks it as it enters the function), so it holds; an assumed one is an unproven or an axiom's statement taken as
    true, which every law resting on it names (wiki/proof.md "What a proof rests on"), or a proof of no form verify reads */
 proof_verdict(law: TypedLaw, d: Declaration) as TypedVerdict := if not d.kind is Axiom then Holds else taken_as(law.proof!) ?? refused(PROOF_REFUSED, "law ${law.name} := ${law.proof!}: a law's proof is ${REFL_WORD}, its statement computed, or ${BY_WORD} the laws it follows from")
 /* A `by`'s proof (core/analyze/terms.wap by_term): the steps it names run one after the other (wiki/proof.md "By

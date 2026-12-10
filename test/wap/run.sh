@@ -31,6 +31,9 @@ cores=$(test_runners "$here")
 # a _wanted program compiles without at most this many of its statements, each red, and how much of one names its red
 WANTED_REFUSALS=60
 RED_NAME_LENGTH=120
+# a _wanted program's run ends in seconds; one alive past this cap runs away (a form built wrong loops), so its
+# statement is red and the test goes on, never waiting out the native wap's own cap at each step of the search
+WANTED_RUN_SECONDS=60
 # the last line of a test's output once it ran to its end and its status was judged; an output without it was cut
 # short (a signal, a memory or time guard, a crash) and its later checks never printed
 ENDED="— ran to its end"
@@ -114,7 +117,7 @@ wanted_ran() {
 			start=$(statement_at "$program" "$(echo "$said" | sed -n "s|^$program line \([0-9]*\):.*|\1|p" | head -1)")
 			said=$(echo "$said" | head -1 | sed "s|^$program ||")
 			wanted="it compiles"
-		elif said=$($wap $HEADLESS "$stage/test.wasm" 2>&1); then
+		elif said=$(wanted_run "$stage/test.wasm" 2>&1); then
 			echo "$said"
 			return
 		else
@@ -146,8 +149,10 @@ trapping_statement() {
 # whether the program cut before a line compiles and its run stops
 cut_stops() {
 	awk -v cut="$2" 'NR >= cut { $0 = "" } 1' "$1" >"$stage/cut.wap"
-	$wap "$compiler" "$stage/cut.wap" "$stage/cut.wasm" >/dev/null 2>&1 && ! $wap $HEADLESS "$stage/cut.wasm" >/dev/null 2>&1
+	$wap "$compiler" "$stage/cut.wap" "$stage/cut.wasm" >/dev/null 2>&1 && ! wanted_run "$stage/cut.wasm" >/dev/null 2>&1
 }
+# a _wanted program's module run headless within its cap
+wanted_run() { $wap $HEADLESS --seconds $WANTED_RUN_SECONDS "$@"; }
 # one test given the compiler under test (one_run <test> <module or "">): a test program, test/test_<area>.wap,
 # compiled by it and run; a test script run with it, a wap one, test/wap/test_<area>.wap, compiled by it and given the
 # wap binary with its tools (tools_built), it, the script's folder in the tree's data/ and the tree as arguments

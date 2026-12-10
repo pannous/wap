@@ -6,6 +6,10 @@ use extensions.prove.laws
 use extensions.prove.options
 use core.analyze.dispatch
 use core.analyze.terms
+use core.emit.erasure
+use kernel.forms
+use core.stage
+use core.errors
 use core.type_notation
 use kernel.environment
 
@@ -21,9 +25,17 @@ obligation_proved(obligation: Obligation, at: int) as bool := {
 	statement_proved(TYPES.environment, "${OBLIGATION_LAW}${at}", law_statement(TYPES.environment, type, value, []))
 }
 
+/* A proof whose code may fail, `assert(c)`, proves c only by running: the call, as written, is a condition left to
+   the run (wiki/decidability.md "Data from a proof"). */
+proofs_run(program: Block) as list<text> := {
+	failing = failing_keys(program)
+	nodes_in(program).filter(n => n is Call and proves(n) and acts(n, failing)).map(n => warning_of(n, "${written_span(n) ?? code_shown(n)} ${OBLIGATION_LEFT}"))
+}
+
 try {
 	arguments = door_arguments(args)
-	laws = laws_typed(arguments.wap_folder, door_program(arguments)).laws
+	typed = laws_typed(arguments.wap_folder, door_program(arguments))
+	laws = typed.laws
 	# Each law's verdict declares the proved laws as theorems, the facts used to prove the obligations.
 	for law in laws {
 		if law.refused != ø {
@@ -33,7 +45,7 @@ try {
 		}
 	}
 	proved = (1 to #obligations).map(at => obligation_proved(obligations#at, at))
-	left = (1 to #obligations).filter(at => not proved#at).map(at => obligations#at.line).unique
+	left = ((1 to #obligations).filter(at => not proved#at).map(at => obligations#at.line) + proofs_run(typed.front.typed)).unique
 	if arguments.strict and left is not empty { raise UNPROVED_CONDITION + left#1 }
 	for line in left { print line }
 } catch (refusal: text) { stopped_by(refusal.message) }

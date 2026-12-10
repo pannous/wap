@@ -79,8 +79,9 @@ instance_entered(typed: TypedFunction, by_key: map<text, TypedFunction>, s: Typi
 	# one whose body is still being typed has no definition yet, nor has any entry asking for it
 	if not typed.done and not s.typed_all { return waiting(s) }
 	s.entering[name] = yes
-	# one changing a value in place is no constant at all, so a type reading it refuses it as acting
-	if changes_in_place(name, effects_joined(s)) { return ø }
+	# one changing a value in place is no constant at all, so a type reading it refuses it as acting; nor is a decision
+	joined = effects_joined(s)
+	if changes_in_place(name, joined) or decides(typed, name, joined) { return ø }
 	/* one a compiled module carries as its kernel accepted it (extensions/wasm/modules.wap), made once its callees are;
 	   one whose callees this compile has not typed is entered as any other, assumed, and the note says so */
 	carried = if TYPES.carried.has(name) then try carried_entered(name, by_key, s) catch (e: text) {
@@ -115,7 +116,7 @@ instance_entered(typed: TypedFunction, by_key: map<text, TypedFunction>, s: Typi
 		TYPES.defined += 1
 		holds_filled(name, s)
 	} else {
-		/* an assumed statement, however it was written (`assume`, `@axiom`, a proof refused), is an axiom what rests on it
+		/* an assumed statement, however it was written (`unproven`, `@axiom`, a proof refused), is an axiom what rests on it
 		   names (wiki/proof.md "What a proof rests on"); an assumed function of data computes what is unknown, no statement,
 		   and so does an open signature, one with letters or unknowns, which the kernel never checked */
 		# one whose result is a subtype claims its condition, so a proof of that condition rests on it
@@ -239,7 +240,7 @@ relations_stated(family: Term, given: list<Term>, c: Checker) as list<Term> := (
 # a function of a proposition-valued function's binders stating that a bool function's value at them is yes
 truths_of(given: Term, wanted: Term, depth: int = 0) as Term := match wanted.shape {
 	Pi(binder, domain, body) => lambda(binder, domain, truths_of(given, body, depth + 1))
-	_ => truth_stated(TYPES.environment, apply_all(given, (1 to depth).list().map(at => bound(depth - at))))
+	_ => proposition_of(TYPES.environment, apply_all(given, (1 to depth).list().map(at => bound(depth - at))))
 }
 /* a family applied to values as the kernel reads it: each value typed in the frame and read as a term
    (`Even(nat.zero)`), a word as typing holds it, each type as a value's is, every subtype its parent,
@@ -1063,9 +1064,9 @@ holds_filled(name: text, s: TypingState) := {
 	if promise_of(TYPES.environment, holds) == ø { return }
 	declared(TYPES.environment, Declaration(holds, [], (declaration(TYPES.environment, holds)!).type, Defined(named_constant(name))))
 }
-# a condition nothing asked the kernel to judge, or one calling what it only assumes, stays assumed once typing is done
-conditions_assumed(conditions: list<Condition>) := for condition in conditions {
-	kept_opaque(condition_name(TYPES.environment, condition.type)!)
+# a subtype's condition nothing asked the kernel to judge, or one calling what it only assumes, stays assumed once typing is done
+conditions_assumed() := for subtype in TYPES.subtypes.values() {
+	kept_opaque(condition_name(TYPES.environment, subtype.word)!)
 }
 # The kernel may take this many steps to compute one closed obligation.
 OBLIGATION_BUDGET := 100000
@@ -1084,7 +1085,7 @@ obligation_entered(obligation: Obligation, by_key: map<text, TypedFunction>, s: 
 	if subset_condition(obligation.type) == ø { return no }
 	typed = obligation.within
 	# read where its call stands where that is known, an arm's names and what it knows of the subject in scope
-	reading = at ?? (if typed == ø then fresh_reading(environment_checker(), by_key, s) else parameters_reading(typed!, by_key, s))
+	reading = known_under(obligation.known, at ?? (if typed == ø then fresh_reading(environment_checker(), by_key, s) else parameters_reading(typed!, by_key, s)))
 	locals = if typed == ø then [] else (typed!).locals
 	argument = term_of(obligation.argument, reading) ?? return no
 	if past_word(argument) { return no }
@@ -1098,11 +1099,18 @@ obligation_entered(obligation: Obligation, by_key: map<text, TypedFunction>, s: 
 	   settled where the provers are loaded and prove it at every value of the parameters, `n * 2` as a nat of a nat n,
 	   or a block's value at each value its paths end with (statements.wap block_meets) */
 	if free_variables(statement) is empty { return closed_obligation_holds(obligation, statement) }
+	# a build computes a closed obligation and proves none (wiki/effect.md): one reading the parameters is wap verify's
+	if not TYPES.proving { return no }
 	found = obligation_proof(statement, reading) != ø or block_meets(obligation, reading)
 	# proved where it stands, under what its place knows, it is settled: the parameters alone know less
 	if found and at != ø { obligations_settled([obligation], s) }
 	found
 }
+# a reading that knows the statement of each decision made before the obligation, its premise (types.wap known_after)
+known_under(known: list<Node>, x: Entering) as Entering := known.fold(x, (inside, proof) => {
+	stated = value_headed(proof, inside)
+	if stated == ø then inside else inside.under([entered(inside.c, NO_BINDER, stated!)], [NO_BINDER])
+})
 # obligations decided yes leave the list for the run, their lines settled
 obligations_settled(settled: list<Obligation>, s: TypingState) := {
 	s.settled += settled.map(obligation => obligation.line)

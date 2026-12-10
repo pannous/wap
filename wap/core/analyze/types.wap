@@ -84,6 +84,8 @@ class TypingState {
 	within: TypedFunction? = ø
 	# the lines of the obligations decided yes while compiling, whose narrowed calls are placed as their values
 	settled: list<text> = []
+	# the decisions the code typed so far has made where it stands, `assert(n > 0)`, each a proof its obligations know
+	known: list<Node> = []
 	# the same typed functions by their function's key, where a call finds the instance it reuses
 	instances: map<text, list<TypedFunction>> = {}
 	globals: list<Binding> = []
@@ -265,12 +267,15 @@ typed_program(program: Block, from: Library, rules: KindRules, declared: list<Si
 	conditions_entered(conditions_typed(s), instances_keyed(s.functions), s)
 	library_typed = library_values(library).map(value => typed_form(value, s, TypeFrame(), ø))
 	typed = try typed_form(program, s, TypeFrame(), ø) catch (e: text) { refused_all(s, [e.message]) }
-	/* The library's laws tell the kernel what the words their statements call compute (terms.wap stated_keys); only
-	   those calling a word the program reached are tried, as a law about words it never calls tells it nothing. */
-	reached: map<text, bool> = {}
-	for each in s.functions { reached[each.function.name] = yes }
-	for law in defines.filter(statement => annotation(statement, Proof) != ø and nodes_in(statement).any(n => n is symbol and reached.has(text(n)))) {
-		law_tried(law, s)
+	/* A build proves nothing (wiki/proof.md): where the provers answer, wap verify's, the library's laws tell the kernel
+	   what the words their statements call compute (terms.wap stated_keys); only those calling a word the program
+	   reached are tried, as a law about words it never calls tells it nothing. */
+	if TYPES.proving {
+		reached: map<text, bool> = {}
+		for each in s.functions { reached[each.function.name] = yes }
+		for law in defines.filter(statement => annotation(statement, Proof) != ø and nodes_in(statement).any(n => n is symbol and reached.has(text(n)))) {
+			law_tried(law, s)
+		}
 	}
 	global_reads_checked(s)
 	conditions = conditions_typed(s)
@@ -285,15 +290,18 @@ typed_program(program: Block, from: Library, rules: KindRules, declared: list<Si
 	s.typed_all = yes
 	TYPES.reads = s.records.reads
 	/* the kernel judges what asks for it: the program's own functions, which its module carries (extensions/wasm/modules.wap
-	   kernel_entry), and the obligations; a law, a proof and `effects of` ask as they are typed. Every function where all are judged */
+	   kernel_entry), its theorems and laws and the obligations where the provers answer; a proof and `effects of` ask
+	   as they are typed. Every function where all are judged */
 	by_key = if TYPES.judged_all then instances_entered(s.functions, s, conditions) else instances_keyed(s.functions)
-	for own in defined.flat_map(definition => instances_of(definition.key, s)) { instance_entered(own, by_key, s) }
+	for own in defined.flat_map(definition => instances_of(definition.key, s)).filter(own => TYPES.proving or annotation(own.define, Proof) == ø) {
+		instance_entered(own, by_key, s)
+	}
 	obligations_entered(by_key, s)
 	own_statements = statements_in(typed)
 	effects_written(s, own_statements)
 	computable_checked(own_statements, s)
 	conditions_computing(conditions, s)
-	conditions_assumed(conditions)
+	conditions_assumed()
 	for word in RECORD_WORDS { kept_opaque(word) }
 	promises_kept(TYPES.environment)
 	written = defines + s.lambdas.values() + s.dispatchers + s.conditions_made.values().map(made => define_of(made, s))
@@ -428,13 +436,20 @@ block_typed(n: Node, written: list, s: TypingState, f: TypeFrame, expected: Term
 	   may come after a definition naming its type */
 	statements = written.map(statement => if statement is Define then define_of(held_function(statement, s), s) else statement)
 	# a statement wap refuses still lets the definitions beside it be typed, so their refusals are said with its own
-	typed = try (1 to #statements).map(at => statement_read(statements#at, s, f, if at == #statements then expected else EMPTY_TERM)) catch (e: text) {
+	known = #s.known
+	typed = try (1 to #statements).map(at => known_after(statement_read(statements#at, s, f, if at == #statements then expected else EMPTY_TERM), s)) catch (e: text) {
 		typed_alone(statements, s)
 		raise e.message
 	}
+	s.known = s.known.take(known)
 	typed_alone(statements, s)
 	block = refitted(Block(typed), n)
 	if typed is empty then block else typed_like(block, typed.last)
+}
+# A statement whose value is a proof, `assert(n > 0)`, is known by the statements after it in its block.
+known_after(typed: Node, s: TypingState) as Node := {
+	if in_prop(fact_type(fact_of(typed, TYPE))) { s.known = s.known + [typed] }
+	typed
 }
 /* each definition whose parameters all have their types typed, even when nothing calls it, unless TYPED_WHEN_CALLED; a
    proof at its letters too, so its claim to do nothing but compute is checked, and an axiom as it is written, its level

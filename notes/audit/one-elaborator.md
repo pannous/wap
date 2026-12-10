@@ -38,7 +38,7 @@ whose types have the kernel's shape.
 | R1 4a | a family applied to values is a kernel application | **partly** | The head is applied in the kernel's way (type_notation.wap:846). A value argument is still a word of its text: `index_term` (:826-829), `function_word` (:835). `family_term` reads values as terms (terms.wap:244); `case_index` reads closed values as terms (types.wap, case-closed-values). |
 | R1 4b | a letter is a kernel parameter | **partly** | Inside a definition, letters are binders by the kernel's abstraction (core/analyze/letters.wap:228-247, `instantiated_all` :203-225). In a written type, a letter is still a word found by its text (type_notation.wap:413, :619-621; `under_letters` matches `type_text`, letters.wap:245). |
 | R1 4c / simplify 4 | one unifier | **mostly done** | `letter_values` and `bound_unify` are gone. `bound_into` feeds `unified` (letters.wap:274, core/analyze/unify.wap:22). `adapted` (letters.wap:278-311) is still a walk of its own for conversions. letters.wap is 400 lines, unify.wap 145. |
-| simplify 4.1 | a record enters as a block when declared; `Fill` leaves the kernel | **open** | `Fill` / `declared_together` (wap/kernel/environment.wap:204-289); the enum entries on demand (core/analyze/inductives.wap:34, fits.wap, terms.wap) |
+| simplify 4.1 | a record enters as a block when declared; `Fill` leaves the kernel | **done** | `records_added` enters each enum as its block (core/analyze/inductives.wap `enums_entered`); a record's word, a subtype's holds and core's int are promised their declaration, which keeps them (kernel/environment.wap `promise`, `promises_kept`); `declared_together` stays as the kernel's one entry of a mutual block |
 | simplify 4.3 | the bridges go; a type is read once | **open** | the bridge list above |
 | R5 | a conversion is a declared function | **partly** | Only Read calls declared functions (`@read`: wap/types/prelude.wap:167, :205, :251, :260; wap/types/quotients.wap:18). Same, Boxed, Wrapped, Subtyped, Narrowed, Settled, Checked, Adapted and Held are typer arms (fits.wap:225, :237-300), and `repacked` hard-codes them (fits.wap:372-377). |
 | R2 (verify) | one elaboration, two judges | **done** | verify types once (wap/extensions/prove/verify.wap:56, :64). Each law runs alone with its own trap (wap/extensions/native/run.wap:366-389). The disagreement verdict exists (wap/extensions/native/driver.wap:82, :321). |
@@ -94,6 +94,7 @@ Core and kernel costs are net lines, rough. Each step builds itself and lands al
      kernel; the four on-demand entries go.
    - Core: about −20. Kernel: about −40.
    - Risk: medium; mutual records need one block group at declaration.
+   - **Done**: records enter as blocks in `records_added`, and the words typing names before their block are promises the block keeps; `Fill` is gone.
 7. **S7 Typing writes the term** (the one elaborator: simplify 4.3, "what the plan misses" 1)
    - What: for a node in the kernel's fragment, `typed_form` writes the kernel term it typed as a fact (TERM) next
      to TYPE. `term_of`'s walk becomes a read of that fact; `definition_of` reads the body's fact.
@@ -103,6 +104,15 @@ Core and kernel costs are net lines, rough. Each step builds itself and lands al
    - Core: −400 +120. Kernel: 0.
    - Risk: high; it needs S3-S5 so the fact's type is the typing type. Land it one form at a time (literals and
      variables, calls, lambdas, match, if), the remaining forms still going through `term_of`, until it is empty.
+   - Requirements from S8 (bool statements), each a red line in test/reds.txt:
+     - A proof body of a bool statement is read by the kernel. `law bool_self_implies(a: bool): a implies a := h =>
+       h` and `doubly_negated` (assume → a function value) state a kernel Π over the parameter's variable
+       (`a == yes -> a == yes`); a function value's own type cannot meet it (function_values.wap adapted_name
+       refuses a type holding a variable). The lambda is the kernel's λ, checked against the Π
+       (test_theory_verify: "a bool implies itself…", "assume a: p, then assume the opposite…").
+     - An `or` between statements in a type's place reads as its bool term. `A or not A` of a bool A stays the
+       code block `{ held = A; If(held, held, not A) }`, which a result's place reads as a record literal
+       (test_proposition_refusals_wanted: "excluded middle needs no use").
 8. **S8 One answer to "a proposition?"**
    - What: `in_prop` / `is_prop` read the kernel's `is_proposition` of the TYPE fact; erasure reads that too.
    - Bool and proposition are one by reflection (wiki/proposition.md:7, :60; SSReflect, Lean's Decidable):
@@ -169,12 +179,12 @@ Parallel lanes touch different files or different regions of a file, and each na
 | lane | steps | files (regions) | owner |
 |---|---|---|---|
 | A | S2 pulled, then S9's hook and §5 steps 3-5 | types.wap:283-288; terms.wap:54-112; effects.wap:475; calls.wap:50; extensions/prove/laws.wap:383-385; extensions/prove/linear.wap:288; kernel (D, +6) | **t4e-port**: one lane, because the pull point and the certificate lookup are one entry |
-| G | S9 §5 steps 1-2: term writer and stable key | new extensions file; the key beside it | **miner** if back, else **worker-5** after lane E |
+| G | S9 §5 steps 1-2: term writer and stable key | extensions/term_bytes.wap; certificates.wap `declaration_asked` | **done** |
 | B | S1, then S3 | rules/typed.wap; dispatch.wap:341-346; conditions.wap; effects.wap:533; terms.wap:1038-1114; type_notation.wap:240-457 (subtypes); fits.wap:225-300 (Subtyped/Narrowed arms) | **int-split** for S1, **wap-worker** for S3 after S1 lands |
 | C | S4 curried | type_notation.wap:39-40, :500-581; terms.wap:293-313; calls.wap function_parts reads | **worker-4** |
 | D | S5 letters and values | letters.wap:203-247; type_notation.wap:413, :619-621, :823-835; terms.wap:244-268 | **fable-match** (S5's family half waits for lane C at terms.wap:293-313; the letters half runs now) |
-| E | S6 records | types.wap:251; inductives.wap; kernel/environment.wap:204-289 | **worker-5**, or **miner** if back |
-| N | S8a Noncomputable effect, then S8b | effects.wap; extensions/prove (rests on); wiki effects, decidability, proposition | **miner** |
+| E | S6 records | types.wap:251; inductives.wap; kernel/environment.wap:204-289 | **done** |
+| N | S8a Noncomputable effect, then S8b | effects.wap; extensions/prove (rests on); wiki effects, decidability, proposition | **done**; S8b's excluded-middle refusal waits on lane D (`not A` over a Prop parameter) |
 | F | S7, S8 | calls.wap / types.wap `typed_form` (writing TERM); terms.wap:415-1033 | **fable-match** leads after S3-S5; then each form is its own card across the fleet |
 
 Order constraints:

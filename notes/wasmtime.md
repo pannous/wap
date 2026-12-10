@@ -20,11 +20,14 @@ The engine settings live in wap/extensions/native/run.wap (`engine_settings`, th
 ## Garbage collection
 - wasmtime collects the GC heap with its copying collector (`CopyingHeap`): it uses half the heap at a time, so live
   data above half the heap traps with "GC heap out of memory" after collecting.
-- GC is about 25–29% of a self compile (sampled: copying GC 22%, its memmove/memset 7%, compiled code 59%, kernel and
-  libc 12%). A self compile allocates about 43 GB in total and peaks at about 3.3 GB RSS.
-- The heap size is the lever: `--heap-mb <n>` (2048 by default; wap's own builds run in 3 GB). A larger heap means
-  fewer collections, but past 2 GB they no longer pay: a self compile retires 801.1 G instructions at 2 GB and 812.9 G
-  at 3 GB (both before the guard above); 1.5 GB costs about 60% more GC time.
+- GC is about 23% of a warm self compile in 3 GB (sampled: copying GC 19%, its memmove/memset 4.5%, compiled code 69%,
+  WASI file opens 6%). WASI opens every folder of a path in turn, so a file probe costs by the path's depth: a compile
+  lists each source folder once (core/paths.wap listed_in) instead of probing a file per `use`, -4.8%. A self compile
+  allocates about 43 GB in total and touches the whole heap (peak footprint = heap size).
+- The heap size is the lever: `--heap-mb <n>` (2048 by default; wap's own builds run in 3 GB). A self compile retires
+  972 G instructions in 1.5 GB, 850 G in 2 GB, 780 G in 3 GB and 743 G in 4 GB; 6 GB is 4 GB again, as a 32-bit GC heap
+  holds no more. A collection copies the live data, so its cost is live data × collections: hello compiles in a 64 MB
+  heap, so the live data is the program's own trees and facts, kept from reading to emitting (at most 0.63 GB).
 - The null collector is no option: a self compile allocates far more than any heap holds.
 - Programs control collection with `use collector`: `collect()` and `collecting(no)` / `collecting(yes)`; the native
   wap's `--no-gc` leaves the collector out.

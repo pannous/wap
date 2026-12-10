@@ -26,5 +26,16 @@ check "a missing certificate file is said in a line, the law proved by searching
 cp "$folder/run.certs" "$folder/bin/wap-seed/types/types.certs"
 check "a certificate file wap's key did not sign is refused by name" "$(cloned_verified 2>&1 >/dev/null | grep -o 'types.certs is not signed by the key')" "types.certs is not signed by the key"
 check "the types module's certificates leave every verdict as it is without them" "$("$wap" verify "$folder/let_result.wap" 2>/dev/null)" "$(cloned_verified 2>/dev/null)"
+# a law its search leaves open stays open with the certificates of that search: a certificate never upgrades a verdict
+cat >"$folder/open_law.wap" <<'EOF'
+law added_alike(a: i64, b: i64): a + b == b + a
+law turned(a: int, b: int): a + b == b + a
+law used(a: int, b: int): b + a == a + b := by turned
+axioms of added_alike
+axioms of used
+EOF
+verdicts() { "$wap" "$seed/verify.wasm" --seed "$seed" "$@" "$folder/open_law.wap" 2>/dev/null; }
+check "certified runs say what runs without certificates say, the axioms too" "$(verdicts --certify "$folder/open.certs"; verdicts --certificates "$folder/open.certs")" "$(verdicts; verdicts)"
+check "every law program has the verdicts of a search whether it reads the certificates its own first run wrote" "$(bash "$(dirname "$0")/../../scripts/certify.sh" --check --wap "$wap" >/dev/null 2>&1; echo $?)" "0"
 rm -rf "$folder"
 exit $((failures > 0))
