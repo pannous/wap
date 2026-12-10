@@ -67,7 +67,7 @@ instance_entered(typed: TypedFunction, by_key: map<text, TypedFunction>, s: Typi
 	if not typed.define is Define { return ø }
 	name = instance_key(typed)
 	known = named_id(TYPES.environment, name)
-	if known != ø { return constant(known!, name, []) }
+	if known != ø and promise_of(TYPES.environment, name) == ø { return constant(known!, name, []) }
 	if s.entering.has(name) or (s.holds_only and not typed.done) { return ø }
 	if s.holds_only { s.holds_only = no; entered = instance_entered(typed, by_key, s); s.holds_only = yes; return entered }
 	# one whose body is still being typed has no definition yet, nor has any entry asking for it
@@ -377,6 +377,8 @@ class Entering {
 	s: TypingState
 	recursion: Recursion? = ø
 	lets_unfolded: (Term) -> Term = (t: Term) => t
+	# a reading while typing enters and proves nothing: its calls promise their callees (callee_constant)
+	typing: bool = no
 }
 /* the same reading under more binders, entered as locals under these keys; a course's case adds the values below it
    holds (recursion.wap Below) */
@@ -384,7 +386,7 @@ under(x: Entering, locals: list<Local>, keys: list<text>, below: Below? = ø) as
 # the same reading with a free variable taken for a value, in every binder's term
 valued(x: Entering, of: Term, value: Term) as Entering := reread(x, x.binders, x.variables.map(variable => replaced_by(variable, variable_id(of), value)), if x.recursion == ø then ø else recursion_valued(x.recursion!, of, value))
 # the same reading over other binders, their variables and a recursion, every other part carried
-reread(x: Entering, binders: list<text>, variables: list<Term>, recursion: Recursion?) as Entering := Entering(binders, variables, x.c, x.by_key, x.s, recursion, x.lets_unfolded)
+reread(x: Entering, binders: list<text>, variables: list<Term>, recursion: Recursion?) as Entering := Entering(binders, variables, x.c, x.by_key, x.s, recursion, x.lets_unfolded, x.typing)
 /* a let of a name: its body read with the name a free variable of the type, closed over it again, under the key of
    the binding the name holds, so an assignment to a name bound before binds it again (statements.wap); a statement
    read inside unfolds the name to its value */
@@ -409,9 +411,9 @@ denoted_term(n: Node, x: Entering) as Term? := {
 	type = fact_type(fact_of(n, DENOTES)) ?? return ø
 	if is_word(kernel_type(type)) then entered_type(type, kernel_type, x.c, x.s) else ø
 }
-/* A typed node's term is ø if the node is not pure; a literal's is the one typing wrote (types.wap with_term_of), put into
+/* A typed node's term is ø if the node is not pure; one typing wrote (types.wap with_term_of, with_term_read) is put into
    the subtype typing gave it, `2` of a nat */
-term_of(n: Node, x: Entering) as Term? := (if fact_of(n, TERM) == ø then ø else typed_read(fact_type(fact_of(n, TERM))!, n, x)) ?? match n {
+term_of(n: Node, x: Entering) as Term? := held_term(n, x) ?? match n {
 	Text(value) => denoted_term(n, x)
 	List(items, Square, separator) => list_term(n, items, x)
 	Symbol(name) => binder_term(n, x) ?? refl_term(n) ?? case_term(n, constructor_called(n), [], x)
@@ -461,8 +463,35 @@ lambda_read(n: Node, x: Entering) as LambdaRead? := {
 # A function named as a value, `inc` of `twice(inc, 0)`, is the function the kernel took in.
 function_named(n: Node, x: Entering) as Term? := {
 	key = place_key(fact_of(n, DEFINED_AT) ?? return ø)
-	entered_function(x.by_key.get(key) ?? one_typed([key], x) ?? return ø, x)
+	callee_constant(x.by_key.get(key) ?? one_typed([key], x) ?? return ø, x)
 }
+/* a function a term names: the one the kernel took in; while typing, which enters nothing, the promise of it at its
+   signature, kept where the term is read (held_term); ø for one still being typed or of an open signature */
+callee_constant(typed: TypedFunction, x: Entering) as Term? := {
+	name = instance_key(typed)
+	if not x.typing or named_id(TYPES.environment, name) != ø and promise_of(TYPES.environment, name) == ø { return entered_function(typed, x) }
+	if not typed.define is Define { return ø }
+	if promise_of(TYPES.environment, name) == ø {
+		signature = kernel_signature(typed, x.by_key, x.s) ?? return ø
+		promise(TYPES.environment, Declaration(name, term_levels(signature), signature, DeclarationKind.Axiom), called: yes)
+	}
+	named_constant(name)
+}
+/* the term typing wrote on a node (types.wap with_term_read), where its locals are the reading's innermost binders and
+   each function it calls is one the kernel took in, its promise kept; else ø, and the node is read anew */
+held_term(n: Node, x: Entering) as Term? := {
+	term = fact_type(fact_of(n, TERM)) ?? return ø
+	bound = free_variables(term).all(id => {
+		at = x.variables.index_where(variable => variable_id(variable) == id)
+		at > 0 and binder_place(x, x.binders#at) == at
+	})
+	if bound and (x.typing or callees_entered(term, x)) then typed_read(term, n, x) else ø
+}
+# none of the functions a term calls is one the kernel only assumes that computes a value, which is unknown
+callees_entered(term: Term, x: Entering) as bool := constants_in(term).all(used => {
+	callee = x.by_key.get(constant_name(used)) ?? one_typed([constant_name(used)], x)
+	callee == ø or entered_function(callee!, x) != ø
+})
 # an entry asked for a callee not typed yet: ø, and the entries asking wait for it (instance_entered)
 waiting(s: TypingState) as Term? := {
 	s.waiting = yes
@@ -579,13 +608,17 @@ definition_called(called: Node, x: Entering) as TypedFunction? := {
 }
 # A name is written with dots, `quotient.of`.
 dotted_text(n: Node) as text := (dotted_words(n) ?? [text(n)]).join(text(Op.Dot))
+/* a call term_of reads as one of a function the kernel took in (called_term): none settled, a chain or a `by`, which
+   the provers read, nor one of a kernel word (kernel_called) */
+plainly_called(n: Node, called: Node, x: Entering) as bool := settling_lines(n) == ø and not question_word(called, BY_WORD) and not question_word(called, EQUAL_CHAIN_WORD) and annotated((definition_called(called, x) ?? return no).define, Kernel) == ø
 /* a call of a typed function the kernel took in, each argument read by `read` of its parameter's own type, giving its
    own result */
 called_term(n: Node, called: Node, arguments: list, x: Entering, read: (Node) -> Term?) as Term? := {
-	definer = fact_of(called, DEFINED_AT) ?? return ø
-	typed = x.by_key.get(place_key(definer)) ?? return ø
+	key = place_key(fact_of(called, DEFINED_AT) ?? return ø)
+	# typing has no instances keyed yet: the one of its place
+	typed = x.by_key.get(key) ?? (if x.typing then one_typed([key], x) else ø) ?? return ø
 	if #arguments != #typed.arguments { return ø }
-	function = entered_function(typed, x) ?? return ø
+	function = callee_constant(typed, x) ?? return ø
 	wanted = value_headed(n, x) ?? return ø
 	terms_read(function, arguments, x, read, (applied, type) => fitted_into(applied, type, wanted, x))
 }
@@ -1055,7 +1088,7 @@ read_out(term: Term, given: Term, wanted: Term, x: Entering) as Term? := {
    provers' as an obligation's; ø where none is found, so the function is assumed */
 condition_proved(held: Term, x: Entering) as Term? := {
 	statement = x.lets_unfolded(held)
-	if free_variables(statement) is not empty { return obligation_proof(statement, x) }
+	if free_variables(statement) is not empty { return if x.typing then ø else obligation_proof(statement, x) }
 	if closed_answer(statement) == yes then reflexive(TYPES.environment, TYPE_LEVEL, BOOL_TERM, (TYPES.environment.literals!).yes_case) else ø
 }
 /* a type as the kernel reads a variable's: a shape's word its parent's, a subtype by condition kept, so the provers read

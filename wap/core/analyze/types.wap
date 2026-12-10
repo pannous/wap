@@ -367,7 +367,7 @@ form_typed(n: Node, s: TypingState, f: TypeFrame, expected: Term?) as Node := ma
 	Block(statements) => block_typed(n, statements, s, f, expected)
 	Define(name, parameters, body) => n
 	Set(place, value) => set_typed(n, place, value, s, f, expected)
-	Call(called, arguments) => call_typed(n, called, arguments, s, f, expected)
+	Call(called, arguments) => with_call_term(call_typed(n, called, arguments, s, f, expected), s, f)
 	Prim(operation, arguments) => prim_typed(n, operation, arguments, s, f, expected)
 	If(condition, then_part, else_part) => if_typed(n, condition, then_part, else_part, s, f, expected)
 	While(condition, body) => refitted(While(condition_typed(condition, s, f), looped(body, s, f)), n)
@@ -416,6 +416,21 @@ with_type_of(n: Node, type: Term?) as Node := if type == ø then n else with_ter
 with_term_of(n: Node) as Node := {
 	term = literal_term(n)
 	if term == ø then without_attribute(n, TERM) else with_fact(n, TERM, type_fact(term!))
+}
+/* a node of a function's body holds the term the function's own reading gives it, its parameters the function's
+   locals, read only where they are bound (terms.wap held_term); typing enters and proves nothing for it */
+with_term_read(n: Node, s: TypingState, f: TypeFrame, read: (Entering) -> Term?) as Node := {
+	typed = f.typed_function ?? return n
+	if typed.entering_locals { return n }
+	x = parameters_reading(typed, {}, s)
+	x.typing = yes
+	term = read(x)
+	if term == ø then n else with_fact(n, TERM, type_fact(term!))
+}
+# a call each of whose arguments holds its term holds its own, of the callee as the kernel takes it in
+with_call_term(n: Node, s: TypingState, f: TypeFrame) as Node := match n {
+	Call(called, arguments) => if arguments.any(argument => fact_of(argument, TERM) == ø) then n else with_term_read(n, s, f, x => if plainly_called(n, called, x) then called_term(n, called, arguments, x, argument => held_term(argument, x)) else ø)
+	_ => n
 }
 literal_term(n: Node) as Term? := {
 	literals = TYPES.environment.literals ?? return ø
@@ -787,7 +802,8 @@ name_typed(n: Node, s: TypingState, f: TypeFrame, expected: Term?) as Node := {
 	if type == ø and is_bound(n, Capture) {
 		refused(n, "a named function inside a function reads no variables around it: a function value `x => …` does")
 	}
-	as_found(n, with_type_of(n, type ?? refused(n, "this name is read before any value is given to it")), s, f)
+	typed = with_type_of(n, type ?? refused(n, "this name is read before any value is given to it"))
+	as_found(n, if is_bound(n, DefinitionKind.Parameter) then with_term_read(typed, s, f, x => binder_term(typed, x)) else typed, s, f)
 }
 # whether a definition is a law, its result a statement written: `law hard: 1 == 2`
 is_law(definition: Signature, s: TypingState) as bool := match define_of(definition, s) { Define(name, parameters, body) => is_statement_written(declared_type(name)) }
