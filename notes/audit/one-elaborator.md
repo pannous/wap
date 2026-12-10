@@ -136,10 +136,15 @@ Core and kernel costs are net lines, rough. Each step builds itself and lands al
      - What TERM means: a node's kernel term at its typing type, its subset read-out included (`called_term`'s
        `read_out`, `argument_headed`), in the context of the binders around it. It is data on the node; typing enters
        nothing into the kernel.
-     - A variable's TERM is its binder's kernel local in context. A typed function's checker already holds a
-       local per parameter (`parameters_locals`); a `let` binder takes one the same way. Entering the function
-       abstracts over these same locals, so `binder_term` becomes the read of the fact. A term naming a local is
-       read only inside its binder, which is the only place it is read today.
+     - A variable's TERM is the raw local of a parameter of the function whose body holds it, from that typed
+       function's own checker (`parameters_locals`); entering the function abstracts over these same locals.
+       `read_out` stays at the read, so a subtype parameter still reads as its parent's value. Lambda parameters,
+       lets, loop and pattern names get no fact: their readers make their locals while reading (`Entering.under`,
+       rereads).
+     - A TERM holding a local, a variable's or a call's built from one, is read only where it was made: the
+       reading's binders hold that place and its checker is the one the fact was made on. Elsewhere (another
+       instance of a shared body, a generic typed again, a recursion's reread) `term_of` walks. A closed TERM is
+       read anywhere.
      - A call's TERM applies the callee's constant to the arguments' TERMs. That constant is the callee's
        declaration where it is entered, else a promise of its name (`instance_key`) at its kernel type, the S4 Πs
        of its signature. A call missing an argument's TERM writes none. So do a call of its own recursion
