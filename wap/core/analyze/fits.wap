@@ -278,9 +278,10 @@ conversion(given: Term?, wanted: Term?, s: TypingState) as Conversion? := {
 	if given_item != ø and wanted_item != ø and reads_as(wanted_item!, given_item!, s) and read_keeps(given_item!, wanted_item!, s) {
 		return Conversion.Read
 	}
-	# an optional where one is wanted whose value is as it is: a list<int>? where a list? is
-	if optional != ø and base_of_optional(given) != ø and conversion(base_of_optional(given), optional, s) == Conversion.Same {
-		return Conversion.Same
+	/* an optional where one is wanted whose value is as it is, a list<int>? where a list? is, or narrowed, each of its
+	   tails, an int? where a nat? is */
+	if optional != ø and base_of_optional(given) != ø and conversion(base_of_optional(given), optional, s) in [Conversion.Same, Narrowed] {
+		return conversion(base_of_optional(given), optional, s)
 	}
 	if optional != ø and (given == EMPTY_TERM or conversion(given, optional, s) == Conversion.Same) { return Wrapped }
 	if (has_unknowns(given) or has_unknowns(wanted)) and binds(wanted, given, s) { return Settled }
@@ -310,8 +311,9 @@ held_trait(type: Term, s: TypingState) as Node? := annotated(record_declared(rec
    a value narrowed, by the narrowing's own call, its parent's narrowing first */
 narrowing_converted(n: Node, given: Term, wanted: Term, s: TypingState, at: Node, place: text, before: list<Node>) as Node := if narrowed_part(given, wanted, s) == ø then narrowed_call(converted(n, narrowed_type(wanted)!, s, at, place), wanted, at, s, before) else converted(narrowed_call(n, narrowed_part(given, wanted, s)!, at, s), wanted, s, at, place, before)
 /* a form whose value is a part's, each such part changed by f: a block's last, an if's two parts, a case's arms, a
-   try's body and catch; ø for any other node */
+   try's body and catch, the value a box holds; ø for any other node */
 at_tails(n: Node, f: (Node) -> Node) as Node? := match n {
+	Prim(name, arguments) => if name == symbol(text(Primitive.Box)) then f(arguments#1) else ø
 	Block(items) => if items is empty then ø else refitted(Block(items.take(#items - 1) + [f(items.last)]), n)
 	If(condition, then_part, else_part) => refitted(If(condition, f(then_part), f(else_part)), n)
 	Case(subject, arms) => refitted(Case(subject, arms.map(arm => match arm {
@@ -339,7 +341,8 @@ converted(n: Node, wanted: Term, s: TypingState, at: Node, place: text, before: 
 	# a choice is of a narrowing where each of its arms is: `match n { zero => 1; successor(k) => k }` a nat where 1 and k are
 	if way == Narrowed {
 		tails = at_tails(n, part => converted(part, wanted, s, at, place, before))
-		return if tails != ø then with_type_of(tails!, wanted) else narrowing_converted(n, given, wanted, s, at, place, before)
+		if tails != ø { return with_type_of(tails!, wanted) }
+		return if narrowed_type(wanted) != ø or narrowed_part(given, wanted, s) != ø then narrowing_converted(n, given, wanted, s, at, place, before) else refused(at, "this gives ${type_text(given)}, ${place} ${type_text(wanted)}: write `if x is ø then ø else x as ${type_text(base_of_optional(wanted) ?? wanted)}` to check its value")
 	}
 	if way == Conversion.Checked and error_part(given) != ø and error_part(wanted) == ø {
 		return unfailed_call(n, given, wanted, s)
@@ -458,4 +461,4 @@ narrowed_part(given: Term, wanted: Term, s: TypingState) as Term? := {
 boxed_fit(given: Term, wanted: Term, declared: list<Read>) as bool := wanted == ANY_TERM or (wanted == NUMBER_TERM or is_union(wanted)) and union_parts(given).flat_map(part => passing_types(part, declared)).all(part => part in passing_types(wanted, declared))
 /* whether a type's values are held as they are, not by reference: put where a reference is wanted, each goes in its box;
    a subtype by condition as its parent, `positive` as its int */
-is_plain(type: Term?) as bool := is_word(type) and type_text(kernel_type(type!)!) in BOXED_WORDS
+is_plain(type: Term?) as bool := is_word(type) and type_text(erased(type!)!) in BOXED_WORDS

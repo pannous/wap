@@ -200,7 +200,7 @@ parameters_entered(typed: TypedFunction, c: Checker, s: TypingState, by_key: map
 /* a parameter's type as the kernel declares it: a subtype reading earlier parameters, its word applied to its letters
    as entered, then to those parameters' variables */
 dependent_place(type: Term, locals: list<Local>, c: Checker, s: TypingState) as Term := {
-	enter = (written: Term) => entered_type(parameters_named(written, locals), place_type, c, s)
+	enter = (written: Term) => entered_type(parameters_named(written, locals), kernel_type, c, s)
 	condition = subset_condition(type) ?? return enter(type)
 	places = dependency_places(condition)
 	if places is empty { return enter(type) }
@@ -284,9 +284,9 @@ type_read(written: Node, frame: TypeFrame, s: TypingState) as Term := if is_fami
 # values read under the parameters of the function the frame types, under none outside one
 frame_reading(frame: TypeFrame, s: TypingState) as Entering := if frame.typed_function == ø then fresh_reading(environment_checker(), instances_keyed(s.functions), s) else parameters_reading(frame.typed_function!, instances_keyed(s.functions), s)
 /* A typing type entered into the kernel, the one way a type becomes the kernel's: settled, read as the place wants it,
-   then headed (kernel_headed). A value's term lives in its subtype's parent (kernel_type), a declared place holds the
-   subtype as the kernel's Subset (place_type a parameter's, kernel_domain a variable's): read_out takes a place's value
-   to its parent, fitted_into a value into a place, with the proof its condition holds; as_written a family's term read */
+   then headed (kernel_headed). A subtype is the kernel's Subset (kernel_type), a value of it the subset's: fitted_into
+   puts a value into it with the proof its condition holds, and reads one out of it where its parent is wanted;
+   as_written a family's term read */
 entered_type(type: Term, read: (Term?) -> Term?, c: Checker, s: TypingState) as Term := kernel_headed(read(filled(s.el, type))!, c, s)
 as_written(type: Term?) as Term? := type
 /* A type as the kernel reads it, on the checker its terms are read on: every kernel family applied in it, under its
@@ -412,7 +412,7 @@ binder_place(x: Entering, key: text) as int := {
    parts, `a -> b`, holds its words as typing does, no binders, so it is no term here */
 denoted_term(n: Node, x: Entering) as Term? := {
 	type = fact_type(fact_of(n, DENOTES)) ?? return ø
-	if is_word(place_type(type)) then entered_type(type, place_type, x.c, x.s) else ø
+	if is_word(kernel_type(type)) then entered_type(type, kernel_type, x.c, x.s) else ø
 }
 # A typed node's term is ø if the node is not pure.
 term_of(n: Node, x: Entering) as Term? := match n {
@@ -453,7 +453,7 @@ argument_term(argument: Node, x: Entering) as Term? := term_of(argument, x) ?? m
 lambda_term(n: Node, x: Entering) as Term? := {
 	read = lambda_read(n, x) ?? return ø
 	if changes_in_place(instance_key(read.typed), effects_joined(x.s)) { return ø }
-	locals = (1 to #read.names).list().map(at => entered(x.c, text(read.names#at), entered_type(read.typed.arguments#(at + 1), place_type, x.c, x.s)))
+	locals = (1 to #read.names).list().map(at => entered(x.c, text(read.names#at), entered_type(read.typed.arguments#(at + 1), kernel_type, x.c, x.s)))
 	lambdas(locals, term_of(read.body, x.under(locals, read.names.map(place_key))) ?? return ø)
 }
 # a function value as typing made it: its typed function, its parameters past the closure's, and its body
@@ -534,13 +534,11 @@ equality_stated(held: Node, x: Entering) as Term? := {
 	type = kernel_value(sides#1) ?? return ø
 	equated(TYPES.environment, level_of(x.c, type), type, left, term_of(sides#2, x) ?? return ø)
 }
-# a name a binder around it holds, its free variable, read as its parent's value where it is a subtype's
+# a name a binder around it holds, its free variable
 binder_term(n: Node, x: Entering) as Term? := {
 	definer = definer_of(n) ?? return ø
 	at = binder_place(x, place_key(definer))
-	if at <= 0 { return ø }
-	variable = x.variables#at
-	read_out(variable, type_of(x.c, variable), x.c)
+	if at <= 0 then ø else x.variables#at
 }
 # the rule a call is refused by whose obligation the provers prove none of, lift's respect proof (wiki/quotient.md)
 UNPROVED_CONDITION_RULE := "unproved condition"
@@ -594,7 +592,7 @@ called_term(n: Node, called: Node, arguments: list, x: Entering, read: (Node) ->
 	if #arguments != #typed.arguments { return ø }
 	function = entered_function(typed, x) ?? return ø
 	wanted = value_headed(n, x) ?? return ø
-	terms_read(function, arguments, x, read, (applied, type) => read_out(applied, type, x.c, (result, parent) => if equal(x.c, wanted, parent) then result else ø))
+	terms_read(function, arguments, x, read, (applied, type) => fitted_into(applied, type, wanted, x))
 }
 /* an argument's type as the kernel reads it; a function value's, which typing names by its function, the type of the
    lambda read */
@@ -1000,23 +998,23 @@ terms_read(function: Term, arguments: list, x: Entering, read: (Node) -> Term?, 
 	}
 	then(apply_all(function, given), type)
 }
-/* a value of a subtype read as its parent's, taken out of the structure each subtype is while its type is one, given
-   on with that parent */
-read_out(value: Term, type: Term, c: Checker, then: (Term, Term) -> Term? = (read, parent) => read) as Term? := {
-	subset = subset_parts(type, c) ?? return then(value, type)
-	read_out(projection(subset_structure(), 1, value), subset#1, c, then)
-}
 /* a term of the type given as the place wanting another type takes it: as it is where the two are one, where a subtype
    is wanted fitted into its parent and put into the subset with the proof that it meets the condition, a value read out
-   of that subtype given back as it was; ø where neither */
+   of that subtype given back as it was; a subtype's value where its parent is wanted read out of the subset (wiki/subtype.md);
+   ø where none */
 fitted_into(term: Term, given: Term, wanted: Term, x: Entering) as Term? := {
 	if equal(x.c, given, wanted) { return term }
-	subset = subset_parts(wanted, x.c) ?? return ø
+	subset = subset_parts(wanted, x.c) ?? return read_out(term, given, wanted, x)
 	# a let's name unfolded to its value, as the provers read the condition, so the intro is typed where it stands
 	value = x.lets_unfolded(fitted_into(term, given, subset#1, x) ?? return ø)
 	read = subset_value(value)
 	if read != ø and equal(x.c, type_of(x.c, read!), wanted) { return read! }
 	apply_all(constant_of(TYPES.environment, case_constructed(SUBSET_WORD, SUBSET_CASE), []), subset + [value, condition_proved(apply(subset#2, value), x) ?? return ø])
+}
+# a subtype's value read as its parent's, the first part of the subset it is, fitted on into the type wanted
+read_out(term: Term, given: Term, wanted: Term, x: Entering) as Term? := {
+	parent = (subset_parts(given, x.c) ?? return ø)#1
+	fitted_into(projection(subset_structure(), 1, term), parent, wanted, x)
 }
 /* the proof that a condition holds of a value, `P(v) == yes`: refl where it is closed and computes to yes, else the
    provers' as an obligation's; ø where none is found, so the function is assumed */
@@ -1027,10 +1025,10 @@ condition_proved(held: Term, x: Entering) as Term? := {
 }
 /* a type as the kernel reads a variable's: a shape's word its parent's, a subtype by condition kept, so the provers read
    its condition */
-kernel_domain(type: Term?) as Term? := if subset_condition(type) == ø and narrowed_type(type) != ø then kernel_domain(narrowed_type(type)) else place_type(type)
+kernel_domain(type: Term?) as Term? := if subset_condition(type) == ø and narrowed_type(type) != ø then kernel_domain(narrowed_type(type)) else kernel_type(type)
 /* a type as the kernel reads a value's: every typing type becomes a kernel term here, its families headed at their
    levels on the checker its terms are of */
-kernel_settled(type: Term, s: TypingState, c: Checker = environment_checker()) as Term := entered_type(type, place_type, c, s)
+kernel_settled(type: Term, s: TypingState, c: Checker = environment_checker()) as Term := entered_type(type, kernel_type, c, s)
 kernel_value(n: Node) as Term? := kernel_type(value_type(n))
 # a value's type as the kernel reads it under a reading, as written: its letters are the reading's own
 value_headed(n: Node, x: Entering) as Term? := kernel_headed(kernel_value(n) ?? return ø, x.c, x.s)
