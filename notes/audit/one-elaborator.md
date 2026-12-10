@@ -1,0 +1,190 @@
+# One elaborator: the program typed once
+
+Read on main 092fd55c9's tree (main e3320449e plus the case-closed-values fix). Line counts are `wc -l`; costs are
+estimates from reading, measured on the branch that builds each step. "R1"-"R5" are notes/audit/2026-11-29.md's
+rewrites; "simplify N" is item N of notes/audit/architecture-simplify.md.
+
+**The goal.** Typing types each function once. Where it reaches the kernel's fragment, it writes the kernel's term as
+the fact on the node. The kernel checks that term when something asks for it: a law, an obligation, `verify`,
+`effects of`. No second walk reads the typed code again.
+
+**Today.**
+- Typing ends, then `s.typed_all = yes` (core/analyze/types.wap:283).
+- `instances_entered` walks every instance (types.wap:285; core/analyze/terms.wap:54-60).
+- `term_of` reads each typed body again as a kernel term (terms.wap:415-1030, about 600 lines), and the kernel checks
+  that.
+- The bridge between typing's types and the kernel's:
+  - `kernel_type` (core/type_notation.wap:438)
+  - `kernel_headed` (terms.wap:293-313)
+  - `value_headed` / `kernel_value` / `kernel_settled` (terms.wap:1030-1033)
+  - `entered_type` (:287), `kernel_signature` (:157), `definition_of` (:356)
+- Census (test/census.txt:3299): 2,457 instances are defined in the kernel and 6,188 assumed.
+
+**Out of scope.** The proof kernel does not type effects, `any`, unions or dispatch. Such a function is typed once by
+typing and enters the kernel only by its signature, as an assumption. The kernel's fragment is the pure functions
+whose types have the kernel's shape.
+
+## 1. State on main
+
+| step | what | state | evidence |
+|---|---|---|---|
+| R1 1a | kernel equality no longer takes a subtype's parent for it | **done**, but not by an exclusion | The arm stands (core/analyze/fits.wap:298). A subtype is now `Defined(Subset(parent, holds))` (type_notation.wap:380, :389-397), so the kernel holds a `list<int>` apart from a `list<nat>` (fits.wap:296-297). |
+| R1 1b (a) | a collection whose parts narrow is a checked copy | **open** | `Narrowed` is not among the item conversions that make a list (fits.wap:293). `parts_as_they_are` takes only Same or Wrapped (fits.wap:67-81). |
+| R1 1b (b) | a written `as` between list types copies | **unclear** | No subtype list-copy path. `as_read` covers declared reads only (core/analyze/calls.wap:459-468). The test lines are not in reds (test/test_subtype_lists_wanted.wap:26-27, :42-45); to be run. |
+| R1 1b (c) | a list literal's items read at the wanted item type | **done** | core/analyze/data.wap:79, `held_as` :93 |
+| R1 1b (d) | a function changing a list it receives refuses a list of a subtype | **open** | Nothing in `effects_written` (core/analyze/effects.wap:83-92) or `claims_checked` (:521). Four subtype_lists lines left in reds (test/reds.txt:420-423). |
+| R1 2 | a subtype is the kernel's subset structure | **partly** | Kernel side done: `Subset` (type_notation.wap:240-261), a subtype applied to its letters (:384). Typing side open: `kernel_type` strips a subtype to its parent (:438); `TYPES.narrows` (:362, :454) and `TYPES.subtypes` (5 uses) remain; the condition still enters apart (terms.wap:1038-1059, :1114). |
+| R1 3 | a function type is the kernel's curried Π | **open** | Typing builds an and/none Π (type_notation.wap:39-40, :506). `kernel_pi` / `lists_parameters` / `parameters_pied` tell the two apart (:512-529, :581). `kernel_headed` reshapes it (terms.wap:309). calls.wap reads arity through `function_parts` (:660, :699, :851, :1146). |
+| R1 4a | a family applied to values is a kernel application | **partly** | The head is applied in the kernel's way (type_notation.wap:846). A value argument is still a word of its text: `index_term` (:826-829), `function_word` (:835). `family_term` reads values as terms (terms.wap:244); `case_index` reads closed values as terms (types.wap, case-closed-values). |
+| R1 4b | a letter is a kernel parameter | **partly** | Inside a definition, letters are binders by the kernel's abstraction (core/analyze/letters.wap:228-247, `instantiated_all` :203-225). In a written type, a letter is still a word found by its text (type_notation.wap:413, :619-621; `under_letters` matches `type_text`, letters.wap:245). |
+| R1 4c / simplify 4 | one unifier | **mostly done** | `letter_values` and `bound_unify` are gone. `bound_into` feeds `unified` (letters.wap:274, core/analyze/unify.wap:22). `adapted` (letters.wap:278-311) is still a walk of its own for conversions. letters.wap is 400 lines, unify.wap 145. |
+| simplify 4.1 | a record enters as a block when declared; `Fill` leaves the kernel | **open** | `Fill` / `declared_together` (wap/kernel/environment.wap:204-289); the enum entries on demand (core/analyze/inductives.wap:34, fits.wap, terms.wap) |
+| simplify 4.3 | the bridges go; a type is read once | **open** | the bridge list above |
+| R5 | a conversion is a declared function | **partly** | Only Read calls declared functions (`@read`: wap/types/prelude.wap:167, :205, :251, :260; wap/types/quotients.wap:18). Same, Boxed, Wrapped, Subtyped, Narrowed, Settled, Checked, Adapted and Held are typer arms (fits.wap:225, :237-300), and `repacked` hard-codes them (fits.wap:372-377). |
+| R2 (verify) | one elaboration, two judges | **done** | verify types once (wap/extensions/prove/verify.wap:56, :64). Each law runs alone with its own trap (wap/extensions/native/run.wap:366-389). The disagreement verdict exists (wap/extensions/native/driver.wap:82, :321). |
+| R2 / simplify 2 | the kernel judges on demand, pulled | **open** (t4e-port is designing it) | Eager tail: types.wap:283-288. Over all functions again: calls.wap:50 (`axioms of`) and effects.wap:475 (`effects of`). |
+| simplify 1 | a subtype's condition is one named function, made where the type is declared | **open** | It is still a Node bound again at each reader: `written_bound` / `lambda_body` (core/rules/typed.wap:60-70), `condition_function` per use (core/analyze/dispatch.wap:341-346), `conditions_computing` (effects.wap:533), TESTED (core/analyze/conditions.wap:100). |
+| "a proposition?" | one answer | **open** | Typing's `in_prop` / `is_prop` (type_notation.wap:913-915) against the kernel's `is_proposition` (wap/kernel/typing.wap:191). `is_statement_written` is syntactic (:806). Erasure reads typing's answer (core/emit/erasure.wap:49, :86-87). |
+
+## 2. Steps in order
+
+Core and kernel costs are net lines, rough. Each step builds itself and lands alone.
+
+1. **S1 Condition as one function** (simplify 1)
+   - What: lowering hoists `T where c` to `Define(T·holds, [deps…, it: T], c)` beside the type. A check is a call; the
+     kernel's `T·holds` is that function's constant.
+   - Core: −120 +25. Kernel: 0.
+   - Risk: low-medium. A condition reading earlier parameters takes them as parameters (DEPENDS_AT lists them). A
+     generic condition becomes a generic function.
+2. **S2 Pulled** (R2 / simplify 2)
+   - What: drop the loop (terms.wap:54-60). The roots pull: obligation, law, `by`, a type reading a value, `effects
+     of`, a `!` claim, exports. `typed_all` stays as "typing is done".
+   - Core: −10 +15. Kernel: 0.
+   - Risk: low; what changes is when, not what.
+   - Measure: the self-compile's instructions; the census's defined/assumed counts move to "pulled".
+3. **S3 Subtypes typed in the subset shape** (R1 2 rest, R5's subtype arms)
+   - What: `kernel_type`'s strip (:438) and `TYPES.narrows` go; `narrowed_type` reads the kernel declaration. Into a
+     subtype is the call of S1's function, checked or left as an obligation. Out of one is the projection, erased.
+     Subtyped and Narrowed leave `conversion()`.
+   - Core: −35 +40. Kernel: 0.
+   - Risk: medium; every subtype-typed name's term changes, the run does not. Needs S1.
+4. **S4 Curried function types** (R1 3)
+   - What: typing builds `pis`. `PARAMETERS_WORD`/`NO_PARAMETERS_WORD`, `kernel_pi`, `lists_parameters`,
+     `parameters_pied` and `kernel_headed`'s reshaping go. calls.wap reads arity through binders.
+   - Core: about −60, about 60 lines in calls.wap touched. Kernel: 0.
+   - Risk: medium-high; it is the hottest path, and `fn<…>` keys and the emitter's function layouts read the and-list
+     (type_text :581).
+5. **S5 Letters and family values as kernel terms** (R1 4a, 4b)
+   - What: a written letter is the definition's binder when the signature is read, not a word matched by text later.
+     A family's value argument is the value's term wherever typing reads it (`index_term` keeps whole numbers and
+     function names only, until S7).
+   - Core: about −30. Kernel: 0.
+   - Risk: medium. `place_function` (terms.wap:268) picks a function instance by its family place; it stays a
+     typing choice written as a term.
+6. **S6 Records as blocks at declaration** (simplify 4.1)
+   - What: `records_added` (types.wap:251) enters each enum as its block; `Fill` and `declared_together` leave the
+     kernel; the four on-demand entries go.
+   - Core: about −20. Kernel: about −40.
+   - Risk: medium; mutual records need one block group at declaration.
+7. **S7 Typing writes the term** (the one elaborator: simplify 4.3, "what the plan misses" 1)
+   - What: for a node in the kernel's fragment, `typed_form` writes the kernel term it typed as a fact (TERM) next
+     to TYPE. `term_of`'s walk becomes a read of that fact; `definition_of` reads the body's fact.
+     `value_headed`, `kernel_headed`, `kernel_value`, `kernel_settled`, `entered_type`, `waiting` / `s.waiting`
+     and `typed.done`'s wait go.
+   - The kernel checks the term when pulled (S2), so a function is typed once and checked at most once.
+   - Core: −400 +120. Kernel: 0.
+   - Risk: high; it needs S3-S5 so the fact's type is the typing type. Land it one form at a time (literals and
+     variables, calls, lambdas, match, if), the remaining forms still going through `term_of`, until it is empty.
+8. **S8 One answer to "a proposition?"**
+   - What: `in_prop` / `is_prop` read the kernel's `is_proposition` of the TYPE fact; erasure reads that too.
+   - Core: about −10. Kernel: 0.
+   - Risk: low after S7.
+
+9. **S9 Certificates on the pull point** (notes/proof-cache-plan.md §5; notes/theory.md "Proof certificates"; the
+   parked measurements are at tag parked/proof-cache-measure 0c7401b3c)
+   - What: long proofs reuse proofs already certified, above all in code that did not change. Where the kernel judges
+     on demand, it first looks up a certificate by the question's stable key; if there is none, it checks and writes
+     one.
+   - The judging points, all three pulled through S2's one entry:
+     - `declared` in `instance_entered` (terms.wap:107-112);
+     - `statement_proved` (extensions/prove/laws.wap:383-385);
+     - `lemma_declared` (extensions/prove/linear.wap:288).
+   - Order:
+     - §5 step 1, the term writer: extensions, a new file, about +50.
+     - §5 step 2, the stable key: about +3.
+     - Neither touches the elaborator's files, so both run now.
+     - §5 step 3, kept proofs on the writer: lands only where warm is faster than none.
+     - §5 step 4, the dependency set D on the Checker: **kernel +6**, core +3. This is the plan's only kernel growth;
+       its kernel lines are named here so the user sees them.
+     - §5 step 5, signed certificates: extensions about +60.
+   - The hook into judging waits for S2, so a certificate is looked up where the one pull is, not at each of
+     today's eager entries.
+   - Risk: medium. A certificate applies only where every dependency in D still hashes the same, so changed code is
+     checked again.
+
+The adapted walk (letters.wap:278-311) and the remaining `conversion()` arms (Boxed, Wrapped, Held, Checked,
+Settled) are about `any`, unions and boxing. They stay typing's, outside the kernel by the scope above.
+
+## 3. Lanes
+
+Parallel lanes touch different files or different regions of a file, and each names its region.
+
+| lane | steps | files (regions) | owner |
+|---|---|---|---|
+| A | S2 pulled, then S9's hook and §5 steps 3-5 | types.wap:283-288; terms.wap:54-112; effects.wap:475; calls.wap:50; extensions/prove/laws.wap:383-385; extensions/prove/linear.wap:288; kernel (D, +6) | **t4e-port**: one lane, because the pull point and the certificate lookup are one entry |
+| G | S9 §5 steps 1-2: term writer and stable key | new extensions file; the key beside it | **miner** if back, else **worker-5** after lane E |
+| B | S1, then S3 | rules/typed.wap; dispatch.wap:341-346; conditions.wap; effects.wap:533; terms.wap:1038-1114; type_notation.wap:240-457 (subtypes); fits.wap:225-300 (Subtyped/Narrowed arms) | **int-split** for S1, **wap-worker** for S3 after S1 lands |
+| C | S4 curried | type_notation.wap:39-40, :500-581; terms.wap:293-313; calls.wap function_parts reads | **worker-4** |
+| D | S5 letters and values | letters.wap:203-247; type_notation.wap:413, :619-621, :823-835; terms.wap:244-268 | **fable-match** (S5's family half waits for lane C at terms.wap:293-313; the letters half runs now) |
+| E | S6 records | types.wap:251; inductives.wap; kernel/environment.wap:204-289 | **worker-5**, or **miner** if back |
+| F | S7, S8 | calls.wap / types.wap `typed_form` (writing TERM); terms.wap:415-1033 | **fable-match** leads after S3-S5; then each form is its own card across the fleet |
+
+Order constraints:
+- A, C, G and the letters half of D start now.
+- Certificates: S9's lookup goes into lane A after S2 lands, and needs G's writer and key.
+- B: S1 starts now, S3 after S1.
+- E starts now.
+- F starts when S3, S4 and S5 have landed.
+
+## 4. The check that the program is typed once
+
+A probe and two outcome lines, none a line count:
+
+- **Probe P1, each node typed once** (data/one-elaborator/, then a test once it holds):
+  - A compile option of the probe build counts each function body's visits by `typed_form` and by `term_of`.
+  - Today, on the self-compile, every pure instance is visited by both: the ratio is (typing + term_of visits) /
+    typed nodes ≈ 2 over the kernel's fragment.
+  - Done when `term_of` visits nothing: each node's term is the fact typing wrote, so the ratio is 1.
+- **Outcome line T1, pulled:** a script with pure functions and no law, obligation or claim. `wap --stage-costs`
+  (wap-memory's stage costs) shows 0 kernel instructions, and the census line for it shows 0 instances entered.
+  Adding one law about `f` enters `f` and its callees only.
+- **Outcome line T2, one answer:** the audit's wrong-value probes (2026-11-29.md R1) as lines.
+  - `first(xs: list<nat>) as nat := xs#1` given a `list<int>` is refused with the `as list<nat>` fix-it.
+  - `Equal.refl(list<int>, [6, 2, 4])` proves `Equal(list<int>, map([3, 1, 2], x => x * 2), [6, 2, 4])`.
+  - A law over a subtype's value uses its condition without verify's hypotheses.
+
+  Each gives one verdict, because typing and the kernel read one term.
+
+## 5. What would need a hook (to the user, not in the plan)
+
+- **H1, the change rule's aliases** (R1 1b d).
+  - Refusing a list of a subtype handed to a function that changes it needs the callee's effects at the call.
+  - Reading the callee's own written parameters is plain: a check after effects, pulled by the call.
+  - The other cases subtype.md:102 counts as a change are not: a local name given the list, a list stored away, one
+    handed to a function value. They need flow analysis of aliases, a mechanism of its own.
+  - Recommended: build the parameter case and ask the user whether the alias cases stay a run check.
+- **H2, a statement as both a bool and a truth.**
+  - `written_type` gives `BOOL_TERM` for a statement where a signature is read, and its truth where typing reads the
+    function (type_notation.wap:654-657; calls.wap:77-104).
+  - With one elaborator, a statement in a type's place has one type, its proposition (`proposition_of`). A bool-valued
+    reading of it is the decision `Equal(bool, s, yes)`, a declared conversion (R5).
+  - No hook if the wiki's bool reading (wiki/proof.md) is that conversion. If the wiki needs the bool type itself in
+    the signature (a law called as a bool function), that is a second reading: to the user.
+- **H3, the any/union/dispatch boundary.**
+  - A function whose signature holds `any` or a union enters the kernel as an assumption over opaque words.
+  - No hook as long as nothing asks the kernel to look inside it.
+  - A law over such a function stays Tested or Untested. Wanting it Proved would need the kernel to type dispatch:
+    excluded, to the user only if a test asks for it.
+
+No other step needs a special case in core or kernel: S1-S8 each delete a second encoding and add none. The
+plan's one kernel growth is S9's D (kernel +6), which this plan names.
