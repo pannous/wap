@@ -96,12 +96,14 @@ statement_typed(written: Node, s: TypingState, f: TypeFrame) as Node := {
 /* a statement's proposition where the functions it calls are entered already; while typing, before they are, ø: the
    kernel reads it as it enters the function (terms.wap kernel_result)
    A call in a type's place is read by what it gives: a bool, the truth it holds, `a + 0 == a`; a type, which a function
-   of a sort gives, the type itself, `not p` (wiki/proposition.md) */
+   of a sort gives, the type itself, `not p`, or one written, `a implies b` between propositions (wiki/proposition.md) */
 statement_term(written: Node, typed: TypedFunction, reading: Entering, s: TypingState) as Term? := {
 	held = typed_form(written, s, reading_frame(typed), ø)
-	term = term_of(held, reading) ?? return equality_stated(held, reading)
+	term = term_of(held, reading) ?? denoted_held(held, typed, reading, s) ?? return equality_stated(held, reading)
 	if universe_level(kernel_value(held)) != ø then term else proposition_of(TYPES.environment, term)
 }
+# a type a statement writes, under the parameters it names; ø for any other statement
+denoted_held(held: Node, typed: TypedFunction, reading: Entering, s: TypingState) as Term? := kernel_settled(parameters_named(fact_type(fact_of(held, DENOTES)) ?? return ø, parameters_locals(typed, s, reading.by_key)), s, reading.c)
 /* A call: its arguments typed, each expecting its parameter's written type when only one definition takes that many
    arguments; then the function it means, typed for these argument types */
 call_typed(n: Node, called: Node, arguments: list, s: TypingState, f: TypeFrame, expected: Term?) as Node := {
@@ -1094,15 +1096,20 @@ body_typed(typed: TypedFunction, definition: Signature, name: Node, parameters: 
 		_ => parameter
 	})
 	frame.variables += captured_by(define_of(definition, s), typed.arguments)
-	typed.written = if typed.written == ø then ø else statement_typed(typed.written!, s, frame)
+	# a statement between propositions that writes a type, `a implies a`, is that type (the kernel reads it as written)
+	stated = fact_type(fact_of(if typed.written == ø then Empty else statement_typed(letters_marked(typed.written!, items_of(parameters)), s, frame), DENOTES))
+	if stated != ø {
+		typed.result = stated
+		frame.result = stated
+	}
 	# a result of a family applied to values, read under the typed parameters as the kernel reads it (terms.wap kernel_result)
-	family = reads_values(typed.written) or is_statement_written(typed.written)
+	family = stated == ø and (reads_values(typed.written) or is_statement_written(typed.written))
 	if family {
 		typed.define = refitted(Define(name, with_items(parameters, typed_parameters), body), define_of(definition, s))
 		typed.result = kernel_result(typed, instances_keyed(s.functions), s) ?? refused(typed.written!, "a result is read as the kernel reads it, so the functions it calls are typed before it")
 		frame.result = typed.result
 	}
-	wanted = if family then typed.result else written
+	wanted = if family then typed.result else stated ?? written
 	enclosing = s.within
 	s.within = typed
 	reading = s.reading
