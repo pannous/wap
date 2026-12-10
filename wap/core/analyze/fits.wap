@@ -332,7 +332,7 @@ converted(n: Node, wanted: Term, s: TypingState, at: Node, place: text, before: 
 	if value_type(n) == ø and not has_fact(n, RESULT_UNKNOWN) { return converted(empty_given(n), wanted, s, at, place) }
 	given = value_type(n) ?? refused(at, "this gives no value, ${place} ${type_text(wanted)}")
 	# two members of one family are as they are where the kernel finds their indices equal, `Even(0 + 2 + 2)` and `Even(4)`
-	if same_family_member(given, wanted, s) { return with_type_of(n, wanted) }
+	if same_family_member(given, wanted, s) { return stored_checked(with_type_of(shared(n, wanted, s), wanted), at, place) }
 	# A function value converts by its function, typed for the wanted function type.
 	way = conversion(given, wanted, s) ?? rule_refused(at, VALUE_TYPE, "this gives ${type_text(given)}, ${place} ${type_text(wanted)}" + (if counted(given, wanted) then ": a bool counts as 1 or 0 only in a call, write it `as int`" else ""))
 	if way == Settled { settles(given, wanted, s) }
@@ -344,7 +344,7 @@ converted(n: Node, wanted: Term, s: TypingState, at: Node, place: text, before: 
 	if way == Conversion.Checked and error_part(given) != ø and error_part(wanted) == ø {
 		return unfailed_call(n, given, wanted, s)
 	}
-	if way != Conversion.Checked { return repacked(n, way, wanted, s) }
+	if way != Conversion.Checked { return stored_checked(repacked(n, way, wanted, s), at, place) }
 	/* a value is tested for the types that pass as the wanted one and read so, as a condition's found value is
 	   (types.wap as_found), so a cast after a passing `is` never raises: a path as it is, any other value held first, so
 	   it is computed once */
@@ -375,7 +375,28 @@ repacked(n: Node, way: Conversion, wanted: Term, s: TypingState) as Node := matc
 	Wrapped => if value_type(n) == EMPTY_TERM then empty_as(n, wanted) else boxed(n, wanted)
 	Adapted => function_converted(n, wanted, s)
 	Conversion.Held => word_called(n, type_word(wanted), [n], wanted, s)
+	Conversion.Same => shared(n, wanted, s)
 	_ => n
+}
+/* a list or a map a name holds, shared where one of wider parts is wanted, a list<positive> where a list<int> is (a
+   value a call just made is held by nothing else, so it is no one's to share): as it is, marked
+   with the type it is read as, for it may only be read there (wiki/subtype.md "Lists of a subtype"); a write into it,
+   by a callee, through a local name (effects.wap) or once stored away (converted), is refused */
+SHARED_AS := "shared_as"
+shared(n: Node, wanted: Term, s: TypingState) as Node := {
+	given = value_type(n) ?? return n
+	if given != wanted and path_key(n) != ø and parts_as_they_are(given, wanted, s) then with_fact(n, SHARED_AS, Text(type_text(wanted))) else n
+}
+# a value as it is where it is stored away, refused when it is a shared list (shared)
+stored_checked(fitted: Node, at: Node, place: text) as Node := {
+	if place in STORING_PLACES and has_fact(fitted, SHARED_AS) { shared_refused(at, fitted) }
+	fitted
+}
+# a shared list written into, with the copy that may change as the fix-it
+shared_refused(at: Node, value: Node) := {
+	name = written_span(value) ?? text(value)
+	read_as = text(fact_of(value, SHARED_AS)!)
+	refused(at, "${name} is shared as a ${read_as}, which may only be read, but it is changed: write `${name} as ${read_as}` for a copy that may change")
 }
 # an ø given as an optional, and each part giving it its ø (at_tails), so each is the optional's own
 empty_as(n: Node, wanted: Term) as Node := with_type_of(at_tails(n, part => empty_part(part, wanted)) ?? n, wanted)
