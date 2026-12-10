@@ -55,5 +55,10 @@ cp "$folder/let_result.wap" "$folder/plain/"; cp "$folder/let_result.wap" "$fold
 (cd "$folder/proving" && "$wap" build --wasm --certificates let_result.wap >/dev/null 2>&1)
 check "only wap build --certificates writes certificates" "$(ls "$folder/plain" "$folder/proving" | grep -c '\.certs$') $(test -s "$folder/proving/let_result.certs" && echo proving)" "1 proving"
 check "every law program has the verdicts of a search whether it reads the certificates its own first run wrote" "$(bash "$(dirname "$0")/../../scripts/certify.sh" --check --wap "$wap" >/dev/null 2>&1; echo $?)" "0"
+# the declarations kept beside the types module's certificates are signed with them: kept ones the key did not sign
+# turn the whole set off, said in a line, and the law is proved by searching
+kept="$folder/bin/wap-seed/types/types.certs.declarations"
+rm -f "$folder/bin/wap-seed/types/types.certs"* && cp "$seed/types/types.certs" "$seed/types/types.certs.sig" "$folder/bin/wap-seed/types/" && printf 'not kept by wap' >"$kept"
+check "kept declarations the key did not sign turn their certificates off in a line, the law proved by searching" "$(cloned_verified 2>&1 >/dev/null | grep -c 'not signed by the key') $(cloned_verified 2>/dev/null | head -1)" "1 r: Proved"
 rm -rf "$folder"
 exit $((failures > 0))
