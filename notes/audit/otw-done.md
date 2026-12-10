@@ -105,7 +105,7 @@ conversion and code choice, which the kernel does not decide. A criterion that c
 
 ## Left
 
-(a) left at origin/main: 133 definition lines (wap-int-split 62, wap-worker-4 39, wap-worker-5 17, wap-t4e-port 13, wap-fable-match 2); definition lines, the comments above them not counted (the 431 above counts them); an item still defined whose question is a kernel call now, or asks none, is done.
+(a) left at 667edbd17: 132 definition lines (wap-int-split 62, wap-worker-4 39, wap-worker-5 17, wap-t4e-port 13, wap-fable-match 1); definition lines, the comments above them not counted (the 431 above counts them); an item still defined whose question is a kernel call now, or asks none, is done.
 
 | step | owner | branch | items left | definition lines |
 |---|---|---|---|---:|
@@ -113,7 +113,7 @@ conversion and code choice, which the kernel does not decide. A criterion that c
 | r1 step 3 letters | wap-int-split | letters-calls, letters-types | letters:letters_bound, letters:type_substituted, letters:substituted, letters:function_value_bound, letters:binds | 62 |
 | r1 step 3 predicates | wap-worker-5 | otw-letters-settling (bdb0763c4) | letters:has_letters, letters:has_letter_holes, type_notation:letters_in | 3 |
 | r1 step 3 occurs | wap-fable-match | kernel-occurs | letters:holds_type | 1 |
-| r1 step 3 kernel calls | wap-fable-match | one-family-kernel | fits:one_family | 1 |
+| r1 step 3 kernel calls | wap-fable-match | one-family-kernel | none: done | 0 |
 | case-calls-on-pi | wap-worker-4 | case-calls-on-pi | fits:holder_of, fits:holder_bound, fits:case_bound, fits:case_found, fits:field_type_in, fits:letters_filled, fits:field_wanted, fits:names_found, fits:names_parameter, fits:opened_letters, matching:subject_holder | 39 |
 | OTW 4 one-discharge-channel | wap-t4e-port | one-discharge-channel | conditions:subset_found, conditions:holds_parent, conditions:is_variable | 13 |
 | OTW 7 match-on-kernel-cases | wap-fable-match | otw7-kernel-coverage | none: done | 0 |
@@ -160,6 +160,7 @@ Still defined, done in place:
 - held_fits: the kernel's unify (letters_unified, rule-hole-fit 9c7603376); its narrowed_type step is the criterion 2 subtyping question
 - fits_type: held_fits
 - type_held: reads the facts: no type question
+- one_family: the kernel's unify of the given type with the family's head (one-family-kernel 66e1068c9)
 
 Unclear, not counted above:
 - unknown_kept (13 definition lines): filled and answer_kept, but also functions_joined and adapted_name (supervisor audit)
