@@ -53,6 +53,7 @@ class Certificates {
 	file: text = ""
 	written: list<Certificate> = []
 	own: map<int, Certificate> = {}
+	lookups: map<text, int> = {}
 	kernel: int = 0
 	given: map<int, Certificate> = {}
 	hashes: map<text, int> = {}
@@ -124,8 +125,20 @@ rests_hold(e: Environment, rests: list<Node>, computed: bool) as bool := rests.m
 /* The certificate given for a question, ø where none is, an axiom it rests on is not declared or a constant it rests
    on changed; the question's sha256 is computed only for a certificate its short hash finds. */
 certificate_held(e: Environment, asked: text) as Certificate? := {
-	given = CERTIFICATES.given.get(hashed(asked, CERTIFIED_HASHES)) ?? return ø
-	if given.kernel == kernel_hash() and given.axioms.all(axiom => running_id(e, axiom) != ø) and rests_hold(e, given.typed, no) and rests_hold(e, given.computed, yes) and given.digest == sha256(asked) then given else ø
+	given = CERTIFICATES.given.get(hashed(asked, CERTIFIED_HASHES)) ?? return looked_up(Lookup.unasked, ø)
+	found = if given.kernel != kernel_hash() then Lookup.kernel_changed else if not given.axioms.all(axiom => running_id(e, axiom) != ø) then Lookup.axiom_gone else if not rests_hold(e, given.typed, no) then Lookup.type_changed else if not rests_hold(e, given.computed, yes) then Lookup.value_changed else if given.digest != sha256(asked) then Lookup.other_question else Lookup.hit
+	looked_up(found, if found == Lookup.hit then given else ø)
+}
+# How a question's lookup ended: its certificate taken, none given, or why the one given no longer holds.
+enum Lookup { hit, unasked, kernel_changed, axiom_gone, type_changed, value_changed, other_question }
+LOOKUPS := [Lookup.hit, Lookup.unasked, Lookup.kernel_changed, Lookup.axiom_gone, Lookup.type_changed, Lookup.value_changed, Lookup.other_question]
+looked_up(found: Lookup, given: Certificate?) as Certificate? := {
+	CERTIFICATES.lookups[text(found)] = (CERTIFICATES.lookups.get(text(found)) ?? 0) + 1
+	given
+}
+# One line on how the lookups of a run given certificates ended, so a run that takes none says why.
+lookups_said() := if CERTIFICATES.given is not empty {
+	eprint "certificates: ${LOOKUPS.map(found => "${CERTIFICATES.lookups.get(text(found)) ?? 0} ${text(found).replace("_", " ")}").join(", ")}"
 }
 # The hash of the kernel's source files, read once.
 kernel_hash() as int := {
@@ -245,7 +258,9 @@ declaration_certificate(e: Environment, d: Declaration) as Certificate? := {
 	type_of(c, d.type)
 	value = unfolding(d)
 	if value != ø { equal(c, type_of(c, value!), d.type) }
-	certificate_of_check(e, hashed(asked, CERTIFIED_HASHES), asked, e.axioms.get(named_id(e, d.name)!) ?? [], c.named!, id => yes)
+	# an axiom rests on itself, which the kernel adds as it lets the axiom in: it is no axiom the certificate waits for
+	id = named_id(e, d.name)!
+	certificate_of_check(e, hashed(asked, CERTIFIED_HASHES), asked, (e.axioms.get(id) ?? []).filter(axiom => axiom != id), c.named!, rest => yes)
 }
 
 /* Write the run's certificates to its file: the ones the file held, and the ones the run wrote in place of any of the

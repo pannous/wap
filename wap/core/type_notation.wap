@@ -171,7 +171,7 @@ TYPE_WORDS := [CODEPOINT_TYPE, INT_TYPE, FLOAT_TYPE, NUMBER_TYPE, TEXT_TYPE, BOO
    function's key, as wap verify's laws do; ø where a refusal ends the compile; prove: what answers a `by`, the provers
    wap verify gives; ø in a build, where a proof by laws gives no term and its function is assumed; proving: whether they
    answer every step, as wap verify's do, so an obligation reading parameters is worth asking them; judged_all: whether
-   the kernel judges every function typed, as the census and wap verify ask, not only what a program's code asks for) */
+   the kernel judges every function typed, as the census asks, not only what a program's code and proofs ask for) */
 class TypeTerms {
 	proving: bool = no
 	judged_all: bool = no
@@ -183,7 +183,6 @@ class TypeTerms {
 	words: map<int, text> = {}
 	names: map<text, int> = {}
 	shared: map<int, bool> = {}
-	narrows: map<int, Term> = {}
 	subtypes: map<int, Subtype> = {}
 	assumed: int = 0
 	defined: int = 0
@@ -339,8 +338,7 @@ word_named(n: Node) as Term := {
 	narrows = fact_of(n, NARROWS)
 	if fact_of(n, LETTER) != ø { return letter_word(text(n), universe_written(fact_of(n, LETTER)!)) }
 	# a case's word is its own, named by its enum's declaration as a case shape's is (core/analyze/shapes.wap case_term_of)
-	word = if declared != ø then declared_word(text(n), declared!) else if narrows == ø then named_word(text(n)) else word_keyed(text(n), "${text(n)} ${declaration_place(fact_of(narrows!, DECLARED_BY)!)}")
-	if narrows == ø then word else narrowing(word, type_term(narrows!))
+	if declared != ø then declared_word(text(n), declared!) else if narrows == ø then named_word(text(n)) else subset_word(text(n), "${text(n)} ${declaration_place(fact_of(narrows!, DECLARED_BY)!)}", type_term(narrows!))
 }
 /* a record's word: its own, named by its declaration's place, so it means that record wherever the name is declared
    again; a record word's is the core word, and a record named as another core word is refused. A bare word, written without a declaration, has none: the typing state
@@ -367,9 +365,14 @@ word_key(id: int) as text := (declared_at(TYPES.environment, id)!).name
 # Return the declaration of the record a record's own word names, or ø for any other type.
 declared_by(type: Term?) as Node? := if type == ø then ø else TYPES.declared.get(word_id(head(type!)))
 # a shape's word, known from here on to narrow this type
-narrowing(word: Term, type: Term) as Term := {
-	TYPES.narrows[word_id(word)] = type
-	word
+/* a word narrowing a type: the kernel's subset of the type's values its condition holds of, a condition the kernel assumes
+   until typing fills it in where it is promised (subset_assumed), declared under its key once; a shape is the subset its
+   pattern holds of, a condition only the run decides */
+subset_word(shown: text, key: text, parent: Term, binders: list<Local> = [], promised: bool = no) as Term := {
+	if not TYPES.environment.core.has(key) {
+		declared(TYPES.environment, Declaration(key, [], pis(binders, DATA_TERM), Defined(subset_assumed(parent, key, binders, promised))), yes)
+	}
+	word_keyed(shown, key)
 }
 /* a subtype by condition: a word narrowing its parent, named by the condition as written, the function of `it` it holds,
    and the failure a value not meeting it raises when the program runs, where the type names one (`else "…"`) */
@@ -384,22 +387,18 @@ subset_term(parent: Term, condition: Node, name: text? = ø, failure: text? = ø
 	   applied to n; a subtype of a parent holding letters is its word applied to them, `list<T> where #it == n` of T, so
 	   the letters' binders reach into it */
 	letters = unique(letters_in(parent) + condition_letters(condition))
-	if not TYPES.environment.core.has(key) {
-		binders = subset_binders(letters, condition)
-		declared(TYPES.environment, Declaration(key, [], pis(binders, DATA_TERM), Defined(subset_assumed(parent, key, binders))), yes)
-	}
-	word = narrowing(word_keyed(shown, key), parent)
+	word = subset_word(shown, key, parent, if TYPES.environment.core.has(key) then [] else subset_binders(letters, condition), promised: yes)
 	TYPES.subtypes[word_id(word)] = Subtype(word, condition, failure, letters)
 	apply_all(word, letters.map(word_term))
 }
 /* the subset of a parent's values meeting a condition, `Subset(int, nat holds)`, its condition a function the kernel
-   assumes until its function is defined (analyze/terms.wap holds_filled), so a value of it is a term while typing goes on;
+   assumes until its function is defined where it is promised (analyze/terms.wap holds_filled), so a value of it is a term while typing goes on;
    a condition reading other values is a function of them first, and the subset one of them too */
-subset_assumed(parent: Term, key: text, binders: list<Local>) as Term := {
+subset_assumed(parent: Term, key: text, binders: list<Local>, promised: bool) as Term := {
 	held = kernel_type(letters_as(parent, binders.map(each => each.binder), binders.map(each => each.variable)))!
 	condition = key + CONDITION_HOLDS
 	type = pis(binders, pi("_", held, BOOL_TERM))
-	id = axiom_added(TYPES.environment, condition, type, yes, yes)
+	id = axiom_added(TYPES.environment, condition, type, yes, promised)
 	# an assumed function of data states nothing, so nothing resting on it names it (analyze/terms.wap instance_entered)
 	rests_on(TYPES.environment, id, [type], no)
 	lambdas(binders, apply_all(subset_structure(), [held, apply_all(constant(id, condition, []), binders.map(each => each.variable))]))
@@ -462,11 +461,14 @@ builds_type(head: Term) as bool := {
 }
 # the type a shape's word narrows, `Node` of Define, ø for any other type
 narrowed_type(type: Term?) as Term? := {
-	if type == ø or not is_word(head(type!)) { return ø }
-	parent = TYPES.narrows.get(word_id(head(type!))) ?? return ø
+	if type == ø or not is_word(head(type!)) or not ((declared_at(TYPES.environment, constant_id(head(type!))) ?? return ø).kind is Defined) { return ø }
 	# a subtype applied to its letters narrows its parent with the letters given: list<int> of `list<T> where …` of int
-	given = arguments(type!)
-	if given is empty then parent else letters_as(parent, (subtype_of(type)!).letters, given)
+	subset_parent(computed(checker(TYPES.environment, []), type!))
+}
+# the parent of a subset, under the values a dependent condition reads: `int` of `Subset(int, …)`; ø for any other type
+subset_parent(type: Term) as Term? := match type.shape {
+	Lambda(binder, domain, body) => subset_parent(body)
+	_ => if is_constant(head(type), subset_structure()) then arguments(type)#1 else ø
 }
 # the place of a type in the table, entered the first time it is met
 type_place(type: Term) as int := {
