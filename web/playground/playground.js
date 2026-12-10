@@ -71,12 +71,12 @@ const NOTIFICATION_TITLE = "wap";
 const REPORT_PARAMETER = "report";
 const REPORT_KEY = "warp-playground-report";
 const REPORT_OFF = "off";
-const ISSUE_URL = "https://github.com/pannous/warp/issues/new";
+const ISSUE_URL = "https://github.com/pannous/wap/issues/new";
 const REPORT_LIMITS = { code: 6000, output: 1500 }; // characters: an issue address stays under GitHub's 8 KB
-// the bug button sends a comment, the program and its output to pannous.com (scripts/bug_report.py),
-// which the Mac turns into a board card. The page carries the shared token (user: the abuse risk is accepted); another
+// the bug button sends a comment, the program and its output to pannous.com (warp scripts/bug_report.py --project wap,
+// unit wap-bug-report), which makes it a card on wap's board. The page carries the shared token (user: the abuse risk is accepted); another
 // one given as ?bug_token=<token> (bug_report.py token) is stored in this browser and used instead
-const BUG_REPORT_URL = "https://pannous.com/warp-bug-report";
+const BUG_REPORT_URL = "https://pannous.com/wap-bug-report";
 const BUG_TOKEN_PARAMETER = "bug_token";
 const BUG_TOKEN_KEY = "warp-playground-bug-token";
 const BUG_TOKEN = "ON4YlqHqAtviYPgPzSeqx3QS_gSPFlY5";
