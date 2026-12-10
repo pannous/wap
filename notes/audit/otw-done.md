@@ -94,7 +94,7 @@ conversion and code choice, which the kernel does not decide. A criterion that c
 
 ## Left
 
-(a) left at origin/main: 170 definition lines (wap-int-split 71, wap-worker-4 43, wap-t4e-port 39, wap-worker-5 14, wap-fable-match 3); definition lines, the comments above them not counted (the 431 above counts them); an item still defined whose question is a kernel call now, or asks none, is done.
+(a) left at 862f5967c: 144 definition lines (wap-int-split 71, wap-worker-4 43, wap-worker-5 14, wap-t4e-port 13, wap-fable-match 3); definition lines, the comments above them not counted (the 431 above counts them); an item still defined whose question is a kernel call now, or asks none, is done.
 
 | step | owner | branch | items left | definition lines |
 |---|---|---|---|---:|
@@ -103,7 +103,7 @@ conversion and code choice, which the kernel does not decide. A criterion that c
 | r1 step 3 predicates | wap-worker-4 | (r1-one-unifier) | letters:has_letters, letters:has_letter_holes, type_notation:letters_in, letters:holds_type | 4 |
 | r1 step 3 kernel calls | wap-worker-4 | (r1-one-unifier) | fits:one_family | 1 |
 | case-calls-on-pi | wap-worker-4 | case-calls-on-pi | fits:holder_of, fits:holder_bound, fits:case_found, fits:field_type_in, fits:letters_filled, fits:field_wanted, fits:names_found, fits:names_parameter, fits:opened_letters, matching:subject_holder | 38 |
-| OTW 4 one-discharge-channel | wap-t4e-port | one-discharge-channel | dispatch:Obligation, dispatch:obligations, dispatch:proved_lines, dispatch:proved_met, dispatch:OBLIGATION_LEFT, dispatch:obliged, conditions:subset_found, conditions:holds_parent, conditions:is_variable | 39 |
+| OTW 4 one-discharge-channel | wap-t4e-port | one-discharge-channel | conditions:subset_found, conditions:holds_parent, conditions:is_variable | 13 |
 | OTW 7 match-on-kernel-cases | wap-fable-match | otw7-kernel-coverage | none: done | 0 |
 | OTW 5 run-check-by-obligation | wap-miner | run-check-by-obligation | none: done | 0 |
 | rule-hole-fit | wap-fable-match | rule-hole-fit | fits:fits_type, fits:held_fits, fits:type_held | 3 |
@@ -140,6 +140,10 @@ Still defined, done in place:
 - cases_missing: split by the kernel's cases, a row reaching a case by its constructor id (7ab4cb093)
 - case_opened: builds patterns: no type question
 - wildcards: builds patterns: no type question
+- Obligation: carried into the kernel; an obligation closes by unifying with a proved theorem (one-discharge-channel 862f5967c)
+- obligations: Obligation's list
+- OBLIGATION_LEFT: a warning text
+- obliged: records an Obligation: the question is the kernel's discharge
 
 Unclear, not counted above:
 - unknown_kept (13 definition lines): filled and answer_kept, but also functions_joined and adapted_name (supervisor audit)
