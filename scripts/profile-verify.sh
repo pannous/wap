@@ -12,7 +12,7 @@ FEATURES=(--mvp-features --enable-gc --enable-reference-types --enable-exception
 	--enable-multivalue --enable-sign-ext --enable-nontrapping-float-to-int --enable-mutable-globals --rename-export-conflicts)
 WASMTIME_FEATURES=gc=y,function-references=y,exceptions=y,tail-call=y
 tree=$(cd -P "$(dirname "$0")/.." && pwd -P)
-usage() { sed -n '2,8p' "$0" | sed 's/^# //'; }
+usage() { awk 'NR > 1 { if (!/^#/) exit; sub(/^# ?/, ""); print }' "$0"; }
 [[ ${1-} == --help || ${1-} == -h ]] && { usage; exit 0; }
 [[ $# -ge 2 ]] || { usage >&2; exit 2; }
 program=$(cd -P "$(dirname "$1")" && pwd -P)/$(basename "$1")
@@ -22,17 +22,19 @@ sampled=warm; [[ ${3-} == --cold ]] && sampled=cold
 source "$tree/test/wap/compile.sh" >/dev/null
 wap=$(tools_built) || exit 1
 seed=$(dirname "$wap")/wap-seed
-types=$(basename "$seed"/types-*.wasm)
+# the types module the tool imports by name: beside it, else one store folder up
+types=$(wasm-tools print "$seed/verify.wasm" | grep -o '(import "types-[0-9]*\.wasm"' | head -1 | cut -d'"' -f2)
+types_file=$seed/$types; [[ -f $types_file ]] || types_file=$(dirname "$(dirname "$seed")")/$types
 # the tool's main is the second one the merge names, the types module's own being first
-wasm-merge "$seed/$types" "$types" "$seed/verify.wasm" verify -g "${FEATURES[@]}" -o "$out/merged.wasm" || exit 1
+wasm-merge "$types_file" "$types" "$seed/verify.wasm" verify -g "${FEATURES[@]}" -o "$out/merged.wasm" || exit 1
 tool_main=$(wasm-tools print "$out/merged.wasm" | grep -o '(export "main_[0-9]*"' | head -1 | cut -d'"' -f2)
 run=(wasmtime run -W "$WASMTIME_FEATURES" -C collector=copying -O gc-heap-initial-size=$HEAP --profile perfmap
 	--dir=".::$seed" --dir=/ --argv0 "$seed/verify.wasm" --invoke "$tool_main" "$out/merged.wasm"
-	--seed "$seed" --certificates --signed "$seed/types/types.certs" --certify "$out/own.certs" "$program")
+	--seed "$seed" --certificates --signed "$seed/types/types.certs" --certify "$out/own.certs")
 rm -f "$out/own.certs"; cd "$seed" || exit 1
-[[ $sampled == warm ]] && { "${run[@]}" >"$out/first.txt" 2>&1; head -3 "$out/first.txt"; }
+[[ $sampled == warm ]] && { "${run[@]}" --again "$program" >"$out/first.txt" 2>&1; head -3 "$out/first.txt"; }
 # wasmtime itself in the background, so the sampled process and the perf map's are the verify's
-"${run[@]}" >"$out/run.txt" 2>&1 &
+"${run[@]}" "$program" >"$out/run.txt" 2>&1 &
 pid=$!
 sleep 0.2
 /usr/bin/sample "$pid" $SAMPLE_SECONDS 1 -mayDie -file "$out/sample.txt" >/dev/null 2>&1
