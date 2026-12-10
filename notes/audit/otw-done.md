@@ -71,9 +71,8 @@ as one it extends, a shape as its parent, lists and optionals by their parts). T
 subtype judgment, so criterion (2) holds for them only with a kernel subtyping judgment, or with subtyping declared a
 conversion and so (b).
 
-Also for the user: letters `bound_into` and `bound_as` are listed above as mixed (b), yet their part-by-part walk
-decides what a letter binds to, which is (a)'s question; the count keeps letters_bound, function_value_bound, binds and
-fits case_bound left until that binding is the unifier's answer.
+Letters `bound_into` is the unifier's answer over `adapted`'s conversions now: what a letter binds to is the kernel's,
+the conversions stay (b).
 
 ## What (b) is
 
@@ -105,16 +104,16 @@ conversion and code choice, which the kernel does not decide. A criterion that c
 
 ## Left
 
-(a) left at c0fa980d4: 130 definition lines (wap-int-split 62, wap-worker-4 40, wap-worker-5 14, wap-t4e-port 13, wap-fable-match 1); definition lines, the comments above them not counted (the 431 above counts them); an item still defined whose question is a kernel call now, or asks none, is done.
+(a) left at 9dba68882: 72 definition lines (wap-worker-4 39, wap-int-split 20, wap-t4e-port 13); definition lines, the comments above them not counted (the 431 above counts them); an item still defined whose question is a kernel call now, or asks none, is done.
 
 | step | owner | branch | items left | definition lines |
 |---|---|---|---|---:|
-| r1 step 3 settling | wap-worker-5 | otw-letters-settling (after int-split's otw-bound-unify) | letters:settles, letters:letters_settled, letters:unknown_settled | 14 |
-| r1 step 3 letters | wap-int-split | letters-calls, letters-types | letters:letters_bound, letters:type_substituted, letters:substituted, letters:function_value_bound, letters:binds | 62 |
+| r1 step 3 settling | wap-worker-5 | otw-letters-settling (after int-split's otw-bound-unify) | none: done | 0 |
+| r1 step 3 letters | wap-int-split | letters-calls, letters-types | letters:type_substituted, letters:substituted | 20 |
 | r1 step 3 predicates | wap-worker-5 | otw-letters-settling (bdb0763c4) | none: done | 0 |
-| r1 step 3 occurs | wap-fable-match | kernel-occurs | letters:holds_type | 1 |
+| r1 step 3 occurs | wap-fable-match | kernel-occurs | none: done | 0 |
 | r1 step 3 kernel calls | wap-fable-match | one-family-kernel | none: done | 0 |
-| case-calls-on-pi | wap-worker-4 | case-calls-on-pi | fits:holder_of, fits:holder_bound, fits:case_bound, fits:case_found, fits:field_type_in, fits:letters_filled, fits:field_wanted, fits:names_found, fits:names_parameter, fits:opened_letters, matching:subject_holder | 40 |
+| case-calls-on-pi | wap-worker-4 | case-calls-on-pi | fits:holder_of, fits:holder_bound, fits:case_found, fits:field_type_in, fits:letters_filled, fits:field_wanted, fits:names_found, fits:names_parameter, fits:opened_letters, matching:subject_holder | 39 |
 | OTW 4 one-discharge-channel | wap-t4e-port | one-discharge-channel | conditions:subset_found, conditions:holds_parent, conditions:is_variable | 13 |
 | OTW 7 match-on-kernel-cases | wap-fable-match | otw7-kernel-coverage | none: done | 0 |
 | OTW 5 run-check-by-obligation | wap-miner | run-check-by-obligation | none: done | 0 |
@@ -163,6 +162,13 @@ Still defined, done in place:
 - letters_in: the kernel's constants_in (otw-letters-settling c0fa980d4)
 - has_letter_holes: the kernel's free_variables (c0fa980d4)
 - has_letters: a cached flag of the term and letters_in
+- letters_bound: each binding is bound_into's: bound_into is the unifier's answer over adapted's conversions (otw-bound-unify 9dba68882)
+- function_value_bound: bound_into's
+- binds: bound_into's
+- settles: bound_into's
+- letters_settled: letters_bound's
+- unknown_settled: bound_into's
+- case_bound: letters_bound's
 
 Unclear, not counted above:
 - unknown_kept (13 definition lines): filled and answer_kept, but also functions_joined and adapted_name (supervisor audit)
