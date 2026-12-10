@@ -21,7 +21,8 @@ The engine settings live in wap/extensions/native/run.wap (`engine_settings`, th
 - wasmtime collects the GC heap with its copying collector (`CopyingHeap`): it uses half the heap at a time, so live
   data above half the heap traps with "GC heap out of memory" after collecting.
 - GC is about 23% of a warm self compile in 3 GB (sampled: copying GC 19%, its memmove/memset 4.5%, compiled code 69%,
-  WASI file opens 6%, from the 856 `use` lines' `exists` probes, each opening every folder of its path). A self compile
+  WASI file opens 6%). WASI opens every folder of a path in turn, so a file probe costs by the path's depth: a compile
+  lists each source folder once (core/paths.wap listed_in) instead of probing a file per `use`, -4.8%. A self compile
   allocates about 43 GB in total and touches the whole heap (peak footprint = heap size).
 - The heap size is the lever: `--heap-mb <n>` (2048 by default; wap's own builds run in 3 GB). A self compile retires
   972 G instructions in 1.5 GB, 850 G in 2 GB, 780 G in 3 GB and 743 G in 4 GB; 6 GB is 4 GB again, as a 32-bit GC heap
