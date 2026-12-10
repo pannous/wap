@@ -24,18 +24,34 @@ use core.analyze.sizes
 use core.analyze.terms
 
 /* the function being read, the place of the parameter its recursion takes apart, and inside a course's step that
-   parameter's value `held` with the step's variable `of` standing for the value taken apart, and the parameter's
-   values at the fields of the case whose values below hold hypotheses, in the order of those values, and the checker
-   its reading computes by the count's equations with, one per recursion (kernel equating)
-   (a recursion that ends by a measure reads the calls by measured, its place 0) */
+   parameter's value `held` with the step's variable `of` standing for the value taken apart, the values below each
+   case taken apart there holds, and the checker its reading computes by the count's equations with, one per recursion
+   (kernel equating) (a recursion that ends by a measure reads the calls by measured, its place 0) */
 class Recursion {
 	key: text
 	place: int
 	held: Term? = ø
 	of: Term? = ø
-	fields: list<Term> = []
+	belows: list<Below> = []
 	equating: Checker? = ø
 	measured: Measured? = ø
+}
+/* the values below a case taken apart, `below`, and the parameter's values at the case's fields they hold hypotheses
+   of, in their order: a pair of each one's hypothesis and the values below it, then the next */
+class Below { fields: list<Term>; below: Term }
+below_added(r: Recursion, below: Below) as Recursion := Recursion(r.key, r.place, r.held, r.of, r.belows + [below], r.equating, r.measured)
+# a recursion with a free variable taken for a value in the fields its values below are at
+recursion_valued(r: Recursion, of: Term, value: Term) as Recursion := Recursion(r.key, r.place, r.held, r.of, r.belows.map(each => Below(each.fields.map(field => replaced_by(field, variable_id(of), value)), each.below)), r.equating, r.measured)
+/* the pair of the hypothesis at a value and the values below it, where the value is a field of a case taken apart, the
+   innermost first, found by computing with the count's equations too; ø for any other value */
+below_pair(r: Recursion, given: Term, x: Entering) as Term? := {
+	by_equations = equations_checker(x)
+	pair = (TYPES.environment.products!).pair
+	for each in r.belows.reverse {
+		at = each.fields.index_where(field => equal(by_equations, given, field))
+		if at > 0 { return projection(pair, 1, (2 to at).list().fold(each.below, (path, step) => projection(pair, 2, path))) }
+	}
+	ø
 }
 # This binds the values below the case's value, which the match carries.
 BELOW_BINDER := "·below"
@@ -160,20 +176,23 @@ course_applied(typed: TypedFunction, place: int, variable: Term, domain: Term, m
 	course = apply_all(constant_of(TYPES.environment, enum_key(domain) + COURSE, [level]), [motive, step, variable])
 	apply_all(course, others.map(at => x.variables#at))
 }
-/* a call of the function being read on the parameter's value at a field of the case taken apart: that field's
-   hypothesis in the values below, given the other arguments, the field found by computing with the count's equations
-   too; ø for any other call */
+/* a call of the function being read on the parameter's value at a field of a case taken apart: that field's
+   hypothesis in the values below, given the other arguments; ø for any other call */
 recursive_called(called: Node, arguments: list, x: Entering) as Term? := {
 	r = x.recursion ?? return ø
 	if place_key(fact_of(called, DEFINED_AT) ?? return ø) != r.key or #arguments < r.place { return ø }
 	if r.measured != ø { return measured_called(arguments, r.measured!, x) }
-	given = term_of(arguments#(r.place), x) ?? return ø
-	by_equations = equations_checker(x)
-	at = r.fields.index_where(field => equal(by_equations, given, field))
-	if at <= 0 { return ø }
-	pair = (TYPES.environment.products!).pair
-	rest = (2 to at).list().fold(x.variables#(x.binders.index_of(BELOW_BINDER)), (path, step) => projection(pair, 2, path))
-	terms_applied(projection(pair, 1, projection(pair, 1, rest)), arguments.take(r.place - 1) + arguments.drop(r.place), x)
+	found = below_pair(r, term_of(arguments#(r.place), x) ?? return ø, x) ?? return ø
+	terms_applied(projection((TYPES.environment.products!).pair, 1, found), arguments.take(r.place - 1) + arguments.drop(r.place), x)
+}
+/* A match inside a course on a field of the case taken apart, `match k { … }` in the arm `successor(k) => …`: the
+   values below the field ride the match, so a call on a field's field is its hypothesis there; ø on any other value */
+course_convoy(major: Term, domain: Term, type: Term, x: Entering) as Convoy? := {
+	if variable_id(major) == 0 { return ø }
+	riding = projection((TYPES.environment.products!).pair, 2, below_pair(x.recursion ?? return ø, major, x) ?? return ø)
+	at = (value: Term) => replaced_by(type_of(x.c, riding), variable_id(major), value)
+	y = entered(x.c, "y", domain)
+	Convoy(lambdas([y], pis([entered(x.c, BELOW_BINDER, at(y.variable))], replaced_by(type, variable_id(major), y.variable))), at, riding)
 }
 
 /* A recursion that ends by a measure (notes/coc-t5c-measures.md): a function whose every call of itself has a smaller
