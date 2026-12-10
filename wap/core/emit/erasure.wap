@@ -9,28 +9,32 @@ use core.stage
 use core.bindings
 use core.type_notation
 use kernel.forms
+use types.effects
 
-erased_program(program: Block) as Node := erased_code(program, unread_types(program))
-erased_code(n: Node, unread: map<text, list<int>>) as Node := match n {
+/* What erasure knows of the whole program: each definition's type parameters its body never reads, and the
+   definitions that may fail. */
+class Erasing { unread: map<text, list<int>>; failing: list<text> }
+erased_program(program: Block) as Node := erased_code(program, Erasing(unread_types(program), failing_keys(program)))
+erased_code(n: Node, known: Erasing) as Node := if is_proof_only(n, known) then Empty else match n {
 	Block(statements) => {
-		statements_kept = statements.filter(statement => not proves(statement))
-		refitted(Block(statements_kept.map(statement => erased_code(statement, unread))), n)
+		statements_kept = statements.filter(statement => not proves(statement) or acts(statement, known.failing))
+		refitted(Block(statements_kept.map(statement => erased_code(statement, known))), n)
 	}
 	Define(name, parameters, body) => {
 		definition_name = declared_name(name)
-		kept_parameters = kept(items_of(parameters), signature_parts(definition_name), unread_at(definition_name, unread))
-		refitted(Define(name, with_items(parameters, kept_parameters), erased_code(body, unread)), n)
+		kept_parameters = kept(items_of(parameters), signature_parts(definition_name), unread_at(definition_name, known.unread))
+		refitted(Define(name, with_items(parameters, kept_parameters), erased_code(body, known)), n)
 	}
 	Fn(parameters, body) => {
 		kept_parameters = kept(items_of(parameters), signature_parts(n), [])
-		refitted(Fn(with_items(parameters, kept_parameters), erased_code(body, unread)), n)
+		refitted(Fn(with_items(parameters, kept_parameters), erased_code(body, known)), n)
 	}
 	Call(called, arguments) => {
 		parts = signature_parts(called)
-		kept_arguments = kept(arguments, parts, unread_at(fact_of(called, DEFINED_AT) ?? called, unread))
-		call = refitted(Call(erased_code(called, unread), kept_arguments.map(argument => erased_code(argument, unread))), n)
+		kept_arguments = kept(arguments, parts, unread_at(fact_of(called, DEFINED_AT) ?? called, known.unread))
+		call = refitted(Call(erased_code(called, known), kept_arguments.map(argument => erased_code(argument, known))), n)
 		run_at = (1 to #arguments).filter(at => erases(parts, at) and not proves(arguments#at))
-		run = run_at.map(at => erased_code(arguments#at, unread))
+		run = run_at.map(at => erased_code(arguments#at, known))
 		if run is empty then call else refitted(Block(run + [call]), n)
 	}
 	/* A match on a proof, which has no run-time form, becomes its arm: only a one-case enum is matched into data
@@ -38,8 +42,8 @@ erased_code(n: Node, unread: map<text, list<int>>) as Node := match n {
 	Case(subject, arms) => if proves(subject) then erased_code(match arms#1 {
 		Arm(pattern, result) => result
 		_ => Empty
-	}, unread) else rebuilt(n, part => erased_code(part, unread))
-	_ => rebuilt(n, part => erased_code(part, unread))
+	}, known) else rebuilt(n, part => erased_code(part, known))
+	_ => rebuilt(n, part => erased_code(part, known))
 }
 # A function's parameter types and result come from its definition's signature, its callee's signature, or its type.
 signature_parts(n: Node) as FunctionType? := {
@@ -81,6 +85,17 @@ unread_at(name: Node, unread: map<text, list<int>>) as list<int> := {
 	if fact_of(name, DEFINER) == ø then []
 	else unread.get(place_key(name)) ?? []
 }
+/* A proof that may fail still runs, `assert(c)` (wiki/decidability.md "Data from a proof"): only its value has no
+   run-time form. */
+acts(n: Node, failing: list<text>) as bool := match n {
+	Define(name, parameters, body) => failing.contains(function_key(n))
+	Call(called, arguments) => failing.contains(place_key(fact_of(called, DEFINED_AT) ?? called))
+	_ => no
+}
+# A name or call whose value is a proof and which does not act has no run-time form, `refl` in a kept arm.
+is_proof_only(n: Node, known: Erasing) as bool := (n is symbol or n is Call) and proves(n) and not acts(n, known.failing)
+# The keys of the definitions whose effects hold Fail.
+failing_keys(program: Block) as list<text> := statements_in(program).filter(statement => statement is Define and (text_of(fact_of(statement, EFFECTS)) ?? "").contains(text(Effect.Fail))).map(statement => function_key(statement))
 # Code gives a proof according to its result type for a definition, or its value's type otherwise.
 proves(n: Node) as bool := match n {
 	Define(name, parameters, body) => in_prop((signature_parts(declared_name(name)) ?? return no).result)
