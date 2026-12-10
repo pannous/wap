@@ -104,17 +104,17 @@ conversion and code choice, which the kernel does not decide. A criterion that c
 
 ## Left
 
-(a) left at 9dba68882: 72 definition lines (wap-worker-4 39, wap-int-split 20, wap-t4e-port 13); definition lines, the comments above them not counted (the 431 above counts them); an item still defined whose question is a kernel call now, or asks none, is done.
+(a) left at fba5b8d92: 72 definition lines (wap-worker-4 39, wap-int-split 20, wap-t4e-port 13); definition lines, the comments above them not counted (the 431 above counts them); an item still defined whose question is a kernel call now, or asks none, is done.
 
 | step | owner | branch | items left | definition lines |
 |---|---|---|---|---:|
 | r1 step 3 settling | wap-worker-5 | otw-letters-settling (after int-split's otw-bound-unify) | none: done | 0 |
-| r1 step 3 letters | wap-int-split | letters-calls, letters-types | letters:type_substituted, letters:substituted | 20 |
+| r1 step 3 letters | wap-int-split | letters-as-binders | letters:type_substituted, letters:substituted | 20 |
 | r1 step 3 predicates | wap-worker-5 | otw-letters-settling (bdb0763c4) | none: done | 0 |
 | r1 step 3 occurs | wap-fable-match | kernel-occurs | none: done | 0 |
 | r1 step 3 kernel calls | wap-fable-match | one-family-kernel | none: done | 0 |
-| case-calls-on-pi | wap-worker-4 | case-calls-on-pi | fits:holder_of, fits:holder_bound, fits:case_found, fits:field_type_in, fits:letters_filled, fits:field_wanted, fits:names_found, fits:names_parameter, fits:opened_letters, matching:subject_holder | 39 |
-| OTW 4 one-discharge-channel | wap-t4e-port | one-discharge-channel | conditions:subset_found, conditions:holds_parent, conditions:is_variable | 13 |
+| case-calls-on-pi | wap-worker-4 | otw6-class-pi (class-field slice) | fits:holder_of, fits:holder_bound, fits:case_found, fits:field_type_in, fits:letters_filled, fits:field_wanted, fits:names_found, fits:names_parameter, fits:opened_letters, matching:subject_holder | 39 |
+| OTW 4 one-discharge-channel | wap-t4e-port | subset-by-kernel | conditions:subset_found, conditions:holds_parent, conditions:is_variable | 13 |
 | OTW 7 match-on-kernel-cases | wap-fable-match | otw7-kernel-coverage | none: done | 0 |
 | OTW 5 run-check-by-obligation | wap-miner | run-check-by-obligation | none: done | 0 |
 | rule-hole-fit | wap-fable-match | rule-hole-fit | none: done | 0 |
