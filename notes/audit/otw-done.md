@@ -102,7 +102,7 @@ conversion and code choice, which the kernel does not decide. A criterion that c
 
 ## Left
 
-(a) left at origin/main: 136 definition lines (wap-int-split 62, wap-worker-4 44, wap-worker-5 14, wap-t4e-port 13, wap-fable-match 3); definition lines, the comments above them not counted (the 431 above counts them); an item still defined whose question is a kernel call now, or asks none, is done.
+(a) left at 9c7603376: 133 definition lines (wap-int-split 62, wap-worker-4 44, wap-worker-5 14, wap-t4e-port 13); definition lines, the comments above them not counted (the 431 above counts them); an item still defined whose question is a kernel call now, or asks none, is done.
 
 | step | owner | branch | items left | definition lines |
 |---|---|---|---|---:|
@@ -114,7 +114,7 @@ conversion and code choice, which the kernel does not decide. A criterion that c
 | OTW 4 one-discharge-channel | wap-t4e-port | one-discharge-channel | conditions:subset_found, conditions:holds_parent, conditions:is_variable | 13 |
 | OTW 7 match-on-kernel-cases | wap-fable-match | otw7-kernel-coverage | none: done | 0 |
 | OTW 5 run-check-by-obligation | wap-miner | run-check-by-obligation | none: done | 0 |
-| rule-hole-fit | wap-fable-match | rule-hole-fit | fits:fits_type, fits:held_fits, fits:type_held | 3 |
+| rule-hole-fit | wap-fable-match | rule-hole-fit | none: done | 0 |
 
 Still defined, done in place:
 - kernel_equal: already a kernel call (otw-done)
@@ -153,6 +153,9 @@ Still defined, done in place:
 - obliged: records an Obligation: the question is the kernel's discharge
 - letter_named: done (supervisor's audit of letters-calls 63f3b9b3e)
 - written_parameters: done (supervisor's audit of letters-calls 63f3b9b3e)
+- held_fits: the kernel's unify (letters_unified, rule-hole-fit 9c7603376); its narrowed_type step is the criterion 2 subtyping question
+- fits_type: held_fits
+- type_held: reads the facts: no type question
 
 Unclear, not counted above:
 - unknown_kept (13 definition lines): filled and answer_kept, but also functions_joined and adapted_name (supervisor audit)
