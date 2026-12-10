@@ -11,10 +11,11 @@ REPOSITORY=pannous/wap
 ARCHIVE_URL=https://github.com/$REPOSITORY/releases/download/cloud-toolchain/wap-cloud-toolchain-linux-x86_64.tar.gz
 ROOT=/opt/wap-toolchain
 PROFILE=/etc/profile.d/wap-toolchain.sh
-# the commands the archive leaves to the system, from apt when missing: clang required, rsync only by
-# scripts/refresh-seed.sh (a box whose apt mirrors are out of its network gets a warning)
-REQUIRED_PACKAGES=(clang)
-OPTIONAL_PACKAGES=(rsync)
+# the commands the archive leaves to the system, as <apt package>:<command>, from apt when missing: clang required;
+# rsync for scripts/refresh-seed.sh, binaryen for `wap build --wasm`, time for test_self's measures (a box whose apt
+# mirrors are out of its network gets a warning)
+REQUIRED_PACKAGES=(clang:clang)
+OPTIONAL_PACKAGES=(rsync:rsync binaryen:wasm-opt time:/usr/bin/time)
 LOCK=wap-seed.lock
 SEED_ASSETS=(wap.wasm wap-seed-beside.tar.gz)
 # the folders on PATH, first first: bin/ holds cc, so clang wins over gcc
@@ -26,8 +27,14 @@ usage() { sed -n '2,8s/^# \{0,1\}//p' "$0"; }
 fail() { echo "cloud-toolchain: $*" >&2; exit 1; }
 fetched() { curl -fsSL --retry 3 "$1" -o "$2" || fail "the download of $1 failed"; }
 
-# missing <package>…: the packages whose command is not on PATH
-missing() { local package; for package in "$@"; do command -v "$package" >/dev/null || echo "$package"; done; }
+# missing <package:command>…: the packages whose command is not there (a path is checked as a file: `time` is a keyword)
+missing() {
+	local entry command
+	for entry in "$@"; do
+		command=${entry#*:}
+		if [[ $command == /* ]]; then [ -x "$command" ]; else command -v "$command" >/dev/null; fi || echo "${entry%%:*}"
+	done
+}
 # the apt packages missing, installed quietly; a required one apt cannot give fails the run, an optional one is named
 packages_installed() {
 	local wanted=($(missing "${REQUIRED_PACKAGES[@]}" "${OPTIONAL_PACKAGES[@]}"))
@@ -36,7 +43,7 @@ packages_installed() {
 	wanted=($(missing "${REQUIRED_PACKAGES[@]}"))
 	[ ${#wanted[@]} -eq 0 ] || fail "apt-get could not install ${wanted[*]}"
 	wanted=($(missing "${OPTIONAL_PACKAGES[@]}"))
-	[ ${#wanted[@]} -eq 0 ] || echo "cloud-toolchain: no ${wanted[*]} (apt-get could not install it): scripts/refresh-seed.sh needs it" >&2
+	[ ${#wanted[@]} -eq 0 ] || echo "cloud-toolchain: no ${wanted[*]} (apt-get could not install it): the tests needing it fail" >&2
 }
 
 # whether every part of the archive is installed, and PATH for it
@@ -76,7 +83,8 @@ esac
 [ $# -le 1 ] || { usage >&2; fail "at most one argument: the wap checkout whose $LOCK names the seed"; }
 [ "$(id -u)" -eq 0 ] || fail "run as root (sudo): it installs into $ROOT, $PROFILE and apt packages"
 [ "$(uname -sm)" = "Linux x86_64" ] || fail "the archive is for Linux x86_64, not $(uname -sm)"
-toolchain_present || { packages_installed; toolchain_installed; }
+packages_installed
+toolchain_present || toolchain_installed
 if [ $# -eq 1 ]; then
 	checkout=$(cd "$1" && pwd) || fail "no checkout at $1"
 	seed_installed "$checkout"
