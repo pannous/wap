@@ -26,19 +26,28 @@ self_built_ran() {
 }
 check "the compiler wap makes of itself compiles a program that runs" "$(self_built_ran hello 'print "hello from wap"')" "hello from wap"
 check "wap built by itself is a fixed point: wap2 is wap1's bytes" "$(wap1_built && { cmp -s "$wap1" "$wap2" && echo same || echo differs; })" "same"
-# and compiles wap's compiler in under a minute, its CPU seconds,
-# so the machine's load leaves the measure alone
-# what the run retires is measured too, by the system's time
-measured="$stage/self/measured.txt"
-self_compile_time() {
+# wap1 compiling wap's compiler, measured by the system's time into the file given, in a job slot taken with the
+# options given (--alone for a measure the machine's load would change)
+self_compiled() {
+	local measure=$1
+	shift
 	wap1_built || return
-	"$tree/scripts/job-slot.sh" --alone /usr/bin/time -lp $wap "${WAP_COMPILE_HEAP[@]}" "$wap1" "$source_compiler" "$stage/self/compiled.wasm" >"$stage/self/compiled.txt" 2>"$measured" || { cat "$stage/self/compiled.txt" "$measured"; return; }
-	seconds=$(awk '$1 == "user" || $1 == "sys" { cpu += $2 } END { printf "%d", cpu }' "$measured")
+	"$tree/scripts/job-slot.sh" "$@" /usr/bin/time -lp $wap "${WAP_COMPILE_HEAP[@]}" "$wap1" "$source_compiler" "$stage/self/compiled.wasm" >"$stage/self/compiled.txt" 2>"$measure" || { cat "$stage/self/compiled.txt" "$measure"; return 1; }
+}
+# and compiles wap's compiler in under a minute, its CPU seconds, on an idle machine,
+# so the machine's load leaves the measure alone
+timed="$stage/self/timed.txt"
+self_compile_time() {
+	self_compiled "$timed" --alone || return
+	seconds=$(awk '$1 == "user" || $1 == "sys" { cpu += $2 } END { printf "%d", cpu }' "$timed")
 	[ $seconds -lt $SELF_COMPILE_SECONDS ] && echo "under a minute" || echo "$seconds s CPU"
 }
 check "wap1 compiles wap's compiler in under a minute" "$(self_compile_time)" "under a minute"
-# the instructions that run retired, at most main's and the slack (a machine whose time counts none says so)
+# the instructions that run retires, at most main's and the slack (a machine whose time counts none says so): a count
+# the machine's load leaves alone, so it is measured in any job slot
+measured="$stage/self/measured.txt"
 self_compile_instructions() {
+	self_compiled "$measured" || return
 	retired=$(awk '$2 == "instructions" && $3 == "retired" { print $1 }' "$measured" 2>/dev/null)
 	[ -n "$retired" ] || { echo "no instructions counted"; return; }
 	# the count beside the check, green or red, so a landing reads its speed off this run
