@@ -1,7 +1,9 @@
 /* Proof certificates (notes/proof-cache-plan.md): a `by` the provers answered once, kept with what the kernel's check
    of its proof rested on, so another run takes the proof as checked instead of searching and checking it again.
-   `wap verify --certify <file>` writes a certificate for every `by` its provers answer, with the ones it was given;
-   `--certificates <file>` reads them, the native wap having checked the file's signature first (native/driver.wap).
+   `wap verify program.wap` writes one to program.certs for every `by` its provers had to answer, beside the ones that
+   file holds; a module's certificates are read when a question first names one of its constants: the types module's
+   from types/types.certs and a library module's from lib/<module>.certs in the wap folder, only where the native wap
+   found them signed by wap's key (native/driver.wap), any other module's from the .certs file beside its source.
    A certificate is asked by its question's bytes: the statement closed over the binders around the `by`, and the laws
    the `by` names; a theorem by its name and statement. It is found by a short hash of them and holds their sha256,
    compared only where the short hash finds one, so no question takes another's certificate. It applies only where
@@ -23,6 +25,8 @@ use extensions.term_bytes
 use extensions.wasm.modules
 use extensions.prove.integer_laws
 use extensions.prove.goals
+# a name holds the wap folder's path as the warm state's mark, so another tree reads it as its own
+use extensions.warm
 use hash
 
 # The certificates' questions and the constants they rest on are told apart by hashes of this many values.
@@ -33,10 +37,12 @@ CERTIFIED_PREFIX := CERTIFIED_WORD + " "
 CERTIFICATE_PARTS := 6
 # The kernel that checked a certificate's proof is told by a hash of its source files, in this folder below the wap folder.
 KERNEL_FOLDER := "kernel/"
-# A name holds the wap folder's path as this mark, so another tree reads it as its own.
-WAP_FOLDER_MARK := "@wap/"
 # A constant whose name alone means another in the scope read is written after the name of the scope it is seen from.
 CORE_SCOPE := "@core "
+# A module's certificates are in the file of its source's name with this ending; the types module's in its folder's.
+CERTIFICATES_ENDING := ".certs"
+TYPES_FOLDER := "types/"
+TYPES_CERTIFICATES := TYPES_FOLDER + "types" + CERTIFICATES_ENDING
 # A declaration's certificate is asked for by its bytes after this mark, a question's never so.
 DECLARATION_MARK := "@declared "
 OUTER_SCOPE := "@outer "
@@ -46,11 +52,15 @@ OUTER_SCOPE := "@outer "
    the hash of their type and value. */
 class Certificate { key: int; kernel: int; digest: text; axioms: list<text>; typed: list<Node>; computed: list<Node> }
 /* The certificates of a run: the wap folder its files' paths are written below, the file the certificates are
-   written to, "" for none, the ones written so far, the ones given by their questions' hashes, each constant's hash
-   once computed, and the lemmas the provers declared in this run. */
+   written to, "" for none, the files in the wap folder found signed, whether the run takes none (`--again`), the
+   files read so far, the ones written so far, the own file's, the ones given by their questions' hashes, each
+   constant's hash once computed, and the lemmas the provers declared in this run. */
 class Certificates {
 	folder: text = ""
 	file: text = ""
+	signed: list<text> = []
+	again: bool = no
+	pulled: map<text, bool> = {}
 	written: list<Certificate> = []
 	own: map<int, Certificate> = {}
 	lookups: map<text, int> = {}
@@ -64,7 +74,7 @@ CERTIFICATES: Certificates = Certificates()
 
 # Answer a `by` by a given certificate, else by `answer`, writing a certificate for the proof it finds.
 certified_or(by: ByHole, answer: (ByHole) -> Term?) as Term? := {
-	if CERTIFICATES.file == "" and CERTIFICATES.given is empty { return answer(by) }
+	if CERTIFICATES.file == "" { return answer(by) }
 	# A statement holding a hole or a variable from outside its binders has no certificate.
 	statement = try closed_over(by.c, by.type, by.context, no) catch (e: text) { return answer(by) }
 	asked = try term_bytes(statement, lasting(by.c.environment)) catch (e: text) { return answer(by) }
@@ -75,7 +85,7 @@ certified_or(by: ByHole, answer: (ByHole) -> Term?) as Term? := {
 	# the laws a search declares first are what a certificate may rest on, so they are there for a hit too
 	integer_laws_ready(e)
 	if declaration(e, name) == ø {
-		taken(e, name, statement, certificate_held(e, asked) ?? return searched_for(by, answer, statement, asked, key))
+		taken(e, name, statement, certificate_held(e, asked, constants_in(statement).map(used => e.log#constant_id(used).name)) ?? return searched_for(by, answer, statement, asked, key))
 	}
 	apply_all(constant(named_id(e, name)!, name, []), by.context)
 }
@@ -124,7 +134,9 @@ rest_hash(e: Environment, id: int, computed: bool) as int? := {
 rests_hold(e: Environment, rests: list<Node>, computed: bool) as bool := rests.map(items_of).all(rest => rest_hash(e, running_id(e, text(rest#1)) ?? return no, computed) == int_in(rest#2))
 /* The certificate given for a question, ø where none is, an axiom it rests on is not declared or a constant it rests
    on changed; the question's sha256 is computed only for a certificate its short hash finds. */
-certificate_held(e: Environment, asked: text) as Certificate? := {
+certificate_held(e: Environment, asked: text, names: list<text>) as Certificate? := {
+	pulled_from(CERTIFICATES.file)
+	pulled(names)
 	given = CERTIFICATES.given.get(hashed(asked, CERTIFIED_HASHES)) ?? return looked_up(Lookup.unasked, ø)
 	found = if given.kernel != kernel_hash() then Lookup.kernel_changed else if not given.axioms.all(axiom => running_id(e, axiom) != ø) then Lookup.axiom_gone else if not rests_hold(e, given.typed, no) then Lookup.type_changed else if not rests_hold(e, given.computed, yes) then Lookup.value_changed else if given.digest != sha256(asked) then Lookup.other_question else Lookup.hit
 	looked_up(found, if found == Lookup.hit then given else ø)
@@ -156,9 +168,9 @@ taken(e: Environment, name: text, statement: Term, given: Certificate) := {
 }
 # Whether a given certificate accepts the theorem of this name and statement, which comes in then (laws.wap statement_proved).
 theorem_given(e: Environment, name: text, statement: Term) as bool := {
-	if CERTIFICATES.given is empty { return no }
+	if CERTIFICATES.file == "" { return no }
 	# a theorem is asked by its statement, never its proof, so the statement stands in the proof's place here
-	given = certificate_held(e, try declaration_asked(e, Declaration(name, [], statement, Theorem(statement))) catch (unnamed: text) { return no }) ?? return no
+	given = certificate_held(e, try declaration_asked(e, Declaration(name, [], statement, Theorem(statement))) catch (unnamed: text) { return no }, [name]) ?? return no
 	taken(e, name, statement, given)
 	yes
 }
@@ -216,13 +228,13 @@ listed(items: list<Node>) as Node := List(items, Square, Comma)
 /* The kernel asks before it checks a declaration whether a certificate vouches for it: one given for the same
    declaration, whose constants still have the hashes they had. Where certificates are written, a declaration it checks
    is certified after its check, from the kernel's second check of it, naming what it rests on. */
-vouching_ready(e: Environment) := if CERTIFICATES.file != "" or CERTIFICATES.given is not empty {
+vouching_ready(e: Environment) := if CERTIFICATES.file != "" {
 	e.vouched = d => vouched(e, d)
 }
 vouched(e: Environment, d: Declaration) as bool := {
 	declarations_certified(e)
 	asked = try declaration_asked(e, d) catch (unnamed: text) { return no }
-	if certificate_held(e, asked) != ø { return yes }
+	if certificate_held(e, asked, [d.name] + constants_in(d.type).map(used => e.log#constant_id(used).name)) != ø { return yes }
 	if CERTIFICATES.file != "" { CERTIFICATES.checking.add(d) }
 	no
 }
@@ -264,24 +276,49 @@ declaration_certificate(e: Environment, d: Declaration) as Certificate? := {
 }
 
 /* Write the run's certificates to its file: the ones the file held, and the ones the run wrote in place of any of the
-   same question; never another file's, so a library's file holds only the questions it asks itself. */
-certificates_written() := if CERTIFICATES.file != "" {
+   same question; never another file's, so a library's file holds only the questions it asks itself; never one in the
+   wap folder, whose certificates come signed (scripts/certify.sh). */
+certificates_written() := if CERTIFICATES.file != "" and not CERTIFICATES.file.starts_with(CERTIFICATES.folder) {
 	declarations_certified(TYPES.environment)
+	pulled_from(CERTIFICATES.file)
 	kept: map<int, Certificate> = CERTIFICATES.own.copy()
 	for c in CERTIFICATES.written { kept[c.key] = c }
 	write(CERTIFICATES.file, pack(listed(kept.keys().sorted().map(key => certificate_node(kept[key])))))
 }
 certificate_node(c: Certificate) as Node := listed([Number(c.key), Number(c.kernel), Text(c.digest), listed(c.axioms.map(axiom => Text(axiom))), listed(c.typed), listed(c.computed)])
-/* Read the run's certificates by their questions' short hashes: the ones of the file it writes, which it writes back,
-   and the given files', all of them given alike. */
-certificates_read(own: text, given: list<text>) := {
-	CERTIFICATES.file = own
-	for c in (if own != "" and exists(own) then certificates_in(own) else []) { CERTIFICATES.own[c.key] = c }
-	for c in CERTIFICATES.own.values() + given.flat_map(certificates_in) { CERTIFICATES.given[c.key] = c }
+/* A run's certificates, their names written below this wap folder: the program it writes them for, beside it or in
+   the file given, the files in the wap folder found signed, and whether it takes none and writes its file afresh. */
+certificates_taken(folder: text, program: text, written: text, signed: list<text>, again: bool) := {
+	CERTIFICATES.folder = if folder.ends_with("/") then folder else folder + "/"
+	CERTIFICATES.file = if written != "" then written else certificates_file(program)
+	CERTIFICATES.signed = signed
+	CERTIFICATES.again = again
+	vouching_ready(TYPES.environment)
+}
+# The modules of the constants a question names have their certificates read, each module's once.
+pulled(names: list<text>) := for name in names { pulled_from(certificates_file(source_of(name))) }
+pulled_from(file: text) := if not CERTIFICATES.pulled.has(file) {
+	CERTIFICATES.pulled[file] = yes
+	held = if CERTIFICATES.again or not exists(file) or (file.starts_with(CERTIFICATES.folder) and not CERTIFICATES.signed.contains(file)) then [] else certificates_in(file)
+	for c in held {
+		CERTIFICATES.given[c.key] = c
+		if file == CERTIFICATES.file { CERTIFICATES.own[c.key] = c }
+	}
+}
+# The source file a constant was written in, by its file's number (core/stage.wap file_number); the types module's for a kernel or core one.
+source_of(name: text) as text := {
+	number = name.split(DEFINER_MARK)#1
+	if name == unplaced(name) or not is_digits(number) { return CERTIFICATES.folder + TYPES_CERTIFICATES }
+	sources_read.keys#int(number)
+}
+# A module's certificates file: the types module's in its folder, any other beside its source.
+certificates_file(source: text) as text := {
+	if source.starts_with(CERTIFICATES.folder + TYPES_FOLDER) { return CERTIFICATES.folder + TYPES_CERTIFICATES }
+	(if source.ends_with(SOURCE_ENDING) then source[.. byte_count(source) - byte_count(SOURCE_ENDING)] else source) + CERTIFICATES_ENDING
 }
 # A file whose certificates this wap cannot read is said in a line and none of it taken: its proofs are searched for.
 certificates_in(file: text) as list<Certificate> := try { items_of(unpack(read(file))).map(certificate_of) } catch (unread: text) {
-	eprint "${file} holds certificates this wap cannot read (${unread.message}): its proofs are searched for; wap verify --certify writes them again"
+	eprint "${file} holds certificates this wap cannot read (${unread.message}): its proofs are searched for; wap verify --again writes them afresh"
 	[]
 }
 certificate_of(item: Node) as Certificate := {
