@@ -167,9 +167,7 @@ parameters_locals(typed: TypedFunction, s: TypingState, by_key: map<text, TypedF
 			refused(typed.define, "a hypothesis reads its own law's parameters: a statement in a parameter's place reads only the parameters before it")
 		}
 		typed.entering_locals = yes
-		c = environment_checker()
-		# its variables numbered on typing's own list, after its holes, so a hole never reads as a parameter of its number
-		c.hypotheses = s.el.c.hypotheses
+		c = holes_after(s)
 		# GUESS: raise takes a text, so the error is raised again by its message
 		locals = try parameters_entered(typed, c, s, by_key) catch (e: text) { typed.entering_locals = no; raise e.message }
 		typed.entering_locals = no
@@ -178,6 +176,12 @@ parameters_locals(typed: TypedFunction, s: TypingState, by_key: map<text, TypedF
 		typed.checker = c
 	}
 	typed.locals
+}
+# a checker whose variables are numbered on typing's own list, after its holes, so a hole never reads as a variable of its number
+holes_after(s: TypingState) as Checker := {
+	c = environment_checker()
+	c.hypotheses = s.el.c.hypotheses
+	c
 }
 parameters_entered(typed: TypedFunction, c: Checker, s: TypingState, by_key: map<text, TypedFunction>) as list<Local> := {
 	locals: list<Local> = []
@@ -274,8 +278,19 @@ nearest_function(name: text, s: TypingState) as Signature? := definitions_named(
 /* a written type as typing holds it: a family applied to values read as the kernel reads it, in typing's names
    (wiki/proposition.md `Even(2 + 2)` is `Even(4)`); any other type as written */
 type_read(written: Node, frame: TypeFrame, s: TypingState) as Term := if is_family_call(written) then family_term(call_written(written)!, frame, () => frame_reading(frame, s), s) ?? refused(written, ACTING_TYPE) else type_term(written)
-# values read under the parameters of the function the frame types, under none outside one
-frame_reading(frame: TypeFrame, s: TypingState) as Entering := if frame.typed_function == ø then fresh_reading(environment_checker(), instances_keyed(s.functions), s) else parameters_reading(frame.typed_function!, instances_keyed(s.functions), s)
+# values read under the parameters of the function the frame types; at the top level under the variables they read
+frame_reading(frame: TypeFrame, s: TypingState, read: list<Node> = []) as Entering := if frame.typed_function == ø then top_reading(globals_read(read), instances_keyed(s.functions), s) else parameters_reading(frame.typed_function!, instances_keyed(s.functions), s)
+/* the top level's reading of its variables: each a value the code holds for, as a function's parameter is, one for each
+   assignment reaching it and the same wherever it is read, so a decision about it speaks of the value a call is given */
+top_reading(globals: list<Node>, by_key: map<text, TypedFunction>, s: TypingState) as Entering := fresh_reading(holes_after(s), by_key, s).under(globals.map(global => global_local(global, s)), globals.map(global => place_key(definer_of(global)!)))
+global_local(global: Node, s: TypingState) as Local := {
+	key = place_key(definer_of(global)!)
+	if not s.global_values.has(key) {
+		c = holes_after(s)
+		s.global_values[key] = entered(c, text(global), entered_type(value_type(global)!, kernel_type, c, s))
+	}
+	s.global_values[key]
+}
 /* A typing type entered into the kernel, the one way a type becomes the kernel's: settled, read as the place wants it,
    then headed (kernel_headed). A subtype is the kernel's Subset (kernel_type), a value of it the subset's: fitted_into
    puts a value into it with the proof its condition holds, and reads one out of it where its parent is wanted;
@@ -1072,8 +1087,9 @@ obligation_entered(obligation: Obligation, by_key: map<text, TypedFunction>, s: 
 	if subset_condition(obligation.type) == ø { return no }
 	typed = obligation.within
 	# read where its call stands where that is known, an arm's names and what it knows of the subject in scope
-	reading = known_under(obligation.known, at ?? (if typed == ø then fresh_reading(environment_checker(), by_key, s) else parameters_reading(typed!, by_key, s)))
-	locals = if typed == ø then [] else (typed!).locals
+	read = if typed == ø then globals_read([obligation.argument] + obligation.known) else []
+	reading = known_under(obligation.known, at ?? (if typed == ø then top_reading(read, by_key, s) else parameters_reading(typed!, by_key, s)))
+	locals = if typed == ø then read.map(global => global_local(global, s)) else (typed!).locals
 	argument = term_of(obligation.argument, reading) ?? return no
 	if past_word(argument) { return no }
 	statement = obligation_statement(obligation, reading, argument) ?? return no
@@ -1092,6 +1108,19 @@ obligation_entered(obligation: Obligation, by_key: map<text, TypedFunction>, s: 
 	# proved where it stands, under what its place knows, it is settled: the parameters alone know less
 	if found and at != ø { obligations_settled([obligation], s) }
 	found
+}
+# the top level's variables these nodes read, one for each assignment reaching them
+globals_read(read: list<Node>) as list<Node> := {
+	keys: list<text> = []
+	globals: list<Node> = []
+	for n in read.flat_map(nodes_in).filter(n => n is symbol and is_bound(n, DefinitionKind.Global) and definer_of(n) != ø and value_type(n) != ø) {
+		key = place_key(definer_of(n)!)
+		if not keys.contains(key) {
+			keys += [key]
+			globals += [n]
+		}
+	}
+	globals
 }
 # a reading that knows the statement of each decision made before the obligation, its premise (types.wap known_after)
 known_under(known: list<Node>, x: Entering) as Entering := known.fold(x, (inside, proof) => {
