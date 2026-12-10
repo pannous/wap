@@ -70,12 +70,12 @@ total` },
 	functions: { value: "25", code: `// a function, called with or without parentheses
 def square(x): x*x
 square(4) + square 3` },
-	arguments: { value: '["Hello, Ada", "Hi, Bob", 6, 12, 6]', code: `// default values, named arguments, any number of arguments
-def greet(name, greeting = "Hello") = greeting + ", " + name
-def total(xs...) = sum xs
-def area(r) = r * r * 3
-def area(w, h) = w * h
-[greet("Ada"), greet(greeting: "Hi", name: "Bob"), total(1, 2, 3), area(2), area(2, 3)]` },
+	arguments: { value: '["Hello, Ada", "Hi, Bob", 6, 12, 6]', code: `// default values, named arguments, a list for any number of items, overloads by count
+greet(name, greeting = "Hello") := greeting + ", " + name
+total(xs: list<int>) := sum(xs)
+area(r) := r * r * 3
+area(w, h) := w * h
+[greet("Ada"), greet(greeting: "Hi", name: "Bob"), total([1, 2, 3]), area(2), area(2, 3)]` },
 	"polyglot calls": { value: '[3, 42, [10, 20, 30], [11, 12, 13], "Hello Swift"]', code: `// write functions the way you know them from Rust, Swift, Kotlin…
 add = |a, b| a + b
 twice = { |x| x * 2 }
