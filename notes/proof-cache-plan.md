@@ -57,8 +57,8 @@ the library's, the same each time: what the library's certificates (step two) ca
 What notes/theory.md "Proof certificates" describes: a certificate is the proof, so a question it answers is neither
 searched nor checked, and its proof is never read back: a hit is the key found and the signature good, nothing more.
 Its gain is the whole search and check, about half the theory scripts' time: it is looked up by the question's stable
-key before any search, never at a declaration after the search has run. The proof's bytes ride along only for a
-second opinion (Lean). Kept proofs (step 3), read back and checked again, are a different cache, not a certificate. A library's proved
+key before any search, never at a declaration after the search has run. A certificate holds no proof; a proof is
+written only when asked for, for a second opinion (Lean). Kept proofs (step 3), read back and checked again, are a different cache, not a certificate. A library's proved
 laws travel with it and no program proves them again.
 
 - **The dependency set D**, recorded by the kernel while it checks one declaration, on its Checker:
@@ -120,7 +120,7 @@ Each step lands on its own after the all-clear, with its measure in the commit. 
 4. **The dependency set in the kernel** (kernel +6, core +3, as in section 3): D recorded on the Checker at
    constant_rule, unfolded and eliminated; `declared` takes a certified value without checking it. Measure: the
    kernel's share of the 171 programs' samples, no more than 1% above today's.
-5. **Certificates** (extensions about +60): the record (checker K, S, the proof's bytes, D) under sha256 (lib/hash.wap);
+5. **Certificates** (extensions about +60): the record (checker K, S, D, the axioms the proof rested on), no proof, under sha256 (lib/hash.wap);
    signed by `ssh-keygen -Y sign -n wap-certificate` with ~/.ssh/wap_certificates (Mac only), verified against the
    committed wap/certificates/allowed_signers; a compiled module's in a custom section beside its `wap` section, a
    library's in a generated, committed lib/<name>.certs written by `wap verify` only, uncommitted work's in the build
