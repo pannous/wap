@@ -199,9 +199,10 @@ Order constraints:
 A probe and two outcome lines, none a line count:
 
 - **Probe P1, each node typed once** (data/one-elaborator/, then a test once it holds):
-  - A compile option of the probe build counts each function body's visits by `typed_form` and by `term_of`.
-  - Today, on the self-compile, every pure instance is visited by both: the ratio is (typing + term_of visits) /
-    typed nodes ≈ 2 over the kernel's fragment.
+  - `scripts/typed-once.sh [program …]` builds a copy of the tree whose `typed_form` and `term_of` name each node
+    they visit (`term_of` only where no TERM fact answers), verifies the programs (default: four laws over nat), and
+    prints the sites typed, the sites `term_of` walks, those typed twice, and the visits per site typed twice.
+  - On its default laws every site `term_of` walks was typed already: 125 of 393 sites, 3.22 visits each.
   - Done when `term_of` visits nothing: each node's term is the fact typing wrote, so the ratio is 1.
 - **Outcome line T1, pulled:** a script with pure functions and no law, obligation or claim. `wap --stage-costs`
   (wap-memory's stage costs) shows 0 kernel instructions, and the census line for it shows 0 instances entered.
