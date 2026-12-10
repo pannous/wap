@@ -10,7 +10,7 @@ use kernel.terms
 use core.bindings
 
 # (a level letter, the u of Sort(u), is one too)
-has_letters(type: Term?) as bool := is_letter(type) or type != ø and (type!).holds_parameter or (type_parts(type) ?? []).any(part => has_letters(part))
+has_letters(type: Term?) as bool := type != ø and ((type!).holds_parameter or #letters_in(type) > 0)
 /* An empty list's item type before a use settles it, α1, α2 … (data.wap list_typed): a hole of the typing state's
    elaboration (holes.wap), bound like a letter by the calls that use the list and answered so, `xs + [1]` settles it
    to int; filled in everywhere once the program is typed, any where nothing answered it */
@@ -91,7 +91,7 @@ all_settled(s: TypingState) := {
 		waiting = s.deferred
 		s.deferred = []
 		for call in waiting {
-			settled = function_typed(call.definition, call.types.map(type => settled_type(type, s)), s, call.at, call.letters.map(letter => Binding(letter.key, settled_type(letter.type, s))))
+			settled = function_typed(call.definition, call.types.map(type => filled(s.el, type)), s, call.at, call.letters.map(letter => Binding(letter.key, filled(s.el, letter.type))))
 			s.settled_calls[called_key(call.given, s)] = declared_name(signed_name(settled, s))
 		}
 	}
@@ -109,7 +109,7 @@ distinct_instances(s: TypingState) := {
 	for typed in functions {
 		key = typed.function.key
 		# and its result's, which a letter only the result writes tells apart, `items` giving list<float> and list<text>
-		types = settled_arguments(typed, s) + (if typed.result == ø then [] else [settled_type(typed.result!, s)])
+		types = settled_arguments(typed, s) + (if typed.result == ø then [] else [filled(s.el, typed.result!)])
 		alike = kept.get(key) ?? []
 		if not alike.any(other => other == types) {
 			kept[key] = alike + [types]
@@ -119,7 +119,7 @@ distinct_instances(s: TypingState) := {
 }
 # A typed function is an instance of this key if its settled argument types match.
 same_instance(typed: TypedFunction, key: text, types: list<Term>, s: TypingState) as bool := typed.function.key == key and settled_arguments(typed, s) == types
-settled_arguments(typed: TypedFunction, s: TypingState) as list<Term> := typed.arguments.map(type => settled_type(type, s))
+settled_arguments(typed: TypedFunction, s: TypingState) as list<Term> := typed.arguments.map(type => filled(s.el, type))
 # typed code with every unknown settled, the names its calls name too
 settled_everywhere(n: Node, s: TypingState) as Node := {
 	whole = facts_settled(rebuilt(n, part => settled_everywhere(part, s)), s)
@@ -131,7 +131,7 @@ settled_everywhere(n: Node, s: TypingState) as Node := {
 facts_settled(n: Node, s: TypingState) as Node := {
 	for fact in [TYPE, SIGNATURE] {
 		type = fact_type(fact_of(n, fact))
-		if type != ø and has_unknowns(type) { n = with_fact(n, fact, type_fact(settled_type(type!, s))) }
+		if type != ø and has_unknowns(type) { n = with_fact(n, fact, type_fact(filled(s.el, type!))) }
 	}
 	member_settled(n, s)
 }
@@ -250,7 +250,7 @@ parameter_letter(parameter: Node) as Binding := match parameter {
 # Find the letters in a case of a family (inductives.wap found_written).
 found_letters(definition: Signature) as list<LetterFound> := if definition.member != ø then case_letters(definition.member!, record_letter_terms(definition.record!)) else []
 # Check whether a type holds the hole of a call's letter, rather than an unknown item type.
-has_letter_holes(type: Term?, s: TypingState) as bool := is_unknown(type) and not s.unknowns.has(variable_id(type!)) or (type_parts(type) ?? []).any(part => has_letter_holes(part, s))
+has_letter_holes(type: Term?, s: TypingState) as bool := type != ø and free_variables(type!).any(id => not s.unknowns.has(id))
 /* whether a wanted type binds against a given one, its letters and the unknowns either holds answered in the typing
    state's elaboration; code that never gives a value, `return 0`, binds none */
 bound_into(wanted: Term, given: Term?, s: TypingState) as bool := {
@@ -291,7 +291,7 @@ bound_as(letter: Term, type: Term, s: TypingState) as bool := {
 	hole = variable_id(letter)
 	answer = answer_of(s.el, hole)
 	if answer == ø {
-		return type == letter or (if holds_type(filled(s.el, type), letter) then itself_bound(letter, s) else answered_now(hole, type, s))
+		return type == letter or (if holes_in(s.el, filled(s.el, type)).contains(hole) then itself_bound(letter, s) else answered_now(hole, type, s))
 	}
 	held = filled(s.el, answer!)
 	# a letter bound to any, or to number, takes each value that boxes into it: a map as a map<text, any>'s value
@@ -309,9 +309,7 @@ bound_as(letter: Term, type: Term, s: TypingState) as bool := {
 	   two list<Node>s */
 	conversion(type, held, s) == Conversion.Same
 }
-/* a typing type writing its families at their own levels, `quotient[u](fraction, same_value)`, is a type at a level
-   the kernel judges as it enters */
-answered_now(hole: int, type: Term, s: TypingState) as bool := answered(s.el, s.el.holes[hole], type, if term_levels(type).all(name => is_level_hole(name)) then ø else universe(level_hole(s.el)))
+answered_now(hole: int, type: Term, s: TypingState) as bool := answered(s.el, s.el.holes[hole], type)
 /* a type holding the letter itself, `α1` for map<text, α1>: no type is that, so a generic letter binds none, while an
    unknown, a value's type a use settles, settles as any: `out = {}; section = out; section = {}; out["a"] = section`
    makes out a map<text, any>, as untyped nested maps are (decision untyped-nested-maps) */
@@ -371,9 +369,8 @@ value_function_typed(parameters: list<Term>, type: Term?, s: TypingState) as Typ
 is_lambda_key(key: text, s: TypingState) as bool := s.lambdas.has(key)
 # Replace the letters in a written type with their bound types; return none if no type is given.
 substituted(type: Term?, bound: list<Binding>) as Term? := if type == ø then ø else type_substituted(type, bound)
-# Settle the unknowns in a type; look them up only if the type holds any.
-settled_type(type: Term, s: TypingState) as Term := if has_unknowns(type) then filled(s.el, type) else type
-settled_optional(type: Term?, s: TypingState) as Term? := if type == ø then ø else settled_type(type, s)
+# A type with its unknowns filled in, or ø for no type.
+settled_optional(type: Term?, s: TypingState) as Term? := if type == ø then ø else filled(s.el, type)
 # Rebuild a type from its parts, so a part answered after it was built reads as if written: `?<any>` becomes any.
 type_remade(type: Term) as Term := { parts = type_parts(type) ?? return type; type_built(parts#1, parts.drop(1).map(type_remade)) }
 type_substituted(type: Term, bound: list<Binding>) as Term := {
