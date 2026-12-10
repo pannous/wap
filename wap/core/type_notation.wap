@@ -667,7 +667,7 @@ function_value_key(type: Term?) as text? := {
 /* a type as the program wrote it, read into its term; ø where none is written; a statement in a result's or a
    parameter's place is a bool where a signature is read, its truth where typing reads the function under its
    parameters (core/analyze/calls.wap statement_held) */
-written_type(written: Node?) as Term? := if written == ø or holds_unbound_call(written!) then ø else if is_statement_written(written) then BOOL_TERM else type_term(written!)
+written_type(written: Node?) as Term? := if written == ø or holds_unread_call(written!) then ø else if is_statement_written(written) then BOOL_TERM else type_term(written!)
 # a type the compiler writes into code it makes, as its notation carrying its term
 written_of(type: Term) as Node := with_fact(symbol(type_text(type)), TYPE, type_fact(type))
 # a type refused as code is, where it has no place of its own
@@ -819,24 +819,27 @@ is_statement_written(n: Node?) as bool := match n ?? Empty {
 	If(condition, then_part, else_part) => not is_type_written(n!)
 	_ => n != ø and fact_of(n!, STATED) != ø
 }
-/* a call written in a type's place before scope bound it, which a declaration takes as no type yet: scope makes it code
-   or a type, or refuses it */
-is_unbound_call(n: Node?) as bool := match n ?? Empty {
-	Call(head, items) => fact_of(head, BINDING) == ø and text(head) != ARRAY_TIMES and not is_type_written(n!) and not is_family_call(n!)
+/* a call written in a type's place that a declaration takes as no type yet: one scope has not bound, which scope makes
+   code or a type or refuses; a family applied to a value no word holds, `Even(n + 2)`, which typing reads as the
+   value's term (core/analyze/terms.wap family_term) */
+is_unread_call(n: Node?) as bool := if n != ø and is_family_call(n!) then holds_value_term(call_written(n!)!) else match n ?? Empty {
+	Call(head, items) => fact_of(head, BINDING) == ø and text(head) != ARRAY_TIMES and not is_type_written(n!)
 	_ => no
 }
 # a type that is one or holds one among its parts, `(not p) -> T`
-holds_unbound_call(n: Node) as bool := is_unbound_call(n) or (written_parts(n) ?? []).any(holds_unbound_call)
+holds_unread_call(n: Node) as bool := is_unread_call(n) or (written_parts(n) ?? []).any(holds_unread_call)
+# whether a family call gives a value place more than a word: a number, a function's name or a letter (index_term)
+holds_value_term(call: list<Node>) as bool := (2 to #call).list().any(at => takes_value(call, at - 1) and not (call#at is Number or call#at is symbol))
 # a type that is a subtype or holds one among its parts, `list<nat where it > 0>`
 holds_subset(n: Node) as bool := subset_written(n) != ø or (written_parts(n) ?? []).any(holds_subset)
 # a value: an expression, or a name bound as a parameter or a value; any other name is no value, so a misspelt type is unknown as everywhere
 is_value_written(item: Node) as bool := not (is_type_written(item) or fact_of(item, DECLARED_BY) != ø or core_place(text(item)) != ø) and (not item is symbol or fact_of(item, DEFINED_AT) != ø)
 family_typed(call: list<Node>) as Term := family_read(call, index_term, type_term, (item, read) => if item is Number then INT_TERM else ø)!
-/* a value in a family's argument place as typing holds it: a whole number as the kernel's numeral, any other value as a
-   word of its text; refused for a number with a fraction, which no index holds */
+/* a value in a family's argument place as typing holds it: a whole number as the kernel's numeral, a function's name as
+   its word, a letter as the letter; refused for a number with a fraction, which no index holds */
 index_term(item: Node) as Term := match item {
 	Number(value) => if value is int then int_numeral(TYPES.environment, value) else refused(item, "a family's index is a whole number or a value the program computes: ${item} has a fraction")
-	_ => if item is symbol and #text(item) > 1 then function_word(text(item)) else named_word("${item}")
+	_ => if not item is symbol then refused(item, "${item} is read as the value's term where typing reads it, not at its declaration") else if #text(item) > 1 then function_word(text(item)) else named_word("${item}")
 }
 /* A name of more than one letter as a family's value while typing, `same_value` of `quotient(fraction, same_value)`,
    read alike before and after its binding: a word of its own, keyed apart from a type or a value of the same text,

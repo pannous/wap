@@ -59,8 +59,16 @@ shaped_once(definition: Signature, s: TypingState) as Signature := {
 	shaped = shaped_definition(reached_bound(define_of(definition, s), s.library_scopes), s)
 	s.defines[definition.key] = shaped
 	known = function_of(shaped)
+	parameters = items_of(match shaped { Define(name, parameters, body) => parameters })
+	known.parameters = (1 to #parameters).map(at => known.parameters#at ?? value_typed_parameter(parameters#at, s))
 	known.shaped = yes
 	known
+}
+/* a parameter's type a declaration takes as no type yet because it applies a family to a value no word holds,
+   `h: Exists(bool, (x: bool) => True)`: read as the kernel reads it, outside any function (terms.wap type_read) */
+value_typed_parameter(parameter: Node, s: TypingState) as Term? := {
+	type = declared_type(parameter) ?? return ø
+	if is_family_call(type) and is_unread_call(type) then type_read(type, TypeFrame(), s) else ø
 }
 # A definition takes the shapes named by its parameters' and result's written types.
 shaped_definition(definition: Node, s: TypingState) as Define := match definition {
@@ -69,8 +77,9 @@ shaped_definition(definition: Node, s: TypingState) as Define := match definitio
 }
 shaped_key(n: Node, s: TypingState) as Node := match n {
 	/* A statement in a type's place stays code; typing reads the truth it holds (calls.wap statement_held). A family
-	   applied to values also stays code; typing reads it under the parameters (terms.wap kernel_result). */
-	Key(name, Op.Colon, type) => if is_statement_written(type) or is_family_call(type) then n else refitted(Key(name, Op.Colon, written_of(shaped(type_term(type), s))), n)
+	   applied to values also stays code, as does a type holding one that gives a value more than a word, `(e: Even(n))
+	   -> Even(n + 2)`; typing reads it under the parameters (terms.wap kernel_result). */
+	Key(name, Op.Colon, type) => if is_statement_written(type) or is_family_call(type) or holds_unread_call(type) then n else refitted(Key(name, Op.Colon, written_of(shaped(type_term(type), s))), n)
 	Call(called, arguments) => if is_default_given(n) then refitted(Call(called, [shaped_key(arguments#1, s), arguments#2]), n) else n
 	Set(place, value) => refitted(Set(shaped_key(default_typed(place, value, s), s), value), n)
 	_ => n
