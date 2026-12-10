@@ -129,7 +129,7 @@ Each step lands on its own after the all-clear, with its measure in the commit. 
    How it goes together:
    - One signature per file, not per certificate: `ssh-keygen -Y verify` takes 20 ms on 270 KB. The native wap checks
      the signatures (the verify program runs no commands) and hands the verify program only the files whose signature
-     holds, `--certificates <file>`.
+     holds, `--signed <file>`; it reads a module's file only when a question first names one of the module's constants.
    - A certificate is written only by `scripts/certify.sh` on the Mac: the types module verified alone first, every
      certificate it makes into the installed seed's `types/types.certs`; then each library in the order its uses give, the certificates
      before it loaded, so what it adds is its own, into `lib/<name>.certs`. No question has to say which module asked it.
