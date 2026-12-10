@@ -325,7 +325,8 @@ takes_as_given(definition: Signature, place: int, type: Term?, s: TypingState) a
 	wanted = parameter_type_at(definition, place) ?? return no
 	has_letters(wanted) or conversion(type, wanted, s) == Conversion.Same
 }
-parameter_type_at(definition: Signature, at: int) as Term? := if #definition.parameters < at then ø else definition.parameters#at
+parameter_type_at(definition: Signature, at: int) as Term? := place_type(definition.parameters, at)
+place_type(types: list<Term?>, at: int) as Term? := if #types < at then ø else types#at
 /* A call's arguments with the named ones, `f(b: 1, a: 5)`, put in their parameters' places, a left-out parameter
    given its default: the same places for every definition the name may mean, else refused */
 arranged_arguments(n: Node, called: Node, arguments: list, candidates: list<Signature>, s: TypingState) as list := {
@@ -459,7 +460,7 @@ case_as_node(n: Node, s: TypingState) as Node := {
 arguments_fitted(n: Node, definition: Signature, given: list, s: TypingState) as list := {
 	binding = () => letters_bound(definition, given.map(value_type), s, denoted_types(given))
 	letters = taken_back(s.el, binding) ?? refused(n, "${definition.name}'s arguments give one letter two types")
-	wanted = definition.parameters.map(type => substituted(type, letters))
+	wanted = opened(definition, letters, s)
 	(1 to #given).map(at => if counted(value_type(given#at), wanted#at) then with_type_of(placed_like(Prim(symbol(COUNTING), [given#at]), given#at), wanted#at) else as_wanted(given#at, wanted#at, s))
 }
 # the call of a word with these typed arguments, the definition chosen among all of the word's
@@ -610,18 +611,18 @@ takes(definition: Signature, given: list, s: TypingState, fit: function) as bool
 	parameters = parameters_in(definition, s)
 	if not takes_count(definition, #given, s) { return no }
 	plain = plain_places(definition, given)
-	if not plain.all(at => argument_taken(given#at, parameters#at, [], s, fit)) { return no }
+	if not plain.all(at => argument_taken(given#at, parameters#at, type_given(parameters#at), s, fit)) { return no }
 	taken_back(s.el, () => {
 		letters = letters_bound(definition, given.map(value_type), s, denoted_types(given)) ?? return no
-		(1 to #given).all(at => argument_taken(given#at, parameters#at, letters, s, fit))
+		wanted = opened(definition, letters, s)
+		(1 to #given).all(at => argument_taken(given#at, parameters#at, wanted#at, s, fit))
 	})
 }
 # the places of the arguments whose parameter wants no letter and whose type is known, fitted alone
 plain_places(definition: Signature, given: list) as list<int> := (1 to min(#given, #definition.parameters)).filter(at => not has_letters(definition.parameters#at) and not has_unknowns(value_type(given#at)))
 # whether a definition takes these arguments, each one fitting its parameter by fits
 takes_fitting(definition: Signature, given: list, s: TypingState) as bool := takes(definition, given, s, (argument, wanted) => fits(argument, wanted, s))
-argument_taken(argument: Node, parameter: Node, letters: list<Binding>, s: TypingState, fit: function) as bool := {
-	wanted = substituted(type_given(parameter), letters)
+argument_taken(argument: Node, parameter: Node, wanted: Term?, s: TypingState, fit: function) as bool := {
 	function_parts(wanted) != ø or conforms(value_type(argument), type_given(parameter), s) or fit(with_answers(argument, s), wanted)
 }
 # an argument of the type the call's answers give it, `xs` of a list<α1> the call settles as a list<int>
@@ -644,14 +645,15 @@ most_specific(definitions: list<Signature>, types: list, s: TypingState) as list
 class Candidate { definition: Signature; converted: list<int> }
 candidates_of(definitions: list<Signature>, types: list, s: TypingState) as list<Candidate> := definitions.map(definition => {
 	letters = taken_back(s.el, () => letters_bound(definition, types, s)) ?? []
-	Candidate(definition, (1 to #types).filter(at => converted_at(parameter_type_at(definition, at), letters, types#at, s)))
+	wanted = opened(definition, letters, s)
+	Candidate(definition, (1 to #types).filter(at => converted_at(parameter_type_at(definition, at), place_type(wanted, at), types#at, s)))
 })
 /* an argument converted to its parameter's type: wrapped where the parameter is written as an optional or becomes one
    as the call binds its letters (`==(a: T, b: T)` of a Node? and a Node wraps the Node), else converted to a type
    that writes no letters as bound (an int to a float, an enum's value to a Node) */
-converted_at(written: Term?, letters: list<Binding>, given: Term?, s: TypingState) as bool := {
+converted_at(written: Term?, bound: Term?, given: Term?, s: TypingState) as bool := {
 	if wraps(written, given) { return yes }
-	wanted = substituted(written, letters) ?? return no
+	wanted = bound ?? return no
 	# a function value is typed for a function type, a value for a protocol its type does: neither is converted
 	if function_parts(wanted) != ø or protocol_named(s.records, wanted) != ø { return no }
 	if has_letters(wanted) or has_unknowns(wanted) then wraps(wanted, given) else conversion(given, wanted, s) != Conversion.Same
@@ -931,7 +933,7 @@ candidates_text(definitions: list<Signature>, s: TypingState) as text := definit
 /* The definitions nearest a call's arguments, as many as a refusal names: those of its count first, then those taking
    the most of its arguments by their types. */
 nearest(candidates: list<Signature>, given: list, s: TypingState) as list<Signature> := candidates.sorted(by: definition => -nearness(definition, given, s)).take(NEAREST_NAMED)
-nearness(definition: Signature, given: list, s: TypingState) as int := if takes_count(definition, #given, s) then 1 + #plain_places(definition, given).filter(at => argument_taken(given#at, parameters_in(definition, s)#at, [], s, (argument, wanted) => fits(argument, wanted, s))) else 0
+nearness(definition: Signature, given: list, s: TypingState) as int := if takes_count(definition, #given, s) then 1 + #plain_places(definition, given).filter(at => argument_taken(given#at, parameters_in(definition, s)#at, type_given(parameters_in(definition, s)#at), s, (argument, wanted) => fits(argument, wanted, s))) else 0
 # A message names where a function is written, as in `line 18 of equality.wap`.
 written_at(definition: Signature, s: TypingState) as text := "line ${line_of(define_of(definition, s))} of ${definition.module.split("/").last}"
 # a function as a refusal names it, its place telling apart the functions of one name and the function values, each a λ
@@ -992,12 +994,13 @@ shaped_typed(definition: Signature, argument_types: list, s: TypingState, at: No
 		/* a letter no argument binds, U of `items(xs: list<T>): list<U>`, is an unknown of the call's own: the function waits
 		   for the place wanting its value to settle it, then is typed for the letters settled, once for each */
 		letters = if settled is empty then called else settled
-		types = (1 to #argument_types).map(place => parameter_type(definition.parameters#place, settled_type(argument_types#place ?? refused(at, "an argument reached typing without its type"), s), letters, s.records))
+		wanted = opened(definition, letters, s)
+		types = (1 to #argument_types).map(place => parameter_type(definition.parameters#place, wanted#place, settled_type(argument_types#place ?? refused(at, "an argument reached typing without its type"), s), s.records))
 		waits = letters.any(letter => is_unknown(letter.type))
 		if (1 to #types).any(place => has_unknowns(types#place) and not takes_any_item(definition.parameters#place)) or waits {
 			return deferred_typed(definition, types, letters, s, at, if waits then letters else [])
 		}
-		written = substituted(written_type(declared_type(name)), letters)
+		written = opened_result(definition, letters, s)
 		for typed in instances_of(key, s) {
 			if same_instance(typed, key, types, s) and (settled is empty or typed.result == written) {
 				/* a call of itself before its result is known gives no value; a function giving one, or never returning, is typed
@@ -1087,7 +1090,7 @@ result_converted(n: Node, result: Term, s: TypingState, at: Node, f: TypeFrame) 
 parameter_read(parameter: Node, type: Term) as Node := with_type_of(with_fact(with_binding(placed_like(symbol(text(parameter_name(parameter))), parameter), DefinitionKind.Parameter), DEFINED_AT, parameter_name(parameter)), type)
 /* A parameter is of its written type, its letters bound, whatever an argument gives: `f(x: int?)` takes 3 and ø as an
    int?; none written, or one that takes its argument's own type, it is of the argument's type */
-parameter_type(written: Term?, given: Term, letters: list<Binding>, records: Records) as Term := if written == ø or takes_own_type(written, records) then given else type_substituted(written, letters)
+parameter_type(written: Term?, bound: Term?, given: Term, records: Records) as Term := if written == ø or takes_own_type(written, records) then given else bound!
 /* whether a parameter of this written type is typed anew for each type given: a bare `list`, `enum` or `function`,
    which take any list, enum or function value, a function type, whose function values each type it, and a protocol */
 takes_own_type(written: Term, records: Records) as bool := own_kind(written, records) or function_parts(written) != ø
