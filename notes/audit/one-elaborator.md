@@ -146,7 +146,8 @@ Core and kernel costs are net lines, rough. Each step builds itself and lands al
      wap/certificates/allowed_signers, types.certs carried by refresh-seed and compile.sh), kept proofs
      (certified_or), and the hook: `e.vouched` in the kernel's `declared`, the one entry S2 pulls through.
    - Left:
-     - builds and the census read the certificates (**wap-memory**: the build path);
+     - builds and the census never read the certificates: the build wiring measured +0.4% (self) to +3.3% (hello),
+       its own certificates included, and is parked on branch build-certs; `wap verify` keeps them;
      - §5 step 3's gate, kept proofs only where warm is faster than none: `wap verify` over the 171 programs, none /
        cold / warm (**t4e-port**: certificates.wap, kernel D, term_bytes, certify.sh).
    - Risk: medium. A certificate applies only where every dependency in D still hashes the same, so changed code is
