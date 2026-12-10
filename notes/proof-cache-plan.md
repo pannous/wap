@@ -55,8 +55,10 @@ the library's, the same each time: what the library's certificates (step two) ca
 ## 3. Step two, trust: signed certificates
 
 What notes/theory.md "Proof certificates" describes: a certificate is the proof, so a question it answers is neither
-searched nor checked. Its gain is the search, about half the theory scripts' time, not the kernel's 2%: it is looked up
-by the question's stable key before any search, never at a declaration after the search has run. A library's proved
+searched nor checked, and its proof is never read back: a hit is the key found and the signature good, nothing more.
+Its gain is the whole search and check, about half the theory scripts' time: it is looked up by the question's stable
+key before any search, never at a declaration after the search has run. The proof's bytes ride along only for a
+second opinion (Lean). Kept proofs (step 3), read back and checked again, are a different cache, not a certificate. A library's proved
 laws travel with it and no program proves them again.
 
 - **The dependency set D**, recorded by the kernel while it checks one declaration, on its Checker:
