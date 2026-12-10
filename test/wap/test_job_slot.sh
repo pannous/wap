@@ -77,4 +77,24 @@ sleep $ARRIVAL_SECONDS
 job_slot_run B
 wait
 check "an --alone run inside a slot goes before the runs queued behind its slot" "$(log_line)" "start A end A start B end B "
+
+# the tools beside a compiler (scripts/lib/wap-beside.sh wap_tools_built) asked for by a run outside the slots, as
+# test/wap/run.sh builds them, while the one slot's run asks for them too: both finish, a stand-in wap writing each tool
+fresh_store 1
+mkdir -p "$scratch/bin" "$scratch/compiler"
+printf '#!/usr/bin/env bash\nsleep %s; touch "$3"\n' $WORK_SECONDS >"$scratch/bin/wap" && chmod +x "$scratch/bin/wap"
+# tools_asked <name> <log> <pause>: the tools asked for after the pause, the name logged once they are there
+tools_asked=(env PATH="$scratch/bin:$PATH" WARP_COMPILER_STORE="$scratch" bash -c 'sleep "$5"; source "$0" && wap_tools_built "$1" "$2" && echo "built $3" >>"$4"' "$(dirname "$job_slot")/lib/wap-beside.sh" "$(dirname "$job_slot")/.." "$scratch/compiler/wap.wasm")
+WARP_COMPILER_STORE=$scratch "$job_slot" "${tools_asked[@]}" A "$scratch/log" $HOLD_SECONDS &
+in_slot=$!
+sleep $ARRIVAL_SECONDS
+"${tools_asked[@]}" B "$scratch/log" 0 &
+outside=$!
+for second in $(seq 60); do kill -0 $in_slot 2>/dev/null || kill -0 $outside 2>/dev/null || break; sleep 1; done
+check "the tools are built while a run outside the slots and the slot's run both ask for them" "$(sort "$scratch/log" | tr '\n' ' ')" "built A built B "
+# a run stuck behind the lock is stopped whole, its process tree collected before any of it is killed
+descendants() { local child; for child in $(pgrep -P "$1"); do echo "$child"; descendants "$child"; done; }
+stuck=$(for run in $in_slot $outside; do echo $run; descendants $run; done)
+kill $stuck 2>/dev/null
+wait
 exit $((failures > 0))

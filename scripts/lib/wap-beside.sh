@@ -70,9 +70,11 @@ wap_compiler_key() {
 }
 # wap_tools_built <tree> <compiler>: each tool not yet beside that compiler compiled by it, by the native wap on PATH,
 # in its folder, so the tool links the library module by its name beside it and the folder can move; each put in place
-# whole, so two runs building at once never read half a tool
+# whole, so two runs building at once never read half a tool. The lock is taken inside a job slot (in place in a run
+# that holds one), so its holder's compiles run in that slot: a run holding a slot never waits on a lock whose holder
+# waits for a slot
 wap_tools_built() {
-	"${QUEUE_LOCK[@]}" "$(dirname "$2")/$WAP_TOOLS_LOCK" bash -c 'source "$0" && wap_tools_compiled "$@"' "$WAP_BESIDE_SCRIPT" "$@"
+	"$JOB_SLOT" "${QUEUE_LOCK[@]}" "$(dirname "$2")/$WAP_TOOLS_LOCK" bash -c 'source "$0" && wap_tools_compiled "$@"' "$WAP_BESIDE_SCRIPT" "$@"
 }
 wap_tools_compiled() {
 	local tool tree module building
