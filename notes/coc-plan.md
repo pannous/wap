@@ -234,7 +234,7 @@ loop(): False := loop()                         // found: False ! Div. It runs; 
 law oops: False := loop()                       // refused: loop may not end (Div), a proof must be pure
 ```
 
-The effects are the ones wiki/effects.md names, found by the compiler as today's wiki says, and now part of the
+The effects are the ones wiki/effect.md names, found by the compiler as today's wiki says, and now part of the
 type: `(text) -> unit ! IO`. Section 9 says what each is in the theory.
 
 ### 3.9 Prove or check
@@ -662,7 +662,7 @@ is refused: an axiom has no value to run.
 ## 9 Totality and effects
 
 A term of the theory must end and must not act, and wap programs loop, raise, read files and change variables. The
-effects wiki/effects.md already names draw the line, and the compiler finds them.
+effects wiki/effect.md already names draw the line, and the compiler finds them.
 
 ### 9.1 What a function is in the theory
 
@@ -674,7 +674,7 @@ effects wiki/effects.md already names draw the line, and the compiler finds them
 | acts on the world: IO, State, FFI, Async, Eval, Unsafe | those | a function into a computation type; the host operations in it are opaque |
 
 A type or a proof may use functions of the first two rows only, one with Fail as the function into `T or Error`
-that it is: `vector(int, read_number())` is refused. Allocation, which wiki/effects.md reports, is no effect of the
+that it is: `vector(int, read_number())` is refused. Allocation, which wiki/effect.md reports, is no effect of the
 type: building a value is pure.
 
 ### 9.2 Computation types
@@ -956,7 +956,7 @@ grows the compiler, says in which step each of them reaches it.
 | E2 enums, classes, match, recursion | today's spelling makes inductive blocks; `match` to recursors; structural recursion; the bodies functions run by | the programs of 3.4 and 3.5 as written, the nested one once K6 is in; `double(3)` is 6 when run and by `refl`; a `match` that misses a case is refused by `covering` |
 | E3 traits, operators and conditions | traits as structures with laws; instances from overloads; operators through traits; decidable conditions; the number tower as conversions | `sort` on a class with `compare`; a class without it refused naming the trait; `3 == 3.0` is yes; `if` on a proposition nothing can decide is refused by `undecidable condition` |
 | E4 subtypes | `where`, `type X < T`, conversions, obligations by computing and by facts in scope, else a check | the lines of 3.2 and 3.3, each with the outcome its comment states; `effects of` a function with a check left is Fail |
-| E5 statements and effects | blocks, variables, `for`, exits as terms; computation types; `effects of`; a proof refuses an impure function by inference | `total` of 3.8 is Pure, and `total([1, 2, 3]) == 6` holds by `refl`; the lines of wiki/effects.md; a proof refuses an impure function naming the chain |
+| E5 statements and effects | blocks, variables, `for`, exits as terms; computation types; `effects of`; a proof refuses an impure function by inference | `total` of 3.8 is Pure, and `total([1, 2, 3]) == 6` holds by `refl`; the lines of wiki/effect.md; a proof refuses an impure function naming the chain |
 | E6 measures | recursion by measure, `while` with a measure, Div; the decrease proved for a parameter moved by a literal toward a guarded bound (wiki/Footguns.md), other measures by a written proof until P3 | `fact(4)` is 24 and `fact` is Pure; a `while` without a measure is Div and still runs; `loop` of 3.8 |
 | E7 sums | unions, optional values, `any`, class families; calls distribute | the lines of 3.10; `speak` over a list of an animal and a dog picks each one's method |
 

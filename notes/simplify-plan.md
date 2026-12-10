@@ -659,7 +659,7 @@ Small items first (low risk, do now), then big ones. Within each block the best 
 - **Net**: core −40. **Tests**: the suite, census. **Size**: big, low risk, many files.
 
 ### B13. No prover in the build
-- **Closed**: a build believes a loop of the counting shape ends and verify proves it (wiki/effects.md, Div;
+- **Closed**: a build believes a loop of the counting shape ends and verify proves it (wiki/effect.md, Div;
   test_effects.wap pins both doors). core/analyze/loops.wap stays in the build; nothing is removed.
 
 ### B14. Law and proof handling leaves the rule stage
@@ -1632,7 +1632,7 @@ Owner: wap-worker probes 1, 5, 6, 9, 12, 13, 19, 23 and 27; the others are open.
    `include "…"` lines only: after an edit of a module used as `use math`, `wap prog.wap` may run the stale module.
 10. extensions/c/functions.wap writes a `warp.c_functions` section the native wap never reads (about 25 lines); only
     the playground's host script may. Remove once that is checked.
-11. Closed: a build believes a counting loop ends and verify proves it; that is the rule (wiki/effects.md).
+11. Closed: a build believes a counting loop ends and verify proves it; that is the rule (wiki/effect.md).
 12. An enum case's tag is an index over every enum (core/emit/patterns.wap:170-173): a case made in a compiled
     module and matched in the program that uses it may get two numbers.
 13. `x.f` without parentheses enters at `call_chosen` (core/analyze/calls.wap:341) and skips `own_words`: `p.show`
