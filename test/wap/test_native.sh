@@ -524,4 +524,8 @@ check "a run without a collector stops once it has allocated its heap" "$(heap_h
 check "a program that paused collecting stops when its heap is full" "$(heap_heard --heap-mb 64 paused.wap)" "GC paused and heap full"
 check "a program that resumed collecting runs on" "$(heap_heard --heap-mb 64 resumed.wap)" "done"
 check "a program collecting itself while paused runs on" "$(heap_heard --heap-mb 64 collected.wap)" "done"
+# wap format keeps a postfix operator's operand unbracketed before a dot, `#ys!.last` counts ys!.last, and the formatted program runs
+printf '%s\n' 'ys: list<text>? = ["ab", "cde"]' 'print(#ys!.last)' >"$stage/postfix_dot.wap"
+check "wap format keeps #ys!.last as it reads" "$(cd "$stage" && "$native_wap" format postfix_dot.wap >postfix_dot_formatted.wap && tail -1 postfix_dot_formatted.wap && "$native_wap" postfix_dot_formatted.wap 2>&1)" "print(#ys!.last)
+3"
 exit $((failures > 0))
