@@ -1,0 +1,48 @@
+/* Kernel declarations kept as bytes and let in again unchecked, so a run of declarations every compile builds alike
+   (int's laws) is read instead of built. Each declaration is kept with its name, levels and kind, its type, a
+   definition's value, and a theorem's axioms; never a proof: a theorem comes back as a certificate's theorem does
+   (certificates.wap taken). Constants are written by their lasting names, so another run reads them as its own. Only a
+   signed file is read, as a certificate is (wap verify, the seed's certificates' set). */
+use kernel.environment
+use kernel.typing
+use extensions.packed
+use extensions.term_bytes
+use extensions.lasting
+use core.stage
+
+# the file beside a certificates file that keeps its declarations
+DECLARATIONS_ENDING := ".declarations"
+NO_VALUE := ""
+
+# The declarations from the log's place `first` on, written.
+declarations_packed(e: Environment, first: int) as text := pack(listed(e.log[first ..].map(d => declaration_node(e, d))))
+declaration_node(e: Environment, d: Declaration) as Node := {
+	value = if d.kind is Theorem then ø else unfolding(d)
+	axioms = (e.axioms.get(place(e, d.name)) ?? []).map(axiom => Text(lasting_name(e, e.log#axiom.name, axiom)))
+	listed([Text(d.name), listed(d.levels.map(level => Text(level))), Text(kind_word(d.kind)), Text(term_bytes(d.type, lasting(e))), Text(if value == ø then NO_VALUE else term_bytes(value!, lasting(e))), listed(axioms)])
+}
+# The declarations a packing holds, let in in their order.
+declarations_unpacked(e: Environment, packed: text) := for node in items_of(unpack(packed)) { declaration_restored(e, items_of(node)) }
+declaration_restored(e: Environment, parts: list<Node>) := {
+	name = text(parts#1)
+	levels = items_of(parts#2).map(level => text(level))
+	term_read = (written: text) => bytes_term(written, lasting => constant_lasting(e, lasting))
+	type = term_read(text(parts#4))
+	kind = text(parts#3)
+	value = () => term_read(text(parts#5))
+	if kind == THEOREM_WORD { taken(e, name, type, items_of(parts#6).map(axiom => text(axiom))) }
+	else if kind == AXIOM_WORD { certified(e, Declaration(name, levels, type, Axiom)) }
+	else if kind == DEFINED_WORD { certified(e, Declaration(name, levels, type, Defined(value()))) }
+	else if kind == OPAQUE_WORD { certified(e, Declaration(name, levels, type, Opaque(value()))) }
+	else { raise "a kept declaration of the kind ${kind} is let in by no rule: ${name}" }
+}
+/* The kept declarations a run reads, beside the first signed certificates file that keeps any, and where it keeps the
+   ones it builds, beside the certificates file it writes; none where it reads or writes no certificates */
+class KeptDeclarations { read_from: text? = ø; written_to: text? = ø }
+KEPT_DECLARATIONS: KeptDeclarations = KeptDeclarations()
+kept_declarations_taken(signed: list<text>, written: text) := {
+	KEPT_DECLARATIONS.read_from = signed.map(file => file + DECLARATIONS_ENDING).find(kept => exists(kept))
+	KEPT_DECLARATIONS.written_to = if written == "" then ø else written + DECLARATIONS_ENDING
+}
+kept_declarations() as text? := read(KEPT_DECLARATIONS.read_from ?? return ø)
+kept_declarations_written(e: Environment, first: int) := if KEPT_DECLARATIONS.written_to != ø { write(KEPT_DECLARATIONS.written_to!, declarations_packed(e, first)) }
