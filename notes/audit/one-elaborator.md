@@ -112,6 +112,11 @@ Core and kernel costs are net lines, rough. Each step builds itself and lands al
        in an `if`, as the wiki says.
      - The double reading goes: type_notation.wap:654-657 (`BOOL_TERM` for a statement where a signature is read)
        and calls.wap:77-104.
+     - Proofs may be classical: excluded middle is a named library axiom, shown in "rests on". A noncomputable
+       definition through it is refused where it would run.
+     - Data from a proof only where it cannot tell two proofs apart (subsingleton elimination, accessibility, a
+       decision procedure carrying its proof; `assert(c)` is one). The rules and the alternatives, should the plan
+       change: notes/decidability.md.
    - Core: about −40 with the double reading. Kernel: 0. Tied to S1: its function returns bool, its proposition is
      that it returns yes.
    - Risk: low after S7.
