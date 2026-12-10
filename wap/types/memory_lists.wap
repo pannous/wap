@@ -1,15 +1,19 @@
 /* How a list holds its items in a native build (build.sh), which takes this file for types/list_items.wap, as wasm2c
-   takes no GC type: a list is the address of its header in the module's memory, [count u32][room u32][items u32], the
-   items each at its type's width in a block of their own (core/emit/primitives.wap item.load, item.bytes), packed as C
-   reads an array of them, so a list grows in place, its block
-   copied to a larger one, and every name holding it sees the item added. The memory comes from text_bytes.wap's
-   memory_taken.
+   takes no GC type: a list is the address of its header in the module's memory, [count u32][room u32][items u32]
+   [shares u32], the items each at its type's width in a block (core/emit/primitives.wap item.load, item.bytes), packed
+   as C reads an array of them, so a list grows in place, its block copied to a larger one, and every name holding it
+   sees the item added. A slice is a header of its own whose items reach into the block it is cut from, as a text's
+   slice does (memory_texts.wap); a list whose block others share copies it before it is written. The memory comes from
+   text_bytes.wap's memory_taken.
    DEBT: a list's memory is never freed, nor its old block when it grows, which a long-running program cannot afford.
      Fix: free blocks once nothing refers to them.
    (copied over list_items.wap in a native build, so beside the text_bytes.wap it uses, memory_texts.wap there) */
 use types.text_bytes
 
-HEADER_BYTES := 12
+HEADER_BYTES := 16
+ROOM_AT := 4
+ITEMS_AT := 8
+SHARES_AT := 12
 # A block reserves this many bytes for each item, the most an item can take.
 ITEM_BYTES := 8
 ROOM_FIRST := 4
@@ -20,38 +24,53 @@ POPPED_EMPTY := "pop of an empty list"
    built_in_memory), as every list is one address here */
 list_address(xs: list) as int := prim i64.extend_i32_u(xs)
 list_at(at: int) as list<int> := prim i32.wrap_i64(at)
-# how many items a list holds, how many its block has room for, where its block starts
+# a list of the same items' type at an address
+list_like(at: int, xs: list<T>) as list<T> := prim i32.wrap_i64(at)
+/* how many items a list holds, how many its block has room for, where its items start, and how many other lists share
+   its block */
 @kernel(list.count) #(xs: list) as int := memory_word(list_address(xs))
-room(xs: list) as int := memory_word(list_address(xs) + 4)
-items_at(xs: list) as int := memory_word(list_address(xs) + 8)
+room(xs: list) as int := memory_word(list_address(xs) + ROOM_AT)
+items_at(xs: list) as int := memory_word(list_address(xs) + ITEMS_AT)
+shares(xs: list) as int := memory_word(list_address(xs) + SHARES_AT)
+set_shares(xs: list, count: int) := set_memory_word(list_address(xs) + SHARES_AT, count)
 # Each item of the list takes its type's width in bytes.
 item_bytes(xs: list<T>) as int := prim item.bytes(xs)
 /* where a list's items are in the memory, packed at their width as C reads an array of them (lib/foreign.wap
    items_handed) */
-items_address(xs: list<T>) as int := items_at(xs)
+items_address(xs: list<T>) as int := {
+	owned(xs)
+	items_at(xs)
+}
 # A list's item has a place counting from 1, as in `xs#2`, and can be given a value, as in `xs#2 = 5`.
 #(xs: list<T>, at: int) as T := prim item.load(items_at(xs) + (at - 1) * item_bytes(xs))
-set(to: T, of: list<T>, at: int) := prim item.store(items_at(of) + (at - 1) * item_bytes(of), to)
+set(to: T, of: list<T>, at: int) := {
+	owned(of)
+	prim item.store(items_at(of) + (at - 1) * item_bytes(of), to)
+}
 # A list literal starts from an empty list with room for `count` items (core/analyze/data.wap built_in_memory).
 reserved(count: int) as list<int> := {
 	at = memory_taken(HEADER_BYTES)
-	set_memory_word(at + 4, count)
-	set_memory_word(at + 8, memory_taken(count * ITEM_BYTES))
+	set_memory_word(at + ROOM_AT, count)
+	set_memory_word(at + ITEMS_AT, memory_taken(count * ITEM_BYTES))
 	list_at(at)
 }
 # Adding an item to the end of a full list moves its block to one twice as large.
 add(xs: list<T>, item: T) := {
 	count = #xs
-	if count == room(xs) {
-		larger = if count == 0 then ROOM_FIRST else count * 2
-		block = memory_taken(larger * ITEM_BYTES)
-		for at in (0) .. count * item_bytes(xs) { set_memory_byte(block + at, memory_byte(items_at(xs) + at)) }
-		set_memory_word(list_address(xs) + 4, larger)
-		set_memory_word(list_address(xs) + 8, block)
-	}
+	if count == room(xs) { moved(xs, if count == 0 then ROOM_FIRST else count * 2) }
 	set_memory_word(list_address(xs), count + 1)
 	set(item, xs, count + 1)
 }
+# A list's items are copied to a block of their own with room for `space` items, which no other list shares.
+moved(xs: list<T>, space: int) := {
+	block = memory_taken(space * ITEM_BYTES)
+	for at in (0) .. #xs * item_bytes(xs) { set_memory_byte(block + at, memory_byte(items_at(xs) + at)) }
+	set_memory_word(list_address(xs) + ROOM_AT, space)
+	set_memory_word(list_address(xs) + ITEMS_AT, block)
+	set_shares(xs, 0)
+}
+# A list whose block other lists share takes a copy of its own before it is written, its address unchanged.
+owned(xs: list<T>) := if shares(xs) != 0 { moved(xs, #xs) }
 # A list literal adds each item in turn and returns the list.
 extended(xs: list<T>, item: T) as list<T> := {
 	add(xs, item)
@@ -64,11 +83,16 @@ pop(xs: list<T>) as T := {
 	set_memory_word(list_address(xs), count - 1)
 	xs#count
 }
-# A new list holds the items at the places of a range, counting from 0, up to the list's end.
+# A slice holds the items at the places of a range, counting from 0, up to the list's end: a view sharing them.
 slice(xs: list<T>, r: Range) as list<T> := {
-	out: list<T> = []
-	for at in (r.from) .. slice_end(xs, r) { out.add(xs#(at + 1)) }
-	out
+	at = memory_taken(HEADER_BYTES)
+	count = slice_end(xs, r) - r.from
+	set_memory_word(at, count)
+	set_memory_word(at + ROOM_AT, count)
+	set_memory_word(at + ITEMS_AT, items_at(xs) + r.from * item_bytes(xs))
+	set_memory_word(at + SHARES_AT, 1)
+	set_shares(xs, shares(xs) + 1)
+	list_like(at, xs)
 }
 
 /* A map in the memory: the address of its three lists, its keys, its values and its slots (maps.wap), one word each.
