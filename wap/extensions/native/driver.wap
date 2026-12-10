@@ -71,8 +71,10 @@ CERTIFICATE_SIGNER := "wap"
 CERTIFICATE_NAMESPACE := "wap-certificate"
 # wap verify hands these options on to the verify tool, each with its value.
 VERIFY_FORWARDED: list<CommandOption> = [Lean]
-# the options wap verify hands on to the verify tool as given: trusting no certificate, checking every module's laws
-CERTIFICATE_FLAGS: list<CommandOption> = [Again, All]
+# the options wap verify hands on to the verify tool as given: trusting no certificate
+CERTIFICATE_FLAGS: list<CommandOption> = [Again]
+# wap verify's options without a value, which the tool is not handed as given
+VERIFY_FLAGS: list<CommandOption> = [Strict, All] + CERTIFICATE_FLAGS
 /* `wap usage <word> [<file|folder>]`, `wap rename <word> <new> [<file|folder>]`: the usage tool beside it, run the same way
    on the files of the place (the current folder by default), `--at <file:line:col>` told to it; its words, then the word
    arguments each takes before the place, and the option naming the new word */
@@ -147,21 +149,26 @@ proved_ran(words: list<text>) := {
    check every proof. The run exits 1 where a law fails, and with --strict where anything is left unproved */
 verified(words: list<text>) := {
 	strict = words.contains(Strict as text)
-	forwarded = forwarded_options(words.filter(word => not Strict == word and not CERTIFICATE_FLAGS.any(flag => flag == word)), VERIFY_FORWARDED)
+	forwarded = forwarded_options(words.filter(word => not VERIFY_FLAGS.any(flag => flag == word)), VERIFY_FORWARDED)
 	given = forwarded.rest
 	/* a module path after the program, `wap verify app.wap out.wasm`: the program built there by the check, without the
 	   run checks of the conditions it proved */
 	module = if #given > 2 and given.last.ends_with(MODULE_SUFFIX) then given.last else ""
-	checked = if #given < 2 then LawsChecked([], [], no) else laws_checked(given#2, forwarded.value, module, certificates_given(words))
+	# `--all`: then each module of source the program uses, in turn, its laws' verdicts named after it, `logic.swapped: Proved`
+	used = if words.contains(All as text) then temporary_made(VERDICTS_TEMPLATE, VERDICTS_SUFFIX) else ""
+	checked = if #given < 2 then LawsChecked([], [], no) else laws_checked(given#2, forwarded.value, module, certificates_given(words) + (if used == "" then "" else " ${CommandOption.Used} '${used}'"))
+	modules = if used == "" then [] else lines_of(file_text(used)).filter(file => file != "")
+	if used != "" { unlink(used) }
+	shown = checked.verdicts + modules.flat_map(file => laws_checked(file, certificates: certificates_given(words)).verdicts.map(verdict => "${file.split("/").last.split(WAP_SUFFIX)#1}.${verdict}"))
 	for line in checked.said { eprint(line) }
-	for line in checked.verdicts { print line }
-	verdicts = checked.verdicts.map(verdict_read).compact()
+	for line in shown { print line }
+	verdicts = shown.map(verdict_read).compact()
 	# a program typing refused has no run to leave conditions to, and its refusals are said once, above
 	left = #given >= 2 and not checked.refused and check_status((if strict then [(CommandOption.Strict as text)] else []) + [given#2]) != 0
 	claims = seed_listed("grep -o '${KERNEL_CLAIM}[^)]*)' ${TYPES_FOLDER}/*${WAP_SUFFIX}").map(claim => "${claim.split(KERNEL_CLAIM).last.split(")")#1} (${claim.split(":")#1})")
 	kernel = seed_listed("ls ${KERNEL_FOLDER}/*${WAP_SUFFIX}")
 	if kernel is empty { eprint("wap verify: ${seed_part("")} holds no kernel sources to list") }
-	print "${REST_HEADING} ${(checked.verdicts.flat_map(rested_on).unique() + claims + kernel).join(REST_SEPARATOR)}"
+	print "${REST_HEADING} ${(shown.flat_map(rested_on).unique() + claims + kernel).join(REST_SEPARATOR)}"
 	failed = checked.refused or verdicts.any(verdict => verdict.said.starts_with(FAILED))
 	unproved = left or verdicts.any(verdict => not (verdict.said.starts_with(PROVED) or verdict.said == AXIOM))
 	if failed or strict and unproved { exit(1) }
