@@ -395,7 +395,7 @@ subset_term(parent: Term, condition: Node, name: text? = ø, failure: text? = ø
    assumes until its function is defined where it is promised (analyze/terms.wap holds_filled), so a value of it is a term while typing goes on;
    a condition reading other values is a function of them first, and the subset one of them too */
 subset_assumed(parent: Term, key: text, binders: list<Local>, promised: bool) as Term := {
-	held = place_type(letters_as(parent, binders.map(each => each.binder), binders.map(each => each.variable)))!
+	held = kernel_type(letters_as(parent, binders.map(each => each.binder), binders.map(each => each.variable)))!
 	condition = key + CONDITION_HOLDS
 	type = pis(binders, pi("_", held, BOOL_TERM))
 	id = axiom_added(TYPES.environment, condition, type, yes, promised)
@@ -408,7 +408,7 @@ subset_assumed(parent: Term, key: text, binders: list<Local>, promised: bool) as
 subset_binders(names: list<text>, condition: Node) as list<Local> := {
 	c = checker(TYPES.environment, [])
 	letters = names.map(letter => entered(c, letter, DATA_TERM))
-	letters + condition_readings(condition).map(type => entered(c, "_", place_type(letters_as(type, letters.map(each => each.binder), letters.map(each => each.variable)))!))
+	letters + condition_readings(condition).map(type => entered(c, "_", kernel_type(letters_as(type, letters.map(each => each.binder), letters.map(each => each.variable)))!))
 }
 condition_readings(condition: Node) as list<Term> := dependency_of(condition).map(each => type_term(declared_type(each)!))
 condition_letters(condition: Node) as list<text> := unique(condition_readings(condition).flat_map(letters_in))
@@ -441,11 +441,16 @@ dependency_places(condition: Node) as list<int> := items_of(fact_of(condition, D
 })
 # Return the condition a subtype holds, the function of `it`, or ø for any other type.
 subset_condition(type: Term?) as Node? := (subtype_of(type) ?? return ø).condition
-/* the type a value's term has in the kernel: each subtype in it its parent, `int?` of a `nat?`; a value in it, `f(n)`
-   of `Equal(int, f(n), 3)`, is as it was made, its arguments in the subtypes they were put into */
-kernel_type(type: Term?) as Term? := if type == ø then ø else if subset_condition(type) != ø then kernel_type(narrowed_type(type)) else match (type!).shape {
-	Apply(function, argument) => if builds_type(head(type!)) then apply(kernel_type(function)!, kernel_type(argument)!) else type
-	Pi(binder, domain, body) => pi(binder, kernel_type(domain)!, kernel_type(body)!)
+/* the type a value's term has in the kernel: a subtype the subset of its parent's values meeting its condition, `nat?`
+   an optional of that subset; one whose condition reads other values its parent, as the kernel cannot name them where
+   the value goes; a value in it, `f(n)` of `Equal(int, f(n), 3)`, is as it was made */
+kernel_type(type: Term?) as Term? := parents_in(type, condition => dependency_of(condition) is not empty)
+# the type a value is laid out as when the program runs: each subtype in it its parent, `int?` of a `nat?` (wiki/subtype.md)
+erased(type: Term?) as Term? := parents_in(type, condition => yes)
+# a type with each subtype in it whose condition `dropped` holds of its parent
+parents_in(type: Term?, dropped: (Node) -> bool) as Term? := if type == ø then ø else if subset_condition(type) != ø and dropped(subset_condition(type)!) then parents_in(narrowed_type(type), dropped) else match (type!).shape {
+	Apply(function, argument) => if builds_type(head(type!)) then apply(parents_in(function, dropped)!, parents_in(argument, dropped)!) else type
+	Pi(binder, domain, body) => pi(binder, parents_in(domain, dropped)!, parents_in(body, dropped)!)
 	_ => type
 }
 /* whether an application makes a type: its head a type's former, typing's own word or no constant; a function's or a
@@ -454,8 +459,6 @@ builds_type(head: Term) as bool := {
 	type = (declared_at(TYPES.environment, constant_id(head)) ?? return yes).type
 	binders_counted(type) == 0 or is_type_former(type)
 }
-# the type of a place the kernel declares, a parameter, a result or a constant: a subtype it is kept, one inside it its parent
-place_type(type: Term?) as Term? := if subset_condition(type) != ø and dependency_of(subset_condition(type)!) is empty then type else kernel_type(type)
 # the type a shape's word narrows, `Node` of Define, ø for any other type
 narrowed_type(type: Term?) as Term? := {
 	if type == ø or not is_word(head(type!)) or not ((declared_at(TYPES.environment, constant_id(head(type!))) ?? return ø).kind is Defined) { return ø }
