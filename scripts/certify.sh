@@ -10,10 +10,10 @@
 # tests by default.
 # certify.sh --library: the library modules' only, given the tree's built wap's types certificates.
 # certify.sh --check [<program.wap|folder>…]: no key needed, nothing installed. Each program with a law, a theorem or an
-# axiom, and each such program a test/wap script writes (--wap <native wap> uses the tools beside that wap and takes no slot), is verified three times by the tree's verify tool: without
-# certificates (cold), with the types module's, writing its own (run 1), and with the ones run 1 wrote (run 2). The verdict
-# of every law must be the same cold and in run 2, as a proof read back is the proof a search finds; a line that differs
-# is printed with its program and the exit is 1.
+# axiom, and each such program a test/wap script writes (--wap <native wap> uses the tools beside that wap and takes no slot), is verified twice by the tree's verify tool: trusting
+# no certificate and writing its own afresh (cold, --again), and with the types module's and the ones the cold run wrote
+# (warm). The verdict of every law must be the same cold and warm, as a proof read back is the proof a search finds; a
+# line that differs is printed with its program and the exit is 1.
 set -eo pipefail
 KEY=~/.ssh/wap_certificates
 SIGNER=wap
@@ -64,22 +64,21 @@ if [[ -n $check ]]; then
 	mismatches=0
 	for program in "${programs[@]}"; do
 		own=$work/$(basename "$program" .wap).certs; rm -f "$own"
-		verify() { { "$wap" "$seed/verify.wasm" --seed "$seed" "$@" "$program" 2>&1 || true; } | verdicts; }
-		cold=$(verify)
-		verify --certificates "$seed/${WAP_CERTIFIED[0]}" --certify "$own" >/dev/null
-		warm=$(verify --certificates "$seed/${WAP_CERTIFIED[0]}" --certificates "$own")
+		verify() { { "$wap" "$seed/verify.wasm" --seed "$seed" --certificates --certify "$own" "$@" "$program" 2>&1 || true; } | verdicts; }
+		cold=$(verify --again)
+		warm=$(verify --signed "$seed/${WAP_CERTIFIED[0]}")
 		if [[ $cold == "$warm" ]]; then echo "same  $program"; else mismatches=1; echo "DIFF  $program"; { diff <(echo "$cold") <(echo "$warm") || true; } | sed 's/^/    /'; fi
 	done
 	exit $mismatches
 fi
 
 given=()
-# certified <file> <program>…: the programs verified in turn into the file, given the certificates so far; then it is given too
+# certified <file> <program>…: the programs verified in turn into the file, each given the ones the file holds so far
 certified() {
 	local file=$1 program; shift
 	rm -f "$file"
-	for program; do "$wap" "$seed/verify.wasm" --seed "$seed" "${given[@]}" --certify "$file" "$program" >/dev/null 2>&1 || true; done
-	[[ -f $file ]] && given+=(--certificates "$file")
+	for program; do "$wap" "$seed/verify.wasm" --seed "$seed" --certificates "${given[@]}" --certify "$file" "$program" >/dev/null 2>&1 || true; done
+	[[ -f $file ]]
 }
 # signed <signature> <file>…: the files, one after the other, signed by one signature, checked as wap verify checks it
 signed() {
@@ -109,7 +108,7 @@ if [[ -z $library_only ]]; then
 	[[ -z $install ]] || wap_certified_copied "$seed" "$installed"
 	echo "certify: the types module's certificates from ${#programs[@]} programs, $(wc -c <"$seed/${WAP_CERTIFIED[0]}" | tr -d ' ') bytes, signed, in $seed${install:+ and $installed}"
 fi
-given=(); [[ -f $seed/${WAP_CERTIFIED[0]} ]] && given=(--certificates "$seed/${WAP_CERTIFIED[0]}")
+given=(); [[ -f $seed/${WAP_CERTIFIED[0]} ]] && given=(--signed "$seed/${WAP_CERTIFIED[0]}")
 
 find "$tree/lib" -name '*.certs' -delete
 while IFS= read -r module; do ordered "$module"; done < <(find "$tree/lib" -name '*.wap' -not -path '*/examples/*' | LC_ALL=C sort)
