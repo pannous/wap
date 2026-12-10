@@ -242,11 +242,6 @@ lettered(definition: Signature, s: TypingState) as Lettered := {
 /* A type under these letters' binders, each letter's word a loose variable, the first outermost. A word the program
    declared is its own type, never a letter of the same name */
 under_letters(names: list<text>, type: Term) as Term := {
-	# a subtype's parent holding letters is reached through the subtype's word (not done: letters-as-binders)
-	if constants_in(type).any(word => has_letters(narrowed_type(word))) {
-		bound = (1 to #names).map(at => Binding(names#at, free(at)))
-		return under(bound, type_substituted(type, bound))
-	}
 	letter = (body: Term, at: int) => constants_in(type).filter(word => type_text(word) == names#at and declared_by(word) == ø).fold(body, (inner, word) => bound_from(inner, #names - at, word_id(word), yes))
 	(1 to #names).list().fold(type, letter)
 }
@@ -397,28 +392,7 @@ value_function_typed(parameters: list<Term>, type: Term?, s: TypingState) as Typ
 	if (1 to #parameters).all(at => conversion(parameters#at, taken#at, s) in STATIC_CONVERSIONS + [Conversion.Narrowed]) then typed else ø
 }
 is_lambda_key(key: text, s: TypingState) as bool := s.lambdas.has(key)
-# Replace the letters in a written type with their bound types; return none if no type is given.
-substituted(type: Term?, bound: list<Binding>) as Term? := if type == ø then ø else type_substituted(type, bound)
 # A type with its unknowns filled in, or ø for no type.
 settled_optional(type: Term?, s: TypingState) as Term? := if type == ø then ø else filled(s.el, type)
 # Rebuild a type from its parts, so a part answered after it was built reads as if written: `?<any>` becomes any.
 type_remade(type: Term) as Term := { parts = type_parts(type) ?? return type; type_built(parts#1, parts.drop(1).map(type_remade)) }
-type_substituted(type: Term, bound: list<Binding>) as Term := {
-	if bound is empty { return type }
-	# the level letters a call bound, each to the universe of its level
-	levels = bound.filter(letter => universe_level(letter.type) != ø)
-	if type.holds_parameter and not levels is empty {
-		type = with_levels(type, levels.map(letter => letter.key), levels.map(letter => universe_level(letter.type)!))
-	}
-	if universe_level(type) != ø { return universe_plain(universe_level(type)!) }
-	# a subtype of a parent holding letters is the subtype of the parent filled, `list<T> where #it == #a` of a list<int>
-	parent = narrowed_type(type)
-	if parent != ø and has_letters(parent) {
-		return subset_term(type_substituted(parent!, bound), subset_condition(type)!)
-	}
-	# A word the program declared is its own type, never a letter of the same name. Replace every letter by its bound
-	# type at once, so a caller's letter of the same name inside that type stays the caller's.
-	if is_word(type) and declared_by(type) == ø { return type_remade(type_keyed(type_text(type), bound) ?? return type) }
-	parts = type_parts(type) ?? return type
-	type_built(parts#1, (2 to #parts).map(at => type_substituted(parts#at, bound)))
-}
