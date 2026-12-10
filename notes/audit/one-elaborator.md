@@ -108,17 +108,19 @@ Core and kernel costs are net lines, rough. Each step builds itself and lands al
    - Bool and proposition are one by reflection (wiki/proposition.md:7, :60; SSReflect, Lean's Decidable):
      - A condition is one bool function, S1's hoisted `T·holds`. As a proposition it is `c == yes`, proved by
        computing c.
-     - A proposition is a bool only through a declared decision function. One with none, a ∀ over nat, is refused
-       in an `if`, as the wiki says.
+     - One `bool` (HOL's, with computability tracked): a proposition is a bool that may not compute. Whether it
+       computes is an effect, **Noncomputable** (S8a); an `if` or a `while` refuses it like any effect its context
+       does not allow. A ∀ over nat is a Noncomputable bool.
      - The double reading goes: type_notation.wap:654-657 (`BOOL_TERM` for a statement where a signature is read)
        and calls.wap:77-104.
-     - Proofs may be classical: excluded middle is a named library axiom, shown in "rests on". A noncomputable
-       definition through it is refused where it would run.
+     - Classical by default: every bool is yes or no, so excluded middle holds for all of them. It stays a named
+       axiom, shown in "rests on"; a definition resting on it is Noncomputable.
      - Data from a proof only where it cannot tell two proofs apart (subsingleton elimination, accessibility, a
        decision procedure carrying its proof; `assert(c)` is one). The rules: wiki/decidability.md.
+     - Lean export: a computable bool is a `Prop` with `Decidable` (or `b = true`), a Noncomputable one a plain
+       `Prop`, classical `open Classical`, the effect `noncomputable`. Classical Lean is a model of the one bool.
      - Alternatives, should the plan change:
-       - `Prop = bool` (HOL, Isabelle): every proposition a bool, classical; but `for n: nat …` would be a bool no
-         algorithm computes, breaking "a bool runs".
+       - `Prop` and `Bool` as two types linked by `Decidable` (Lean): the same rules, two names for users.
        - Constructive only (no classical axiom): sound and computable everywhere, unbounded statements need
          constructive proofs. The smallest change: drop the axiom, keep the data-from-proof rules.
        - Proofs as data (no erasure, no proof irrelevance, Agda without Prop): any proof may decide data, but proofs
@@ -126,6 +128,13 @@ Core and kernel costs are net lines, rough. Each step builds itself and lands al
    - Core: about −40 with the double reading. Kernel: 0. Tied to S1: its function returns bool, its proposition is
      that it returns yes.
    - Risk: low after S7.
+   - **S8a Noncomputable as an effect** (starts now, needs no other step): effects.wap gains Noncomputable, found
+     like Div: a function using a classical axiom (excluded middle, choice), or calling or given a function that is.
+     `! Noncomputable` beside a result type claims it (Lean's word, alias `! Classical`); `! Pure` refuses it. A
+     proof may use it; a run, folding, an `if` or a `while` refuses it, naming the axiom. wiki/effects.md lists it,
+     wiki/decidability.md and wiki/proposition.md say classical is the default.
+   - **S8b `use constructive`** (later, after S8): refuses a proof resting on a classical axiom; the report already
+     names them.
 
 9. **S9 Certificates on the pull point** (notes/proof-cache-plan.md §5; notes/theory.md "Proof certificates"; the
    parked measurements are at tag parked/proof-cache-measure 0c7401b3c)
@@ -164,10 +173,11 @@ Parallel lanes touch different files or different regions of a file, and each na
 | C | S4 curried | type_notation.wap:39-40, :500-581; terms.wap:293-313; calls.wap function_parts reads | **worker-4** |
 | D | S5 letters and values | letters.wap:203-247; type_notation.wap:413, :619-621, :823-835; terms.wap:244-268 | **fable-match** (S5's family half waits for lane C at terms.wap:293-313; the letters half runs now) |
 | E | S6 records | types.wap:251; inductives.wap; kernel/environment.wap:204-289 | **worker-5**, or **miner** if back |
+| N | S8a Noncomputable effect, then S8b | effects.wap; extensions/prove (rests on); wiki effects, decidability, proposition | **miner** |
 | F | S7, S8 | calls.wap / types.wap `typed_form` (writing TERM); terms.wap:415-1033 | **fable-match** leads after S3-S5; then each form is its own card across the fleet |
 
 Order constraints:
-- A, C, G and the letters half of D start now.
+- A, C, G, N (S8a) and the letters half of D start now.
 - Certificates: S9's lookup goes into lane A after S2 lands, and needs G's writer and key.
 - B: S1 starts now, S3 after S1.
 - E starts now.
