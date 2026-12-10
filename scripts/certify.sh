@@ -6,7 +6,7 @@
 # is signed with the Mac's certificate key, which never leaves it, and wap verify reads it only where the signature
 # holds against wap/certificates/allowed_signers. The programs are the wiki pages' tests by default.
 # certify.sh --check [<program.wap|folder>…]: no key needed, nothing installed. Each program with a law, a theorem or an
-# axiom, and each such program a test/wap script writes, is verified three times by the tree's verify tool: without
+# axiom, and each such program a test/wap script writes (--wap <native wap> uses the tools beside that wap and takes no slot), is verified three times by the tree's verify tool: without
 # certificates (cold), with the types module's, writing its own (run 1), and with the ones run 1 wrote (run 2). The verdict
 # of every law must be the same cold and in run 2, as a proof read back is the proof a search finds; a line that differs
 # is printed with its program and the exit is 1.
@@ -29,7 +29,10 @@ heredoc_programs() {
 # the verdict lines of a verify run: the verdict's word, never what it rests on
 verdicts() { { grep -E '^[A-Za-z_0-9.]+: ' || true; } | sed -E 's/, rests on.*//'; }
 
-check=; [[ ${1-} == --check ]] && { check=1; shift; }
+check=; given_wap=
+[[ ${1-} == --check ]] && { check=1; shift; }
+# --wap <native wap>: with the tools beside it (a test's own tools_built), so a test takes no second job slot
+[[ ${1-} == --wap ]] && { given_wap=$2; shift 2; }
 if [[ ${1-} == --help || ${1-} == -h ]]; then sed -n '2,12p' "$0" | sed 's/^# //'; exit 0; fi
 [[ -n $check ]] || [[ -f $KEY ]] || { echo "certify: no certificate key $KEY: certificates are signed on the Mac only" >&2; exit 1; }
 programs=()
@@ -39,7 +42,7 @@ for given in "${@:-${DEFAULT_PROGRAMS[@]}}"; do
 done
 # the tree's native wap with its tools beside it (test/wap/compile.sh), sourced in a function so it reads none of these arguments
 tree_wap() { source "$tree/test/wap/compile.sh" >/dev/null && tools_built; }
-wap=$(set +e; tree_wap)
+wap=${given_wap:-$(set +e; tree_wap)}
 seed=$(dirname "$wap")/wap-seed
 mkdir -p "$tree/data"
 if [[ -n $check ]]; then
