@@ -131,7 +131,7 @@ Core and kernel costs are net lines, rough. Each step builds itself and lands al
    - **S8a Noncomputable as an effect** (starts now, needs no other step): effects.wap gains Noncomputable, found
      like Div: a function using a classical axiom (excluded middle, choice), or calling or given a function that is.
      `! Noncomputable` beside a result type claims it (Lean's word, alias `! Classical`); `! Pure` refuses it. A
-     proof may use it; a run, folding, an `if` or a `while` refuses it, naming the axiom. wiki/effects.md lists it,
+     proof may use it; a run, folding, an `if` or a `while` refuses it, naming the axiom. wiki/effect.md lists it,
      wiki/decidability.md and wiki/proposition.md say classical is the default.
    - **S8b `use constructive`** (later, after S8): refuses a proof resting on a classical axiom; the report already
      names them.
