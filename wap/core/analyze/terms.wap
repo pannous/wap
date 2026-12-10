@@ -70,10 +70,12 @@ environment_checker() as Checker := checker(TYPES.environment, [])
 /* a typed function's constant, entered the first time: defined where its body is pure and the kernel takes it, else
    assumed. While it is being entered its name is taken, so a call back to it finds no constant and leaves it opaque */
 instance_entered(typed: TypedFunction, by_key: map<text, TypedFunction>, s: TypingState) as Term? := {
+	# one still being typed, its define not written yet, is no constant yet
+	if not typed.define is Define { return ø }
 	name = instance_key(typed)
 	known = named_id(TYPES.environment, name)
 	if known != ø { return constant(known!, name, []) }
-	if s.entering.has(name) { return ø }
+	if s.entering.has(name) or s.holds_only { return ø }
 	# one whose body is still being typed has no definition yet, nor has any entry asking for it
 	if not typed.done and not s.typed_all { return waiting(s) }
 	s.entering[name] = yes
@@ -566,7 +568,8 @@ kernel_called(n: Node, called: Node, arguments: list, x: Entering, read: (Node) 
 definition_called(called: Node, x: Entering) as TypedFunction? := {
 	key = place_key(fact_of(called, DEFINED_AT) ?? return ø)
 	if x.by_key.has(key) { return x.by_key[key] }
-	instances = instances_of(key, x.s)
+	# one still being typed, its define not written yet, defines nothing yet
+	instances = instances_of(key, x.s).filter(typed => typed.define is Define)
 	if instances is empty then ø else instances#1
 }
 # A name is written with dots, `quotient.of`.
@@ -1098,16 +1101,37 @@ obligations_settled(settled: list<Obligation>, s: TypingState) := {
 }
 # an obligation's condition (a subtype's, entered above) at an argument's term read here, `it` replaced by beta
 obligation_statement(obligation: Obligation, reading: Entering, argument: Term) as Term? := {
-	condition = named_id(TYPES.environment, condition_name(TYPES.environment, obligation.type)!) ?? return ø
 	# a condition the kernel only assumes yet, one a function's parameter declares, enters as it is asked for
 	if assumed_id(TYPES.environment, condition_name(TYPES.environment, obligation.type)!) != ø { condition_entered(condition_typed(subtype_of(obligation.type) ?? return ø, reading.s) ?? return ø, reading.by_key, reading.s) }
-	holds = declared_at(TYPES.environment, condition)!
-	held = match holds.kind { Defined(value) => value; _ => return ø }
 	before: list<Term> = []
 	for each in obligation.before { before += [term_of(each, reading) ?? return ø] }
 	# A condition whose parent is a subtype takes the argument as a value of that subtype.
-	fit = fitted_into(argument, type_of(reading.c, argument), taken(after_arguments(holds.type, before)), reading) ?? return ø
-	reading.lets_unfolded(beta(held, before + [fit]))
+	fit = fitted_into(argument, type_of(reading.c, argument), condition_parent(obligation.type, before) ?? return ø, reading) ?? return ø
+	reading.lets_unfolded(condition_at(obligation.type, before + [fit]) ?? return ø)
+}
+/* a term read while typing is under way, naming only functions the kernel holds already: a test read for a subtype's
+   condition enters none of the functions it calls before they are typed whole */
+entered_only(s: TypingState, read: () -> Term?) as Term? := {
+	s.holds_only = yes
+	term = try read() catch (e: text) { s.holds_only = no; raise e.message }
+	s.holds_only = no
+	term
+}
+condition_declared(type: Term) as Declaration? := declared_at(TYPES.environment, named_id(TYPES.environment, condition_name(TYPES.environment, type) ?? return ø) ?? return ø)
+# the type of the value a subtype's condition tests, after the values of the parameters it reads
+condition_parent(type: Term, before: list<Term> = []) as Term? := taken(after_arguments((condition_declared(type) ?? return ø).type, before))
+# a subtype's condition at these values, where the kernel defines it
+condition_at(type: Term, values: list<Term>) as Term? := match (condition_declared(type) ?? return ø).kind { Defined(value) => beta(value, values); _ => ø }
+/* the value a statement says holds a subtype's condition, `line` of `#line == 1` for `text where #it == 1`: the
+   condition at a value of its parent unified with the statement; ø where it says no such thing of one value */
+condition_subject(statement: Term, type: Term, reading: Entering) as Term? := {
+	parent = condition_parent(type) ?? return ø
+	elaborated_over(reading.c, el => {
+		subject = hole(el, IT_WORD, parent)
+		if not unified(el, condition_at(type, [subject]) ?? return ø, statement) or unanswered(el, subject) != ø { return ø }
+		found = filled(el, subject)
+		if equal(el.c, type_of(el.c, found), parent) then found else ø
+	})
 }
 /* the proof of an obligation's statement: a given theorem's that states it, else the provers' from what a reading knows;
    ø where neither is found */
