@@ -104,7 +104,7 @@ conversion and code choice, which the kernel does not decide. A criterion that c
 
 ## Left
 
-(a) left at ae1d3b7c8: 0 definition lines (none); definition lines, the comments above them not counted (the 431 above counts them); an item still defined whose question is a kernel call now, or asks none, is done.
+(a) left at 97cfce945: 0 definition lines (none); definition lines, the comments above them not counted (the 431 above counts them); an item still defined whose question is a kernel call now, or asks none, is done.
 
 | step | owner | branch | items left | definition lines |
 |---|---|---|---|---:|
@@ -183,8 +183,7 @@ Still defined, done in place:
 Unclear, not counted above:
 - unknown_kept (13 definition lines): filled and answer_kept, but also functions_joined and adapted_name (supervisor audit)
 - lone_narrowing (7 definition lines): asks conversion's Narrowed, a conversion (supervisor audit)
-
-## Closing audit at ae1d3b7c8
+## Closing audit at 97cfce945
 
 - Criterion (1): 0 (a) definition lines left; every item of the (a) table is gone or a kernel call (the table above).
   The five files hold 1,733 source lines (letters 398, fits 440, conditions 221, matching 268, dispatch 406), all (b)
@@ -194,12 +193,13 @@ Unclear, not counted above:
   `letters_filled`, letters.wap:211–249); `pattern_typed` asks `one_family` (matching.wap:95); `taken` and
   `fits_generic` ask `bare_fit` and `binds` (dispatch.wap:183–218); `refined_at` asks `kernel_equal`
   (dispatch.wap:80). None walks a type of its own.
-- Still walking, the subtyping question above, unchanged: `conversion`'s Same arms (fits.wap:239, 252, 256, 259,
-  282), `parts_as_they_are` and `held_as_it_is` (fits.wap:69–80), `extends_class` (fits.wap:424–428),
-  `type_test_typed` (conditions.wap:172, 197, 199) and, outside the five files, `type_converts` (calls.wap:697).
-- Outside the five files, a type's letters filled by node substitution (stage.wap's `substituted`) before the kernel
-  reads it, where the kernel's instantiation of the written binders would answer: a case given its enum's parameters,
-  `Equal.refl(nat, 2)`, its member type (types.wap:822); a statement-typed parameter's hypothesis, its parameters
-  given the call's values (calls.wap:397). The other callers build patterns (shapes.wap:126, rules/patterns.wap:304):
-  no type question.
+- No type is filled by node substitution: a case given its enum's parameters, `Equal.refl(nat, 2)`, takes its member
+  type by `letters_given`, the kernel's instantiation (types.wap:823); a hypothesis and a law's statement at a call are
+  the kernel's instantiation of the parameters' variables (`statement_at`, calls.wap:402). stage.wap's `substituted`
+  is left to node work asking no type question: patterns built (shapes.wap:126, rules/patterns.wap:304), and a written
+  name made its binder's variable before the kernel abstracts it (an index's letters, inductives.wap:166; a universe
+  parameter, type_notation.wap:951).
+- Still walking, the subtyping question above: `conversion`'s Same arms (fits.wap:239, 252, 256, 259, 282),
+  `parts_as_they_are` and `held_as_it_is` (fits.wap:69–80), `extends_class` (fits.wap:424–428), `type_test_typed`
+  (conditions.wap:172, 197, 199) and, outside the five files, `type_converts` (calls.wap:713).
 - Unclear since the supervisor's audit, counted neither way: `unknown_kept`, `lone_narrowing` (conversions they ask).
