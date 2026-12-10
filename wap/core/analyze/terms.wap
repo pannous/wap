@@ -54,20 +54,9 @@ EQUAL_ROW := "i64.eq"
 instances_entered(functions: list<TypedFunction>, s: TypingState, conditions: list<Condition> = []) as map<text, TypedFunction> := {
 	by_key = instances_keyed(functions)
 	conditions_entered(conditions, by_key, s)
-	s.stated = stated_keys(by_key)
 	for typed in by_key.values() { instance_entered(typed, by_key, s) }
 	conditions_checked(conditions)
 	by_key
-}
-/* the definitions a law's statement calls, by their keys: what such a function computes is stated, so a call of any
-   instance of it is a term though the kernel only assumes the function (a host word's law, `law counted(xs: list<T>):
-   #xs >= 0 := assume`, states # at its own letter and so at every list's) */
-stated_keys(by_key: map<text, TypedFunction>) as map<text, bool> := {
-	stated: map<text, bool> = {}
-	for key in by_key.values().filter(typed => is_statement_written(typed.written)).flat_map(typed => nodes_in(typed.written!)).map(n => fact_of(n, DEFINED_AT)).filter(definer => definer != ø).map(definer => by_key.get(place_key(definer!))).filter(called => called != ø).map(called => (called!).function.key) {
-		stated[key] = yes
-	}
-	stated
 }
 # Typed functions are keyed by their keys; a function value without a Define has no declaration of its own.
 instances_keyed(functions: list<TypedFunction>) as map<text, TypedFunction> := {
@@ -85,6 +74,8 @@ instance_entered(typed: TypedFunction, by_key: map<text, TypedFunction>, s: Typi
 	known = named_id(TYPES.environment, name)
 	if known != ø { return constant(known!, name, []) }
 	if s.entering.has(name) { return ø }
+	# one whose body is still being typed has no definition yet, nor has any entry asking for it
+	if not typed.done and not s.typed_all { return waiting(s) }
 	s.entering[name] = yes
 	# one changing a value in place is no constant at all, so a type reading it refuses it as acting
 	if changes_in_place(name, effects_joined(s)) { return ø }
@@ -96,16 +87,19 @@ instance_entered(typed: TypedFunction, by_key: map<text, TypedFunction>, s: Typi
 	} else ø
 	if carried != ø { return carried }
 	type = kernel_settled(instance_type(typed), s)
+	waited = s.waiting
+	s.waiting = no
 	value = try definition_of(typed, by_key, s) catch (e: text) { entering_refused(name, e.message) }
 	kind = if value == ø then DeclarationKind.Axiom else Defined(value!)
 	signature = kernel_signature(typed, by_key, s)
 	stated = signature != ø and is_proposition(checker(TYPES.environment, term_levels(signature!)), signature!)
 	/* asked while typing goes on (a proof, `effects of`), a function computing a value whose callees are not all typed
 	   is no term yet, and stays unentered, so its entry once typing is done can be its definition */
-	if (value == ø or signature == ø) and not s.typed_all and not stated {
+	if (value == ø or signature == ø) and not s.typed_all and not stated and s.waiting {
 		s.entering.remove(name)
 		return ø
 	}
+	s.waiting = waited
 	/* a closed signature is checked by the kernel before anything reads it, defined or assumed, its level letters its
 	   level parameters, `u` of `pick(T: Sort(u), x: T): T`; an open one is assumed */
 	if signature != ø {
@@ -235,8 +229,8 @@ kernel_result(typed: TypedFunction, by_key: map<text, TypedFunction>, s: TypingS
 		return kernel_settled(parameters_named(typed.result ?? return ø, parameters_locals(typed, s, by_key)), s, parameters_checker(typed, s))
 	}
 	call = call_written(typed.written!) ?? return ø
-	# Reading the family's values enters the parameters and their checker.
-	read = family_term(call, reading_frame(typed), () => parameters_reading(typed, by_key, s), s) ?? return ø
+	# Reading the family's values enters the parameters and their checker, with the instances typing the values made.
+	read = family_term(call, reading_frame(typed), () => parameters_reading(typed, instances_keyed(s.functions), s), s) ?? return ø
 	entered_type(read, as_written, typed.checker ?? refused(call#1, "${call#1}(…) is read before the parameters of ${typed.function.name} are"), s)
 }
 /* each value given a family, read as the parameter it fills wants it: a bool function where a proposition-valued one is
@@ -367,15 +361,11 @@ definition_of(typed: TypedFunction, by_key: map<text, TypedFunction>, s: TypingS
 		inside = parameters_reading(typed, by_key, s)
 		# GUESS: the body's type and the result name the same Free variables, so `Even(n + n)` meets `Even(double(n))` by unfolding double
 		wanted = kernel_result(typed, by_key, s) ?? return ø
-		/* a proof typed against a statement not read yet (calls.wap statement_term) proves the statement as read now: the
-		   kernel checks it against the function's type as it enters it */
-		stood_in = typed.result == STATEMENT_TERM
-		proof = if stood_in then with_type_of(body, wanted) else body
-		given = if stood_in then wanted else (value_headed(proof, inside) ?? return ø)
+		given = value_headed(body, inside) ?? return ø
 		if not equal(inside.c, given, wanted) and subset_parts(wanted, inside.c) == ø { return ø }
 		# a body's value enters a subtype result where each path ends, the result's condition what its loops keep
-		meets = if stood_in or typed.result == ø or subset_condition(typed.result) == ø then [] else [Obligation("", body, typed.result!, typed)]
-		lambdas(typed.locals, body_term(proof, inside, wanted, meets) ?? fitted_into(found_within_budget(() => course_defined(typed, proof, inside)) ?? measured_defined(typed, proof, inside) ?? return ø, given, wanted, inside) ?? return ø)
+		meets = if typed.result == ø or subset_condition(typed.result) == ø then [] else [Obligation("", body, typed.result!, typed)]
+		lambdas(typed.locals, body_term(body, inside, wanted, meets) ?? fitted_into(found_within_budget(() => course_defined(typed, body, inside)) ?? measured_defined(typed, body, inside) ?? return ø, given, wanted, inside) ?? return ø)
 	}
 	_ => ø
 }
@@ -472,6 +462,11 @@ lambda_read(n: Node, x: Entering) as LambdaRead? := {
 function_named(n: Node, x: Entering) as Term? := {
 	key = place_key(fact_of(n, DEFINED_AT) ?? return ø)
 	entered_function(x.by_key.get(key) ?? one_typed([key], x) ?? return ø, x)
+}
+# an entry asked for a callee not typed yet: ø, and the entries asking wait for it (instance_entered)
+waiting(s: TypingState) as Term? := {
+	s.waiting = yes
+	ø
 }
 # These keys name one typed function, or ø if typing made none or several.
 one_typed(keys: list<text>, x: Entering) as TypedFunction? := {
@@ -1035,16 +1030,13 @@ value_headed(n: Node, x: Entering) as Term? := kernel_headed(kernel_value(n) ?? 
 /* Each subtype's condition, a definition of the parent's values named after the subtype, `int where it >= 0 holds`:
    its function typed with the program's functions, then its body read with `it` its last binder */
 class Condition { type: Term; typed: TypedFunction }
-conditions_typed(s: TypingState) as list<Condition> := {
-	conditions: list<Condition> = []
-	for subtype in TYPES.subtypes.values {
-		# A condition that reads parameters of generic types is typed where it is called, at their types there.
-		dependencies = dependency_of(subtype.condition)
-		if dependencies.any(each => has_letters(written_type(declared_type(each)))) { continue }
-		function = condition_function(subtype.word, s)
-		conditions += [Condition(subtype.word, shaped_typed(function, dependencies.map(each => written_type(declared_type(each))!) + [narrowed_type(subtype.word)!], s, defined_name(define_of(function, s))))]
-	}
-	conditions
+conditions_typed(s: TypingState) as list<Condition> := TYPES.subtypes.values.map(subtype => condition_typed(subtype, s)).filter(condition => condition != ø).map(condition => condition!)
+# A condition that reads parameters of generic types is typed where it is called, at their types there: ø here.
+condition_typed(subtype: Subtype, s: TypingState) as Condition? := {
+	dependencies = dependency_of(subtype.condition)
+	if dependencies.any(each => has_letters(written_type(declared_type(each)))) { return ø }
+	function = condition_function(subtype.word, s)
+	Condition(subtype.word, shaped_typed(function, dependencies.map(each => written_type(declared_type(each))!) + [narrowed_type(subtype.word)!], s, defined_name(define_of(function, s))))
 }
 # a condition the kernel cannot hold, one calling what it only assumes, stays assumed: no proof of it is made
 conditions_entered(conditions: list<Condition>, by_key: map<text, TypedFunction>, s: TypingState) := for condition in conditions {
@@ -1114,6 +1106,8 @@ obligations_settled(settled: list<Obligation>, s: TypingState) := {
 # an obligation's condition (a subtype's, entered above) at an argument's term read here, `it` replaced by beta
 obligation_statement(obligation: Obligation, reading: Entering, argument: Term) as Term? := {
 	condition = named_id(TYPES.environment, condition_name(TYPES.environment, obligation.type)!) ?? return ø
+	# a condition the kernel only assumes yet, one a function's parameter declares, enters as it is asked for
+	if assumed_id(TYPES.environment, condition_name(TYPES.environment, obligation.type)!) != ø { condition_entered(condition_typed(subtype_of(obligation.type) ?? return ø, reading.s) ?? return ø, reading.by_key, reading.s) }
 	holds = declared_at(TYPES.environment, condition)!
 	held = match holds.kind { Defined(value) => value; _ => return ø }
 	before: list<Term> = []
