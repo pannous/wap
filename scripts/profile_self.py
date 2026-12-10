@@ -60,6 +60,19 @@ def inclusive(frames, starts, entries, wanted, total):
                 outer = depth
         print(f"inclusive {100 * count / total:5.1f}% {count:6d} {word}")
 
+def inclusive_table(frames, starts, entries, total):
+    """every function's inclusive share, a function recursing into itself counted once per stack"""
+    counts, stack = {}, []
+    for depth, samples, frame in frames:
+        while stack and stack[-1][0] >= depth:
+            stack.pop()
+        name = named(frame, starts, entries)
+        if all(name != above for _, above in stack):
+            counts[name] = counts.get(name, 0) + samples
+        stack.append((depth, name))
+    for name, count in sorted(counts.items(), key=lambda item: -item[1])[:TOP]:
+        print(f"inclusive {100 * count / total:5.1f}% {count:6d} {name}")
+
 def main(sample, perf, wanted):
     starts, entries = perf_map(perf)
     totals, total = {}, 0
@@ -83,5 +96,6 @@ def main(sample, perf, wanted):
     for header, frames in threads(open(sample, encoding="utf-8", errors="replace").read().splitlines()):
         if any("unknown binary" in frame for _, _, frame in frames):
             inclusive(frames, starts, entries, wanted, total)
+            inclusive_table(frames, starts, entries, total)
 
 main(sys.argv[1], sys.argv[2], sys.argv[3:])
