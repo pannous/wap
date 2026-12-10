@@ -330,7 +330,8 @@ printf '%s\n' 'use os' 'print windowless()' >"$stage/windowless.wap"
 check "wap --no-window runs the program windowless" "$(cd "$stage" && "$native_wap" --no-window windowless.wap 2>&1; "$native_wap" windowless.wap 2>&1)" "yes
 no"
 # `wap verify <file>` runs the verify program beside its compiler on the file, from any folder
-printf '%s\n' 'axiom choice: Prop' >"$stage/axiom_only.wap"
+# the programs verified here are files of their own, which scripts/certify.sh --check sweeps
+cp "$(dirname "$0")/native_axiom_only.wap" "$stage/axiom_only.wap"
 check "wap verify gives each axiom and law its verdict, from any folder" "$(cd "$stage" && "$native_wap" verify axiom_only.wap 2>&1 | grep -v '^rests on: ')" "choice: Axiom"
 # `wap verify` ends with the line of what the verdicts rest on (wiki/cli.md "Proofs"): a program's axioms its laws rest
 # on, the kernel's claims and its files; wap check and wap trust are wap verify
@@ -338,7 +339,7 @@ check "wap verify lists the kernel's files on its rests-on line" "$("$native_wap
 check "wap check and wap trust are wap verify, with a note" "$(cd "$stage" && "$native_wap" trust axiom_only.wap 2>&1 | head -2 && "$native_wap" check axiom_only.wap 2>&1 | head -1)" "got it: wap trust is wap verify
 choice: Axiom
 got it: wap check is wap verify"
-printf '%s\n' 'axiom fact: Prop' 'axiom given: fact' 'law uses_given: fact := given' >"$stage/resting.wap"
+cp "$(dirname "$0")/native_resting.wap" "$stage/resting.wap"
 check "wap verify of a program names the axioms its laws rest on first" "$(cd "$stage" && "$native_wap" verify resting.wap | grep -c '^rests on: fact, given, ')" "1"
 # a native wap built standalone holds its seed (build.sh --standalone): it runs with no seed folder beside it, its seed
 # unpacked into the cache folder of the user's home once
