@@ -151,7 +151,7 @@ Each row is one place or one family of places.
 | modules/ask_claude.wap | `use agent; summary = try agent("Summarize …: ${notes}") else "no answer …"` | lib function; typed answers `agent("33/3", int)` take the type as a value |
 | native/fib.wap, native/structs.wap, native/uses.wap | `@primitive; fib(n: i64) as i64 := …; fib 30` | extension (primitive files; a numeral takes the sized int type its parameter names) |
 | native/arguments.wap, native/files.wap | `arg_count()`, `arg(i)`; `write_file`, `read_file` | host (words of a primitive program) |
-| native/c_calls.wap, modules/test_ffi_extended.wap | `import (getenv, strlen) from "c"`; `import strcmp from "c"` | extension (named foreign imports, wiki/effects.md) |
+| native/c_calls.wap, modules/test_ffi_extended.wap | `import (getenv, strlen) from "c"`; `import strcmp from "c"` | extension (named foreign imports, wiki/effect.md) |
 | modules/rust_crates.wap, crates/regex_and_sha2.wap | `use cargo strsim`; `use crate "regex@1"` | host (crates as wasm modules) |
 | modules/javascript.wap | `use js Math` | host (browser) |
 | modules/packages.wap | `use "../../packages/colors/colors.wap"` | host (the package folder is not beside the project) |
@@ -245,7 +245,7 @@ Each row is one place or one family of places.
 | graphics/window_size | `window(640, 360); canvas(320, 180); label(4, 74, "window ${window.width}×${window.height}", ink)` | functions window(): Frame / window(width, height), as draw's canvas |
 | graphics/plot_siren | `use plot; plot(siren, 0, π/100); play(siren, 2s)` | library function plot(f, from, step) |
 | graphics/load_bmp, load_jpeg, postcard, make_image | `evening = mirrored(picture).tinted(rgb(255, 120, 60), 0.3); save(evening, "evening.bmp"); paint(evening)` | library functions, paths as texts |
-| graphics/raylib_sleep | `import InitWindow from "raylib"` kept | extension: named C imports (wiki/effects.md) |
+| graphics/raylib_sleep | `import InitWindow from "raylib"` kept | extension: named C imports (wiki/effect.md) |
 | acceleration/gpu_arrays, gpu_map, gpu_million | `totals = gpu { prices .* counts }; on_cpu = cpu { sum(xs.map(heavy)) }` | block parameter: gpu(body: block), cpu(body: block) set the device of the block's maps |
 | acceleration/gpu_f16 | `doubling = shader { enable f16; … }; halves: list<f16> = [0.25, 1.5, 1000, 0.1]; doubled = computed(doubling, halves, 1)` | raw parameter + library function computed(kernel, arrays, workgroups) |
 | geometry/pga_visual | `use pga; use pga_draw; use pointer; use frames; global last_x = mouse_x; on frame { if mouse_down { … } }` | pointer functions, block parameter |
@@ -476,7 +476,7 @@ page counters).
 Each is a folder of wap/extensions or a host, and waits on nothing above:
 
 - **native**: `@primitive` programs and numerals fitting sized ints (wiki/primitive.md); named C imports
-  `import (getenv, strlen) from "c"` (wiki/effects.md): samples/native/*, graphics/raylib_sleep, modules/test_ffi_extended
+  `import (getenv, strlen) from "c"` (wiki/effect.md): samples/native/*, graphics/raylib_sleep, modules/test_ffi_extended
 - **gpu**: the translation of a wap function to WGSL for `paint(f, …)` and for the maps of `gpu { … }`; the window's
   pass pipeline for lib/shaders.wap: samples/gpu/*, graphics/*, acceleration/*
 - **page**: the element tree of lib/markup.wap shown in a window and in the playground, its events fed back:
