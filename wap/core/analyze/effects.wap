@@ -1,8 +1,8 @@
 /* A function's effects (wiki/effects.md): what it may do beyond computing its value, found from its typed body and
    the functions it names. A host operation brings its row's effect (types/effects.wap IO_OPERATIONS, FAILING_OPERATIONS), a
    `while` Div, a variable declared `global` read or given a value State, and each call its callee's effects; a call
-   inside a `try` brings no Fail. Functions that call each other round, a recursion, may not end: Div, unless the kernel
-   took them as courses, which end (analyze/recursion.wap). A foreign function's body cannot be read: its claim is its
+   inside a `try` brings no Fail; an axiom, which has no computation, Noncomputable. Functions that call each other
+   round, a recursion, may not end: Div, unless the kernel took them as courses, which end (analyze/recursion.wap). A foreign function's body cannot be read: its claim is its
    effects, else IO for the host's (WASI) and FFI for any other module's. `effects of f` names them; `! IO` beside the
    result type claims them, and a function past its claim is refused. Each typed function carries its effects as the fact EFFECTS, which a compiled module writes as the
    claim of its export (extensions/wasm/modules.wap). */
@@ -21,6 +21,8 @@ use types.effects
 EFFECT_NAMES = EFFECT_ORDER.map(effect => text(effect))
 # A claim may name an effect or Pure, which comes first.
 CLAIM_WORDS := [PURE_WORD] + EFFECT_NAMES
+# A claim may also name an effect by another word, read as that effect with a note.
+EFFECT_ALIASES := {"Classical": Effect.Noncomputable}
 # Each host operation is mapped to its effect by name.
 OPERATION_EFFECT = operation_effects()
 /* what a subtype's condition may do: compute its value, so a type depends on no value read from the world
@@ -107,8 +109,9 @@ effects_joined(s: TypingState) as Joining := {
 }
 # a function typed to its end: one whose body is still being typed holds a definition its body's types are not in yet
 is_joinable(typed: TypedFunction, s: TypingState) as bool := typed.define is Define and (typed.done or s.typed_all)
-# A typed function ends and only computes its value if its group is joined and it has no effects.
-ends_pure(key: text, s: TypingState) as bool := s.joined != ø and ((s.joined!).found.get(key) ?? return no) is empty
+/* A typed function ends and only computes its value if its group is joined and it has no effects; a Noncomputable one
+   computes its value in proofs, which use it */
+ends_pure(key: text, s: TypingState) as bool := s.joined != ø and ((s.joined!).found.get(key) ?? return no).all(effect => effect == Effect.Noncomputable)
 /* whether a function or one it calls holds `test`, each function looked at once, down to one that holds it or one
    answered in `memo` before, which answers for all it calls; where none holds it, each seen is answered too */
 reaches(key: text, x: Joining, memo: map<text, bool>, test: (text) -> bool) as bool := {
@@ -178,8 +181,10 @@ own_of(key: text, x: Joining) as Own := {
 	x.own[key] = Own([], [], [], ø)
 	own = Own([], [], parameter_nodes(x.by_key[key]).map(place_key))
 	body = body_of(x.by_key[key])
-	# Reading a module's value has no effect because the module computed it.
-	if fact_of(body, CLAIMED) != ø and is_foreign(body) {
+	# An axiom has no computation: Noncomputable. Reading a module's value has no effect because the module computed it.
+	if is_axiom(x.by_key[key].define) {
+		own.effects = [Effect.Noncomputable]
+	} else if fact_of(body, CLAIMED) != ø and is_foreign(body) {
 		claimed_own(fact_of(body, CLAIMED)!, x.by_key[key], own)
 	} else if not (is_foreign(body) and is_value_defined(x.by_key[key].define)) {
 		effects_in(body, no, own, x)
@@ -222,7 +227,7 @@ effects_in_each(parts: list, caught: bool, own: Own, x: Joining) := for part in 
 }
 claimed_effects(body: Node) as list<Effect> := effects_named(effect_words(fact_of(body, CLAIMED)!))
 # the effects words name, the others (Pure, a Fail(b)'s parameters) left out
-effects_named(words: list<text>) as list<Effect> := words.filter(word => EFFECT_NAMES.contains(word)).map(word => Effect(word))
+effects_named(words: list<text>) as list<Effect> := words.flat_map(word => if EFFECT_ALIASES.has(word) then [EFFECT_ALIASES[word]] else if EFFECT_NAMES.contains(word) then [Effect(word)] else [])
 /* the effects a claim writes, one or a phrase of several, `! IO`, `! (IO FFI)`, as `effects of` writes them, and
    `Fail(b)`, a Fail only where the parameter b is 0 */
 effect_words(claim: Node) as list<text> := claim_words(claim).filter(word => not fails_by(claim).contains(word))
@@ -511,10 +516,11 @@ claim_typed(n: Node, arguments: list, s: TypingState, f: TypeFrame, expected: Te
 	}) {
 		refused(n, "a misplaced effect constraint: `! ${arguments#2}` claims a function's effects, beside its result type, `f(x): T ! ${arguments#2} := …`")
 	}
-	strays = effect_words(arguments#2).filter(word => not CLAIM_WORDS.contains(word))
+	strays = effect_words(arguments#2).filter(word => not CLAIM_WORDS.contains(word) and not EFFECT_ALIASES.has(word))
 	if strays is not empty {
 		refused(arguments#2, "! ${strays#1} names no effect: a claim names ${CLAIM_WORDS.join(", ")}")
 	}
+	for word in effect_words(arguments#2).filter(word => EFFECT_ALIASES.has(word)) { eprint("got it: ${word} is ${EFFECT_ALIASES[word]}") }
 	with_fact(typed_form(arguments#1, s, f, expected), CLAIMED, arguments#2)
 }
 /* each typed function whose body claims its effects, refused where it has one the claim leaves out, naming the calls
@@ -551,3 +557,29 @@ chain_to(key: text, effect: Effect, seen: list<text>, x: Joining) as text := {
 	next = own_of(key, x).calls.find(call => found_of(call.key, x).contains(effect)) ?? raise "effects: ${name} has ${effect} from none of its calls"
 	"${name} → ${chain_to(next.key, effect, seen + [key], x)}"
 }
+/* Noncomputable code never runs (wiki/decidability.md): the program's run resting on it is refused, and so is an `if`
+   or a `while` testing it in a function that does not claim it, each naming what it rests on; proofs use it */
+computable_checked(run: list<Node>, s: TypingState) := {
+	joining = effects_joined(s)
+	choosing = s.functions.filter(typed => typed.define is Define and annotation(typed.define, Proof) == ø and not claims(typed, Effect.Noncomputable))
+	ran = run.filter(statement => not statement is Define)
+	for part in (choosing.map(body_of) + ran).flat_map(nodes_in) { choice_computable(part, joining) }
+	for statement in ran {
+		resting = resting_on(statement, joining) ?? continue
+		refused(statement, "${REFUSED}${EFFECT}: the program runs what is Noncomputable, resting on ${resting}: a proof may use it, no run computes it")
+	}
+}
+choice_computable(n: Node, x: Joining) := {
+	condition = match n { If(condition, then_part, else_part) => condition; While(condition, body) => condition; _ => return }
+	resting = resting_on(condition, x) ?? return
+	refused(condition, "${REFUSED}${EFFECT}: an `if` or a `while` tests what computes, but this is Noncomputable, resting on ${resting}: prove it instead")
+}
+# the calls down to the function a part's Noncomputable value rests on, ø where it computes
+resting_on(n: Node, x: Joining) as text? := {
+	own = Own()
+	effects_in(n, no, own, x)
+	call = own.calls.find(call => found_of(call.key, x).contains(Effect.Noncomputable)) ?? return ø
+	chain_to(call.key, Effect.Noncomputable, [], x)
+}
+# whether a typed function's body claims this effect
+claims(typed: TypedFunction, effect: Effect) as bool := fact_of(body_of(typed), CLAIMED) != ø and claimed_effects(body_of(typed)).contains(effect)
