@@ -151,10 +151,12 @@ Core and kernel costs are net lines, rough. Each step builds itself and lands al
        cold / warm (**t4e-port**: certificates.wap, kernel D, term_bytes, certify.sh).
    - Risk: medium. A certificate applies only where every dependency in D still hashes the same, so changed code is
      checked again.
-   - Loop endings in builds: a build proves no `while` ends, every loop that may run is Div, and `wap verify` proves
-     endings and judges `! Pure` claims on loops (wiki/effect.md). loops.wap and the linear prover leave the build
-     path: core about −160, self about −13% (R2 step 1 measured that laws pulled for loop endings are most of what is
-     left). **t4e-port**, after the gate measurement.
+   - **Builds prove nothing** (wiki/proof.md, cli.md, effect.md): a build types and compiles; theorems, laws, loop
+     endings, `! Pure` claims on loops and proof obligations are checked only by `wap verify`, which runs apart from
+     the build and never stops it. Every prover leaves the build path: loops.wap, the linear prover, laws tried,
+     statement_proved. Loop endings alone measured core about −160 and self about −13% (R2 step 1: laws pulled for
+     loop endings are most of what is left). Tests that expect a build to refuse a proof move to `wap verify`
+     lines. Certificates then serve `wap verify` only. **t4e-port** leads, right now; the gate measurement waits.
 
 The adapted walk (letters.wap:278-311) and the remaining `conversion()` arms (Boxed, Wrapped, Held, Checked,
 Settled) are about `any`, unions and boxing. They stay typing's, outside the kernel by the scope above.
