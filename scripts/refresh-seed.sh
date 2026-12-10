@@ -131,7 +131,7 @@ fi
 mv "$folder" "$scratch/replaced-seed" && mv "$staged/wap-seed" "$folder" && mv -f "$staged/wap" "$native/wap" && echo "refresh-seed: installed $seed and $native/wap" || { echo "refresh-seed: the install broke off; the old seed's folder is $scratch/replaced-seed" >&2; trap - EXIT; exit 1; }
 # the types module's certificates, made by the new seed and signed into its folder, go with it; where none can be made, the
 # seed goes without them and every wap verify searches its proofs
-"$tree/scripts/certify.sh" || echo "refresh-seed: the types module was not certified; the seed is published without certificates" >&2
+"$tree/scripts/certify.sh" --install || echo "refresh-seed: the types module was not certified; the seed is published without certificates" >&2
 beside=$scratch/wap-seed-beside.tar.gz
 COPYFILE_DISABLE=1 tar -czf "$beside" -C "$folder" $(cd "$folder" && ls | grep -v -e '\.cwasm$' -e '^wap\.wasm$') || { echo "refresh-seed: what the seed reads beside itself was not packed" >&2; exit 1; }
 release=wap-seed-$(date +%Y-%m-%d)-$(shasum -a 256 "$seed" | cut -c1-8)
