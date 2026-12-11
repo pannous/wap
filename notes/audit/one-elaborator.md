@@ -126,8 +126,8 @@ Core and kernel costs are net lines, rough. Each step builds itself and lands al
      | Prim | 14-31 | row_term, found_term, inside operator bodies over parameters | worker-5, after parameters |
      | Case | 1-25 | choice_term, match_term, truth_arm | fable-match, after the match arms step |
      | Fn, a lambda | 1 | lambda_term | fable-match, with a lambda at a family's value place, after calls and parameters |
-     | List | 0-6 | list_term; a literal of closed items holds its TERM | miner |
-     | Key, a record literal | 2 | instance_term; one of closed fields holds its TERM | miner |
+     | List | 0-6 | list_term; a literal of closed items holds its TERM | wap-memory |
+     | Key, a record literal | 2 | instance_term; one of closed fields holds its TERM | wap-memory |
      | Get | 1 | field_term | worker (closed records: s7-field-term) |
      | Text, a type as a value | 2 | denoted_term | worker-5 (after parameters) |
      When the table is empty, the walk goes, and with it `value_headed`, `kernel_headed`, `kernel_value`,
