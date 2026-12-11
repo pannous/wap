@@ -34,6 +34,9 @@ class Packer {
 	# each subtree id's outline, and the ids of the outlines of each hash
 	outlines: list<Outline>
 	ids: map<int, list<int>>
+	# of each hash of what nodes show (met_hash), the last node with parts outlined and its subtree id
+	met: map<int, Node>
+	met_ids: map<int, int>
 	bytes: list<int>
 	texts: map<text, int>
 	done: list<int>
@@ -45,7 +48,7 @@ class Packer {
 # `pack(n)` packs a node as bytes; `written` supplies each Text's value (a path made relative, say).
 pack(n: Node) as text := pack(n, value => value)
 pack(n: Node, written: (text) -> text) as text := {
-	p = Packer{ subtree: [], size: [], outlines: [], ids: {}, bytes: [], texts: {}, done: [], completed: 0, at: 0, written: written }
+	p = Packer{ subtree: [], size: [], outlines: [], ids: {}, met: {}, met_ids: {}, bytes: [], texts: {}, done: [], completed: 0, at: 0, written: written }
 	identified(p, n)
 	p.done = ((0) .. #p.outlines).map(id => NOT_DONE)
 	node_packed(p, n)
@@ -72,12 +75,38 @@ leaf_hash(leaf: text) as int := {
 
 /* A node's subtree id follows its children's ids; equal subtrees share an id, found among the outlines of its hash. A
    Meta's data list (parts_of) is outlined from its line, column and facts without building it. */
-identified(p: Packer, n: Node) as int := {
-	slot = slot_opened(p)
-	slot_closed(p, slot, match n {
-		Meta(node, data) => Outline(META_TAG, "", 0, [identified(p, node), meta_data_identified(p, n)])
-		_ => Outline(tag_of(n), leaf_text(n), leaf_number(n), parts_of(n).map(part => identified(p, part)))
-	})
+identified(p: Packer, n: Node) as int := match n {
+	Meta(node, data) => met_or_outlined(p, n)
+	_ => if parts_of(n) is empty then outlined(p, n) else met_or_outlined(p, n)
+}
+outlined(p: Packer, n: Node) as int := slot_closed(p, slot_opened(p), match n {
+	Meta(node, data) => Outline(META_TAG, "", 0, [identified(p, node), meta_data_identified(p, n)])
+	_ => Outline(tag_of(n), leaf_text(n), leaf_number(n), parts_of(n).map(part => identified(p, part)))
+})
+/* A node with parts met again, the very one outlined last among the nodes of its hash, takes the id it got as one
+   slot, so packing writes it as a copy; any other is outlined and becomes the last of its hash. A leaf is outlined at
+   once: walking it costs no more than finding it. */
+met_or_outlined(p: Packer, n: Node) as int := {
+	hash = met_hash(n)
+	last = p.met.get(hash)
+	if last != ø and same_object(last!, n) { return slot_met(p, slot_opened(p), p.met_ids[hash]) }
+	id = outlined(p, n)
+	p.met[hash] = n
+	p.met_ids[hash] = id
+	id
+}
+# what a node shows of itself: its tag, leaf, number and place
+shown_hash(n: Node) as int := hashed([tag_of(n), leaf_hash(leaf_text(n)), leaf_number(n), line_of(n) ?? NO_LINE, column_of(n) ?? NO_LINE], HASH_RANGE)
+/* what a node shows one level down, its own and its parts', so the one node met again is found among few nodes without
+   walking it */
+met_hash(n: Node) as int := match n {
+	Meta(node, data) => hashed([shown_hash(n), met_hash(node)], HASH_RANGE)
+	_ => hashed([shown_hash(n)] + parts_of(n).map(shown_hash), HASH_RANGE)
+}
+slot_met(p: Packer, slot: int, id: int) as int := {
+	p.subtree[slot] = id
+	p.size[slot] = 1
+	id
 }
 meta_data_identified(p: Packer, n: Node) as int := {
 	slot = slot_opened(p)
