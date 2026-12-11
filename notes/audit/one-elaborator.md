@@ -190,9 +190,10 @@ Core and kernel costs are net lines, rough. Each step builds itself and lands al
        nothing into the kernel.
      - A variable's TERM is the raw local of a parameter of the function whose body holds it, from that typed
        function's own checker (`parameters_locals`); entering the function abstracts over these same locals.
-       `read_out` stays at the read, so a subtype parameter still reads as its parent's value. Lambda parameters,
-       lets, loop and pattern names get no fact: their readers make their locals while reading (`Entering.under`,
-       rereads).
+       `read_out` stays at the read, so a subtype parameter still reads as its parent's value. A let's, a loop's
+       and a pattern's name holds the local typing made on that checker (types.wap `with_binder_made`), which the
+       reading enters (`binder_entered`); lambda parameters get no fact: their reader makes their locals while
+       reading (`Entering.under`, rereads).
      - A TERM holding a local, a variable's or a call's built from one, is read only where it was made: the
        reading's binders hold that place and its checker is the one the fact was made on. Elsewhere (another
        instance of a shared body, a generic typed again, a recursion's reread) `term_of` walks. A closed TERM is
