@@ -19,6 +19,8 @@ SUMMARY="$results/summary.txt"
 FULL_SUMMARY="$results/full-summary.txt"
 KNOWN_REDS="$(cd -P "$here/.." && pwd -P)/reds.txt"
 REDS="$results/reds.txt"
+# the process of the run writing these outputs: a second run beside it would write each test's output twice at once
+RUNNING="$results/running.pid"
 # the systems a baseline line may be red on alone, by uname's name: this one and the other
 SYSTEMS=(Darwin Linux)
 SYSTEM=$(uname -s)
@@ -244,7 +246,10 @@ done
 if [ $# -gt 0 ]; then all=no; set -- "${tests[@]}"; else all=yes; set -- "$programs"/test_*.wap "$here"/test_*.wap "$here"/test_*.sh; fi
 for test in "$@"; do [ -f "$test" ] || { echo "no test $test" >&2; exit 2; }; done
 mapfile -t ordered < <(longest_first "$@") && set -- "${ordered[@]}"
-mkdir -p "$results/wap" && rm -f $(outputs "$@") "$SUMMARY"
+mkdir -p "$results/wap"
+running=$(cat "$RUNNING" 2>/dev/null)
+if [ -n "$running" ] && kill -0 "$running" 2>/dev/null; then echo "run.sh (pid $running) is running this tree's tests; wait for it: two runs write each test's output at once" >&2; exit 2; fi
+echo $$ >"$RUNNING" && rm -f $(outputs "$@") "$SUMMARY"
 source "$here/compile.sh"
 # --stage <n>: the compiler under test is wap<n>, wap built by itself n times (milestone 2: the tests pass with wap2)
 module=
@@ -259,4 +264,4 @@ echo "wap compiler OK; the checks of $# tests run$( [ $wait = yes ] || echo " in
 # the tools every script is given (tools_built) built beside the compiler while the first tests run, where a script is
 # among the tests: a script asking for them first waits under their lock, never builds its own (about 300 s in the cloud)
 case " $* " in *" $here/"*) tools_built >/dev/null & ;; esac
-if [ $wait = yes ]; then all_run "$module" "$all" "$record" "$@"; else nohup bash "${BASH_SOURCE[0]}" all_run "$module" "$all" "$record" "$@" >/dev/null 2>&1 & fi
+if [ $wait = yes ]; then all_run "$module" "$all" "$record" "$@"; else nohup bash "${BASH_SOURCE[0]}" all_run "$module" "$all" "$record" "$@" >/dev/null 2>&1 & echo $! >"$RUNNING"; fi
