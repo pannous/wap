@@ -66,5 +66,9 @@ cloned "$(dirname "$wap")" "$folder/warm" && rm -f "$folder/warm/wap-seed/verify
 printf 'g(n: nat): nat := n * 2\nlaw doubled(n: nat): g(n) == n + n := by auto\n' >"$folder/refused.wap"
 warm_verified() { "$folder/warm/wap" verify --again "$folder/refused.wap" 2>/dev/null; }
 check "a run with verify's warm state says what the run without it said" "$(cold=$(warm_verified); test -s "$folder/warm/wap-seed/verify.warm" && test "$(warm_verified)" = "$cold" && echo same)" "same"
+# a run of a program with laws says it is not certified, each run, and runs on; once wap verify certifies it, nothing (wiki/proof.md)
+printf 'law two: 1 + 1 == 2\nprint 3\n' >"$folder/certified.wap"
+certified_ran() { "$wap" --no-window --mute "$folder/certified.wap" 2>&1; }
+check "a program with laws is not certified until wap verify certifies it" "$(certified_ran | grep -c 'certified.wap is not certified: wap verify') $(certified_ran | grep -c 'is not certified') $(certified_ran | tail -1) $("$wap" verify "$folder/certified.wap" >/dev/null 2>&1; certified_ran)" "1 1 3 3"
 rm -rf "$folder"
 exit $((failures > 0))
