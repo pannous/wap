@@ -152,9 +152,12 @@ Core and kernel costs are net lines, rough. Each step builds itself and lands al
        eliminates into Prop only").
      - A call's TERM applies the callee's constant to the arguments' TERMs. That constant is the callee's
        declaration where it is entered, else a promise of its name (`instance_key`) at its kernel type, the S4 Πs
-       of its signature. A call missing an argument's TERM writes none. So do a call of its own recursion
-       group (`recursive_called`) and a call whose term the provers give (`settled_term`, `kernel_called`,
-       `by_term`): those stay with `term_of`, since builds prove nothing.
+       of its signature; a call of the function whose body is being typed applies the promise of itself.
+       A call missing an argument's TERM writes none, nor does a call whose term the provers give
+       (`settled_term`, `kernel_called`, `by_term`): those stay with `term_of`, since builds prove nothing.
+     - A recursion reads the TERMs inside it with each call of itself its hypothesis in the values below
+       (recursion.wap `own_calls_read`), as Lean elaborates structural recursion: the call is typed once, and
+       the course replaces the self-application in its term.
      - Where the purity gate sits: at pull, never at typing. When the kernel enters a definition
        (`instance_entered`), it enters the promised constants its term names. A definition whose term names an
        acting constant (`computes_unknown` and not `ends_pure`) is assumed, as `called_term` decides today.
