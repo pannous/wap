@@ -60,5 +60,11 @@ check "every law program has the verdicts of a search whether it reads the certi
 kept="$folder/bin/wap-seed/types/types.certs.declarations"
 rm -f "$folder/bin/wap-seed/types/types.certs"* && cp "$seed/types/types.certs" "$seed/types/types.certs.sig" "$folder/bin/wap-seed/types/" && printf 'not kept by wap' >"$kept"
 check "kept declarations the key did not sign turn their certificates off in a line, the law proved by searching" "$(cloned_verified 2>&1 >/dev/null | grep -c 'not signed by the key') $(cloned_verified 2>/dev/null | head -1)" "1 r: Proved"
+# a run that brings verify's warm state in (verify.warm beside the seed, written by the run before) says what the run
+# that wrote it said, a refusal's types as written too
+cloned "$(dirname "$wap")" "$folder/warm" && rm -f "$folder/warm/wap-seed/verify.warm"
+printf 'g(n: nat): nat := n * 2\nlaw doubled(n: nat): g(n) == n + n := by auto\n' >"$folder/refused.wap"
+warm_verified() { "$folder/warm/wap" verify --again "$folder/refused.wap" 2>/dev/null; }
+check "a run with verify's warm state says what the run without it said" "$(cold=$(warm_verified); test -s "$folder/warm/wap-seed/verify.warm" && test "$(warm_verified)" = "$cold" && echo same)" "same"
 rm -rf "$folder"
 exit $((failures > 0))

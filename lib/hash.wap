@@ -104,16 +104,25 @@ SHA512 := sha2_of_64(SHA512_START, 8)
 SHA384 := sha2_of_64(SHA384_START, 6)
 SHA256 := sha2_of_32(SHA512_START.map(k => k >>> 32), 8)
 SHA224 := sha2_of_32(SHA384_START.map(k => low_bits(k, 32)), 7)
-big_sigma(x: int, turns: list<int>, width: int): int := rotate_right(x, turns[0], width) xor rotate_right(x, turns[1], width) xor rotate_right(x, turns[2], width)
-small_sigma(x: int, turns: list<int>, width: int): int := rotate_right(x, turns[0], width) xor rotate_right(x, turns[1], width) xor (x >>> turns[2])
+# a word of width bits, its mask given, rotated right by 0 < count < width bits
+turned(x: int, count: int, width: int, mask: int): int := ((x >>> count) | (x << (width - count))) & mask
+big_sigma(x: int, turns: list<int>, width: int, mask: int): int := turned(x, turns[0], width, mask) xor turned(x, turns[1], width, mask) xor turned(x, turns[2], width, mask)
+small_sigma(x: int, turns: list<int>, width: int, mask: int): int := turned(x, turns[0], width, mask) xor turned(x, turns[1], width, mask) xor (x >>> turns[2])
 sha2(bytes: list<int>, s: Sha2): list<int> := {
-	size = s.width ÷ 8
+	width = s.width
+	mask = bit_mask(width)
+	rounds = s.rounds
+	small0 = s.small_sigma0
+	small1 = s.small_sigma1
+	big0 = s.big_sigma0
+	big1 = s.big_sigma1
+	size = width ÷ 8
 	block = 16 * size
 	m = padded(bytes, block, (0 upto size - 8).map(i => 0) + big_endian(#bytes * 8, 8))
 	h = s.start
 	for start in (0 upto #m ÷ block).map(k => block * k) {
 		w = words_of(m, start, 16, size, no)
-		for i in 16 upto #s.rounds { w.add(low_bits(w[i - 16] + small_sigma(w[i - 15], s.small_sigma0, s.width) + w[i - 7] + small_sigma(w[i - 2], s.small_sigma1, s.width), s.width)) }
+		for i in 16 upto #rounds { w.add((w[i - 16] + small_sigma(w[i - 15], small0, width, mask) + w[i - 7] + small_sigma(w[i - 2], small1, width, mask)) & mask) }
 		a = h[0]
 		b = h[1]
 		c = h[2]
@@ -122,19 +131,19 @@ sha2(bytes: list<int>, s: Sha2): list<int> := {
 		f = h[5]
 		g = h[6]
 		last = h[7]
-		for i in 0 upto #s.rounds {
-			t1 = last + big_sigma(e, s.big_sigma1, s.width) + ((e & f) xor (not_bits(e, s.width) & g)) + s.rounds[i] + w[i]
-			t2 = big_sigma(a, s.big_sigma0, s.width) + ((a & b) xor (a & c) xor (b & c))
+		for i in 0 upto #rounds {
+			t1 = last + big_sigma(e, big1, width, mask) + ((e & f) xor ((e xor mask) & g)) + rounds[i] + w[i]
+			t2 = big_sigma(a, big0, width, mask) + ((a & b) xor (a & c) xor (b & c))
 			last = g
 			g = f
 			f = e
-			e = low_bits(d + t1, s.width)
+			e = (d + t1) & mask
 			d = c
 			c = b
 			b = a
-			a = low_bits(t1 + t2, s.width)
+			a = (t1 + t2) & mask
 		}
-		h = added(h, [a, b, c, d, e, f, g, last], s.width)
+		h = added(h, [a, b, c, d, e, f, g, last], width)
 	}
 	h.take(s.kept).flat_map(x => big_endian(x, size))
 }
