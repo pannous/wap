@@ -3,6 +3,7 @@
 LOCK_HELD_ELSEWHERE=75  # a slot lock's status when another process holds it
 # the variable a slot's command inherits naming the slot it runs in, <folder>/<slot>, as every process under it inherits
 # the slot's lock: one there runs in that slot (job-slot.sh slot_above), never waiting for a second one
+# (state job-slot.sh passes to its own descendants, as make's jobserver does, never an interface people configure)
 SLOT_HELD=JOB_SLOT_HELD
 # the system's lock command, BSD lockf, else util-linux flock: SLOT_LOCK runs a command holding a file's lock, trying
 # once and exiting LOCK_HELD_ELSEWHERE where another holds it (job-slot.sh knows the runs holding slots by this command
