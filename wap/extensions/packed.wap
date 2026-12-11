@@ -29,7 +29,9 @@ NOT_DONE := -1
 class Packer {
 	subtree: list<int>
 	size: list<int>
-	ids: map<text, int>
+	# each subtree id's outline, and the ids of the outlines of each hash
+	outlines: list<Outline>
+	ids: map<int, list<int>>
 	bytes: list<int>
 	texts: map<text, int>
 	done: list<int>
@@ -41,20 +43,36 @@ class Packer {
 # `pack(n)` packs a node as bytes; `written` supplies each Text's value (a path made relative, say).
 pack(n: Node) as text := pack(n, value => value)
 pack(n: Node, written: (text) -> text) as text := {
-	p = Packer{ subtree: [], size: [], ids: {}, bytes: [], texts: {}, done: [], completed: 0, at: 0, written: written }
+	p = Packer{ subtree: [], size: [], outlines: [], ids: {}, bytes: [], texts: {}, done: [], completed: 0, at: 0, written: written }
 	identified(p, n)
-	p.done = ((0) .. #p.ids).map(id => NOT_DONE)
+	p.done = ((0) .. #p.outlines).map(id => NOT_DONE)
 	node_packed(p, n)
 	bytes_text(p.bytes)
 }
 
-# A node's subtree id follows its children's ids; equal subtrees share an id.
+/* A node's outline: its tag, the text and the number that distinguish it besides them, and its parts' subtree ids;
+   equal subtrees have equal outlines. */
+class Outline { tag: int; leaf: text; number: int; parts: list<int> }
+same_outline(a: Outline, b: Outline) as bool := a.tag == b.tag and a.number == b.number and a.leaf == b.leaf and a.parts == b.parts
+outline_hash(outline: Outline) as int := {
+	hash = hashed(hashed(outline.tag * 31 + outline.number, HASH_RANGE) * 31 + hashed(outline.leaf, HASH_RANGE), HASH_RANGE)
+	for part in outline.parts { hash = hashed(hash * 31 + part, HASH_RANGE) }
+	hash
+}
+
+# A node's subtree id follows its children's ids; equal subtrees share an id, found among the outlines of its hash.
 identified(p: Packer, n: Node) as int := {
 	slot = p.subtree.length
 	p.subtree.add(0)
 	p.size.add(0)
-	key = "${tag_of(n)}(${parts_of(n).map(part => identified(p, part)).join(",")}|${leaf_text(n)})"
-	id = p.ids.setdefault(key, #p.ids)
+	outline = Outline(tag_of(n), leaf_text(n), leaf_number(n), parts_of(n).map(part => identified(p, part)))
+	hash = outline_hash(outline)
+	alike = p.ids.get(hash) ?? []
+	id = alike.find(known => same_outline(p.outlines[known], outline)) ?? #p.outlines
+	if id == #p.outlines {
+		p.outlines.add(outline)
+		p.ids[hash] = alike + [id]
+	}
 	p.subtree[slot] = id
 	p.size[slot] = p.subtree.length - slot
 	id
@@ -73,7 +91,7 @@ node_packed(p: Packer, n: Node) := {
 	p.bytes.add(tag_of(n))
 	match n {
 		Meta(node, data) => ø
-		Number(value) => bytes_added(p, signed(if value is int then value else float_bits(value)))
+		Number(value) => bytes_added(p, signed(number_bits(value)))
 		Text(value) => text_packed(p, p.written(value))
 		Symbol(name) => text_packed(p, name)
 		Key(left, op, right) => text_packed(p, op as text)
@@ -128,13 +146,19 @@ parts_of(n: Node) as list<Node> := match n {
 # This text distinguishes a node besides its tag and parts.
 leaf_text(n: Node) as text := match n {
 	Meta(node, data) => ""
-	Number(value) => number_text(value)
 	Text(value) => value
 	Symbol(name) => name
 	Key(left, op, right) => op as text
 	List(items, bracket, separator) => "${bracket} ${separator}"
 	_ => ""
 }
+
+# The number that distinguishes a node besides its tag and parts: a number's own, a float's by its bits.
+leaf_number(n: Node) as int := match n {
+	Number(value) => number_bits(value)
+	_ => 0
+}
+number_bits(value: number) as int := if value is int then value else float_bits(value)
 
 # ── unpacking ──
 
