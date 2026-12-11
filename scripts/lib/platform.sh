@@ -28,6 +28,29 @@ wap_store_found() {
 	/sbin/mount | grep -q " on $WAP_STORE_VOLUME " || { echo "wap: $WAP_STORE_VOLUME is not mounted: the compiler builds into this tree's data/, shared with no other tree" >&2; return 1; }
 	mkdir -p "$WAP_STORE" && (cd -P "$WAP_STORE" && pwd -P)
 }
+# the compilers the store keeps: the newest WAP_STORE_KEPT_COUNT, and every one younger than WAP_STORE_KEPT_HOURS
+WAP_STORE_KEPT_COUNT=100
+WAP_STORE_KEPT_HOURS=24
+# wap_store_pruned [--dry-run] [<store>]: the store's compiler folders (wap1-*) beyond the kept ones removed, each one
+# printed; a folder a process has open (its files, its working folder), or the installed wap or its seed lives in, stays.
+# --dry-run only prints them. test/wap/compile.sh runs it after each build, so the store never outgrows its volume
+wap_store_pruned() {
+	local dry= store folder name index=0 protected
+	[ "$1" = --dry-run ] && { dry=1; shift; }
+	store=${1:-$(wap_store_found)} || return 1
+	protected=$({
+		lsof -w -Fn 2>/dev/null | awk -v store="$store/" 'index(substr($0, 2), store) == 1 { split(substr($0, 2 + length(store)), part, "/"); print part[1] }'
+		for folder in "$(command -v wap)" "$(wap_seed_found)"; do readlink -f "$folder"; done | awk -v store="$store/" 'index($0, store) == 1 { split(substr($0, 1 + length(store)), part, "/"); print part[1] }'
+	} | sort -u)
+	while IFS= read -r folder; do
+		index=$((index + 1)); name=${folder##*/}
+		[ "$index" -le "$WAP_STORE_KEPT_COUNT" ] && continue
+		[ -n "$(find "$folder" -maxdepth 0 -mmin "-$((WAP_STORE_KEPT_HOURS * 60))")" ] && continue
+		[[ $'\n'$protected$'\n' == *$'\n'$name$'\n'* ]] && continue
+		echo "$folder"
+		[ -n "$dry" ] || rm -rf "$folder"
+	done < <(ls -dt "$store"/wap1-* 2>/dev/null)
+}
 # the folder a tree's test runs go in, and its compilers where no store is, by its real path: a module's WASI follows no
 # link to an absolute path (data/ is often one, to a scratch volume)
 WAP_TREE_DATA=data/wap-tests
