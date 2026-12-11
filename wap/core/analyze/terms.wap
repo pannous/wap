@@ -50,6 +50,8 @@ CASE_PREMISE := "·case"
 # the rule a domain's block is asked for by, which its refusal names: a match
 MATCH_RULE := "match"
 EQUAL_ROW := "i64.eq"
+# the name of an enum's derived test after its own
+DERIVED_EQUALITY := "·equals"
 
 # Typed functions are keyed by their keys; a function value without a Define has no declaration of its own.
 instances_keyed(functions: list<TypedFunction>) as map<text, TypedFunction> := {
@@ -442,7 +444,7 @@ form_term(n: Node, x: Entering) as Term? := match n {
 	_ => ø
 }
 # a host operation's term: a value found of its own subtype, or its row's constant applied
-prim_term(n: Node, operation: Node, arguments: list, x: Entering) as Term? := found_term(n, operation, arguments, x) ?? row_term(n, text(operation), arguments, x)
+prim_term(n: Node, operation: Node, arguments: list, x: Entering) as Term? := found_term(n, operation, arguments, x) ?? row_term(n, text(operation), arguments, x) ?? tag_equal_term(operation, arguments, x)
 /* a value a condition found of its own subtype, `x` read as a nat where `x >= 0` holds: the value put into the subtype
    with the proof its condition holds there; a cast's, `v` of `full(v)` on a box<nat> held as an any, the value at the
    type the kernel gives it; ø for a boxed value's read */
@@ -691,6 +693,51 @@ row_term(n: Node, operation: text, arguments: list, x: Entering) as Term? := {
 	types = parts.map(part => value_headed(part, x))
 	if types.any(type => type == ø) { return ø }
 	terms_applied(row_constant(operation, types, parts.map(part => value_type(part) ?? kernel_value(part))), arguments, x)
+}
+/* `a == b` of an enum, the test wap derives from its parts (wiki/proposition.md): yes where both are one case whose
+   fields are equal, each field by its own type's equality */
+tag_equal_term(operation: Node, arguments: list, x: Entering) as Term? := {
+	if text(operation) != text(TagEqual) { return ø }
+	equality_at(value_headed(arguments#1, x) ?? return ø, term_of(arguments#1, x) ?? return ø, term_of(arguments#2, x) ?? return ø, x)
+}
+# two values of a type equal by its own test: whole numbers by their row, an enum's by its derived test
+equality_at(type: Term, a: Term, b: Term, x: Entering) as Term? := {
+	if type == INT_TERM { return apply_all(row_constant(EQUAL_ROW, INTS_COMPARED, INTS_COMPARED), [a, b]) }
+	apply_all(enum_equality(type, x) ?? return ø, [a, b])
+}
+/* an enum's derived test, a constant declared once with the bridge that reads its yes as Equal at the enum, as int's
+   (kernel/equality.wap); none for a generic enum, whose test differs at each instance */
+enum_equality(type: Term, x: Entering) as Term? := {
+	e = TYPES.environment
+	if arguments(type) is not empty or constant_levels(head(type)) is not empty { return ø }
+	name = word_key(word_id(head(type))) + DERIVED_EQUALITY
+	if declaration(e, name) == ø {
+		a = entered(x.c, "a", type)
+		b = entered(x.c, "b", type)
+		definition_declared(e, name, [], [a, b], BOOL_TERM, derived_test(type, a.variable, b.variable, x) ?? return ø)
+		e.bridges += [Bridge(type, constant_of(e, name, []))]
+	}
+	constant_of(e, name, [])
+}
+/* the recursor on a, giving for each case the recursor on b: no at the other cases and at the same case its fields
+   compared, a field of the enum by the hypothesis at it */
+derived_test(type: Term, a: Term, b: Term, x: Entering) as Term? := {
+	differ = (TYPES.environment.literals!).no_case
+	compared = taken_apart_into(type, lambda("_", type, pi("_", type, BOOL_TERM)), (id, r) => minor_of(id, ø, r, value => ø, x, (inside, value, fields) => {
+		recursive = (1 to #fields).list().filter(at => place_held(fields#at, r.types, inside) > 0)
+		# a field held in a container the enum nests in has the container as its hypothesis, no test
+		if recursive.any(at => place_held(fields#at, r.types, inside) > 1) { return ø }
+		hypotheses = inside.variables.drop(#inside.variables - #recursive)
+		other = entered(inside.c, "b", type)
+		lambdas([other], taken_apart_into(type, lambda("_", type, BOOL_TERM), (other_id, others) => minor_of(other_id, ø, others, value => ø, inside, (at, theirs, types) => {
+			if other_id != id { return differ }
+			mine = case_fields(value, #fields)
+			given = case_fields(theirs, #types)
+			equal = (1 to #fields).list().map(k => if recursive.contains(k) then apply(hypotheses#(recursive.index_of(k)), given#k) else equality_at(fields#k, mine#k, given#k, at))
+			if equal.any(each => each == ø) then ø else equal.reverse.fold((TYPES.environment.literals!).yes_case, (rest, each) => recursor_applied(BOOL_TERM, lambda("_", BOOL_TERM, BOOL_TERM), [differ, rest, each!], at.c))
+		}), other.variable, inside) ?? return ø)
+	}), a, x) ?? return ø
+	apply(compared, b)
 }
 # A comparison of two ints has this type.
 INTS_COMPARED: list<Term?> := [INT_TERM, INT_TERM, BOOL_TERM]
