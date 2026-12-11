@@ -495,7 +495,7 @@ settled_term(n: Node, x: Entering) as Term? := {
 list_term(n: Node, items: list, x: Entering) as Term? := {
 	held = item_type(value_headed(n, x) ?? return ø) ?? return ø
 	if free_variables(held).any(id => x.s.unknowns.has(id)) { return ø }
-	terms = items.map(item => term_of(item, x))
+	terms = items.map(item => part_term(item, held, x))
 	if terms.any(term => term == ø) { return ø }
 	case = (at: int) => constant_of(TYPES.environment, case_constructed(LIST_TYPE, LIST_CASES#at), [])
 	terms.reverse.fold(apply(case(1), held), (rest, item) => apply_all(case(2), [held, item!, rest]))
@@ -672,7 +672,7 @@ choice_term(n: Node, condition: Node, at_yes: Node?, at_no: Node?, x: Entering) 
 	if guarded != ø { return guarded }
 	if not premised and [then_part, else_part].any(arm => kernel_value(arm) != type and not jumps(arm)) { return ø }
 	# Each arm is read under its premise, which proves that a value there enters a subtype.
-	arms = premised_arms(condition, then_part, else_part, x, (arm, inside) => arm_term(arm, type, inside)) ?? return ø
+	arms = premised_arms(condition, then_part, else_part, x, (arm, inside) => part_term(arm, type, inside)) ?? return ø
 	if proved then cases_term(type, arms) else arms_chosen(type, arms, premised)
 }
 /* a choice of arms read under their premises: each given its premise where one reads it or the choice is premised,
@@ -878,7 +878,7 @@ named_row(row: MatchRow, name: Node, value: Term, type: Term) as MatchRow := if 
 /* a row's result under the names it bound, from the one at this place on; a name a binder around holds already reads as
    that binder */
 lets_read(row: MatchRow, at: int, expected: Term, x: Entering) as Term? := {
-	if at > #row.names { return arm_term(row.result, expected, x) }
+	if at > #row.names { return part_term(row.result, expected, x) }
 	held = x.binders.index_of(place_key(row.names#at))
 	if held > 0 and x.variables#held == row.values#at { return lets_read(row, at + 1, expected, x) }
 	let_read(x, row.names#at, row.types#at, row.values#at, inside => lets_read(row, at + 1, expected, inside))
@@ -918,7 +918,7 @@ case_of(id: int, type: Term, facts: InductiveFacts) as TakenCase := {
 # whole-number arms, `0 => a; 1 => b; _ => c`, as chained choices on their equality, the last arm fitting any value
 literals_term(subject: Node, arms: list, type: Term, x: Entering) as Term? := {
 	pattern = arm_pattern(arms#1)
-	result = arm_term(arm_result(arms#1), type, x) ?? return ø
+	result = part_term(arm_result(arms#1), type, x) ?? return ø
 	if #arms == 1 { return if pattern == symbol(WILDCARD) then result else ø }
 	literal = term_of(pattern, x) ?? return ø
 	rest = literals_term(subject, arms.drop(1), type, x) ?? return ø
@@ -961,8 +961,8 @@ inverse_at(pattern: Node, major: Term, x: Entering) as Inverse? := {
 }
 # an arm by inverse read with its field, `k` of `successor(k)`, given the inverse's value
 field_taken(arm: Node, inverse: Inverse, value: Term, type: Term, x: Entering) as Term? := match arm_pattern(arm) {
-	Call(called, parts) => if #parts > 0 and parts#1 is Symbol and parts#1 != symbol(WILDCARD) then let_read(x, parts#1, inverse.type, value, inside => arm_term(arm_result(arm), type, inside)) else arm_term(arm_result(arm), type, x)
-	_ => arm_term(arm_result(arm), type, x)
+	Call(called, parts) => if #parts > 0 and parts#1 is Symbol and parts#1 != symbol(WILDCARD) then let_read(x, parts#1, inverse.type, value, inside => part_term(arm_result(arm), type, inside)) else part_term(arm_result(arm), type, x)
+	_ => part_term(arm_result(arm), type, x)
 }
 /* A choice on a bool whose type is a proposition is a proof by the bool's cases:
    ·bool_cases(c, y => type, (e: c == no) => the no arm, (e: c == yes) => the yes arm) */
@@ -1009,9 +1009,9 @@ terms_read(function: Term, arguments: list, x: Entering, read: (Node) -> Term?, 
 typed_read(value: Term, n: Node, x: Entering) as Term? := fitted_to(value, value_headed(n, x) ?? return ø, x)
 # a term fitted, from the type the kernel gives it, into the type wanted
 fitted_to(value: Term, wanted: Term, x: Entering) as Term? := fitted_into(value, type_of(x.c, value), wanted, x)
-/* an arm's result, of a match or a choice, fitted into the type the whole gives where its case is known, so an arm entering
-   a subtype is proved under its own case (wiki/subtype.md); one that jumps, `raise "negative"`, is Fail there */
-arm_term(result: Node, wanted: Term, x: Entering) as Term? := if jumps(result) then failed(wanted, x.c) else fitted_to(term_of(result, x) ?? return ø, wanted, x)
+/* a part's term fitted into the type its whole gives it: a list's item, or an arm's result where its case is known, so an
+   arm entering a subtype is proved under its own case (wiki/subtype.md); one that jumps, `raise "negative"`, is Fail there */
+part_term(result: Node, wanted: Term, x: Entering) as Term? := if jumps(result) then failed(wanted, x.c) else fitted_to(term_of(result, x) ?? return ø, wanted, x)
 /* a term of the type given as the place wanting another type takes it: as it is where the two are one, where a subtype
    is wanted fitted into its parent and put into the subset with the proof that it meets the condition, a value read out
    of that subtype given back as it was; a subtype's value where its parent is wanted read out of the subset (wiki/subtype.md);
