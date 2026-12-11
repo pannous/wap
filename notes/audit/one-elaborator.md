@@ -121,8 +121,8 @@ Core and kernel costs are net lines, rough. Each step builds itself and lands al
      |---|---|---|---|
      | Call | 53-263 | chain_term, by_term, recursive_called, items_called, binder_called, called_term, settled_term; kernel_called (a call of an `@kernel` word: its constant, no purity judgement); case_term with parameters | typing writes it for a call of a function or a kernel word whose arguments hold theirs (types.wap `with_call_term`, terms.wap `call_read`); a family's constructor with letters: fable-match |
      | Symbol | 56-223 | binder_term (parameters), refl_term, function_named, case_term with letters | typing writes it for a parameter, a function's name as a value and `refl` (types.wap `with_term_read`); fable-match (a constructor with letters) |
-     | Symbol, a let's or loop's name | in the above | block_term and the loops' locals | miner, on worker-5's rule for locals (one helper) |
-     | Block | 1-7 | block_term | miner, with lets |
+     | Symbol, a let's or loop's name | in the above | block_term and the loops' locals | int-split, on worker-5's rule for locals (one helper, types.wap with_binder_made, terms.wap binder_entered) |
+     | Block | 1-7 | block_term | int-split, with lets |
      | Prim | 14-31 | row_term, found_term, inside operator bodies over parameters | wap-99, after parameters (s7-prim-text) |
      | Case | 1-25 | choice_term, match_term, truth_arm | fable-match, after the match arms step |
      | Fn, a lambda | 1 | lambda_term | fable-match, with a lambda at a family's value place, after calls and parameters |

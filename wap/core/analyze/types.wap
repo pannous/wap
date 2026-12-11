@@ -39,6 +39,7 @@ use kernel.primitives
 use kernel.terms
 use kernel.numbers
 use kernel.levels
+use kernel.recursors
 use core.rules.typed
 use core.analyze.flow
 
@@ -207,6 +208,9 @@ class TypedFunction {
 	written: Node? = ø
 	checker: Checker? = ø
 	locals: list<Local> = []
+	# its body's binders past the parameters, a let's name, each made once on the checker in their order, and their keys
+	binder_locals: list<Local> = []
+	binders: list<text> = []
 	# while its locals are being entered, a hypothesis read under the parameters before it
 	entering_locals: bool = no
 }
@@ -435,7 +439,7 @@ with_term_read(n: Node, s: TypingState, f: TypeFrame, read: (Node, Entering) -> 
 }
 # a function's own reading while typing: its locals, its calls promising their callees
 reading_typing(typed: TypedFunction, s: TypingState) as Entering := {
-	x = parameters_reading(typed, {}, s)
+	x = parameters_reading(typed, {}, s).under(typed.binder_locals, typed.binders)
 	x.typing = yes
 	x
 }
@@ -721,13 +725,26 @@ name_set_typed(n: Node, place: Node, value: Node, s: TypingState, f: TypeFrame, 
 	findings = if value_type(given) == BOOL_TERM then found(value, given, s, f) else []
 	remembered(name, held, s, f)
 	if findings is not empty { f.held = f.held + [HeldCondition(key, findings)] }
-	with_type_of(refitted(Set(with_name_fact(bound_place(place, name, f), TYPE, type_fact(held)), fitted ?? given), n), held)
+	value = fitted ?? given
+	with_type_of(refitted(Set(with_binder_made(with_name_fact(bound_place(place, name, f), TYPE, type_fact(held)), value, s, f), value), n), held)
+}
+/* a let's or loop's name holds its local as its TERM, made once on its function's checker after the binders before it,
+   at its value's type; the reading enters that same local (terms.wap binder_entered) */
+with_binder_made(place: Node, value: Node, s: TypingState, f: TypeFrame) as Node := {
+	typed = f.typed_function ?? return place
+	if typed.entering_locals { return place }
+	x = try reading_typing(typed, s) catch (e: text) { return place }
+	local = entered(x.c, text(declared_name(place)), value_headed(value, x) ?? return place)
+	typed.binder_locals += [local]
+	typed.binders += [binding_key(declared_name(place))]
+	with_name_fact(place, TERM, type_fact(local.variable))
 }
 
 # A counted loop has an int for its place in the body.
 for_typed(n: Node, place: Node, count: Node, body: Node, s: TypingState, f: TypeFrame) as Node := {
 	remembered(place, INT_TERM, s, f)
-	refitted(For(with_type_of(place, INT_TERM), count, looped(body, s, f)), n)
+	counted = with_type_of(place, INT_TERM)
+	refitted(For(with_binder_made(counted, counted, s, f), count, looped(body, s, f)), n)
 }
 
 /* a variable's bare container kind as its open type, `a: map` a map<α1, α2> and `a: list` a list<α1>, as `{}` and `[]`
@@ -836,7 +853,7 @@ name_typed(n: Node, s: TypingState, f: TypeFrame, expected: Term?) as Node := {
 		refused(n, "a named function inside a function reads no variables around it: a function value `x => …` does")
 	}
 	typed = with_type_of(n, type ?? refused(n, "this name is read before any value is given to it"))
-	as_found(n, if is_bound(n, DefinitionKind.Parameter) then with_term_read(typed, s, f, binder_local) else typed, s, f)
+	as_found(n, if is_bound(n, DefinitionKind.Parameter) or is_bound(n, DefinitionKind.Local) then with_term_read(typed, s, f, binder_local) else typed, s, f)
 }
 # whether a definition is a law, its result a statement written: `law hard: 1 == 2`
 is_law(definition: Signature, s: TypingState) as bool := match define_of(definition, s) { Define(name, parameters, body) => is_statement_written(declared_type(name)) }
