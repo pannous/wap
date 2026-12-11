@@ -40,24 +40,23 @@ item_stored(type: list<int>) as WasmOperation := {
 text_operation(name: text, p: Emission, f: Frame) as WasmOperation? := {
 	text = text_layout(p.m)
 	bytes = bytes_type(p.m)
-	# the byte at an offset in a local of the text in a local, in its array
-	byte = (local: int, offset: int) => text_field(local, TEXT_BYTES_AT, p) + text_place(local, offset, p)
 	match name {
 		"ref.eq" => WasmOperation([text, text], [I32], REF_EQ)
 		"array.len" => WasmOperation([text], [I32], instruction(STRUCT_GET, [text_type(p.m), TEXT_COUNT_AT]))
-		"array.get_u" => held_operation(f, [text, I32], [I32], at => byte(at#1, at#2) + instruction(ARRAY_GET_U, [bytes]))
+		"array.get_u" => held_operation(f, [text, I32], [I32], at => text_byte(at#1, at#2, p) + instruction(ARRAY_GET_U, [bytes]))
 		"array.new_default" => held_operation(f, [I32], [text], at => {
 			local_get(at#1) + instruction(ARRAY_NEW_DEFAULT, [bytes]) + text_of_bytes(p.m, local_get(at#1))
 		})
 		"array.set" => held_operation(f, [text, I32, I32], [], at => {
-			text_owned(at#1, p) + byte(at#1, at#2) + local_get(at#3) + instruction(ARRAY_SET, [bytes])
+			text_owned(at#1, p) + text_byte(at#1, at#2, p) + local_get(at#3) + instruction(ARRAY_SET, [bytes])
 		})
 		"array.copy" => held_operation(f, [text, I32, text, I32, I32], [], at => {
-			text_owned(at#1, p) + byte(at#1, at#2) + byte(at#3, at#4) + local_get(at#5) + instruction(ARRAY_COPY, [bytes, bytes])
+			text_owned(at#1, p) + text_byte(at#1, at#2, p) + text_byte(at#3, at#4, p) + local_get(at#5) + instruction(ARRAY_COPY, [bytes, bytes])
 		})
+		"text.same_bytes" => WasmOperation([text, text], [I32], helper_call(p, "text.same_bytes", same_bytes_function))
 		"text.view" => held_operation(f, [text, I32, I32], [text], at => {
 			count = local_get(at#3) + local_get(at#2) + I32_SUB
-			fields = byte(at#1, at#2) + count + i32_const(1)
+			fields = text_byte(at#1, at#2, p) + count + i32_const(1)
 			shares_by(at#1, 1, p) + fields + instruction(STRUCT_NEW, [text_type(p.m)])
 		})
 		"text.unshare" => held_operation(f, [text], [], at => {
@@ -72,6 +71,18 @@ held_operation(f: Frame, takes: list<list<int>>, gives: list<list<int>>, body: (
 	key = (at: int) => "operand ${at} held as ${takes#at}"
 	held = (1 to #takes).map(at => (placed_by_key(f.slots, key(at)) ?? slotted(f, key(at), takes#at)).index)
 	WasmOperation(takes, gives, held.reverse.flat_map(slot => local_set(slot)) + body(held))
+}
+# the byte at an offset in a local of the text in a local, in its array
+text_byte(local: int, offset: int, p: Emission) as list<int> := {
+	text_field(local, TEXT_BYTES_AT, p) + text_place(local, offset, p)
+}
+# The helper gives whether the texts in locals 0 and 1 hold the same bytes, the byte in turn in local 2.
+same_bytes_function(p: Emission) as int := {
+	differs = I32_NE + if_block(i32_const(0) + RETURN)
+	byte = (local: int) => text_byte(local, 2, p) + instruction(ARRAY_GET_U, [bytes_type(p.m)])
+	counts = text_field(0, TEXT_COUNT_AT, p) + text_field(1, TEXT_COUNT_AT, p) + differs
+	bytes = counted(2, text_field(0, TEXT_COUNT_AT, p), byte(0) + byte(1) + differs)
+	added_function(p.m, [text_layout(p.m), text_layout(p.m)], [I32], [I32], counts + bytes + i32_const(1))
 }
 # A field of the text in a local, and the place in its array of the byte at the offset in another local.
 text_field(local: int, field: int, p: Emission) as list<int> := {
