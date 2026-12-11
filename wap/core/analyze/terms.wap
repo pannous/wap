@@ -42,6 +42,9 @@ enum ProofStep {
 # a value a type depends on that acts, so the kernel never reads it
 ACTING_TYPE := "a type may depend only on values the program computes without acting"
 ROW_MARK := "prim"
+# the kernel's opaque value of every type, which code that jumps stands for there (wiki/proof.md), and its universe's level
+FAIL_WORD := "Fail"
+FAIL_LEVEL := "u"
 # The binder names an arm's premise that the bool is the arm's case in a proof by cases.
 CASE_PREMISE := "·case"
 # the rules a domain's block is asked for by, which its refusal names: a course of values, a match
@@ -648,6 +651,15 @@ row_constant(operation: text, types: list<Term?>, written: list<Term?>) as Term 
 }
 # the name a row's constant takes: its operation and the types it takes and gives as written, `prim i64.add i64 -> i64 -> i64`
 row_name(operation: text, written: list<Term?>) as text := "${ROW_MARK} ${operation} ${written.map(part => shown(part!)).join(" -> ")}"
+/* an arm's term: one that jumps, `raise "negative"`, is Fail at the arm's type, an opaque row that computes nothing and
+   rests on nothing, so a law computing past it is proved and one whose proof keeps it is not (prove/verify.wap) */
+arm_term(arm: Node, type: Term, x: Entering) as Term? := if jumps(arm) then failed(type, x.c) else term_of(arm, x)
+failed(type: Term, c: Checker) as Term := {
+	if named_id(TYPES.environment, FAIL_WORD) == ø {
+		declared(TYPES.environment, Declaration(FAIL_WORD, [FAIL_LEVEL], pi("A", universe(Parameter(FAIL_LEVEL)), bound(0)), Row(FAIL_WORD)))
+	}
+	apply(constant(named_id(TYPES.environment, FAIL_WORD)!, FAIL_WORD, [level_of(c, type)]), type)
+}
 /* a choice on a bool, an `if` or a match of yes and no: a proof by its cases where its type is a proposition, else
    bool's recursor into the type both arms give, the arm at no before the arm at yes */
 choice_term(n: Node, condition: Node, at_yes: Node?, at_no: Node?, x: Entering) as Term? := {
@@ -659,7 +671,7 @@ choice_term(n: Node, condition: Node, at_yes: Node?, at_no: Node?, x: Entering) 
 	premised = proved or x.recursion != ø and (x.recursion!).measured != ø
 	guarded = if premised or x.recursion == ø then ø else guard_read(n, condition, then_part, else_part, x)
 	if guarded != ø { return guarded }
-	if not premised and (kernel_value(then_part) != type or kernel_value(else_part) != type) { return ø }
+	if not premised and [then_part, else_part].any(arm => kernel_value(arm) != type and not jumps(arm)) { return ø }
 	# Each arm is read under its premise, which proves that a value there enters a subtype.
 	arms = premised_arms(condition, then_part, else_part, x, (arm, inside) => arm_term(arm, type, inside)) ?? return ø
 	if proved then cases_term(type, arms) else arms_chosen(type, arms, premised)
@@ -1012,7 +1024,14 @@ fitted_into(term: Term, given: Term, wanted: Term, x: Entering) as Term? := {
 	value = x.lets_unfolded(fitted_into(term, given, subset#1, x) ?? return ø)
 	read = subset_value(value)
 	if read != ø and equal(x.c, type_of(x.c, read!), wanted) { return read! }
-	apply_all(constant_of(TYPES.environment, case_constructed(SUBSET_WORD, SUBSET_CASE), []), subset + [value, condition_proved(apply(subset#2, value), x) ?? return ø])
+	held = apply(subset#2, value)
+	made = (proof: Term) => apply_all(constant_of(TYPES.environment, case_constructed(SUBSET_WORD, SUBSET_CASE), []), subset + [value, proof])
+	proved = condition_proved(held, x)
+	if proved != ø { return made(proved!) }
+	/* a condition nothing proves while compiling is checked as the program runs: the value enters where it holds, under
+	   the premise that it does, and Fail stands where it does not (wiki/subtype.md) */
+	truths = TYPES.environment.literals!
+	premised_choice(wanted, PremisedArms(held, premised_read(held, truths.no_case, x, inside => failed(wanted, inside.c)) ?? return ø, premised_read(held, truths.yes_case, x, inside => made(inside.variables.last)) ?? return ø, x.c))
 }
 # a subtype's value read as its parent's, the first part of the subset it is, fitted on into the type wanted
 read_out(term: Term, given: Term, wanted: Term, x: Entering) as Term? := {
