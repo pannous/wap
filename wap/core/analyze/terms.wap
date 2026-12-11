@@ -770,6 +770,8 @@ match_term(n: Node, subject: Node, arms: list, x: Entering) as Term? := {
 	if not alike and not unwrapped(subject) is symbol { return ø }
 	major = term_of(subject, x) ?? return ø
 	over = if variable_id(major) == 0 then type else abstracted(type, variable_id(major))
+	case = shape_case(domain, x.s)
+	if case != ø and alike { return shape_match_term(rows_of(arms), major, type, subset_parts(domain, x.c)!, case!, x) }
 	/* a subject of a family at indices that are names, `h: Equal(T, a, b)`: the motive is over each of them too, so an
 	   arm proves the type at its case's indices; any other index gives no motive */
 	member = enum_member(domain)
@@ -786,6 +788,15 @@ match_term(n: Node, subject: Node, arms: list, x: Entering) as Term? := {
 		return apply(cases_read(rows_of(arms), major, domain, (convoy!).motive, (convoy!).riding, x) ?? return ø, (convoy!).premise)
 	}
 	cases_read(rows_of(arms), major, domain, motive, value => ø, x)
+}
+/* a match on a value of a case's shape, `c.radius` of `c: Circle` (shapes.wap pattern_part): its enum's value read out
+   of the subset taken apart, the proof that it meets the shape's condition riding along, refuting every other case */
+shape_match_term(rows: list<MatchRow>, major: Term, type: Term, parts: list<Term>, case: int, x: Entering) as Term? := {
+	stated = (value: Term) => truth_stated(TYPES.environment, apply(parts#2, value))
+	held = entered(x.c, "it", parts#1)
+	refuted = (inside: Entering, value: Term, types: list<Term>) => apply_all(named_constant(FALSE_ELIM, [level_of(x.c, type)]), [type, apply(named_constant(NO_IS_NOT_YES), last(inside.variables))])
+	taken = taken_apart_into(parts#1, lambdas([held], pi("_", stated(held.variable), type)), (id, r) => if id == case then case_read(id, rows, r, stated, x) else minor_of(id, ø, r, stated, x, refuted), projection(subset_structure(), 1, major), x) ?? return ø
+	apply(taken, projection(subset_structure(), 2, major))
 }
 # the recursor on a value of a defined enum, a minor premise for each of its cases from the rows that reach it
 cases_read(rows: list<MatchRow>, major: Term, domain: Term, motive: Term, riding: (Term) -> Term?, x: Entering) as Term? := {
@@ -1022,6 +1033,8 @@ fitted_into(term: Term, given: Term, wanted: Term, x: Entering) as Term? := {
 	if equal(x.c, type_of(x.c, term), wanted) { return term }
 	# a let's name unfolded to its value, as the provers read the condition, so the intro is typed where it stands
 	value = x.lets_unfolded(fitted_into(term, given, subset#1, x) ?? return ø)
+	# a value entering a case's shape meets its pattern test
+	shape_case(wanted, x.s)
 	read = subset_value(value)
 	if read != ø and equal(x.c, type_of(x.c, read!), wanted) { return read! }
 	held = apply(subset#2, value)
@@ -1080,8 +1093,24 @@ holds_filled(name: text, s: TypingState) := {
 	declared(TYPES.environment, Declaration(holds, [], (declaration(TYPES.environment, holds)!).type, Defined(named_constant(name))))
 }
 # a subtype's condition nothing asked the kernel to judge, or one calling what it only assumes, stays assumed once typing is done
-conditions_assumed() := for subtype in TYPES.subtypes.values() {
-	kept_opaque(condition_name(TYPES.environment, subtype.word)!)
+conditions_assumed() := for word in TYPES.subtypes.values().map(subtype => subtype.word) + TYPES.case_shapes.values() {
+	kept_opaque(condition_name(TYPES.environment, word)!)
+}
+/* the constructor a case's shape names, once the kernel holds its enum, its condition from then on its pattern test:
+   the enum taken apart, yes at the case and no at every other; ø for another type */
+shape_case(word: Term, s: TypingState) as int? := {
+	enum = narrowed_type(word) ?? return ø
+	if not TYPES.case_shapes.has(word_id(head(word))) or TYPES.enums.get(word_id(head(enum))) != ENUM_DEFINED { return ø }
+	case = named_id(TYPES.environment, case_constructed(word_key(word_id(head(enum))), type_text(word))) ?? return ø
+	holds = condition_name(TYPES.environment, word)!
+	if promise_of(TYPES.environment, holds) == ø { return case }
+	parent = kernel_type(enum)!
+	x = fresh_reading(environment_checker(), {}, s)
+	held = entered(x.c, "it", parent)
+	truths = TYPES.environment.literals!
+	test = taken_apart_into(parent, lambda("_", parent, BOOL_TERM), (id, r) => minor_of(id, ø, r, each => ø, x, (inside, taken, types) => if id == case then truths.yes_case else truths.no_case), held.variable, x) ?? return ø
+	declared(TYPES.environment, Declaration(holds, [], (declaration(TYPES.environment, holds)!).type, Defined(lambdas([held], test))))
+	case
 }
 # The kernel may take this many steps to compute one closed obligation.
 OBLIGATION_BUDGET := 100000
