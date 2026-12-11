@@ -36,10 +36,10 @@ LOOP_VARIABLES := [DefinitionKind.Local, DefinitionKind.Parameter, Capture]
 # No call changes values of these types in place.
 UNCHANGED_IN_PLACE := [INT_TERM, BOOL_TERM, TEXT_TERM]
 
-loop_ends(loop: Node, joining: Joining) as bool := match loop {
+loop_ends(loop: Node, function: TypedFunction?, joining: Joining) as bool := match loop {
 	While(condition, body) => {
 		if sets_from_outside(loop, joining) { return no }
-		x = loop_reading(loop, joining.by_key, joining.s)
+		x = loop_reading(loop, function, joining.by_key, joining.s)
 		held = term_of(condition, x) ?? return no
 		measure = counted_measure(x.c, held) ?? return no
 		values = values_named(loop, x)
@@ -54,19 +54,21 @@ loop_ends(loop: Node, joining: Joining) as bool := match loop {
 	}
 	_ => no
 }
-/* Read each variable the loop names as a free variable of its type. Keep subtypes so the provers can read the
-   condition. */
-loop_reading(loop: Node, by_key: map<text, TypedFunction>, s: TypingState) as Entering := variables_reading(loop, n => if unwrapped(n) is Symbol and LOOP_VARIABLES.any(kind => is_bound(n, kind)) and definer_of(n) != ø then place_key(definer_of(n)!) else ø, by_key, s)
-# each variable a node names, by the key it is known by, read as a free variable of its type
-variables_reading(n: Node, key: (Node) -> text?, by_key: map<text, TypedFunction>, s: TypingState) as Entering := {
-	c = checker(TYPES.environment, [])
+/* Read each variable the loop names as a free variable of its type, under the parameters of the function it is in on
+   the checker typing made it with, so the terms typing wrote are read as they are. Keep subtypes so the provers can
+   read the condition. */
+loop_reading(loop: Node, function: TypedFunction?, by_key: map<text, TypedFunction>, s: TypingState) as Entering := variables_reading(loop, n => if unwrapped(n) is Symbol and LOOP_VARIABLES.any(kind => is_bound(n, kind)) and definer_of(n) != ø then place_key(definer_of(n)!) else ø, by_key, s, if function == ø or function!.checker == ø then ø else parameters_reading(function!, by_key, s))
+/* each variable a node names that the reading around it binds not yet, by the key it is known by, read as a free
+   variable of its type: the local typing made at its definer where the reading's checker holds it (terms.wap binder_entered) */
+variables_reading(n: Node, key: (Node) -> text?, by_key: map<text, TypedFunction>, s: TypingState, around: Entering? = ø) as Entering := {
+	x = around ?? fresh_reading(checker(TYPES.environment, []), by_key, s)
 	named: map<text, Node> = {}
 	for part in nodes_in(n) {
-		if key(part) != ø and value_type(part) != ø and not has_unknowns(value_type(part)) { named[key(part)!] = part }
+		if key(part) != ø and not x.binders.contains(key(part)!) and value_type(part) != ø and not has_unknowns(value_type(part)) { named[key(part)!] = part }
 	}
 	keys = named.keys()
-	locals = keys.map(each => entered(c, text(named[each]), entered_type(value_type(named[each])!, kernel_domain, c, s)))
-	fresh_reading(c, by_key, s).under(locals, keys)
+	locals = keys.map(each => binder_entered(x, text(named[each]), entered_type(value_type(named[each])!, kernel_domain, x.c, s), definer_of(named[each])))
+	x.under(locals, keys)
 }
 # These are the loop's variables with types that no call changes in place.
 values_named(loop: Node, x: Entering) as list<Term> := nodes_in(loop).filter(n => unwrapped(n) is Symbol and UNCHANGED_IN_PLACE.contains(kernel_type(value_type(n)))).map(n => binder_term(n, x)).filter(value => value != ø).map(value => value!)
