@@ -10,3 +10,5 @@
 - data/sk/w0.sh <other tree> <probes…> builds that tree's wap0 with this tree's tools and runs probes with it (~8 min).
 
 - Typing swallows raises: readings_typed (wap/core/analyze/calls.wap reading_typed) wraps typed_form in try/catch, so a raise anywhere inside typing drops that reading and another is tried. A debug raise there never shows; a real raise from a side read (a term, locals) silently changes how a node is typed. Side reads at typing catch their own errors (types.wap with_term_read).
+
+- Self-compile at 49c795e13 measured 8053G instructions (507 s) with --heap-mb 3072, against 778.9G (61 s) at 701cf927d; peak footprint 3.51G in both, at the heap cap; hello unchanged (2.68G). Heap thrash or a real regression: not told apart (performance work paused).
