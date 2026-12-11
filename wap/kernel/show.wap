@@ -15,28 +15,28 @@ UNNAMED := "x"
 EQUAL := "Equal"
 
 # A closed term is shown with the constants declared by the checker's environment.
-shown(t: Term, e: Environment? = ø) as text := shown_in(t, Showing([], e))
-shown_by(c: Checker, t: Term) as text := shown(t, c.environment)
+shown(t: Term, e: Environment? = ø, free: list<Hypothesis> = []) as text := shown_in(t, Showing([], e, free))
+shown_by(c: Checker, t: Term) as text := shown(t, c.environment, c.hypotheses)
 /* A term is shown inside binders with these names, the innermost last, and with the environment that declares its
    constants; ø means no environment is known. */
-class Showing { names: list<text>; e: Environment? }
+class Showing { names: list<text>; e: Environment?; free: list<Hypothesis> = [] }
 # This context adds a binder with the given name.
-within(s: Showing, name: text) as Showing := Showing(s.names + [name], s.e)
+within(s: Showing, name: text) as Showing := Showing(s.names + [name], s.e, s.free)
 # A binder's name is numbered to avoid names already in use.
 fresh_in(s: Showing, binder: text) as text := fresh(binder, s.names)
 
 shown_in(t: Term, s: Showing) as text := match t.shape {
 	Bound(index) => if index < #s.names then s.names#(#s.names - index) else "#${index}"
-	Free(id) => "_${id}"
+	Free(id) => free_shown(id, s)
 	Sort(level) => sort_shown(level)
 	Constant(name, levels, _) => {
-		levels_written = () => "${name}[${levels.map(level => level_shown(level)).join(", ")}]"
-		int_shown(t) ?? if levels is empty then name else levels_written()
+		levels_written = () => "${key_word(name)}[${levels.map(level => level_shown(level)).join(", ")}]"
+		int_shown(t) ?? if levels is empty then key_word(name) else levels_written()
 	}
 	Apply(callee, argument) => {
-		former_shown = () => "${constant_name(head(t))}<${arguments_shown(t, s)}>"
+		former_shown = () => "${key_word(constant_name(head(t)))}<${arguments_shown(t, s)}>"
 		applied_shown = () => "${operand_shown(head(t), s)}(${arguments_shown(t, s)})"
-		int_shown(t) ?? equal_shown(t, s) ?? if type_former(s.e, t) then former_shown() else applied_shown()
+		int_shown(t) ?? equal_shown(t, s) ?? operator_shown(t, s) ?? if type_former(s.e, t) then former_shown() else applied_shown()
 	}
 	Lambda(binder, domain, body) => {
 		name = fresh_in(s, binder)
@@ -57,6 +57,11 @@ shown_in(t: Term, s: Showing) as text := match t.shape {
 }
 # An application's arguments are shown as a call's arguments: `a, b`.
 arguments_shown(t: Term, s: Showing) as text := arguments(t).map(argument => shown_in(argument, s)).join(", ")
+# A variable is shown by the name its binder was given, a numbered one where it has none: `_3`.
+free_shown(id: int, s: Showing) as text := {
+	name = if id >= 1 and id <= #s.free then s.free#id.binder else ""
+	if name == "" or name.starts_with("_") then "_${id}" else name
+}
 /* A fully applied type former takes only types as parameters and returns a type, not a proposition: `list(nat)`.
    Without an environment, none is known, so it is shown as a call with its levels in brackets. */
 type_former(e: Environment?, t: Term) as bool := match head(t).shape {
@@ -75,8 +80,16 @@ equal_shown(t: Term, s: Showing) as text? := {
 	if #sides != 3 or not (match head(t).shape { Constant(name, levels, _) => name == EQUAL; _ => no }) { return ø }
 	"${equal_side(sides#2, s)} == ${equal_side(sides#3, s)}"
 }
-# A side of an equality is bracketed if it is itself an equality, so `(a == b) == c` reads back as written.
+# A call of an operator, a word of no letters or digits, stands between its two sides as wap writes it: `1 + 1`.
+operator_shown(t: Term, s: Showing) as text? := {
+	word = match head(t).shape { Constant(name, levels, _) => key_word(name); _ => return ø }
+	if #arguments(t) != 2 or word == "" or trimmed_where(word, is_no_word_byte) != "" { return ø }
+	"${side_shown(arguments(t)#1, s)} ${word} ${side_shown(arguments(t)#2, s)}"
+}
+# An equality binds loosest: only a side that is itself an equality is bracketed, `(a == b) == c`.
 equal_side(t: Term, s: Showing) as text := if equal_shown(t, s) != ø then "(${shown_in(t, s)})" else shown_in(t, s)
+# An operator's side that is itself an operator's call or an equality is bracketed, so `(a + b) * c` reads back as written.
+side_shown(t: Term, s: Showing) as text := if equal_shown(t, s) != ø or operator_shown(t, s) != ø then "(${shown_in(t, s)})" else shown_in(t, s)
 /* An int's case over a count literal, a Numeral or a Large, is shown as the whole number it represents (counting.wap):
    `int.natural(1)` is 1, `int.negative(1)` is -2 */
 int_shown(t: Term) as text? := match t.shape {
