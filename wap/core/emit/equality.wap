@@ -38,6 +38,14 @@ equality(type: list<int>, p: Emission) as list<int> := {
 	if is_reference(type) { return REF_EQ }
 	refused(Text("${type}"), "wap compares ints, floats, yes/no, characters and texts")
 }
+/* These instructions tell whether two values of a wasm type are one: a plain value by its value, in its box too, a
+   reference only when it is the same one, never an equal copy (types/prelude.wap same_object). */
+identity(type: list<int>, p: Emission) as list<int> := {
+	if type == ANYREF { return helper_call(p, "any_same", any_identity_function) }
+	equality(type, p)
+}
+# The helper of identity of two values of `any`: two ø are one, plain values by their boxes' values. Locals 0 and 1.
+any_identity_function(p: Emission) as int := added_function(p.m, [ANYREF, ANYREF], [I32], [], missing_compared(p.m) + boxes_compared(p) + references_same())
 /* Call the helper that compares two values of one layout by their parts, with locals after the values. The helper
    takes its place before its code is written, so its code may call it again. */
 class Compared { locals: list<list<int>>; code: list<int> }
@@ -105,16 +113,17 @@ missing_compared(m: WasmModule) as list<int> := {
    boxes and two texts by their values; any other two references only when they are the same one. Its locals: 0 and 1
    the values. */
 any_equality_function(p: Emission) as int := {
-	box_compared = word => compared_as(box_index(p.m, word), box_opened(word, p), equality(WORD_LAYOUTS[word], p))
-	boxed = BOXED_WORDS.flat_map(box_compared)
 	texts = compared_as(text_type(p.m), [], runtime_call(p, TEXT_EQUALITY))
 	base_class = record => cases_of(record) is empty and subtype_base(record_term(record), p.records) == ø
 	classes = p.records.items.filter(base_class)
 	instance_compared = record => compared_as(struct_of(record, p.m, p.records), [], type_equality(record_term(record), p))
 	instances = classes.flat_map(instance_compared)
-	same = local_get(0) + REF_CAST + EQ_HEAP + local_get(1) + REF_CAST + EQ_HEAP + REF_EQ
-	added_function(p.m, [ANYREF, ANYREF], [I32], [], missing_compared(p.m) + boxed + texts + instances + same)
+	added_function(p.m, [ANYREF, ANYREF], [I32], [], missing_compared(p.m) + boxes_compared(p) + texts + instances + references_same())
 }
+# Two values in their boxes compared by their values, each kind of box in turn. Locals 0 and 1.
+boxes_compared(p: Emission) as list<int> := BOXED_WORDS.flat_map(word => compared_as(box_index(p.m, word), box_opened(word, p), equality(WORD_LAYOUTS[word], p)))
+# Two references in locals 0 and 1, the same one or not.
+references_same() as list<int> := local_get(0) + REF_CAST + EQ_HEAP + local_get(1) + REF_CAST + EQ_HEAP + REF_EQ
 # When the value in local 0 is of a type, give no unless local 1 is too; otherwise take both out and compare them.
 compared_as(type: int, taken: list<int>, compare: list<int>) as list<int> := {
 	cast_value = local => local_get(local) + heap_instruction(REF_CAST, type) + taken
