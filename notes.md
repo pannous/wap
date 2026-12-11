@@ -8,3 +8,5 @@
   the then-arm, after the if's finding. Fix lies with the subtypes' reading (one-elaborator lane B): read a program's
   written subtypes before its statements are typed, or prove the call's obligation from the if's fact.
 - data/sk/w0.sh <other tree> <probes…> builds that tree's wap0 with this tree's tools and runs probes with it (~8 min).
+
+- Typing swallows raises: readings_typed (wap/core/analyze/calls.wap reading_typed) wraps typed_form in try/catch, so a raise anywhere inside typing drops that reading and another is tried. A debug raise there never shows; a real raise from a side read (a term, locals) silently changes how a node is typed. Side reads at typing catch their own errors (types.wap with_term_read).
