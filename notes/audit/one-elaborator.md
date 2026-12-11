@@ -119,8 +119,8 @@ Core and kernel costs are net lines, rough. Each step builds itself and lands al
      its TERM is written at typing and its arm leaves `term_of`.
      | Form | Sites | Old path in terms.wap | Owner |
      |---|---|---|---|
-     | Call | 53-263 | chain_term, by_term, recursive_called, items_called, binder_called, called_term, settled_term; kernel_called (a call of an `@kernel` word: its constant, no purity judgement); case_term with parameters | worker-5 (calls, the callee a promised constant); `@kernel` with it; a family's constructor with letters: fable-match |
-     | Symbol | 56-223 | binder_term (parameters), refl_term, function_named, case_term with letters | worker-5 (parameters, function names); fable-match (a constructor with letters) |
+     | Call | 53-263 | chain_term, by_term, recursive_called, items_called, binder_called, called_term, settled_term; kernel_called (a call of an `@kernel` word: its constant, no purity judgement); case_term with parameters | typing writes it for a call of a function or a kernel word whose arguments hold theirs (types.wap `with_call_term`, terms.wap `call_read`); a family's constructor with letters: fable-match |
+     | Symbol | 56-223 | binder_term (parameters), refl_term, function_named, case_term with letters | typing writes it for a parameter, a function's name as a value and `refl` (types.wap `with_term_read`); fable-match (a constructor with letters) |
      | Symbol, a let's or loop's name | in the above | block_term and the loops' locals | miner, on worker-5's rule for locals (one helper) |
      | Block | 1-7 | block_term | miner, with lets |
      | Prim | 14-31 | row_term, found_term, inside operator bodies over parameters | worker-5, after parameters |
