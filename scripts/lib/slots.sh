@@ -1,6 +1,9 @@
 # The machine-wide slots job-slot.sh shares out to wap tests and censuses: one lock file a slot in a folder of the
 # store, held while its command runs (source it)
 LOCK_HELD_ELSEWHERE=75  # a slot lock's status when another process holds it
+# the variable a slot's command inherits naming the slot it runs in, <folder>/<slot>, as every process under it inherits
+# the slot's lock: one there runs in that slot (job-slot.sh slot_above), never waiting for a second one
+SLOT_HELD=JOB_SLOT_HELD
 # the system's lock command, BSD lockf, else util-linux flock: SLOT_LOCK runs a command holding a file's lock, trying
 # once and exiting LOCK_HELD_ELSEWHERE where another holds it (job-slot.sh knows the runs holding slots by this command
 # line); QUEUE_LOCK waits for the lock and keeps the file. Neither is set on a system of no lock command
@@ -45,7 +48,7 @@ slot_tried() {
 	done
 	started=$folder/started.$$.$RANDOM
 	for slot in $(seq "${slot_from:-1}" "$count"); do
-		"${SLOT_LOCK[@]}" "$folder/$slot" sh -c ': >"$0"; rm -f "$1"; shift; exec "$@"' "$started" "${slot_ticket:-}" "$@"
+		"${SLOT_LOCK[@]}" "$folder/$slot" env "$SLOT_HELD=$folder/$slot" sh -c ': >"$0"; rm -f "$1"; shift; exec "$@"' "$started" "${slot_ticket:-}" "$@"
 		status=$?
 		if [ $status != $LOCK_HELD_ELSEWHERE ] || [ -e "$started" ]; then
 			rm -f "$started"

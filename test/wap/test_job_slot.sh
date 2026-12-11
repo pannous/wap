@@ -109,4 +109,13 @@ descendants() { local child; for child in $(pgrep -P "$1"); do echo "$child"; de
 stuck=$(for run in $in_slot $outside; do echo $run; descendants $run; done)
 kill $stuck 2>/dev/null
 wait
+
+# a run inside a slot whose parent chain to the slot's lock is broken (an orphan, as of a killed session, made here by a
+# double fork) runs in the slot it inherited while that slot is held, never waiting for a second one
+fresh_store 1
+WARP_COMPILER_STORE=$scratch "$job_slot" bash -c '( "$1" bash -c "echo orphan ran >>$2" & ); sleep '$HOLD_SECONDS orphaned "$job_slot" "$scratch/log" &
+holder=$!
+for second in $(seq $((HOLD_SECONDS - 1))); do grep -q 'orphan ran' "$scratch/log" && break; sleep 1; done
+check "an orphaned run inside a slot runs in that slot while it is held" "$(log_line)" "orphan ran "
+wait $holder
 exit $((failures > 0))
