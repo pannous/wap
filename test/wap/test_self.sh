@@ -26,13 +26,14 @@ self_built_ran() {
 }
 check "the compiler wap makes of itself compiles a program that runs" "$(self_built_ran hello 'print "hello from wap"')" "hello from wap"
 check "wap built by itself is a fixed point: wap2 is wap1's bytes" "$(wap1_built && { cmp -s "$wap1" "$wap2" && echo same || echo differs; })" "same"
-# wap1 compiling wap's compiler, measured by the system's time into the file given, in a job slot taken with the
-# options given (--alone for a measure the machine's load would change)
+# wap1 compiling wap's compiler, measured by the system's time into the file given, each stage's cost beside it
+# (wap/core/stage.wap costed), in a job slot taken with the options given (--alone for a measure the machine's load
+# would change)
 self_compiled() {
 	local measure=$1
 	shift
 	wap1_built || return
-	"$tree/scripts/job-slot.sh" "$@" /usr/bin/time -lp $wap "${WAP_COMPILE_HEAP[@]}" "$wap1" "$source_compiler" "$stage/self/compiled.wasm" >"$stage/self/compiled.txt" 2>"$measure" || { cat "$stage/self/compiled.txt" "$measure"; return 1; }
+	"$tree/scripts/job-slot.sh" "$@" /usr/bin/time -lp $wap "${WAP_COMPILE_HEAP[@]}" "$wap1" "$source_compiler" "$stage/self/compiled.wasm" --stage-costs >"$stage/self/compiled.txt" 2>"$measure" || { cat "$stage/self/compiled.txt" "$measure"; return 1; }
 }
 # and compiles wap's compiler in under a minute, its CPU seconds, on an idle machine,
 # so the machine's load leaves the measure alone
@@ -52,6 +53,8 @@ self_compile_instructions() {
 	[ -n "$retired" ] || { echo "no instructions counted"; return; }
 	# the count beside the check, green or red, so a landing reads its speed off this run
 	echo "— wap1 retired $retired instructions compiling wap's compiler" >&2
+	# and each stage's share, so a rise names its stage, or the one line saying the host counts none
+	grep -E '^[a-z ]+: [0-9]+$|^stage costs:' "$measured" | sed 's/^/— /' >&2
 	[ $((retired * 100)) -le $((SELF_COMPILE_INSTRUCTIONS * (100 + SLOWER_PERCENT))) ] && echo "as fast as main" || echo "$retired instructions, main's $SELF_COMPILE_INSTRUCTIONS"
 }
 check "wap1 compiles wap's compiler at most $SLOWER_PERCENT% slower than main" "$(self_compile_instructions)" "as fast as main"

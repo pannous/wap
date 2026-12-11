@@ -44,7 +44,8 @@ void wap_collecting(int64_t collecting) { ((void (*)(void*, bool))c_function("wa
 // folder's from "/", or the current folder's, the process's own; every place it is given must lie in the module's
 // memory. A wasmtime value's number is past its kind
 enum { CURRENT_FOLDER = 3, ROOT_FOLDER = 4, READLINK_VALUES = 6, WASMTIME_VALUE_BYTES = 32, WASMTIME_NUMBER_AT = 8, WASMTIME_EXTERN_BYTES = 32 };
-enum { WASI_BAD_FOLDER = 8, WASI_FAULT = 21, WASI_INVALID = 28, WASI_NAME_TOO_LONG = 37 };
+enum { CLOCK_TIME_AT = 2 };
+enum { WASI_BAD_FOLDER = 8, WASI_FAULT = 21, WASI_NAME_TOO_LONG = 37 };
 static bool within(uint64_t at, uint64_t length, uint64_t size) { return at + length <= size; }
 // the error of the call of these values on a memory of this size, 0 when the link's target and length are written
 static uint32_t readlink_answered(uint8_t* memory, size_t size, const uint32_t* value) {
@@ -60,20 +61,47 @@ static uint32_t readlink_answered(uint8_t* memory, size_t size, const uint32_t* 
 	memcpy(memory + used_at, &(uint32_t){(uint32_t)used}, 4);
 	return 0;
 }
-void* wap_path_readlink(void* data, void* caller, const uint8_t* given, size_t count, uint8_t* results, size_t results_count) {
-	(void)data, (void)count, (void)results_count;
-	uint32_t value[READLINK_VALUES];
-	for (int i = 0; i < READLINK_VALUES; i++) memcpy(&value[i], given + i * WASMTIME_VALUE_BYTES + WASMTIME_NUMBER_AT, 4);
+// a wasmtime value's 32-bit number, the i-th of those given
+static uint32_t given_number(const uint8_t* given, int i) {
+	uint32_t number;
+	memcpy(&number, given + i * WASMTIME_VALUE_BYTES + WASMTIME_NUMBER_AT, 4);
+	return number;
+}
+// the caller's memory, its size set
+static uint8_t* caller_memory(void* caller, size_t* size) {
 	uint8_t memory_extern[WASMTIME_EXTERN_BYTES];
 	((bool (*)(void*, const char*, size_t, void*))c_function("wasmtime_caller_export_get"))(caller, "memory", strlen("memory"), memory_extern);
 	void* context = ((void* (*)(void*))c_function("wasmtime_caller_context"))(caller);
 	void* memory = memory_extern + WASMTIME_NUMBER_AT;
-	uint8_t* bytes = ((uint8_t* (*)(void*, void*))c_function("wasmtime_memory_data"))(context, memory);
-	size_t size = ((size_t (*)(void*, void*))c_function("wasmtime_memory_data_size"))(context, memory);
-	uint32_t answer = readlink_answered(bytes, size, value);
+	*size = ((size_t (*)(void*, void*))c_function("wasmtime_memory_data_size"))(context, memory);
+	return ((uint8_t* (*)(void*, void*))c_function("wasmtime_memory_data"))(context, memory);
+}
+// a WASI call's error, 0 for none, as its one result
+static void* answered(uint8_t* results, uint32_t answer) {
 	memset(results, 0, WASMTIME_VALUE_BYTES);
 	memcpy(results + WASMTIME_NUMBER_AT, &answer, 4);
 	return NULL;
+}
+void* wap_path_readlink(void* data, void* caller, const uint8_t* given, size_t count, uint8_t* results, size_t results_count) {
+	(void)data, (void)count, (void)results_count;
+	uint32_t value[READLINK_VALUES];
+	for (int i = 0; i < READLINK_VALUES; i++) value[i] = given_number(given, i);
+	size_t size;
+	uint8_t* bytes = caller_memory(caller, &size);
+	return answered(results, readlink_answered(bytes, size, value));
+}
+
+// WASI's clock_time_get for a module the native wap runs (run.wap imports_linked), as a native program's (wasi.c
+// clock_answered): wasmtime's refuses the CPU clocks and has no instructions clock
+void* wap_clock_time_get(void* data, void* caller, const uint8_t* given, size_t count, uint8_t* results, size_t results_count) {
+	(void)data, (void)count, (void)results_count;
+	size_t size;
+	uint8_t* bytes = caller_memory(caller, &size);
+	uint32_t time_at = given_number(given, CLOCK_TIME_AT);
+	uint64_t time = 0;
+	uint32_t answer = within(time_at, sizeof time, size) ? clock_answered(given_number(given, 0), &time) : WASI_FAULT;
+	if (!answer) memcpy(bytes + time_at, &time, sizeof time);
+	return answered(results, answer);
 }
 
 // the native wap's clock (run.wap engine_made): a thread ticking the engine's epoch once a second, so a store's epoch

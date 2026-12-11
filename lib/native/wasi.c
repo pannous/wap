@@ -10,7 +10,9 @@
 enum { OPEN_CREATE = 1, OPEN_DIRECTORY = 2, OPEN_EXCLUSIVE = 4, OPEN_TRUNCATE = 8 };
 enum { RIGHT_READ = 1 << 1, RIGHT_WRITE = 1 << 6 };
 enum { SEEK_FROM_START = 0, SEEK_FROM_HERE = 1 };
-enum { WASI_FAILED = 29 }; // EIO
+enum { WASI_FAILED = 29, WASI_INVALID = 28, WASI_UNSUPPORTED = 58 }; // EIO, EINVAL, ENOTSUP
+// wap's own WASI clock id, past WASI's four: the instructions the process retired (core/stage.wap costed)
+enum { INSTRUCTIONS_CLOCK = 4 };
 // a clock subscription of poll_oneoff: its timeout in nanoseconds at 24, relative; the event it gives, its bytes
 enum { TIMEOUT_AT = 24, EVENT_BYTES = 32, NANOS_PER_SECOND = 1000000000 };
 
@@ -96,13 +98,46 @@ uint32_t w2c_wasi__snapshot__preview1_args_get(struct w2c_wasi__snapshot__previe
 	}
 	return 0;
 }
-// the clock's time in nanoseconds (WASI's realtime clock 0 and monotonic clock 1 are POSIX's own numbers)
+// WASI's four clocks as POSIX numbers them: realtime, monotonic, the process's and the thread's CPU time
+static const clockid_t wasi_clocks[] = { CLOCK_REALTIME, CLOCK_MONOTONIC, CLOCK_PROCESS_CPUTIME_ID, CLOCK_THREAD_CPUTIME_ID };
+#if defined(__APPLE__)
+#include <libproc.h>
+static bool instructions_retired(uint64_t* count) {
+	struct rusage_info_v4 usage;
+	if (proc_pid_rusage(getpid(), RUSAGE_INFO_V4, (rusage_info_t*)&usage)) return false;
+	*count = usage.ri_instructions;
+	return true;
+}
+#elif defined(__linux__)
+#include <linux/perf_event.h>
+#include <sys/syscall.h>
+// the process's instruction counter, opened at the first read; a system that grants none answers no count
+static bool instructions_retired(uint64_t* count) {
+	static int counter = -2;
+	if (counter == -2) {
+		struct perf_event_attr counted = { .type = PERF_TYPE_HARDWARE, .size = sizeof counted, .config = PERF_COUNT_HW_INSTRUCTIONS, .exclude_kernel = 1, .exclude_hv = 1 };
+		counter = (int)syscall(SYS_perf_event_open, &counted, 0, -1, -1, 0);
+	}
+	return counter >= 0 && read(counter, count, sizeof *count) == sizeof *count;
+}
+#else
+static bool instructions_retired(uint64_t* count) { (void)count; return false; }
+#endif
+// a clock's time in nanoseconds, or the instructions retired for INSTRUCTIONS_CLOCK; 0, else WASI's error
+static uint32_t clock_answered(uint32_t clock, uint64_t* time) {
+	if (clock == INSTRUCTIONS_CLOCK) return instructions_retired(time) ? 0 : WASI_UNSUPPORTED;
+	struct timespec now;
+	if (clock >= sizeof wasi_clocks / sizeof *wasi_clocks) return WASI_INVALID;
+	if (clock_gettime(wasi_clocks[clock], &now) != 0) return WASI_FAILED;
+	*time = (uint64_t)now.tv_sec * NANOS_PER_SECOND + (uint64_t)now.tv_nsec;
+	return 0;
+}
 uint32_t w2c_wasi__snapshot__preview1_clock_time_get(struct w2c_wasi__snapshot__preview1* wasi, uint32_t clock, uint64_t precision, uint32_t time) {
 	(void)precision;
-	struct timespec now;
-	if (clock_gettime(clock == 0 ? CLOCK_REALTIME : CLOCK_MONOTONIC, &now) != 0) return WASI_FAILED;
-	store64(wasi, time, (uint64_t)now.tv_sec * NANOS_PER_SECOND + (uint64_t)now.tv_nsec);
-	return 0;
+	uint64_t now = 0;
+	uint32_t answer = clock_answered(clock, &now);
+	if (!answer) store64(wasi, time, now);
+	return answer;
 }
 uint32_t w2c_wasi__snapshot__preview1_random_get(struct w2c_wasi__snapshot__preview1* wasi, uint32_t buffer, uint32_t length) {
 	arc4random_buf(at(wasi, buffer), length);
