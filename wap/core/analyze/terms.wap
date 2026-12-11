@@ -633,12 +633,14 @@ kernel_called(n: Node, called: Node, arguments: list, x: Entering, read: (Node) 
 	given = arguments.map(read)
 	if given.any(term => term == ø) { return ø }
 	names = parameter_nodes(function).map(name => text(name))
+	# the member's binders as declared: a computed type may show another term's names
+	binders = binder_names(member.type)
 	elaborated_over(x.c, el => {
-		instance = instance_at(el, member, (binder, domain) => {
-			at = names.index_of(binder)
+		instance = instance_at(el, member, (place, domain) => {
+			at = names.index_of(binders#place ?? return ø)
 			if at <= 0 { return ø }
 			if unified(el, domain, type_of(el.c, given#at!)) { return given#at! }
-			fitted_into(given#at!, type_of(el.c, given#at!), filled(el, domain), x) ?? rule_refused(arguments#at, ARGUMENT_TYPE, "${called} takes ${binder} as ${shown(filled(el, domain))} here, and this is ${shown(type_of(el.c, given#at!))}")
+			fitted_into(given#at!, type_of(el.c, given#at!), filled(el, domain), x) ?? rule_refused(arguments#at, ARGUMENT_TYPE, "${called} takes ${names#at!} as ${shown(filled(el, domain))} here, and this is ${shown(type_of(el.c, given#at!))}")
 		})
 		if not unified(el, instance.conclusion, result) { return ø }
 		for value in instance.holes.filter(value => unanswered(el, value) != ø and is_proposition(el.c, type_of(el.c, value))) {
@@ -653,11 +655,9 @@ kernel_called(n: Node, called: Node, arguments: list, x: Entering, read: (Node) 
 /* a typed function of the word a call names, the compile's instance or any of its definition's, which share its
    parameters and annotations */
 definition_called(called: Node, x: Entering) as TypedFunction? := {
-	key = place_key(fact_of(called, DEFINED_AT) ?? return ø)
-	if x.by_key.has(key) { return x.by_key[key] }
+	definer = fact_of(called, DEFINED_AT) ?? return ø
 	# one still being typed, its define not written yet, defines nothing yet
-	instances = instances_of(key, x.s).filter(typed => typed.define is Define)
-	if instances is empty then ø else instances#1
+	x.by_key.get(place_key(definer)) ?? instances_of(definition_key(definer), x.s).find(typed => typed.define is Define)
 }
 # A name is written with dots, `quotient.of`.
 dotted_text(n: Node) as text := (dotted_words(n) ?? [text(n)]).join(text(Op.Dot))
@@ -670,9 +670,10 @@ call_read(n: Node, called: Node, arguments: list, x: Entering, read: (Node) -> T
 /* a call of a typed function the kernel took in, each argument read by `read` of its parameter's own type, giving its
    own result */
 called_term(n: Node, called: Node, arguments: list, x: Entering, read: (Node) -> Term?) as Term? := {
-	key = place_key(fact_of(called, DEFINED_AT) ?? return ø)
-	# typing has no instances keyed yet: the one of its place
-	typed = x.by_key.get(key) ?? (if x.typing then one_typed([key], x) else ø) ?? return ø
+	definer = fact_of(called, DEFINED_AT) ?? return ø
+	key = place_key(definer)
+	# typing has no instances keyed yet: the typed version of its definition the call chose
+	typed = x.by_key.get(key) ?? (if x.typing then instances_of(definition_key(definer), x.s).find(typed => typed.define is Define and instance_key(typed) == key) else ø) ?? return ø
 	if #arguments != #typed.arguments { return ø }
 	function = callee_constant(typed, x) ?? return ø
 	wanted = value_headed(n, x) ?? return ø
@@ -1364,7 +1365,7 @@ theorem_proof(goal: Term, reading: Entering) as Term? := {
 		}
 		theorem = declaration(TYPES.environment, name) ?? continue
 		proof = elaborated_over(reading.c, el => {
-			instance = instance_at(el, theorem, (binder, domain) => ø)
+			instance = instance_at(el, theorem, (place, domain) => ø)
 			matched = unified(el, instance.conclusion, goal)
 			if matched and instance.holes.all(value => unanswered(el, value) == ø) then filled(el, instance.proof) else ø
 		})
