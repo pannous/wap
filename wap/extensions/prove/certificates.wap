@@ -31,6 +31,7 @@ use extensions.lasting
 use extensions.typed_cache
 use extensions.certified
 use hash
+use extensions.prove.verify_warm
 
 /* A certificate is found by a short hash of its question, of this many values; what it holds is trusted only by sha256,
    its question's, its kernel's and each constant's it rests on, which no one can make another text share. */
@@ -90,9 +91,17 @@ searched_for(by: ByHole, answer: (ByHole) -> Term?, statement: Term, asked: text
 	if CERTIFICATES.file == "" { return answer(by) }
 	e = by.c.environment
 	before = #e.log
+	digest = if by.quiet then sha256(asked) else ""
+	if unproved_given().has(digest) {
+		UNPROVED.found[digest] = yes
+		return ø
+	}
 	proof = answer(by)
 	for id in before + 1 to #e.log { CERTIFICATES.searched[e.log#id.name] = yes }
-	if proof == ø { return ø }
+	if proof == ø {
+		if by.quiet { UNPROVED.found[digest] = yes }
+		return ø
+	}
 	closed = try closed_over(by.c, proof, by.context, yes) catch (e: text) { return proof }
 	CERTIFICATES.written.add(try certificate_made(e, key, asked, statement, closed) catch (unnamed: text) { return proof })
 	proof
@@ -147,6 +156,33 @@ looked_up(found: Lookup, given: Certificate?) as Certificate? := {
 # One line on how a run's lookups ended where a certificate given no longer held, so a run that takes none says why.
 lookups_said() := if LOOKUPS.any(found => found != Lookup.hit and found != Lookup.unasked and CERTIFICATES.lookups.has(text(found))) {
 	eprint "certificates: ${LOOKUPS.map(found => "${CERTIFICATES.lookups.get(text(found)) ?? 0} ${text(found).replace("_", " ")}").join(", ")}"
+}
+/* The quiet questions a run searched and found no proof of (a measure's, ø says only that the code may run on), kept
+   beside its own certificates file by their sha256 under the hash of the sources that decide what the provers find:
+   theirs, the kernel's and the types module's, and every other source the run read (certified.wap), whose laws they
+   search too. A later run of the same ones
+   skips searching them again: an entry never vouches for anything, and a change in those sources, a source read that
+   the writing run had not read by then, or --again, searches again. */
+UNPROVED_ENDING := ".unproved"
+PROVING_FOLDERS := ["kernel/", "types/", "extensions/prove/"]
+class Unproved { given: map<text, bool>? = ø; found: map<text, bool> = {}; proving: text = "" }
+UNPROVED: Unproved = Unproved()
+unproved_given() as map<text, bool> := {
+	if UNPROVED.given == ø {
+		given: map<text, bool> = {}
+		file = CERTIFICATES.file + UNPROVED_ENDING
+		held = if CERTIFICATES.again or not exists(file) then [] else items_of(unpack(read(file)))
+		if #held == 2 and text(held#1) == proving_hash() { for digest in items_of(held#2) { given[text(digest)] = yes } }
+		UNPROVED.given = given
+	}
+	UNPROVED.given!
+}
+proving_hash() as text := {
+	if UNPROVED.proving == "" { UNPROVED.proving = "${source_hash(PROVING_FOLDERS.map(folder => in_folder(LASTING.folder, folder)).flat_map(folder => source_names(folder).map(name => "${source_hash(read(in_folder(folder, name)))}")).join(" "))}" }
+	"${UNPROVED.proving} ${read_digest(file => not PROVING_FOLDERS.any(folder => file.starts_with(in_folder(LASTING.folder, folder))))}"
+}
+unproved_written() := if UNPROVED.found is not empty {
+	write(CERTIFICATES.file + UNPROVED_ENDING, pack(listed([Text(proving_hash()), listed(UNPROVED.found.keys().sorted().map(digest => Text(digest)))])))
 }
 # The sha256 of the kernel's read form: the build's, from its warm state, else read once.
 kernel_hash() as text := {
@@ -235,6 +271,7 @@ certificates_written() := if CERTIFICATES.file != "" and not CERTIFICATES.file.s
 	# the program's own certificate only the check that finds no law refused or FAILED writes again (program_certified)
 	kept.remove(PROGRAM_KEY)
 	write(CERTIFICATES.file, pack(listed(kept.keys().sorted().map(key => certificate_node(kept[key])))))
+	unproved_written()
 }
 certificate_node(c: Certificate) as Node := listed([Number(c.key), Text(c.kernel), Text(c.digest), listed(c.axioms.map(axiom => Text(axiom))), listed(c.typed), listed(c.computed)])
 /* A run's certificates, their names written below this wap folder: the program it writes them for, beside it or in
