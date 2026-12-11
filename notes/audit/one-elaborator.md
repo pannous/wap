@@ -113,6 +113,25 @@ Core and kernel costs are net lines, rough. Each step builds itself and lands al
      - An `or` between statements in a type's place reads as its bool term. `A or not A` of a bool A stays the
        code block `{ held = A; If(held, held, not A) }`, which a result's place reads as a record literal
        (test_proposition_refusals_wanted: "excluded middle needs no use").
+   - Delete list: the sites `term_of` still walks, by form, with the old path each takes and its owner. Counts are
+     distinct sites over the laws program and the proof, subtype and int pages (scripts/typed-once.sh, with each
+     node's form recorded). Most are in the library: texts.wap, floats, nodes, prelude, lists. A form is done when
+     its TERM is written at typing and its arm leaves `term_of`.
+     | Form | Sites | Old path in terms.wap | Owner |
+     |---|---|---|---|
+     | Call | 53-263 | chain_term, by_term, recursive_called, items_called, binder_called, called_term, settled_term; kernel_called (a call of an `@kernel` word: its constant, no purity judgement); case_term with parameters | worker-5 (calls, the callee a promised constant); `@kernel` with it; a family's constructor with letters: fable-match |
+     | Symbol | 56-223 | binder_term (parameters), refl_term, function_named, case_term with letters | worker-5 (parameters, function names); fable-match (a constructor with letters) |
+     | Symbol, a let's or loop's name | in the above | block_term and the loops' locals | miner, on worker-5's rule for locals (one helper) |
+     | Block | 1-7 | block_term | miner, with lets |
+     | Prim | 14-31 | row_term, found_term, inside operator bodies over parameters | worker-5, after parameters |
+     | Case | 1-25 | choice_term, match_term, truth_arm | fable-match, after the match arms step |
+     | Fn, a lambda | 1 | lambda_term | fable-match, with a lambda at a family's value place, after calls and parameters |
+     | List | 0-6 | list_term; a literal of closed items holds its TERM | miner |
+     | Key, a record literal | 2 | instance_term; one of closed fields holds its TERM | miner |
+     | Get | 1 | field_term | whoever's mechanism covers it |
+     | Text, a type as a value | 2 | denoted_term | whoever's mechanism covers it |
+     When the table is empty, the walk goes, and with it `value_headed`, `kernel_headed`, `kernel_value`,
+     `kernel_settled`, `entered_type`, `waiting` / `s.waiting` and `typed.done`'s wait.
 8. **S8 One answer to "a proposition?"**
    - What: `in_prop` / `is_prop` read the kernel's `is_proposition` of the TYPE fact; erasure reads that too.
    - Bool and proposition are one by reflection (wiki/proposition.md:7, :60; SSReflect, Lean's Decidable):
