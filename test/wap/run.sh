@@ -248,7 +248,7 @@ for test in "$@"; do [ -f "$test" ] || { echo "no test $test" >&2; exit 2; }; do
 mapfile -t ordered < <(longest_first "$@") && set -- "${ordered[@]}"
 mkdir -p "$results/wap"
 running=$(cat "$RUNNING" 2>/dev/null)
-if [ -n "$running" ] && kill -0 "$running" 2>/dev/null; then echo "run.sh (pid $running) is running this tree's tests; wait for it: two runs write each test's output at once" >&2; exit 2; fi
+if [ -n "$running" ] && ps -p "$running" -o command= 2>/dev/null | grep -q run\.sh; then echo "run.sh (pid $running) is running this tree's tests; wait for it: two runs write each test's output at once" >&2; exit 2; fi
 echo $$ >"$RUNNING" && rm -f $(outputs "$@") "$SUMMARY"
 source "$here/compile.sh"
 # --stage <n>: the compiler under test is wap<n>, wap built by itself n times (milestone 2: the tests pass with wap2)
