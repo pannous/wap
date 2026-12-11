@@ -19,6 +19,8 @@ KEY_TAG := 8
 LIST_TAG := 9
 META_TAG := 10
 COPY_TAG := 12
+# the bytes of a leaf text's start and of its end its hash reads
+SAMPLED_BYTES := 4
 # A subtree that has not been written.
 NOT_DONE := -1
 
@@ -55,17 +57,42 @@ pack(n: Node, written: (text) -> text) as text := {
 class Outline { tag: int; leaf: text; number: int; parts: list<int> }
 same_outline(a: Outline, b: Outline) as bool := a.tag == b.tag and a.number == b.number and a.leaf == b.leaf and a.parts == b.parts
 outline_hash(outline: Outline) as int := {
-	hash = hashed(hashed(outline.tag * 31 + outline.number, HASH_RANGE) * 31 + hashed(outline.leaf, HASH_RANGE), HASH_RANGE)
+	hash = hashed(hashed(outline.tag * 31 + outline.number, HASH_RANGE) * 31 + leaf_hash(outline.leaf), HASH_RANGE)
 	for part in outline.parts { hash = hashed(hash * 31 + part, HASH_RANGE) }
 	hash
 }
+/* a leaf text's hash from its length and its first and last few bytes, not all of them: the outlines of one hash are
+   compared whole, so a text the bytes sampled miss costs a comparison, never a wrong id */
+leaf_hash(leaf: text) as int := {
+	count = byte_count(leaf)
+	hash = count
+	for at in (0) .. min(count, SAMPLED_BYTES) { hash = (hash * 31 + byte_at(leaf, at)) * 31 + byte_at(leaf, count - 1 - at) }
+	hashed(hash, HASH_RANGE)
+}
 
-# A node's subtree id follows its children's ids; equal subtrees share an id, found among the outlines of its hash.
+/* A node's subtree id follows its children's ids; equal subtrees share an id, found among the outlines of its hash. A
+   Meta's data list (parts_of) is outlined from its line, column and facts without building it. */
 identified(p: Packer, n: Node) as int := {
-	slot = p.subtree.length
+	slot = slot_opened(p)
+	slot_closed(p, slot, match n {
+		Meta(node, data) => Outline(META_TAG, "", 0, [identified(p, node), meta_data_identified(p, n)])
+		_ => Outline(tag_of(n), leaf_text(n), leaf_number(n), parts_of(n).map(part => identified(p, part)))
+	})
+}
+meta_data_identified(p: Packer, n: Node) as int := {
+	slot = slot_opened(p)
+	slot_closed(p, slot, Outline(LIST_TAG, list_leaf(Square, Comma), 0, meta_positions(n).map(position => {
+		number_slot = slot_opened(p)
+		slot_closed(p, number_slot, Outline(INT_TAG, "", position, []))
+	}) + attributes_of(n).map(fact => identified(p, fact))))
+}
+# the next node's slot, its id and size given when its parts are outlined
+slot_opened(p: Packer) as int := {
 	p.subtree.add(0)
 	p.size.add(0)
-	outline = Outline(tag_of(n), leaf_text(n), leaf_number(n), parts_of(n).map(part => identified(p, part)))
+	p.subtree.length - 1
+}
+slot_closed(p: Packer, slot: int, outline: Outline) as int := {
 	hash = outline_hash(outline)
 	alike = p.ids.get(hash) ?? []
 	id = alike.find(known => same_outline(p.outlines[known], outline)) ?? #p.outlines
@@ -136,7 +163,7 @@ tag_of(n: Node) as int := match n {
 
 # A node holds these nodes in written order (a pattern sees through Meta, so Meta comes first in each match here).
 parts_of(n: Node) as list<Node> := match n {
-	Meta(node, data) => [node, data_list([Number(line_of(n) ?? NO_LINE), Number(column_of(n) ?? NO_LINE)] + attributes_of(n))]
+	Meta(node, data) => [node, data_list(meta_positions(n).map(position => Number(position)) + attributes_of(n))]
 	Error(node) => [node]
 	Key(left, op, right) => [left, right]
 	List(items, bracket, separator) => items
@@ -149,9 +176,12 @@ leaf_text(n: Node) as text := match n {
 	Text(value) => value
 	Symbol(name) => name
 	Key(left, op, right) => op as text
-	List(items, bracket, separator) => "${bracket} ${separator}"
+	List(items, bracket, separator) => list_leaf(bracket, separator)
 	_ => ""
 }
+list_leaf(bracket: Bracket, separator: Separator) as text := "${bracket} ${separator}"
+# a Meta's line and column, the first items of its data list
+meta_positions(n: Node) as list<int> := [line_of(n) ?? NO_LINE, column_of(n) ?? NO_LINE]
 
 # The number that distinguishes a node besides its tag and parts: a number's own, a float's by its bits.
 leaf_number(n: Node) as int := match n {
