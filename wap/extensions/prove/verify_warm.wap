@@ -1,7 +1,8 @@
-/* wap verify's own warm state: the files it reads from source before the program (the types module, typed from its
-   sources in verify's rules, laws.wap), operated and declared, their numbers and the library lowered, packed as the
-   compiler's warm state is (extensions/warm.wap) and kept beside the seed by a run. The next run brings it in while every
-   source it holds hashes as it did, so the types module is read, shaped and lowered once, not on every run; a source
+/* wap verify's own warm state: the files of the wap folder it reads from source (the types module, typed from its
+   sources in verify's rules, laws.wap, and the library modules programs use), operated and declared, the numbers of
+   the files and those modules lowered, packed as the compiler's warm state is (extensions/warm.wap) and kept beside the
+   seed by a run. The next run brings it in while every source it holds hashes as it did, so a module is read, shaped
+   and lowered once, not on every run; a run that reads a module the state lacks keeps it with the rest, and a source
    changed since makes the run read them all again and keep its own. A state is written whole under a passing name and
    then renamed, so runs sharing the seed never read one half-written. */
 use extensions.warm
@@ -18,9 +19,8 @@ WRITING_SUFFIX := ".writing-"
 NAME_BYTES := 6
 SOURCES_ENTRY := "<sources>"
 
-/* where the state is kept, whether this run brought it in, and the files the run read from source before the program
-   and the numbers of the files then, in order */
-class VerifyWarm { file: text = ""; brought: bool = no; sources: list<text> = []; numbers: list<text> = [] }
+# where the state is kept, and the hash of each source it holds, the brought state's and those this run read
+class VerifyWarm { file: text = ""; hashes: map<text, int> = {} }
 VERIFY_WARM_STATE: VerifyWarm = VerifyWarm()
 
 # a source's hash, as a held module's (wasm/modules.wap held_file)
@@ -32,27 +32,34 @@ verify_warm_brought(language: Language, wap_folder: text) := {
 	if not exists(VERIFY_WARM_STATE.file) { return }
 	restored = path => unmarked(wap_folder, path)
 	entries = items_of(unpack(read(VERIFY_WARM_STATE.file), restored))
-	held = match entries#1 {
-		Key(Text(SOURCES_ENTRY), op, List(sources, bracket, separator)) => sources.map(items_of).all(source => exists(text(source#1)) and source_hash(read(text(source#1))) == int_in(source#2))
-		_ => no
+	sources = match entries#1 {
+		Key(Text(SOURCES_ENTRY), op, List(held, bracket, separator)) => held.map(items_of)
+		_ => []
 	}
-	if not held { return }
+	if sources is empty or not sources.all(source => exists(text(source#1)) and source_hash(read(text(source#1))) == int_in(source#2)) { return }
 	entries_brought(language, List(entries[1 ..], Square, Comma), restored)
-	VERIFY_WARM_STATE.brought = yes
+	for source in sources { VERIFY_WARM_STATE.hashes[text(source#1)] = int_in(source#2)! }
 }
-# The files this run read from source so far and the numbers of every file then, kept where it brought no state.
-verify_warm_read() := if not VERIFY_WARM_STATE.brought {
-	VERIFY_WARM_STATE.sources = sources_read.keys.filter(file => sources_read[file] != "")
-	VERIFY_WARM_STATE.numbers = sources_read.keys
-}
-/* The state of what verify_warm_read found written beside the seed, with the types module lowered, where this run
-   brought none and read some source. */
-verify_warm_kept(language: Language, wap_folder: text, types: Module) := if not VERIFY_WARM_STATE.brought and VERIFY_WARM_STATE.sources is not empty {
-	operated = VERIFY_WARM_STATE.sources.filter(file => language.operated.has(file))
-	sources = List(operated.map(file => List([Text(file), Number(source_hash(sources_read[file]))], Square, Comma)), Square, Comma)
-	numbers = List(VERIFY_WARM_STATE.numbers.map(file => Text(file)), Square, Comma)
-	entries = [Key(Text(SOURCES_ENTRY), Op.Colon, sources)] + operated.map(file => file_entry(file, language.operated[file])) + [Key(Text(NUMBERS_ENTRY), Op.Colon, numbers), lowered_entry(language, types)]
+/* The state, where this run read a file of the wap folder from source: every file it holds or this run read, the
+   numbers of the files, and the types module, the modules it uses and the program's modules of the wap folder lowered. */
+verify_warm_kept(language: Language, wap_folder: text, types: Module, modules: list<Module>) := {
+	read = sources_read.keys.filter(file => sources_read[file] != "" and marked(wap_folder, file) != file)
+	if read is empty { return }
+	for file in read { VERIFY_WARM_STATE.hashes[file] = source_hash(sources_read[file]) }
+	files = VERIFY_WARM_STATE.hashes.keys.filter(file => language.operated.has(file))
+	held = files.map(module_key)
+	library = used_modules(language, types.code)
+	for module in (library + [types]).filter(module => module_key(module.file) in held) { lowered_kept(language, module, library, types) }
+	for module in modules.filter(module => module_key(module.file) in held) { lowered_kept(language, module, modules, types) }
+	sources = List(files.map(file => List([Text(file), Number(VERIFY_WARM_STATE.hashes[file])], Square, Comma)), Square, Comma)
+	numbers = List(sources_read.keys.map(file => Text(file)), Square, Comma)
+	lowered = List(language.lowered.keys.filter(key => key in held).map(key => Key(Text(key), Op.Colon, language.lowered[key])), Square, Comma)
+	entries = [Key(Text(SOURCES_ENTRY), Op.Colon, sources)] + files.map(file => file_entry(file, language.operated[file])) + [Key(Text(NUMBERS_ENTRY), Op.Colon, numbers), Key(Text(LOWERED_ENTRY), Op.Colon, lowered)]
 	writing = VERIFY_WARM_STATE.file + WRITING_SUFFIX + random_bytes(NAME_BYTES).map(byte => "${byte}").join("-")
 	write(writing, pack(List(entries, Square, Comma), path => marked(wap_folder, path)))
 	rename(writing, VERIFY_WARM_STATE.file)
+}
+# a module lowered inside the modules it uses, kept with the modules the state brought lowered
+lowered_kept(language: Language, module: Module, modules: list<Module>, types: Module) := {
+	language.lowered[module_key(module.file)] = lowered_module(language, module, modules, types)
 }
