@@ -439,7 +439,7 @@ form_term(n: Node, x: Entering) as Term? := match n {
 	Key(head, Op.None, List(items, Bracket.Curly, separator)) => instance_term(n, items, x)
 	Call(called, arguments) => settled_term(n, x) ?? chain_term(called, arguments, x) ?? by_term(n, called, arguments, x) ?? recursive_called(called, arguments, x) ?? kernel_called(n, called, arguments, x, argument => argument_term(argument, x)) ?? items_called(n, called, arguments, x) ?? binder_called(called, arguments, x) ?? called_term(n, called, arguments, x, argument => argument_term(argument, x)) ?? case_term(n, constructor_called(called), arguments, x)
 	Prim(operation, arguments) => prim_term(n, operation, arguments, x)
-	Case(subject, arms) => choice_term(n, subject, truth_arm(arms, yes), truth_arm(arms, no), x) ?? match_term(n, subject, arms, x)
+	Case(subject, arms) => case_read(n, subject, arms, x)
 	Block(statements) => block_term(statements, x, Flow(value_headed(n, x) ?? return ø, no), ø)
 	_ => ø
 }
@@ -774,7 +774,6 @@ choice_term(n: Node, condition: Node, at_yes: Node?, at_no: Node?, x: Entering) 
 	premised = proved or x.recursion != ø and (x.recursion!).measured != ø
 	guarded = if premised or x.recursion == ø then ø else guard_read(n, condition, then_part, else_part, x)
 	if guarded != ø { return guarded }
-	if not premised and [then_part, else_part].any(arm => kernel_value(arm) != type and not jumps(arm)) { return ø }
 	# Each arm is read under its premise, which proves that a value there enters a subtype.
 	arms = premised_arms(condition, then_part, else_part, x, (arm, inside) => part_term(arm, type, inside)) ?? return ø
 	if proved then cases_term(type, arms) else arms_chosen(type, arms, premised)
@@ -799,8 +798,8 @@ by_term(n: Node, called: Node, laws: list<Node>, x: Entering) as Term? := {
 }
 /* the proof TYPES.prove finds of a statement from the laws named, over every binder around it, a binder a split took
    for a value no longer one
-   (quiet: a loop's measure asks, answered ø where they find none, no refusal) */
-proof_by(statement: Term, laws: list<Node>, x: Entering, quiet: bool = no) as Term? := (TYPES.prove ?? return ø)(ByHole(x.c, scope_closed(x.c, x.variables.filter(variable => variable_id(variable) != 0)), statement, laws, name => function_named(name, x), quiet))
+   (quiet: a loop's measure asks, answered ø where they find none, no refusal); none while typing, which proves nothing */
+proof_by(statement: Term, laws: list<Node>, x: Entering, quiet: bool = no) as Term? := if x.typing then ø else (TYPES.prove ?? return ø)(ByHole(x.c, scope_closed(x.c, x.variables.filter(variable => variable_id(variable) != 0)), statement, laws, name => function_named(name, x), quiet))
 /* variables in scope, each after the variables its type reads: a premise a match carries reads the bound of the
    recursion around it, which no binder of the code names */
 scope_closed(c: Checker, variables: list<Term>) as list<Term> := {
@@ -864,6 +863,8 @@ motive_level(motive: Term, value: Term, c: Checker) as Level := level_of(c, beta
 /* a `match` with every arm's result of its type: on a defined enum, a minor premise for each case of its recursor, on
    whole numbers a chain of choices. Its motive is the match's type, over the subject where that names it: a proof
    `match n { … }` of Even(double(n)) proves Even(double(zero)) in the zero arm */
+# a choice on a bool, else a match by the subject's cases
+case_read(n: Node, subject: Node, arms: list, x: Entering) as Term? := choice_term(n, subject, truth_arm(arms, yes), truth_arm(arms, no), x) ?? match_term(n, subject, arms, x)
 match_term(n: Node, subject: Node, arms: list, x: Entering) as Term? := {
 	type = kernel_value(n) ?? return ø
 	# a subject of a subtype is matched as its parent's value
