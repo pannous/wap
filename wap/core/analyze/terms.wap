@@ -504,30 +504,10 @@ list_term(n: Node, items: list, x: Entering) as Term? := {
    which the kernel computes through field_of (kernel/compute.wap) */
 field_term(receiver: Node, field: Node, x: Entering) as Term? := {
 	type = value_type(receiver) ?? return ø
-	if TYPES.case_shapes.has(word_id(head(type))) { return case_field_term(receiver, field, type, x) }
 	record = record_named(x.s.records, type) ?? return ø
 	if structure_facts(TYPES.environment, head(type)) == ø { return ø }
 	at = fields_of(record).index_where(each => text(declared_name(each)) == text(field))
 	if at <= 0 then ø else projection(head(type), at, term_of(receiver, x) ?? return ø)
-}
-/* a field read of a case's shape, `c.radius` of `c: Circle`: the value read out of its subset taken apart, the case's
-   arm giving the field, every other arm refuted by the proof that the value meets the shape's condition */
-case_field_term(receiver: Node, field: Node, shape: Term, x: Entering) as Term? := {
-	value = term_of(receiver, x) ?? return ø
-	parts = subset_parts(type_of(x.c, value), x.c) ?? return ø
-	case = shape_case(shape) ?? return ø
-	written = cases_of(record_named(x.s.records, narrowed_type(shape)!)!).find(each => text(case_name(each)) == type_text(shape))!
-	at = case_fields(written).index_where(each => text(declared_name(each)) == text(field))
-	if at <= 0 { return ø }
-	result = case_of(case, parts#1, member_facts(parts#1)).fields#at
-	stated = (v: Term) => truth_stated(TYPES.environment, apply(parts#2, v))
-	it = entered(x.c, "it", parts#1)
-	motive = lambdas([it], pi("_", stated(it.variable), result))
-	read = taken_apart_into(parts#1, motive, (id, r) => minor_of(id, ø, r, each => ø, x, (inside, taken, types) => {
-		met = entered(inside.c, "_", stated(taken))
-		lambdas([met], if id == case then case_fields(taken, #types)#at else apply_all(named_constant(FALSE_ELIM, [level_of(x.c, result)]), [result, apply(named_constant(NO_IS_NOT_YES), met.variable)]))
-	}), projection(subset_structure(), 1, value), x) ?? return ø
-	apply(read, projection(subset_structure(), 2, value))
 }
 /* a class block's record literal, `Point{x: 1, y: 2}`, is its constructor applied to the fields in their order, so the
    constructor function is a definition and field_of computes */
@@ -792,6 +772,8 @@ match_term(n: Node, subject: Node, arms: list, x: Entering) as Term? := {
 	over = if variable_id(major) == 0 then type else abstracted(type, variable_id(major))
 	/* a subject of a family at indices that are names, `h: Equal(T, a, b)`: the motive is over each of them too, so an
 	   arm proves the type at its case's indices; any other index gives no motive */
+	case = shape_case(domain, x.s)
+	if case != ø and alike { return shape_match_term(rows_of(arms), major, type, subset_parts(domain, x.c)!, case!, x) }
 	member = enum_member(domain)
 	indices = if member == ø then [] else indices_given(member!, member_facts(member!))
 	if indices.any(index => variable_id(index) == 0) { return ø }
@@ -806,6 +788,15 @@ match_term(n: Node, subject: Node, arms: list, x: Entering) as Term? := {
 		return apply(cases_read(rows_of(arms), major, domain, (convoy!).motive, (convoy!).riding, x) ?? return ø, (convoy!).premise)
 	}
 	cases_read(rows_of(arms), major, domain, motive, value => ø, x)
+}
+/* a match on a value of a case's shape, `c.radius` of `c: Circle` (shapes.wap pattern_part): its enum's value read out
+   of the subset taken apart, the proof that it meets the shape's condition riding along, refuting every other case */
+shape_match_term(rows: list<MatchRow>, major: Term, type: Term, parts: list<Term>, case: int, x: Entering) as Term? := {
+	stated = (value: Term) => truth_stated(TYPES.environment, apply(parts#2, value))
+	held = entered(x.c, "it", parts#1)
+	refuted = (inside: Entering, value: Term, types: list<Term>) => apply_all(named_constant(FALSE_ELIM, [level_of(x.c, type)]), [type, apply(named_constant(NO_IS_NOT_YES), last(inside.variables))])
+	taken = taken_apart_into(parts#1, lambdas([held], pi("_", stated(held.variable), type)), (id, r) => if id == case then case_read(id, rows, r, stated, x) else minor_of(id, ø, r, stated, x, refuted), projection(subset_structure(), 1, major), x) ?? return ø
+	apply(taken, projection(subset_structure(), 2, major))
 }
 # the recursor on a value of a defined enum, a minor premise for each of its cases from the rows that reach it
 cases_read(rows: list<MatchRow>, major: Term, domain: Term, motive: Term, riding: (Term) -> Term?, x: Entering) as Term? := {
@@ -1042,6 +1033,8 @@ fitted_into(term: Term, given: Term, wanted: Term, x: Entering) as Term? := {
 	if equal(x.c, type_of(x.c, term), wanted) { return term }
 	# a let's name unfolded to its value, as the provers read the condition, so the intro is typed where it stands
 	value = x.lets_unfolded(fitted_into(term, given, subset#1, x) ?? return ø)
+	# a value entering a case's shape meets its pattern test
+	shape_case(wanted, x.s)
 	read = subset_value(value)
 	if read != ø and equal(x.c, type_of(x.c, read!), wanted) { return read! }
 	held = apply(subset#2, value)
@@ -1065,9 +1058,9 @@ condition_proved(held: Term, x: Entering) as Term? := {
 	if free_variables(statement) is not empty { return obligation_proof(statement, x) }
 	if closed_answer(statement) == yes then reflexive(TYPES.environment, TYPE_LEVEL, BOOL_TERM, (TYPES.environment.literals!).yes_case) else ø
 }
-/* a type as the kernel reads a variable's: a shape's word its parent's where only the run decides it, a subtype by
-   condition and a case's shape kept, so the provers read its condition */
-kernel_domain(type: Term?) as Term? := if subset_condition(type) == ø and narrowed_type(type) != ø and not is_tested(type!) then kernel_domain(narrowed_type(type)) else kernel_type(type)
+/* a type as the kernel reads a variable's: a shape's word its parent's, a subtype by condition kept, so the provers read
+   its condition */
+kernel_domain(type: Term?) as Term? := if subset_condition(type) == ø and narrowed_type(type) != ø then kernel_domain(narrowed_type(type)) else kernel_type(type)
 /* a type as the kernel reads a value's: every typing type becomes a kernel term here, its families headed at their
    levels on the checker its terms are of */
 kernel_settled(type: Term, s: TypingState, c: Checker = environment_checker()) as Term := entered_type(type, kernel_type, c, s)
@@ -1103,29 +1096,21 @@ holds_filled(name: text, s: TypingState) := {
 conditions_assumed() := for word in TYPES.subtypes.values().map(subtype => subtype.word) + TYPES.case_shapes.values() {
 	kept_opaque(condition_name(TYPES.environment, word)!)
 }
-/* a case's shape tested by its pattern once the kernel holds its enum: its condition, promised where the shape is
-   written, defined as the enum taken apart, yes at the case and no at every other */
-shape_tested(word: Term, s: TypingState) := {
-	holds = condition_name(TYPES.environment, word)!
-	if promise_of(TYPES.environment, holds) == ø { return }
-	case = shape_case(word) ?? return
-	enum = kernel_type(narrowed_type(word))!
-	x = fresh_reading(environment_checker(), {}, s)
-	it = entered(x.c, "it", enum)
-	truths = TYPES.environment.literals!
-	test = taken_apart_into(enum, lambda("_", enum, BOOL_TERM), (id, r) => minor_of(id, ø, r, each => ø, x, (inside, taken, types) => if id == case then truths.yes_case else truths.no_case), it.variable, x) ?? return
-	declared(TYPES.environment, Declaration(holds, [], (declaration(TYPES.environment, holds)!).type, Defined(lambdas([it], test))))
-}
-# the constructor a case's shape names, once the kernel holds its enum; ø for another type
-shape_case(word: Term) as int? := {
+/* the constructor a case's shape names, once the kernel holds its enum, its condition from then on its pattern test:
+   the enum taken apart, yes at the case and no at every other; ø for another type */
+shape_case(word: Term, s: TypingState) as int? := {
 	enum = narrowed_type(word) ?? return ø
 	if not TYPES.case_shapes.has(word_id(head(word))) or TYPES.enums.get(word_id(head(enum))) != ENUM_DEFINED { return ø }
-	named_id(TYPES.environment, case_constructed(word_key(word_id(head(enum))), type_text(word)))
-}
-# whether a shape's condition is its pattern test, which the kernel computes
-is_tested(type: Term) as bool := match (declaration(TYPES.environment, condition_name(TYPES.environment, type) ?? return no) ?? return no).kind {
-	Defined(value) => yes
-	_ => no
+	case = named_id(TYPES.environment, case_constructed(word_key(word_id(head(enum))), type_text(word))) ?? return ø
+	holds = condition_name(TYPES.environment, word)!
+	if promise_of(TYPES.environment, holds) == ø { return case }
+	parent = kernel_type(enum)!
+	x = fresh_reading(environment_checker(), {}, s)
+	held = entered(x.c, "it", parent)
+	truths = TYPES.environment.literals!
+	test = taken_apart_into(parent, lambda("_", parent, BOOL_TERM), (id, r) => minor_of(id, ø, r, each => ø, x, (inside, taken, types) => if id == case then truths.yes_case else truths.no_case), held.variable, x) ?? return ø
+	declared(TYPES.environment, Declaration(holds, [], (declaration(TYPES.environment, holds)!).type, Defined(lambdas([held], test))))
+	case
 }
 # The kernel may take this many steps to compute one closed obligation.
 OBLIGATION_BUDGET := 100000
