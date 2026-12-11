@@ -170,7 +170,7 @@ parameters_locals(typed: TypedFunction, s: TypingState, by_key: map<text, TypedF
 			refused(typed.define, "a hypothesis reads its own law's parameters: a statement in a parameter's place reads only the parameters before it")
 		}
 		typed.entering_locals = yes
-		c = holes_after(s)
+		c = enclosing_checker(typed, s, by_key) ?? holes_after(s)
 		# GUESS: raise takes a text, so the error is raised again by its message
 		locals = try parameters_entered(typed, c, s, by_key) catch (e: text) { typed.entering_locals = no; raise e.message }
 		typed.entering_locals = no
@@ -179,6 +179,13 @@ parameters_locals(typed: TypedFunction, s: TypingState, by_key: map<text, TypedF
 		typed.checker = c
 	}
 	typed.locals
+}
+/* a function value's function is entered on the checker of the function it is written in, after that one's locals,
+   so a term typing wrote in either reads in both */
+enclosing_checker(typed: TypedFunction, s: TypingState, by_key: map<text, TypedFunction>) as Checker? := {
+	around = s.enclosing_of.get(typed.function.key) ?? return ø
+	parameters_locals(around, s, by_key)
+	around.checker
 }
 # a checker whose variables are numbered on typing's own list, after its holes, so a hole never reads as a variable of its number
 holes_after(s: TypingState) as Checker := {
@@ -369,9 +376,9 @@ reading_frame(typed: TypedFunction) as TypeFrame := {
 }
 /* a body read under the function's own parameters
    (its locals entered first, so the reading is on the checker they were entered with) */
-parameters_reading(typed: TypedFunction, by_key: map<text, TypedFunction>, s: TypingState) as Entering := {
+parameters_reading(typed: TypedFunction, by_key: map<text, TypedFunction>, s: TypingState, around: Entering? = ø) as Entering := {
 	locals = parameters_locals(typed, s, by_key)
-	fresh_reading(typed.checker!, by_key, s).under(locals, parameter_nodes(typed).map(place_key))
+	(around ?? fresh_reading(typed.checker!, by_key, s)).under(locals, parameter_nodes(typed).map(place_key))
 }
 # a reading under no binders yet, on this checker
 fresh_reading(c: Checker, by_key: map<text, TypedFunction>, s: TypingState) as Entering := Entering([], [], c, by_key, s)
@@ -424,11 +431,12 @@ let_keyed(x: Entering, binder: text, key: text, type: Term, given: Term, body: (
 }
 /* a binder's local: the one typing made as its name's TERM (types.wap with_binder_made) where this reading's checker
    holds it, at this type, and binds it nowhere yet, so the TERMs typing wrote with it are read here; else a fresh one */
-binder_entered(x: Entering, binder: text, type: Term, made: Node? = ø) as Local := {
-	held = fact_type(fact_of(made ?? return entered(x.c, binder, type), TERM)) ?? return entered(x.c, binder, type)
-	id = variable_id(held)
+binder_entered(x: Entering, binder: text, type: Term, made: Node? = ø) as Local := local_entered(x, binder, type, fact_type(fact_of(made ?? return entered(x.c, binder, type), TERM)))
+# a local made before, a binder's or a function value's parameter's, where this reading's checker holds it so; else a fresh one
+local_entered(x: Entering, binder: text, type: Term, held: Term?) as Local := {
+	id = variable_id(held ?? return entered(x.c, binder, type))
 	known = id > 0 and id <= #x.c.hypotheses and hypothesis_of(x.c, id).binder == binder and equal(x.c, hypothesis_of(x.c, id).type, type)
-	if known and not x.variables.contains(held) then Local(binder, type, held) else entered(x.c, binder, type)
+	if known and not x.variables.contains(held!) then Local(binder, type, held!) else entered(x.c, binder, type)
 }
 # the key of the binding a name holds where it stands: its definer's, an assignment's the name's it binds again
 binding_key(name: Node) as text := place_key(definer_of(name) ?? name)
@@ -488,7 +496,9 @@ argument_term(argument: Node, x: Entering) as Term? := term_of(argument, x) ?? m
 lambda_term(n: Node, x: Entering) as Term? := {
 	read = lambda_read(n, x) ?? return ø
 	if changes_in_place(instance_key(read.typed), effects_joined(x.s)) { return ø }
-	locals = (1 to #read.names).list().map(at => entered(x.c, text(read.names#at), entered_type(read.typed.arguments#(at + 1), kernel_type, x.c, x.s)))
+	# its parameters past the closure as its own function entered them, where this reading's checker holds those
+	own = parameters_locals(read.typed, x.s, x.by_key).drop(1)
+	locals = (1 to #read.names).list().map(at => local_entered(x, text(read.names#at), entered_type(read.typed.arguments#(at + 1), kernel_type, x.c, x.s), own#at.variable))
 	lambdas(locals, term_of(read.body, x.under(locals, read.names.map(place_key))) ?? return ø)
 }
 # a function value as typing made it: its typed function, its parameters past the closure's, and its body
