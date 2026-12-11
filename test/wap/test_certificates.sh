@@ -70,5 +70,7 @@ check "a run with verify's warm state says what the run without it said" "$(cold
 printf 'law two: 1 + 1 == 2\nprint 3\n' >"$folder/certified.wap"
 certified_ran() { "$wap" --no-window --mute "$folder/certified.wap" 2>&1; }
 check "a program with laws is not certified until wap verify certifies it" "$(certified_ran | grep -c 'certified.wap is not certified: wap verify') $(certified_ran | grep -c 'is not certified') $(certified_ran | tail -1) $("$wap" verify "$folder/certified.wap" >/dev/null 2>&1; certified_ran)" "1 1 3 3"
+# wap verify --stage-costs says what each stage of its compile cost, as a compile's --stage-costs does
+check "wap verify --stage-costs says each stage's cost" "$("$wap" "$seed/verify.wasm" --seed "$seed" --stage-costs "$folder/let_result.wap" 2>&1 >/dev/null | grep -c '^type and typed rules: [0-9]')" "1"
 rm -rf "$folder"
 exit $((failures > 0))
