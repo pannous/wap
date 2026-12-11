@@ -31,13 +31,14 @@ use extensions.lasting
 use extensions.typed_cache
 use hash
 
-# The certificates' questions and the constants they rest on are told apart by hashes of this many values.
+/* A certificate is found by a short hash of its question, of this many values; what it holds is trusted only by sha256,
+   its question's, its kernel's and each constant's it rests on, which no one can make another text share. */
 CERTIFIED_HASHES := 18014398509481984
 # A `by` a certificate answers enters the kernel as a theorem of this name and its question's hash.
 CERTIFIED_PREFIX := CERTIFIED_WORD + " "
 # A certificate is written as a list of this many parts (certificate_node).
 CERTIFICATE_PARTS := 6
-# The kernel that checked a certificate's proof is told by a hash of its source files, in this folder below the wap folder.
+# The kernel that checked a certificate's proof is told by the sha256 of its source files, in this folder below the wap folder.
 KERNEL_FOLDER := "kernel/"
 # A module's certificates are in the file of its source's name with this ending; the types module's in its folder's.
 CERTIFICATES_ENDING := ".certs"
@@ -45,11 +46,11 @@ TYPES_FOLDER := "types/"
 TYPES_CERTIFICATES := TYPES_FOLDER + "types" + CERTIFICATES_ENDING
 # A declaration's certificate is asked for by its bytes after this mark, a question's never so.
 DECLARATION_MARK := "@declared "
-/* A certificate holds its question's short hash, the hash of the kernel that checked its proof, so a kernel found
+/* A certificate holds its question's short hash, the sha256 of the kernel that checked its proof, so a kernel found
    unsound retires the certificates it checked, its question's sha256, the axioms its proof rests on by their lasting names, and
-   what the check of its proof rested on: each constant by the hash of its type, and the ones the check computed by, by
-   the hash of their type and value. */
-class Certificate { key: int; kernel: int; digest: text; axioms: list<text>; typed: list<Node>; computed: list<Node> }
+   what the check of its proof rested on: each constant by the sha256 of its type, and the ones the check computed by, by
+   the sha256 of their type and value. */
+class Certificate { key: int; kernel: text; digest: text; axioms: list<text>; typed: list<Node>; computed: list<Node> }
 /* The certificates of a run: the wap folder its files' paths are written below, the file the certificates are
    written to, "" for none, the files in the wap folder found signed, whether the run takes none (`--again`), the
    files read so far, the ones written so far, the own file's, the ones given by their questions' hashes, each
@@ -62,9 +63,9 @@ class Certificates {
 	written: list<Certificate> = []
 	own: map<int, Certificate> = {}
 	lookups: map<text, int> = {}
-	kernel: int = 0
+	kernel: text = ""
 	given: map<int, Certificate> = {}
-	hashes: map<text, int> = {}
+	hashes: map<text, text> = {}
 	searched: map<text, bool> = {}
 	checking: list<Declaration> = []
 }
@@ -117,19 +118,19 @@ certificate_of_check(e: Environment, key: int, asked: text, axioms: list<int>, n
 	Certificate(key, kernel_hash(), sha256(asked), lasting_axioms, kept.filter(id => not names[id]).map(id => rest_node(e, id, no)), kept.filter(id => names[id]).map(id => rest_node(e, id, yes)))
 }
 # A constant a check rested on, by its lasting name and its hash: its type's, and its value's too where the check computed by it.
-rest_node(e: Environment, id: int, computed: bool) as Node := listed([Text(lasting_name(e, e.log#id.name, id)), Number(rest_hash(e, id, computed) ?? raise "${e.log#id.name} is declared no more")])
-rest_hash(e: Environment, id: int, computed: bool) as int? := {
+rest_node(e: Environment, id: int, computed: bool) as Node := listed([Text(lasting_name(e, e.log#id.name, id)), Text(rest_hash(e, id, computed) ?? raise "${e.log#id.name} is declared no more")])
+rest_hash(e: Environment, id: int, computed: bool) as text? := {
 	place = "${id} ${computed}"
 	known = CERTIFICATES.hashes.get(place)
 	if known != ø { return known }
 	d = declared_at(e, id) ?? return ø
 	value = if computed and unfolding(d) != ø then term_bytes(unfolding(d)!, lasting(e)) else ""
-	hash = hashed(term_bytes(d.type, lasting(e)) + " " + value, CERTIFIED_HASHES)
+	hash = sha256(term_bytes(d.type, lasting(e)) + " " + value)
 	CERTIFICATES.hashes[place] = hash
 	hash
 }
 # Whether each constant a certificate rests on still has the hash it had.
-rests_hold(e: Environment, rests: list<Node>, computed: bool) as bool := rests.map(items_of).all(rest => rest_hash(e, running_id(e, text(rest#1)) ?? return no, computed) == int_in(rest#2))
+rests_hold(e: Environment, rests: list<Node>, computed: bool) as bool := rests.map(items_of).all(rest => rest_hash(e, running_id(e, text(rest#1)) ?? return no, computed) == text(rest#2))
 /* The certificate given for a question, ø where none is, an axiom it rests on is not declared or a constant it rests
    on changed; the question's sha256 is computed only for a certificate its short hash finds. */
 certificate_held(e: Environment, asked: text, names: list<text>) as Certificate? := {
@@ -150,11 +151,11 @@ looked_up(found: Lookup, given: Certificate?) as Certificate? := {
 lookups_said() := if LOOKUPS.any(found => found != Lookup.hit and found != Lookup.unasked and CERTIFICATES.lookups.has(text(found))) {
 	eprint "certificates: ${LOOKUPS.map(found => "${CERTIFICATES.lookups.get(text(found)) ?? 0} ${text(found).replace("_", " ")}").join(", ")}"
 }
-# The hash of the kernel's source files, read once.
-kernel_hash() as int := {
-	if CERTIFICATES.kernel == 0 {
+# The sha256 of the kernel's source files, read once.
+kernel_hash() as text := {
+	if CERTIFICATES.kernel == "" {
 		folder = LASTING.folder + KERNEL_FOLDER
-		CERTIFICATES.kernel = hashed(list_files(folder).filter(name => name.ends_with(SOURCE_ENDING)).sorted().map(name => read(folder + name)).join(""), CERTIFIED_HASHES)
+		CERTIFICATES.kernel = sha256(list_files(folder).filter(name => name.ends_with(SOURCE_ENDING)).sorted().map(name => read(folder + name)).join(""))
 	}
 	CERTIFICATES.kernel
 }
@@ -239,7 +240,7 @@ certificates_written() := if CERTIFICATES.file != "" and not CERTIFICATES.file.s
 	for c in CERTIFICATES.written { kept[c.key] = c }
 	write(CERTIFICATES.file, pack(listed(kept.keys().sorted().map(key => certificate_node(kept[key])))))
 }
-certificate_node(c: Certificate) as Node := listed([Number(c.key), Number(c.kernel), Text(c.digest), listed(c.axioms.map(axiom => Text(axiom))), listed(c.typed), listed(c.computed)])
+certificate_node(c: Certificate) as Node := listed([Number(c.key), Text(c.kernel), Text(c.digest), listed(c.axioms.map(axiom => Text(axiom))), listed(c.typed), listed(c.computed)])
 /* A run's certificates, their names written below this wap folder: the program it writes them for, beside it or in
    the file given, the files in the wap folder found signed, and whether it takes none and writes its file afresh. */
 certificates_taken(folder: text, program: text, written: text, signed: list<text>, again: bool) := {
@@ -279,8 +280,8 @@ certificates_in(file: text) as list<Certificate> := try { items_of(unpack(read(f
 }
 certificate_of(item: Node) as Certificate := {
 	parts = items_of(item)
-	numbers = parts.take(2).map(part => int_in(part))
-	if #parts != CERTIFICATE_PARTS or numbers.any(number => number == ø) { raise "a certificate written by another wap" }
-	Certificate(numbers#1!, numbers#2!, text(parts#3), items_of(parts#4).map(axiom => text(axiom)), items_of(parts#5), items_of(parts#6))
+	key = int_in(parts#1)
+	if #parts != CERTIFICATE_PARTS or key == ø or parts#2 is not Text { raise "a certificate written by another wap" }
+	Certificate(key!, text(parts#2), text(parts#3), items_of(parts#4).map(axiom => text(axiom)), items_of(parts#5), items_of(parts#6))
 }
 
