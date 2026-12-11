@@ -9,6 +9,8 @@ use core.stage
 use core.bindings
 use core.type_notation
 use kernel.forms
+use types.effects
+use core.analyze.effects
 
 # Every module exports these names alongside its functions.
 MAIN_EXPORT := "main"
@@ -58,7 +60,7 @@ function_bodied(form: Define, p: Emission) := match form {
 		f.signed = signed
 		loaded = captures_loaded(form, items_of(parameters), p, f)
 		# An axiom has no body or effect; it traps.
-		value = if is_axiom(form) then Code(NEVER, UNREACHABLE) else code(body, p, f, yes)
+		value = if is_axiom(form) then Code(NEVER, UNREACHABLE) else if computed_once(form, signed) then kept_once(code(body, p, f), signed, p) else code(body, p, f, yes)
 		finished_body = if valued(signed) or value.type == NEVER then value.instructions else dropped(value)
 		bodied(p.m, placed.index, f.slots[f.parameter_count ..].map(slot => slot.type), loaded + finished_body)
 		if p.m.places != ø {
@@ -67,6 +69,20 @@ function_bodied(form: Define, p: Emission) := match form {
 			p.m.functions[placed.index - #p.m.imports].variables = locals
 		}
 	}
+}
+/* A constant whose body only computes its value, `SHA256 := sha2_of_32(…)`, is computed at its first read and kept
+   (wiki/charged.md "Needless charging"): no read can tell, its effects being only COMPUTING_EFFECTS' */
+computed_once(form: Define, signed: list<int>) as bool := match form {
+	Define(name, List(items, Bracket.None, separator), body) => valued(signed) and items is empty and only_computes(text_of(fact_of(form, EFFECTS)) ?? return no)
+	_ => no
+}
+only_computes(effects: text) as bool := EFFECT_ORDER.all(effect => effect in COMPUTING_EFFECTS or not effects.contains(text(effect)))
+# the value kept in a global once a flag says it is computed
+kept_once(value: Code, type: list<int>, p: Emission) as Code := {
+	kept = added_global(p.m, type, MUTABLE, default_of(type))
+	computed = added_global(p.m, I32, MUTABLE, i32_const(0))
+	read = instruction(GLOBAL_GET, [kept])
+	Code(type, instruction(GLOBAL_GET, [computed]) + IF + block_type(type) + read + ELSE + value.instructions + instruction(GLOBAL_SET, [kept]) + i32_const(1) + instruction(GLOBAL_SET, [computed]) + read + END)
 }
 # A function kept in place is emitted only where it is taken as a value.
 in_place_function(key: text, p: Emission) as Placed? := {
