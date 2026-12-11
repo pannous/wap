@@ -12,10 +12,11 @@ ARCHIVE_URL=https://github.com/$REPOSITORY/releases/download/cloud-toolchain/wap
 ROOT=/opt/wap-toolchain
 PROFILE=/etc/profile.d/wap-toolchain.sh
 # the commands the archive leaves to the system, as <apt package>:<command>, from apt when missing: clang required;
-# rsync for scripts/refresh-seed.sh, binaryen for `wap build --wasm`, time for test_self's measures (a box whose apt
+# rsync for scripts/refresh-seed.sh, binaryen for `wap build --wasm`, time for test_self's measures, ssh-keygen for
+# wap verify's check of the certificates' signatures (a box whose apt
 # mirrors are out of its network gets a warning)
 REQUIRED_PACKAGES=(clang:clang)
-OPTIONAL_PACKAGES=(rsync:rsync binaryen:wasm-opt time:/usr/bin/time)
+OPTIONAL_PACKAGES=(rsync:rsync binaryen:wasm-opt time:/usr/bin/time openssh-client:ssh-keygen)
 LOCK=wap-seed.lock
 SEED_ASSETS=(wap.wasm wap-seed-beside.tar.gz)
 # the folders on PATH, first first: bin/ holds cc, so clang wins over gcc
