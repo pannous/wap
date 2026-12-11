@@ -36,7 +36,7 @@ WAP_STORE_KEPT_HOURS=24
 # --dry-run only prints them. test/wap/compile.sh runs it after each build, so the store never outgrows its volume
 wap_store_pruned() {
 	local dry= store folder name index=0 protected
-	[ "$1" = --dry-run ] && { dry=1; shift; }
+	[ "${1-}" = --dry-run ] && { dry=1; shift; }
 	store=${1:-$(wap_store_found)} || return 1
 	protected=$({
 		lsof -w -Fn 2>/dev/null | awk -v store="$store/" 'index(substr($0, 2), store) == 1 { split(substr($0, 2 + length(store)), part, "/"); print part[1] }'
