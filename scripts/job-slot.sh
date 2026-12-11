@@ -54,15 +54,9 @@ slots_busy() {
 			busy = 0; for (pid in taken) busy++; print busy
 		}'
 }
-# whether a process this one runs under holds a job slot: a slot's lock up the parent chain
-slot_above() {
-	local pid=$PPID
-	while [ "$pid" -gt 1 ]; do
-		case $(ps -o command= -p "$pid") in "$slot_holder"*) return 0 ;; esac
-		pid=$(ps -o ppid= -p "$pid" | tr -d ' ')
-	done
-	return 1
-}
+# whether a process this one runs under holds a job slot of this folder: the slot it inherited (slots.sh SLOT_HELD),
+# which an orphan keeps as it keeps the slot's lock, where a parent chain to the lock is broken
+slot_above() { [[ ${!SLOT_HELD:-} == "$jobs_folder/"* ]]; }
 # --alone: the command runs once every slot is free but those held around idle runs (a measured run inside a test,
 # whose instruction count grows with the machine's load). It takes its place in the queue and holds nothing until it is
 # the oldest; then each slot is taken as it frees, no new job starting meanwhile as none is the oldest, and once none is
