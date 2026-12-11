@@ -43,12 +43,20 @@ WAP_PARTS=(wap.wasm "${WAP_BESIDE[@]}" "$WAP_LIBRARY" "${WAP_TOOLS[@]%%:*}")
 # into the installed seed's folder by scripts/certify.sh and published with the seed (scripts/refresh-seed.sh); a tree holds only the key that signs them
 # (wap/certificates/allowed_signers), and a seed folder without them verifies by searching
 WAP_CERTIFIED=(types/types.certs types/types.certs.sig types/types.certs.declarations)
+# wap_certified_parts <seed folder>: the certificate files it holds, by their path in it: the types module's and the
+# library modules' own, lib/<module>.certs, signed together by lib/library.certs.sig (scripts/certify.sh)
+WAP_LIBRARY_SIGNATURE=$WAP_LIBRARY/library.certs.sig
+wap_certified_parts() {
+	(cd "$1" && { ls "${WAP_CERTIFIED[@]}" "$WAP_LIBRARY_SIGNATURE" 2>/dev/null; find "$WAP_LIBRARY" -name '*.certs' 2>/dev/null; } | LC_ALL=C sort)
+}
 # wap_certified_copied <seed folder> <folder>: the certificates the seed folder has, copied into the other one, each
 # put in place by a move, so a link standing there is replaced, never written through
 wap_certified_copied() {
 	local part
-	for part in "${WAP_CERTIFIED[@]}"; do [ ! -f "$1/$part" ] || { cp "$1/$part" "$2/$part.new" && mv -f "$2/$part.new" "$2/$part"; } || return 1; done
+	for part in $(wap_certified_parts "$1"); do mkdir -p "$(dirname "$2/$part")" && cp "$1/$part" "$2/$part.new" && mv -f "$2/$part.new" "$2/$part" || return 1; done
 }
+# wap_certified_digest <seed folder>: its certificates hashed, so what carries them is built again when they change
+wap_certified_digest() { (cd "$1" && cat $(wap_certified_parts .) </dev/null) | shasum | cut -c1-$WAP_KEY_DIGITS; }
 # wap_linked <folder>: the C compiler's arguments that link the native wap with wasmtime's library in <folder>/lib, which
 # it finds beside itself wherever it moves (macOS names the executable's folder @executable_path, Linux $ORIGIN;
 # Windows has no such path: it finds the DLL beside the executable or on the PATH, and loads it only for the functions

@@ -6,7 +6,9 @@
 # wap-seed/ beside the installed wap stays the seed the tests start from; checked (wap_staged_checked: 1+1, a program
 # using files, test_hello), moved over the installed wap, the one before kept: a rollback is
 #   mv -f ~/dev/bin/wap.previous ~/dev/bin/wap
-# and warmed by a hello through it. A tip whose compiler inputs are those installed (a notes-only push) installs nothing.
+# and warmed by a hello through it. The standalone carries the certificates scripts/certify.sh --install signed into the
+# installed seed beside it, so a run of it reads them as the seed it unpacks. A tip whose compiler inputs and those
+# certificates are the ones installed (a notes-only push) installs nothing.
 # One run at a time (a lock): a second returns at once, and the running one loops while main moved past what it
 # handled, installing the newest tip. A red becomes an urgent card naming the commits since the last good install.
 # usage: scripts/install.sh [<commit>]   (<commit>: that one installed once, in place of main's tip; log:
@@ -14,6 +16,8 @@
 set -uo pipefail
 INSTALLED=$HOME/dev/bin/wap
 PREVIOUS=$INSTALLED.previous
+# the seed folder beside it, where scripts/certify.sh --install signs the certificates the installed wap carries
+INSTALLED_SEED=$(dirname "$INSTALLED")/wap-seed
 # a folder beside the installed wap, so the move is a rename on its volume: the new wap with links to the seed folder and
 # the runtime library beside the installed one, as test_hello finds them beside the wap on PATH
 STAGING=$(dirname "$INSTALLED")/wap-staged
@@ -31,6 +35,7 @@ CARD_COMMITS=15
 unset $(git rev-parse --local-env-vars)
 export PATH=$(dirname "$INSTALLED"):/opt/homebrew/bin:$PATH
 script=$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0")
+source "$(dirname "$script")/lib/wap-beside.sh"
 say() { echo "install: $(date '+%F %T') $*"; }
 
 # --staged <scratch>, run in a job slot: the tree's standalone wap staged and checked; <scratch>/folder names the store
@@ -41,10 +46,13 @@ if [ "${1-}" = --staged ]; then
 	cd "$TREE" && source test/wap/compile.sh && wap=$(tools_built) || exit 1
 	bin=$(dirname "$wap")
 	folder=$(dirname "$bin")
-	standalone=$folder/standalone
+	# the standalone carries the certificates certify.sh signed into the installed seed, by the seed folder it is built
+	# of, so a re-sign builds it again
+	wap_certified_copied "$INSTALLED_SEED" "$seed_folder" || exit 1
+	standalone=$folder/standalone-$(wap_certified_digest "$seed_folder")
 	if [ ! -x "$standalone/wap" ]; then
 		wap_linked "$bin"
-		mkdir -p "$standalone.$$" && "$TREE/$BUILD" --standalone --wap "$wap" "$compiler" "$TREE/$DRIVER" "$standalone.$$/wap" "${WAP_LINKED[@]}" >"$standalone.$$/build.log" 2>&1 \
+		mkdir -p "$standalone.$$" && "$TREE/$BUILD" --standalone --wap "$wap" "$seed_folder/wap.wasm" "$TREE/$DRIVER" "$standalone.$$/wap" "${WAP_LINKED[@]}" >"$standalone.$$/build.log" 2>&1 \
 			|| { echo "the standalone wap did not build: $(tail -3 "$standalone.$$/build.log")" >&2; rm -rf "$standalone.$$"; exit 1; }
 		placed "$standalone.$$" "$standalone"
 	fi
@@ -80,10 +88,11 @@ red() {
 }
 # install <tip>: the tip's wap installed, unless its inputs are those installed
 install() {
-	local tip=$1 since start scratch folder
+	local tip=$1 since start scratch folder certified
 	since=$(installed)
-	if [ -n "$since" ] && git -C "$MAIN_CHECKOUT" diff --quiet "$since" "$tip" -- "${INPUTS[@]}"; then
-		say "already at ${tip:0:10}: its compiler inputs are those of ${since:0:10}, installed"
+	certified=$(wap_certified_digest "$INSTALLED_SEED")
+	if [ -n "$since" ] && [ "$certified" = "$(cat "$STATE/certified" 2>/dev/null)" ] && git -C "$MAIN_CHECKOUT" diff --quiet "$since" "$tip" -- "${INPUTS[@]}"; then
+		say "already at ${tip:0:10}: its compiler inputs and certificates are those of ${since:0:10}, installed"
 		return
 	fi
 	{ [ -d "$TREE" ] || cowtree add --detach "$TREE" "$tip" >/dev/null; } && git -C "$TREE" checkout -q -f --detach "$tip" || { red "$tip" "its tree $TREE was not checked out"; return; }
@@ -97,6 +106,7 @@ install() {
 	[ -e "$INSTALLED" ] && ln -f "$INSTALLED" "$PREVIOUS"
 	mv -f "$STAGING/wap" "$INSTALLED" || { red "$tip" "the move over $INSTALLED failed"; rm -rf "$scratch"; return; }
 	echo "$tip" >"$STATE/installed"
+	echo "$certified" >"$STATE/certified"
 	start=$SECONDS
 	echo 'print "Hello"' >"$scratch/hello.wap"
 	[ "$(cd "$scratch" && "$INSTALLED" hello.wap 2>&1)" = Hello ] && say "${tip:0:10}: installed $INSTALLED (rollback: mv -f $PREVIOUS $INSTALLED), warm: hello in $((SECONDS - start)) s" ||

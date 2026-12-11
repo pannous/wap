@@ -24,7 +24,6 @@ source "$tree/scripts/lib/wap-beside.sh"
 KEPT_ENDING=${WAP_CERTIFIED[2]#"${WAP_CERTIFIED[0]}"}
 installed=$(dirname "$(wap_seed_found)")
 signers=$tree/wap/certificates/allowed_signers
-library_signature=lib/library.certs.sig
 DEFAULT_PROGRAMS=("$tree"/test/test_*_page.wap)
 LAW_LINE='^[[:space:]]*(law|theorem|axiom)[[:space:]]'
 # the programs a script writes between <<'EOF' and EOF, one file each in <folder>, where a line states a law
@@ -121,5 +120,7 @@ for module in "${ordered[@]}"; do
 done
 cd "$tree"
 library=($(find lib -name '*.certs' | LC_ALL=C sort))
-signed "$library_signature" "${library[@]}"
-echo "certify: ${#library[@]} library modules certified, signed by $library_signature"
+signed "$WAP_LIBRARY_SIGNATURE" "${library[@]}"
+# the library's certificates go where the types module's went: the tree's built seed, with --install the installed one
+wap_certified_copied "$tree" "$seed" && { [[ -z $install ]] || wap_certified_copied "$tree" "$installed"; }
+echo "certify: ${#library[@]} library modules certified, signed by $WAP_LIBRARY_SIGNATURE, in $seed${install:+ and $installed}"
