@@ -50,6 +50,8 @@ CASE_PREMISE := "·case"
 # the rule a domain's block is asked for by, which its refusal names: a match
 MATCH_RULE := "match"
 EQUAL_ROW := "i64.eq"
+# the name of an enum's derived test after its own
+DERIVED_EQUALITY := "·equals"
 
 # Typed functions are keyed by their keys; a function value without a Define has no declaration of its own.
 instances_keyed(functions: list<TypedFunction>) as map<text, TypedFunction> := {
@@ -696,11 +698,28 @@ tag_equal_term(operation: Node, arguments: list, x: Entering) as Term? := {
 	if text(operation) != text(TagEqual) { return ø }
 	equality_at(value_headed(arguments#1, x) ?? return ø, term_of(arguments#1, x) ?? return ø, term_of(arguments#2, x) ?? return ø, x)
 }
-/* two values of a type equal by its own test: whole numbers by their row; an enum's by its recursor on a, giving for
-   each case the recursor on b, no at the other cases and at the same case its fields compared, a field of the enum by
-   the hypothesis at it; ø for a type of neither */
+# two values of a type equal by its own test: whole numbers by their row, an enum's by its derived test
 equality_at(type: Term, a: Term, b: Term, x: Entering) as Term? := {
 	if type == INT_TERM { return apply_all(row_constant(EQUAL_ROW, INTS_COMPARED, INTS_COMPARED), [a, b]) }
+	apply_all(enum_equality(type, x) ?? return ø, [a, b])
+}
+/* an enum's derived test, a constant declared once with the bridge that reads its yes as Equal at the enum, as int's
+   (kernel/equality.wap); none for a generic enum, whose test differs at each instance */
+enum_equality(type: Term, x: Entering) as Term? := {
+	e = TYPES.environment
+	if arguments(type) is not empty or constant_levels(head(type)) is not empty { return ø }
+	name = word_key(word_id(head(type))) + DERIVED_EQUALITY
+	if declaration(e, name) == ø {
+		a = entered(x.c, "a", type)
+		b = entered(x.c, "b", type)
+		definition_declared(e, name, [], [a, b], BOOL_TERM, derived_test(type, a.variable, b.variable, x) ?? return ø)
+		e.bridges += [Bridge(type, constant_of(e, name, []))]
+	}
+	constant_of(e, name, [])
+}
+/* the recursor on a, giving for each case the recursor on b: no at the other cases and at the same case its fields
+   compared, a field of the enum by the hypothesis at it */
+derived_test(type: Term, a: Term, b: Term, x: Entering) as Term? := {
 	differ = (TYPES.environment.literals!).no_case
 	compared = taken_apart_into(type, lambda("_", type, pi("_", type, BOOL_TERM)), (id, r) => minor_of(id, ø, r, value => ø, x, (inside, value, fields) => {
 		recursive = (1 to #fields).list().filter(at => place_held(fields#at, r.types, inside) > 0)
