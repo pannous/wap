@@ -14,6 +14,8 @@ use core.bindings
 use core.parse.operator_table
 use core.rules.patterns
 use kernel.forms
+use core.parse.reader
+use hash
 
 # This mark stands for the wap folder in a written path.
 WAP_FOLDER_MARK := "<wap>/"
@@ -23,6 +25,10 @@ STANDARD_ENTRY := "<standard>"
 LOWERED_ENTRY := "<lowered>"
 # This entry holds the files in reading order; their positions number them in their code's ids.
 NUMBERS_ENTRY := "<numbers>"
+# This entry holds the sha256 of the kernel's read form, the kernel this build checks proofs with.
+KERNEL_ENTRY := "<kernel>"
+# The kernel's source files are in this folder below the wap folder.
+KERNEL_FOLDER := "kernel/"
 /* the entry beside the files' that holds those operated with a build's own files in library files' places (core/paths.wap
    placed_files): their code differs where they include one, so only such a build brings them in */
 PLACED_ENTRY := "<placed>"
@@ -46,8 +52,17 @@ warm_state(language: Language, wap_folder: text, types: Module, placed: list<tex
 	standard = standard_entry(language, wap_folder)
 	files_read = List(sources_read.keys.map(file => Text(file)), Square, Comma)
 	numbers = Key(Text(NUMBERS_ENTRY), Op.Colon, files_read)
-	pack(List(unplaced + [placed_files, standard, lowered, numbers], Square, Comma), written)
+	kernel = Key(Text(KERNEL_ENTRY), Op.Colon, List([Text(kernel_read_hash(wap_folder))], Square, Comma))
+	pack(List(unplaced + [placed_files, standard, lowered, numbers, kernel], Square, Comma), written)
 }
+/* The sha256 of the kernel's files as read, so an edit of their comments or layout keeps it; a build hashes them once
+   into its warm state, a run with none each time it asks (WARM_KERNEL). */
+kernel_read_hash(wap_folder: text) as text := {
+	folder = in_folder(wap_folder, KERNEL_FOLDER)
+	sha256(list_files(folder).filter(name => SOURCE_ENDINGS.any(ending => name.ends_with(ending))).sorted().map(name => "${notation(read(in_folder(folder, name)), name)}").join("\n"))
+}
+class WarmKernel { hash: text = "" }
+WARM_KERNEL: WarmKernel = WarmKernel()
 /* A file's entry holds its operated code, its words, and its declared code where available (a module's wap section
    also holds its files this way, extensions/wasm/modules.wap). */
 file_entry(file: text, operated: Operated) as Node := Key(Text(file), Op.Colon, List([operated.code, List(operated.words.map(word => Text(word)), Square, Comma)] + (if operated.declared == ø then [] else [operated.declared!]), Square, Comma))
@@ -104,6 +119,8 @@ entry_brought(language: Language, entry: Node, restored: (text) -> text) := matc
 		for module in kept { lowered_brought(language, module) }
 	} else if path == NUMBERS_ENTRY {
 		for numbered in kept { file_number(text(numbered)) }
+	} else if path == KERNEL_ENTRY {
+		WARM_KERNEL.hash = text(kept#1)
 	} else {
 		file_brought(language, path, kept)
 	}
