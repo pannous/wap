@@ -128,8 +128,8 @@ Core and kernel costs are net lines, rough. Each step builds itself and lands al
      | Fn, a lambda | 1 | lambda_term | fable-match, with a lambda at a family's value place, after calls and parameters |
      | List | 0-6 | list_term; a literal of closed items holds its TERM | miner |
      | Key, a record literal | 2 | instance_term; one of closed fields holds its TERM | miner |
-     | Get | 1 | field_term | whoever's mechanism covers it |
-     | Text, a type as a value | 2 | denoted_term | whoever's mechanism covers it |
+     | Get | 1 | field_term | worker (closed records: s7-field-term) |
+     | Text, a type as a value | 2 | denoted_term | worker-5 (after parameters) |
      When the table is empty, the walk goes, and with it `value_headed`, `kernel_headed`, `kernel_value`,
      `kernel_settled`, `entered_type`, `waiting` / `s.waiting` and `typed.done`'s wait.
 8. **S8 One answer to "a proposition?"**
