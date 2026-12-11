@@ -385,8 +385,8 @@ form_typed(n: Node, s: TypingState, f: TypeFrame, expected: Term?) as Node := ma
 	Try(body, handler) => try_typed(n, body, handler, s, f, expected)
 	# a Case of a yes arm then a no arm is the If kernel/forms.wap writes, typed as one
 	Case(subject, arms) => {
-		parts = if_parts(n) ?? return case_typed(n, typed_form(subject, s, f, ø), arms, s, f, expected)
-		if_typed(n, parts.condition, parts.then_part, parts.else_part, s, f, expected)
+		parts = if_parts(n) ?? return with_case_term(case_typed(n, typed_form(subject, s, f, ø), arms, s, f, expected), s, f)
+		with_case_term(if_typed(n, parts.condition, parts.then_part, parts.else_part, s, f, expected), s, f)
 	}
 	Return(value) => return_typed(n, value, s, f)
 	Break() => { jump_checked(n, f); jumping(n) }
@@ -440,9 +440,17 @@ reading_typing(typed: TypedFunction, s: TypingState) as Entering := {
 	x.typing = yes
 	x
 }
+# a node each of whose parts holds its term holds its own, read at typing; one with a part of no term is read later
+with_parts_term(n: Node, parts: list, s: TypingState, f: TypeFrame, read: (Node, Entering) -> Term?) as Node := if terms_held(parts) then with_term_read(n, s, f, read) else n
+terms_held(parts: list) as bool := parts.all(part => fact_of(part, TERM) != ø)
 # a call each of whose arguments holds its term holds its own, of the callee as the kernel takes it in
 with_call_term(n: Node, s: TypingState, f: TypeFrame) as Node := match n {
-	Call(called, arguments) => if arguments.any(argument => fact_of(argument, TERM) == ø) then n else with_term_read(n, s, f, (call, x) => call_read(call, called, arguments, x, argument => held_term(argument, x)))
+	Call(called, arguments) => with_parts_term(n, arguments, s, f, (call, x) => call_read(call, called, arguments, x, argument => held_term(argument, x)))
+	_ => n
+}
+# a match or a choice whose subject and arms' results hold their terms holds its own, its arms read under their cases
+with_case_term(n: Node, s: TypingState, f: TypeFrame) as Node := match n {
+	Case(subject, arms) => with_parts_term(n, [subject] + arms.map(arm_result), s, f, term_of)
 	_ => n
 }
 literal_term(n: Node) as Term? := {
@@ -955,7 +963,7 @@ case_typed_as(n: Node, called: Node, given: list, s: TypingState, holder: Term? 
    parameters the function's locals bound there (with_term_read), `[n, 1]` in a body of n; elsewhere read where it
    stands; one with a part of no term is read in its context (terms.wap term_of) */
 with_closed_term(n: Node, parts: list, s: TypingState, f: TypeFrame? = ø) as Node := {
-	if parts.any(part => fact_of(part, TERM) == ø) { return n }
+	if not terms_held(parts) { return n }
 	if f != ø and f!.typed_function != ø then with_term_read(n, s, f!, form_term) else with_term(n, form_term(n, fresh_reading(environment_checker(), {}, s)))
 }
 # a node holding this term, where there is one
