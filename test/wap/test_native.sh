@@ -335,7 +335,7 @@ cp "$(dirname "$0")/native_axiom_only.wap" "$stage/axiom_only.wap"
 check "wap verify gives each axiom and law its verdict, from any folder" "$(cd "$stage" && "$native_wap" verify axiom_only.wap 2>&1 | grep -v '^rests on: ')" "choice: Axiom"
 # `wap verify` ends with the line of what the verdicts rest on (wiki/cli.md "Proofs"): a program's axioms its laws rest
 # on, the kernel's claims and its files; wap check and wap trust are wap verify
-check "wap verify lists the kernel's files on its rests-on line" "$("$native_wap" verify | grep -c '^rests on: .*kernel/terms.wap')" "1"
+check "wap verify lists the kernel's files on its rests-on line" "$(cd "$stage" && "$native_wap" verify axiom_only.wap 2>&1 | grep -c '^rests on: .*kernel/terms.wap')" "1"
 check "wap check and wap trust are wap verify, with a note" "$(cd "$stage" && "$native_wap" trust axiom_only.wap 2>&1 | head -2 && "$native_wap" check axiom_only.wap 2>&1 | head -1)" "got it: wap trust is wap verify
 choice: Axiom
 got it: wap check is wap verify"
