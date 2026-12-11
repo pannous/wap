@@ -87,6 +87,8 @@ class TypingState {
 	settled: list<text> = []
 	# the decisions the code typed so far has made where it stands, `assert(n > 0)`, each a proof its obligations know
 	known: list<Node> = []
+	# the top level's variables as values the kernel holds no more of, one for each assignment, by its place (terms.wap top_reading)
+	global_values: map<text, Local> = {}
 	# the same typed functions by their function's key, where a call finds the instance it reuses
 	instances: map<text, list<TypedFunction>> = {}
 	globals: list<Binding> = []
@@ -191,6 +193,8 @@ class TypedFunction {
 	done: bool = no
 	# The globals it reads, directly or through calls, before the statements that give them their values.
 	late: list<Node> = []
+	# The globals it gives values, directly or through calls, by their place keys: its call ends what decisions knew of them.
+	sets: list<text> = []
 	# whether it never returns: its result written `never`, or its body jumps and nothing returns
 	jumps: bool = no
 	/* whether its body calls it before its result is known: such a call gives no value, so the body is typed again with
@@ -233,6 +237,8 @@ class TypeFrame {
 	parameter_reads: list<Node> = []
 	# The globals it reads before the statements that give them their values (TypedFunction late).
 	late: list<Node> = []
+	# The globals it gives values (TypedFunction sets).
+	sets: list<text> = []
 	# whether what is typed is a typed rule's output, on which the typed rules do not fire (core/rules/typed.wap)
 	rewritten: bool = no
 	# the names this path gives a binding of their own, and the loop's around it as its round began (core/analyze/flow.wap)
@@ -491,8 +497,13 @@ block_typed(n: Node, written: list, s: TypingState, f: TypeFrame, expected: Term
 	block = refitted(Block(typed), n)
 	if typed is empty then block else typed_like(block, typed.last)
 }
+# Giving a variable a value, by an assignment or a call of a function that sets it, ends what the decisions before knew of it.
+ended(keys: list<text>, s: TypingState) := { s.known = s.known.filter(proof => not variables_named(proof).any(key => key in keys)) }
+# the variables code names, each by its definer's place
+variables_named(code: Node) as list<text> := nodes_in(code).filter(n => n is symbol and fact_of(n, DEFINED_AT) != ø).map(n => place_key(defined_at(n)))
 # A statement whose value is a proof, `assert(n > 0)`, is known by the statements after it in its block.
 known_after(typed: Node, s: TypingState) as Node := {
+	ended(nodes_in(typed).flat_map(n => match n { Set(place, value) => variables_named(place); _ => [] }), s)
 	if in_prop(fact_type(fact_of(typed, TYPE))) { s.known = s.known + [typed] }
 	typed
 }
@@ -674,6 +685,7 @@ name_set_typed(n: Node, place: Node, value: Node, s: TypingState, f: TypeFrame, 
 	written = if said != ø and is_family_call(said!) then type_read(said!, f, s) else if read == ø then ø else opened(letters_given(read!, f.letters), s)
 	declared = if written != ø and shaped(written, s) == ANY_TERM then ø else written
 	key = place_key(defined_at(name))
+	if is_bound(name, Global) and f.typed_function != ø and not key in f.sets { f.sets += [key] }
 	if declared != ø or is_kind_word(fact_of(n, ASSIGNS), DefinitionKind.Local) { s.fixed.add(key) }
 	wanted = if declared != ø then shaped(declared, s) else variable_type(name, s, f)
 	given = empty_given(typed_form(value, s, f, wanted ?? result_chosen(value, expected, s)))
@@ -747,8 +759,10 @@ field_held(read: Node) as Node := match read {
      H["a"](2); X = 1` it reads X's default, since the late reads of the possible functions are not known at the call.
      Fix: refuse such a call when its functions read late, or check at run time. */
 called_reads(chosen: TypedFunction, at: Node, s: TypingState, f: TypeFrame) := {
+	ended(chosen.sets, s)
 	if f.typed_function != ø {
 		f.late += chosen.late.filter(name => not read_late(name, f))
+		f.sets += chosen.sets.filter(key => not key in f.sets)
 		return
 	}
 	pending = chosen.late.filter(name => place_key(defined_at(name)) in s.unset)
