@@ -42,6 +42,8 @@ folder_built() {
 	# source are the same bytes wherever they ran; a failed build takes its own folder away
 	mkdir -p "$building" && wap_beside_copied "$tree" "$building" && (cd "$tree/wap" && cp -R "${WAP_SOURCE[@]}" "$building/") && "$tree/scripts/job-slot.sh" bash "$tree/test/wap/compile.sh" "$building" "$2" "$1" || { rm -rf "$building"; return 1; }
 	placed "$building" "$1"
+	# the store's old compilers go once a build is in (scripts/lib/platform.sh); the folder just placed is the newest
+	wap_store_pruned >/dev/null || true
 	[ -f "$1/wap$2.wasm" ]
 }
 # the compilers of folder_built, in the folder: wap0 is the seed's, holding no library and no warm state; each next one
