@@ -31,9 +31,10 @@ GIVEN := "given "
 # A rewritten goal's proof answers the hole with this name.
 REWRITTEN_GOAL := "rewritten"
 
-/* A rewriter holds a law, the function and argument count its left side applies, and whether it rewrites only once
-   at a place. A part must apply the function alike before matching; a named law that does not orient rewrites once. */
-class Rewriter { name: text; made: () -> LawInstance; function: text; count: int; once: bool }
+/* A rewriter holds a law, the head and argument count of its left side, and whether it rewrites only once at a place.
+   A part must apply the head alike before matching; a named law that does not orient rewrites once. The head is a
+   function, or a variable where a hypothesis equates two of them (`h: f == g` rewrites f to g). */
+class Rewriter { name: text; made: () -> LawInstance; head: Term; count: int; once: bool }
 /* A rewrite holds a proof of the part's equation, a way to build the term around the part, and the law
    and place that it rewrote. */
 class Rewrite { equation: Equation; proof: Term; around: (Term) -> Term; place: text }
@@ -88,11 +89,8 @@ rewriter_of(goal: Goal, name: text, made: () -> LawInstance, named: bool) as Rew
 	right_size = term_size(el, equation.right)
 	goes_down = left_size > right_size or left_size == right_size and above(el.c, head(equation.left), head(equation.right)) and held.all(id => occurrences(equation.right, id) <= occurrences(equation.left, id))
 	orients = goes_down and instance.holes.all(found => hole_id(found) in held)
-	if not orients and not named { return ø }
-	match head(equation.left).shape {
-		Constant(function, levels, _) => Rewriter(name, made, function, #arguments(equation.left), not orients)
-		_ => ø
-	}
+	if not orients and not named or is_hole_applied(el, equation.left) { return ø }
+	Rewriter(name, made, head(equation.left), #arguments(equation.left), not orients)
 }
 # A function is defined above another if its definition names it or a function defined above it.
 above(c: Checker, function: Term, other: Term) as bool := match function.shape {
@@ -185,9 +183,11 @@ matched(el: Elaboration, pattern: Term, t: Term) as bool := {
 		_ => no
 	}
 }
-/* Unfold a part's definitions until the rule's function applies to its arguments: `x + y` as
+/* Unfold a part's definitions until it applies the rule's head to as many arguments: `x + y` as
    `add(x, y)`. Return ø if it never does. */
-applied_alike(c: Checker, t: Term, rule: Rewriter) as Term? := unfolded_until(c, t, part => constant_name(head(part)) == rule.function and #arguments(part) == rule.count)
+applied_alike(c: Checker, t: Term, rule: Rewriter) as Term? := unfolded_until(c, t, part => alike_heads(head(part), rule.head) and #arguments(part) == rule.count)
+# Two heads are alike where they name one function, whatever its levels, or are the same term.
+alike_heads(a: Term, b: Term) as bool := if constant_name(b) != "" then constant_name(a) == constant_name(b) else same(a, b)
 
 /* Carry a proof of `motive(a)` along a proof of the equation `a == b` to prove `motive(b)`, using the equality's
    recursor. The motive is a proposition. */
