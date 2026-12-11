@@ -132,6 +132,40 @@ Core and kernel costs are net lines, rough. Each step builds itself and lands al
      | Text, a type as a value | 2 | denoted_term | worker-5 (after parameters) |
      When the table is empty, the walk goes, and with it `value_headed`, `kernel_headed`, `kernel_value`,
      `kernel_settled`, `entered_type`, `waiting` / `s.waiting` and `typed.done`'s wait.
+   - **Calls and variables** (the forms after literals and closed enum cases):
+     - What TERM means: a node's kernel term at its typing type, its subset read-out included (`called_term`'s
+       `read_out`, `argument_headed`), in the context of the binders around it. It is data on the node; typing enters
+       nothing into the kernel.
+     - A variable's TERM is the raw local of a parameter of the function whose body holds it, from that typed
+       function's own checker (`parameters_locals`); entering the function abstracts over these same locals.
+       `read_out` stays at the read, so a subtype parameter still reads as its parent's value. Lambda parameters,
+       lets, loop and pattern names get no fact: their readers make their locals while reading (`Entering.under`,
+       rereads).
+     - A TERM holding a local, a variable's or a call's built from one, is read only where it was made: the
+       reading's binders hold that place and its checker is the one the fact was made on. Elsewhere (another
+       instance of a shared body, a generic typed again, a recursion's reread) `term_of` walks. A closed TERM is
+       read anywhere. Such a TERM is written only on nodes of one instance's own Define (`typed.define`, refitted
+       per instance), never on a node two instances share; a generic function called at two types inside a law
+       tests it.
+     - A lambda's TERM is the next form: written only where it is typed against an expected function type. A
+       lambda at a family's value place has none yet and stays with `term_of` (red: test_theory_logic "Exists
+       eliminates into Prop only").
+     - A call's TERM applies the callee's constant to the arguments' TERMs. That constant is the callee's
+       declaration where it is entered, else a promise of its name (`instance_key`) at its kernel type, the S4 Πs
+       of its signature. A call missing an argument's TERM writes none. So do a call of its own recursion
+       group (`recursive_called`) and a call whose term the provers give (`settled_term`, `kernel_called`,
+       `by_term`): those stay with `term_of`, since builds prove nothing.
+     - Where the purity gate sits: at pull, never at typing. When the kernel enters a definition
+       (`instance_entered`), it enters the promised constants its term names. A definition whose term names an
+       acting constant (`computes_unknown` and not `ends_pure`) is assumed, as `called_term` decides today.
+       Typing is done by then, so the effects are joined over every function and the purity answer is final.
+     - Why it stays sound with S2 lazy: a TERM on a node is never a kernel declaration. Only a pulled root enters
+       anything, and entering keeps the promises it reaches. `promises_kept` checks those promises, not every
+       promise typing named. An unreached promise is no declaration and vouches for nothing.
+     - Goes: `waiting` / `s.waiting`, `typed.done`'s wait (a promise needs no typed callee), `called_term`'s walk,
+       `binder_term`'s place search, and a family value's `value_term` → `term_of` walk under the parameters
+       (`case_index`, `kernel_result`), which reads the value's TERM. Core about +30 and kernel about +15 for C; the −400 needs D (variables)
+       too.
 8. **S8 One answer to "a proposition?"**
    - What: `in_prop` / `is_prop` read the kernel's `is_proposition` of the TYPE fact; erasure reads that too.
    - Bool and proposition are one by reflection (wiki/proposition.md:7, :60; SSReflect, Lean's Decidable):
