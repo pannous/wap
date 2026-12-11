@@ -65,7 +65,7 @@ ratio = visits / len(twice) if twice else 1.0
 if sys.argv[3] == "yes":
     for site, count in walked.most_common():
         file, line, column = site.rsplit(":", 2)
-        source = open(file, errors="replace").read().split("\n")[int(line) - 1][int(column) - 1:].strip()
+        source = open(file, errors="replace").read().split("\n")[int(line) - 1][int(column) - 1:].strip() if file else "(a node with no file: one a stage made)"
         print(f"  {count} walked {site}: {source[:60]}")
 open(sys.argv[1].replace(".visits", ".walked"), "w").writelines(f"{site}\t{walked[site]}\t{texts[site][:120]}\n" for site in sorted(walked))
 print(f"{sys.argv[2]}: {len(typed)} sites typed, {len(walked)} walked by term_of, {len(twice)} typed twice; {ratio:.2f} visits per site typed twice")
