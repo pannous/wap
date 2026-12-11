@@ -3,7 +3,7 @@
 # (typed_form) and kernel reading (term_of) name each node they visit verifies the programs given (`wap verify`'s door,
 # each law read by the kernel); it reports how many sites term_of walks that typing visited already, and the visits per
 # such site. Done when term_of walks nothing: each node's term is the TERM fact typing wrote.
-#   scripts/typed-once.sh [program.wap ...]     (default: LAWS below, laws over nat proved by refl and computed)
+#   scripts/typed-once.sh [--at <commit>] [program.wap ...]     (default: HEAD; LAWS below, laws over nat proved by refl and computed)
 set -o pipefail
 tree="$(cd -P "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 probe="$tree/data/one-elaborator"
@@ -17,13 +17,15 @@ TYPING_FILE=wap/core/analyze/types.wap
 READING_FILE=wap/core/analyze/terms.wap
 VERIFY_DOOR=wap/extensions/prove/verify.wap
 
-case "$1" in -h|--help) sed -n 2,6p "$0" | cut -c3-; exit 0 ;; -*) echo "unknown option $1 (--help)" >&2; exit 2 ;; esac
+at=HEAD
+case "$1" in -h|--help) sed -n 2,6p "$0" | cut -c3-; exit 0 ;; --at) at="$2"; shift 2 ;; -*) echo "unknown option $1 (--help)" >&2; exit 2 ;; esac
+git -C "$tree" rev-parse -q --verify "$at^{commit}" > /dev/null || { echo "no commit $at" >&2; exit 2; }
 programs=("$@")
 if [ ${#programs[@]} -eq 0 ]; then mkdir -p "$probe" && printf '%s\n' "$LAWS" > "$probe/laws.wap" && programs=("$probe/laws.wap"); fi
 for program in "${programs[@]}"; do [ -f "$program" ] || { echo "no program at $program" >&2; exit 2; }; done
 
 # the tree as committed, its two visitors renamed and wrapped by one that names the node on stderr
-rm -rf "$copy" && mkdir -p "$copy" && git -C "$tree" archive HEAD | tar -x -C "$copy" || exit 1
+rm -rf "$copy" && mkdir -p "$copy" && git -C "$tree" archive "$at" | tar -x -C "$copy" || exit 1
 python3 - "$copy" "$TYPING_FILE" "$READING_FILE" <<'EOF' || exit 1
 import pathlib, sys
 copy, typing, reading = sys.argv[1:]
