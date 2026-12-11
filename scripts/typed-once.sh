@@ -37,7 +37,7 @@ def wrapped(file, head, inner, visit):
 wrapped(typing, "typed_form(n: Node, s: TypingState, f: TypeFrame, expected: Term?) as Node :=", "typed_form_visited",
     'typed_form(n: Node, s: TypingState, f: TypeFrame, expected: Term?) as Node := { eprint("TYPED ' + site + '"); typed_form_visited(n, s, f, expected) }')
 wrapped(reading, "term_of(n: Node, x: Entering) as Term? :=", "term_of_visited",
-    'term_of(n: Node, x: Entering) as Term? := { if fact_of(n, TERM) == ø { eprint("WALKED ' + site + '") }; term_of_visited(n, x) }')
+    'term_of(n: Node, x: Entering) as Term? := { if fact_of(n, TERM) == ø { eprint("WALKED ' + site + '\\t${text(n)}") }; term_of_visited(n, x) }')
 EOF
 # the copy's compiler and its verify door (test/wap/scripted.wap verified)
 source "$copy/test/wap/compile.sh"
@@ -49,14 +49,16 @@ for program in "${programs[@]}"; do
 	grep -v "^TYPED \|^WALKED " "$probe/$name.visits" | cut -c1-200
 	python3 - "$probe/$name.visits" "$name" <<'EOF'
 import collections, sys
-typed, walked = collections.Counter(), collections.Counter()
+typed, walked, texts = collections.Counter(), collections.Counter(), {}
 for line in open(sys.argv[1], errors="replace"):
     kind, _, site = line.strip().partition(" ")
+    site, _, read = site.partition("\t")
     if kind == "TYPED": typed[site] += 1
-    elif kind == "WALKED": walked[site] += 1
+    elif kind == "WALKED": walked[site] += 1; texts[site] = read
 twice = [site for site in walked if site in typed]
 visits = sum(typed[site] + walked[site] for site in twice)
 ratio = visits / len(twice) if twice else 1.0
+open(sys.argv[1].replace(".visits", ".walked"), "w").writelines(f"{site}\t{walked[site]}\t{texts[site][:120]}\n" for site in sorted(walked))
 print(f"{sys.argv[2]}: {len(typed)} sites typed, {len(walked)} walked by term_of, {len(twice)} typed twice; {ratio:.2f} visits per site typed twice")
 EOF
 done
