@@ -3,12 +3,15 @@
    of declarations every compile builds alike (int's laws), read instead of built. Never a proof: a theorem comes back as
    a certificate's theorem does (lasting.wap taken). Kept declarations are read only from a signed file, as a
    certificate is (wap verify, the seed's certificates' set), their constants by their lasting names. */
+use kernel.terms
 use kernel.environment
 use kernel.typing
 use extensions.packed
 use extensions.term_bytes
 use extensions.lasting
+use hash
 use core.stage
+use core.analyze.terms
 
 # the file beside a certificates file that keeps its declarations
 DECLARATIONS_ENDING := ".declarations"
@@ -49,14 +52,85 @@ declarations_unpacked(e: Environment, packed: text) := for node in items_of(unpa
 	}
 	_ => raise "kept declarations hold a line that is no declaration: certify them again"
 } }
-/* The kept declarations a run reads, beside the first signed certificates file that keeps any, and where it keeps the
+/* The kept declarations a run reads, beside the first signed certificates file that keeps them, and where it keeps the
    ones it builds: beside the certificates file it writes when it was given none signed, as the first of a set of
    certificates is written (scripts/certify.sh); none otherwise */
-class KeptDeclarations { read_from: text? = ø; written_to: text? = ø }
+class KeptDeclarations { signed: list<text> = []; written_to: text? = ø }
 KEPT_DECLARATIONS: KeptDeclarations = KeptDeclarations()
 kept_declarations_taken(signed: list<text>, written: text) := {
-	KEPT_DECLARATIONS.read_from = signed.map(file => file + DECLARATIONS_ENDING).find(kept => exists(kept))
-	KEPT_DECLARATIONS.written_to = if written == "" or signed is not empty then ø else written + DECLARATIONS_ENDING
+	CERTIFICATES_OWN.file = written
+	KEPT_DECLARATIONS.signed = signed
+	KEPT_DECLARATIONS.written_to = if written == "" or signed is not empty then ø else written
 }
-kept_declarations() as text? := read(KEPT_DECLARATIONS.read_from ?? return ø)
-kept_declarations_written(e: Environment, first: int) := if KEPT_DECLARATIONS.written_to != ø { write(KEPT_DECLARATIONS.written_to!, declarations_packed(e, first)) }
+kept_read(ending: text) as text? := read(KEPT_DECLARATIONS.signed.map(file => file + ending).find(kept => exists(kept)) ?? return ø)
+kept_written(ending: text, packed: () -> text) := if KEPT_DECLARATIONS.written_to != ø { write(KEPT_DECLARATIONS.written_to! + ending, packed()) }
+kept_declarations() as text? := kept_read(DECLARATIONS_ENDING)
+kept_declarations_written(e: Environment, first: int) := kept_written(DECLARATIONS_ENDING, () => declarations_packed(e, first))
+
+/* A definition's declaration as a run entered it, kept by its key with the sha256 of its source as written, so
+   a later run takes it, checked as a carried one is, only for that very source, and builds no term of its body; one
+   whose source changed is typed and entered again (core/analyze/terms.wap instance_entered). The rows it names, which
+   no source defines, are kept beside it, by their names. */
+DEFINITIONS_ENDING := ".definitions"
+class KeptDefinitions { given: map<text, list<Node>>? = ø; entered: map<text, text> = {} }
+KEPT_DEFINITIONS: KeptDefinitions = KeptDefinitions()
+class OwnFile { file: text = "" }
+CERTIFICATES_OWN: OwnFile = OwnFile()
+# the constant of a definition of this key and source entered from its kept declaration, else ø, the source then kept once it is entered
+kept_definition(e: Environment, key: text, define: Node, entered: (text) -> Term?) as Term? := {
+	source = sha256("${define}")
+	parts = definitions_given().get(file_lasting(key)) ?? []
+	if #parts < 2 or text(parts#1) != source {
+		KEPT_DEFINITIONS.entered[key] = source
+		return ø
+	}
+	kept_entered(e, key, parts.drop(1), entered)
+}
+kept_entered(e: Environment, key: text, parts: list<Node>, entered: (text) -> Term?) as Term := {
+	declared(e, declaration_read(key, parts, lasting => lasting_entered(e, lasting, entered)))
+	constant(named_id(e, key)!, key, [])
+}
+definitions_given() as map<text, list<Node>> := {
+	if KEPT_DEFINITIONS.given == ø {
+		given: map<text, list<Node>> = {}
+		own = CERTIFICATES_OWN.file + DEFINITIONS_ENDING
+		kept = if exists(own) then read(own) else ø
+		if kept != ø { for entry in items_of(unpack(kept!)) { match entry {
+			Key(Text(key), op, List(parts, bracket, separator)) => (given[key] = parts)
+			_ => raise "kept definitions hold a line that is no definition: certify them again"
+		} } }
+		KEPT_DEFINITIONS.given = given
+	}
+	KEPT_DEFINITIONS.given!
+}
+# a constant a kept declaration names, entered first where this run has not entered it yet: a row from its kept declaration
+lasting_entered(e: Environment, lasting: text, entered: (text) -> Term?) as Term := {
+	id = running_id(e, lasting)
+	if id != ø { return constant(id!, e.log#(id!).name, []) }
+	if is_row(lasting) and definitions_given().has(lasting) { return kept_entered(e, lasting, definitions_given()[lasting], entered) }
+	entered(running_name(lasting)) ?? raise "${lasting} is declared no more"
+}
+is_row(name: text) as bool := name.starts_with(ROW_MARK + " ")
+/* the definitions kept before and the ones this run entered from their sources, each by its source's sha256 and its
+   declaration, with the rows they name */
+kept_definitions_written(e: Environment) := {
+	eprint "kept: ${KEPT_DEFINITIONS.entered.keys().take(3)} ${#KEPT_DEFINITIONS.entered} entered, given ${#definitions_given()}"
+	write(CERTIFICATES_OWN.file + DEFINITIONS_ENDING, definitions_packed(e))
+}
+definitions_packed(e: Environment) as text := {
+	kept: map<text, Node> = {}
+	for key in definitions_given().keys() { kept[key] = listed(definitions_given()[key]) }
+	for key in KEPT_DEFINITIONS.entered.keys() { kept_entry(e, key, kept) }
+	pack(listed(kept.keys().sorted().map(key => Key(Text(key), Op.Colon, kept[key]))))
+}
+# none for a definition naming a constant no lasting name reaches (extensions/lasting.wap lasting_name): it is typed again
+kept_entry(e: Environment, key: text, kept: map<text, Node>) := {
+	d = declaration(e, key) ?? return
+	parts = declaration_parts(e, d) ?? return
+	for row in constants_named(d).map(constant_name).filter(is_row) { kept[row] = listed(declaration_parts(e, declaration(e, row)!) ?? return) }
+	kept[file_lasting(key)] = listed([Text(KEPT_DEFINITIONS.entered[key])] + parts)
+}
+declaration_parts(e: Environment, d: Declaration) as list<Node>? := match (try declaration_written(d, lasting(e), []) catch (refused: text) { ø }) {
+	Key(name, op, List(parts, bracket, separator)) => parts
+	_ => ø
+}
