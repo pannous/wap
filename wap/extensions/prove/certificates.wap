@@ -67,13 +67,18 @@ class Certificates {
 	checking: list<Declaration> = []
 }
 CERTIFICATES: Certificates = Certificates()
+MISSES: map<text, int> = {}
+missed(cause: text, why: text = "") := {
+	key = "${cause}: ${why.replace("\n", " ")[.. 70]}"
+	MISSES[key] = (MISSES.get(key) ?? 0) + 1
+}
 
 # Answer a `by` by a given certificate, else by `answer`, writing a certificate for the proof it finds.
 certified_or(by: ByHole, answer: (ByHole) -> Term?) as Term? := {
 	if CERTIFICATES.file == "" { return answer(by) }
 	# A statement holding a hole or a variable from outside its binders has no certificate.
-	statement = try closed_over(by.c, by.type, by.context, no) catch (e: text) { return answer(by) }
-	asked = try term_bytes(statement, lasting(by.c.environment)) catch (e: text) { return answer(by) }
+	statement = try closed_over(by.c, by.type, by.context, no) catch (e: text) { missed("open statement", e); return answer(by) }
+	asked = try term_bytes(statement, lasting(by.c.environment)) catch (e: text) { missed("unwritten statement", e); return answer(by) }
 	asked += by.laws.map(law => " " + text(law)).join("")
 	key = hashed(asked, CERTIFIED_HASHES)
 	name = CERTIFIED_PREFIX + "${key}"
@@ -92,9 +97,12 @@ searched_for(by: ByHole, answer: (ByHole) -> Term?, statement: Term, asked: text
 	before = #e.log
 	proof = answer(by)
 	for id in before + 1 to #e.log { CERTIFICATES.searched[e.log#id.name] = yes }
-	if proof == ø { return ø }
-	closed = try closed_over(by.c, proof, by.context, yes) catch (e: text) { return proof }
-	CERTIFICATES.written.add(try certificate_made(e, key, asked, statement, closed) catch (unnamed: text) { return proof })
+	if proof == ø {
+		missed(if by.quiet then "quiet unproved" else "law unproved")
+		return ø
+	}
+	closed = try closed_over(by.c, proof, by.context, yes) catch (e: text) { missed("open proof", e); return proof }
+	CERTIFICATES.written.add(try certificate_made(e, key, asked, statement, closed) catch (unnamed: text) { missed("proof unmade", unnamed); return proof })
 	proof
 }
 /* The certificate of a closed proof: the kernel checks it again, naming what it rests on, with the lemmas it names, so
@@ -190,7 +198,7 @@ vouching_ready(e: Environment) := if CERTIFICATES.file != "" {
 }
 vouched(e: Environment, d: Declaration) as bool := {
 	declarations_certified(e)
-	asked = try declaration_asked(e, d) catch (unnamed: text) { return no }
+	asked = try declaration_asked(e, d) catch (unnamed: text) { missed("declaration unwritten", unnamed); return no }
 	if certificate_held(e, asked, [d.name] + constants_in(d.type).map(used => e.log#constant_id(used).name)) != ø { return yes }
 	if CERTIFICATES.file != "" { CERTIFICATES.checking.add(d) }
 	no
@@ -203,8 +211,11 @@ declaration_asked(e: Environment, d: Declaration) as text := {
 # The certificates of the declarations the kernel let in since it was last asked, each checked again naming what it rests on.
 declarations_certified(e: Environment) := {
 	for d in CERTIFICATES.checking {
-		made = try declaration_certificate(e, d) catch (unnamed: text) { ø }
-		if made != ø { CERTIFICATES.written.add(made!) }
+		made = try declaration_certificate(e, d) catch (unnamed: text) {
+			missed("declaration unmade", unnamed)
+			ø
+		}
+		if made != ø { CERTIFICATES.written.add(made!) } else { missed("declaration not certified", d.name) }
 	}
 	CERTIFICATES.checking = []
 }
@@ -228,6 +239,7 @@ declaration_certificate(e: Environment, d: Declaration) as Certificate? := {
    same question; never another file's, so a library's file holds only the questions it asks itself; never one in the
    wap folder, whose certificates come signed (scripts/certify.sh). */
 certificates_written() := if CERTIFICATES.file != "" and not CERTIFICATES.file.starts_with(LASTING.folder) {
+	for key in MISSES.keys().sorted() { eprint "missed ${key} ×${MISSES[key]}" }
 	declarations_certified(TYPES.environment)
 	pulled_from(CERTIFICATES.file)
 	kept: map<int, Certificate> = CERTIFICATES.own.copy()
