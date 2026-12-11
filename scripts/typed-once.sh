@@ -4,6 +4,7 @@
 # each law read by the kernel); it reports how many sites term_of walks that typing visited already, and the visits per
 # such site. Done when term_of walks nothing: each node's term is the TERM fact typing wrote.
 #   scripts/typed-once.sh [--at <commit>] [program.wap ...]     (default: HEAD; LAWS below, laws over nat proved by refl and computed)
+#   scripts/typed-once.sh --sites ...   also lists each site term_of walks, with its source
 set -o pipefail
 tree="$(cd -P "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 probe="$tree/data/one-elaborator"
@@ -18,7 +19,10 @@ READING_FILE=wap/core/analyze/terms.wap
 VERIFY_DOOR=wap/extensions/prove/verify.wap
 
 at=HEAD
-case "$1" in -h|--help) sed -n 2,6p "$0" | cut -c3-; exit 0 ;; --at) at="$2"; shift 2 ;; -*) echo "unknown option $1 (--help)" >&2; exit 2 ;; esac
+sites=no
+while [ $# -gt 0 ]; do
+	case "$1" in -h|--help) sed -n 2,7p "$0" | cut -c3-; exit 0 ;; --at) at="$2"; shift 2 ;; --sites) sites=yes; shift ;; -*) echo "unknown option $1 (--help)" >&2; exit 2 ;; *) break ;; esac
+done
 git -C "$tree" rev-parse -q --verify "$at^{commit}" > /dev/null || { echo "no commit $at" >&2; exit 2; }
 programs=("$@")
 if [ ${#programs[@]} -eq 0 ]; then mkdir -p "$probe" && printf '%s\n' "$LAWS" > "$probe/laws.wap" && programs=("$probe/laws.wap"); fi
@@ -47,7 +51,7 @@ for program in "${programs[@]}"; do
 	name=$(basename "$program" .wap)
 	$wap "$door" --tree "$copy" "$program" > "$probe/$name.visits" 2>&1
 	grep -v "^TYPED \|^WALKED " "$probe/$name.visits" | cut -c1-200
-	python3 - "$probe/$name.visits" "$name" <<'EOF'
+	python3 - "$probe/$name.visits" "$name" "$sites" <<'EOF'
 import collections, sys
 typed, walked = collections.Counter(), collections.Counter()
 for line in open(sys.argv[1], errors="replace"):
@@ -57,6 +61,11 @@ for line in open(sys.argv[1], errors="replace"):
 twice = [site for site in walked if site in typed]
 visits = sum(typed[site] + walked[site] for site in twice)
 ratio = visits / len(twice) if twice else 1.0
+if sys.argv[3] == "yes":
+    for site, count in walked.most_common():
+        file, line, column = site.rsplit(":", 2)
+        source = open(file, errors="replace").read().split("\n")[int(line) - 1][int(column) - 1:].strip()
+        print(f"  {count} walked {site}: {source[:60]}")
 print(f"{sys.argv[2]}: {len(typed)} sites typed, {len(walked)} walked by term_of, {len(twice)} typed twice; {ratio:.2f} visits per site typed twice")
 EOF
 done
