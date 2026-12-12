@@ -13,9 +13,9 @@ elif command -v flock >/dev/null; then SLOT_LOCK=(flock -n -E "$LOCK_HELD_ELSEWH
 # goes to the oldest ticket whose process lives
 TICKET_COUNTER=next
 TICKET_DIGITS=9
-# the classes of waiters, served in this order: a run that leads to a landing (a build, a test) before one that only
-# measures (job-slot.sh --measure), which gets a slot only while none of the first class waits
-TICKET_CLASSES=(ticket measure)
+# the classes of waiters, served in this order: a landing tree's run, the scarce one, then a run that leads to a landing
+# (a build, a test), then one that only measures (job-slot.sh --measure); a class gets a slot only while none before waits
+TICKET_CLASSES=(landing ticket measure)
 alive() { kill -0 "$1" 2>/dev/null; }
 # slot_ticket_take <folder> [number]: slot_ticket is this process's new place in the queue (at its end, or at the given
 # number: 0 is its head), removed when its command starts (slot_tried) or the process ends
@@ -23,7 +23,7 @@ slot_ticket_take() {
 	local number=${2:-}
 	mkdir -p "$1"
 	[ -n "$number" ] || number=$("${QUEUE_LOCK[@]}" "$1/$TICKET_COUNTER" sh -c 'n=$(cat "$0"); n=$((n + 1)); echo "$n" >"$0"; echo "$n"' "$1/$TICKET_COUNTER")
-	slot_ticket=$(printf '%s/%s.%0*d.%d' "$1" "${slot_class:-${TICKET_CLASSES[0]}}" $TICKET_DIGITS "$number" $$)
+	slot_ticket=$(printf '%s/%s.%0*d.%d' "$1" "${slot_class:-ticket}" $TICKET_DIGITS "$number" $$)
 	: >"$slot_ticket"
 	trap 'rm -f "$slot_ticket"' EXIT
 }

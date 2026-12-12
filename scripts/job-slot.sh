@@ -13,14 +13,16 @@ HOLDERS_SAID_AFTER_SECONDS=600
 source "$(dirname "$0")/lib/platform.sh"
 source "$(dirname "$0")/lib/slots.sh"
 [ $# -gt 0 ] || { echo "usage: job-slot.sh [--measure] [--alone] <command…>" >&2; exit 2; }
-[ "$1" != --measure ] || { slot_class=${TICKET_CLASSES[1]}; shift; }
+slot_class=ticket
+[ "$1" != --measure ] || { slot_class=measure; shift; }
 # a runaway command, past the memory or time cap, is killed and named (scripts/guarded.sh)
 guarded="$(dirname "$0")/guarded.sh"
 # without a lock command there are no slots: every command runs at once, an --alone one too
 [ -n "${SLOT_LOCK:-}" ] || { [ "$1" = --alone ] && shift; exec nice -n 19 "$guarded" "$@"; }
-# a landing run's extra slot is the shared store's: a store of its own (a test's) has exactly its count
+# a landing tree's run (its build, hello, its areas) waits ahead of every other but a measure; in the shared store it has
+# an extra slot too, which no other run takes: a store of its own (a test's) has exactly its count
 landing=
-[ -n "${WARP_COMPILER_STORE:-}" ] || ! landing_run "$@" || landing=1
+! landing_run "$@" || { [ $slot_class = measure ] || slot_class=landing; [ -n "${WARP_COMPILER_STORE:-}" ] || landing=1; }
 # the slots this run may take, read again on each try, so a changed count reaches the runs already waiting: a landing
 # run has one more
 slots_read() { slots=$(job_slots) || exit 2; [ -z "$landing" ] || slots=$((slots + 1)); }
