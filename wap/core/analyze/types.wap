@@ -116,8 +116,8 @@ class TypingState {
 	   the keys of the functions made of one, by its place (core/analyze/function_values.wap lambda_of) */
 	letters_in: map<text, list<Binding>> = {}
 	lambdas_at: map<text, list<text>> = {}
-	# the function each function value's function is written in, by its key, whose checker and reading it extends
-	enclosing_of: map<text, TypedFunction> = {}
+	# Γ where each function value is written, by its function's key: its checker and binders, which its body reads under
+	enclosing_of: map<text, Entering> = {}
 	# the empty lists' item types a use has to settle, α1, α2 …, holes of the elaboration that answers them, by id
 	unknowns: map<int, Term> = {}
 	el: Elaboration = elaboration(TYPES.environment, [])
@@ -210,9 +210,6 @@ class TypedFunction {
 	written: Node? = ø
 	checker: Checker? = ø
 	locals: list<Local> = []
-	# its body's binders past the parameters, a let's name, each made once on the checker in their order, and their keys
-	binder_locals: list<Local> = []
-	binders: list<text> = []
 	# while its locals are being entered, a hypothesis read under the parameters before it
 	entering_locals: bool = no
 }
@@ -224,6 +221,8 @@ class Finding { key: text; arm: int; type: Term }
 /* what a variable that holds a condition finds, `present = x != ø`, as the condition itself would: an If over the
    variable finds it, until the variable or a path the findings name is given a new value */
 class HeldCondition { key: text; findings: list<Finding> }
+# a decision known in Γ: its proof, and the premise's variable that states it
+class Premise { proof: Node; variable: Term }
 # The function whose body is being typed: its variables' types and its written result type
 class TypeFrame {
 	variables: list<Binding> = []
@@ -239,6 +238,10 @@ class TypeFrame {
 	/* the function typed, ø for the program, whose parameters' Locals an arm's expected type is read under (matching.wap
 	   arm_expected) */
 	typed_function: TypedFunction? = ø
+	/* Γ, typing's context here as the kernel reads it: the function's parameters, the binders whose scope holds the node,
+	   and a premise for each decision known (premises), each made once where it starts and dropped where it ends */
+	gamma: Entering? = ø
+	premises: list<Premise> = []
 	# its parameters as its body reads them, which a result type's condition reads before the result (calls.wap result_converted)
 	parameter_reads: list<Node> = []
 	# The globals it reads before the statements that give them their values (TypedFunction late).
@@ -431,25 +434,54 @@ with_term_of(n: Node) as Node := {
 	term = literal_term(n)
 	if term == ø then without_attribute(n, TERM) else with_fact(n, TERM, type_fact(term!))
 }
-/* a node of a function's body holds the term the function's own reading gives it, its parameters the function's
-   locals, under what the decisions around it know, an arm's test yes; read only where they are bound (terms.wap
-   held_term); typing enters and proves nothing for it */
-with_term_read(n: Node, s: TypingState, f: TypeFrame, read: (Node, Entering) -> Term?, binders: int? = ø) as Node := {
-	typed = f.typed_function ?? return n
-	if typed.entering_locals { return n }
+/* a node of a function's body holds the term it gives under Γ, its parameters the function's locals, what the
+   decisions around it know its premises; read only where they are bound (terms.wap held_term); typing enters and
+   proves nothing for it */
+with_term_read(n: Node, s: TypingState, f: TypeFrame, read: (Node, Entering) -> Term?) as Node := {
+	x = f.gamma ?? return n
 	# a term typing cannot read leaves the node as typed: its reading never refuses a node
-	with_term(n, try read(n, known_under(s.known, reading_typing(typed, s, binders))) catch (e: text) { ø })
+	with_term(n, try read(n, x) catch (e: text) { ø })
 }
-# a function's own reading while typing: its locals, all its binders or the first ones, its calls promising their callees
-reading_typing(typed: TypedFunction, s: TypingState, binders: int? = ø) as Entering := {
-	around = s.enclosing_of.get(typed.function.key)
-	count = binders ?? #typed.binder_locals
-	x = parameters_reading(typed, {}, s, if around == ø then ø else reading_typing(around!, s)).under(typed.binder_locals.take(count), typed.binders.take(count))
+/* a function's Γ where its body starts: its locals, after the binders around a function value, its calls promising
+   their callees; none where its parameters are no kernel binders */
+gamma_opened(typed: TypedFunction, s: TypingState) as Entering? := {
+	if typed.entering_locals { return ø }
+	x = try parameters_reading(typed, {}, s, s.enclosing_of.get(typed.function.key)) catch (e: text) { return ø }
 	x.typing = yes
 	x
 }
+# a decision known from here on: its statement a premise of Γ
+knowing(proof: Node, s: TypingState, f: TypeFrame) := {
+	s.known = s.known + [proof]
+	x = f.gamma ?? return
+	inside = try premised(x, proof) catch (e: text) { return }
+	if #inside.variables > #x.variables {
+		f.gamma = inside
+		f.premises = f.premises + [Premise(proof, inside.variables.last)]
+	}
+}
+# Γ keeps the premises of the decisions still known
+known_kept(s: TypingState, f: TypeFrame) := {
+	gone = f.premises.filter(premise => not s.known.contains(premise.proof))
+	if gone is empty { return }
+	f.premises = f.premises.filter(premise => s.known.contains(premise.proof))
+	f.gamma = without(f.gamma!, gone.map(premise => premise.variable))
+}
+/* code typed in a scope of its own, a block or an arm: the binders it makes and the decisions it learns end with it,
+   and a decision it ends (ended) stays ended */
+scoped(s: TypingState, f: TypeFrame, typing: () -> T) as T := {
+	known = s.known
+	gamma = f.gamma
+	premises = f.premises
+	typed = typing()
+	s.known = known.filter(proof => s.known.contains(proof))
+	f.gamma = gamma
+	f.premises = premises
+	known_kept(s, f)
+	typed
+}
 # a node each of whose parts holds its term holds its own, read at typing; one with a part of no term is read later
-with_parts_term(n: Node, parts: list, s: TypingState, f: TypeFrame, read: (Node, Entering) -> Term?, binders: int? = ø) as Node := if terms_held(parts) then with_term_read(n, s, f, read, binders) else n
+with_parts_term(n: Node, parts: list, s: TypingState, f: TypeFrame, read: (Node, Entering) -> Term?) as Node := if terms_held(parts) then with_term_read(n, s, f, read) else n
 terms_held(parts: list) as bool := parts.all(part => fact_type(fact_of(part, TERM)) != ø)
 # a call each of whose arguments holds its term holds its own, of the callee as the kernel takes it in
 with_call_term(n: Node, s: TypingState, f: TypeFrame) as Node := match n {
@@ -505,16 +537,13 @@ block_typed(n: Node, written: list, s: TypingState, f: TypeFrame, expected: Term
 	   may come after a definition naming its type */
 	statements = written.map(statement => if statement is Define then define_of(held_function(statement, s), s) else statement)
 	# a statement wap refuses still lets the definitions beside it be typed, so their refusals are said with its own
-	known = #s.known
-	before = if f.typed_function == ø then 0 else #f.typed_function!.binder_locals
-	typed = try (1 to #statements).map(at => known_after(statement_read(statements#at, s, f, if at == #statements then expected else EMPTY_TERM), s)) catch (e: text) {
+	typed = try scoped(s, f, () => (1 to #statements).map(at => known_after(statement_read(statements#at, s, f, if at == #statements then expected else EMPTY_TERM), s, f))) catch (e: text) {
 		typed_alone(statements, s)
 		raise e.message
 	}
-	s.known = s.known.take(known)
 	typed_alone(statements, s)
 	block = refitted(Block(typed), n)
-	if typed is empty then block else with_parts_term(typed_like(block, typed.last), typed.map(statement_value), s, f, form_term, before)
+	if typed is empty then block else with_parts_term(typed_like(block, typed.last), typed.map(statement_value), s, f, form_term)
 }
 # what a statement gives the block's term: an assignment its value, any other statement itself
 statement_value(statement: Node) as Node := match unwrapped(statement) {
@@ -522,13 +551,16 @@ statement_value(statement: Node) as Node := match unwrapped(statement) {
 	_ => statement
 }
 # Giving a variable a value, by an assignment or a call of a function that sets it, ends what the decisions before knew of it.
-ended(keys: list<text>, s: TypingState) := { s.known = s.known.filter(proof => not variables_named(proof).any(key => key in keys)) }
+ended(keys: list<text>, s: TypingState, f: TypeFrame) := {
+	s.known = s.known.filter(proof => not variables_named(proof).any(key => key in keys))
+	known_kept(s, f)
+}
 # the variables code names, each by its definer's place
 variables_named(code: Node) as list<text> := nodes_in(code).filter(n => n is symbol and fact_of(n, DEFINED_AT) != ø).map(n => place_key(defined_at(n)))
 # A statement whose value is a proof, `assert(n > 0)`, is known by the statements after it in its block.
-known_after(typed: Node, s: TypingState) as Node := {
-	ended(nodes_in(typed).flat_map(n => match n { Set(place, value) => variables_named(place); _ => [] }), s)
-	if in_prop(fact_type(fact_of(typed, TYPE))) { s.known = s.known + [typed] }
+known_after(typed: Node, s: TypingState, f: TypeFrame) as Node := {
+	ended(nodes_in(typed).flat_map(n => match n { Set(place, value) => variables_named(place); _ => [] }), s, f)
+	if in_prop(fact_type(fact_of(typed, TYPE))) { knowing(typed, s, f) }
 	typed
 }
 /* each definition whose parameters all have their types typed, even when nothing calls it, unless TYPED_WHEN_CALLED; a
@@ -741,15 +773,12 @@ name_set_typed(n: Node, place: Node, value: Node, s: TypingState, f: TypeFrame, 
 	value = fitted ?? given
 	with_type_of(refitted(Set(with_binder_made(with_name_fact(bound_place(place, name, f), TYPE, type_fact(held)), value, s, f), value), n), held)
 }
-/* a let's or loop's name holds its local as its TERM, made once on its function's checker after the binders before it,
-   at its value's type; the reading enters that same local (terms.wap binder_entered) */
+/* a let's or loop's name holds its local as its TERM, made once on its function's checker, at its value's type, and
+   bound in Γ to its scope's end; the reading enters that same local (terms.wap binder_entered) */
 with_binder_made(place: Node, value: Node, s: TypingState, f: TypeFrame) as Node := {
-	typed = f.typed_function ?? return place
-	if typed.entering_locals { return place }
-	x = try reading_typing(typed, s) catch (e: text) { return place }
+	x = f.gamma ?? return place
 	local = entered(x.c, text(declared_name(place)), value_headed(value, x) ?? return place)
-	typed.binder_locals += [local]
-	typed.binders += [binding_key(declared_name(place))]
+	f.gamma = x.under([local], [binding_key(declared_name(place))])
 	with_name_fact(place, TERM, type_fact(local.variable))
 }
 
@@ -757,7 +786,7 @@ with_binder_made(place: Node, value: Node, s: TypingState, f: TypeFrame) as Node
 for_typed(n: Node, place: Node, count: Node, body: Node, s: TypingState, f: TypeFrame) as Node := {
 	remembered(place, INT_TERM, s, f)
 	counted = with_type_of(place, INT_TERM)
-	refitted(For(with_binder_made(counted, counted, s, f), count, looped(body, s, f)), n)
+	scoped(s, f, () => refitted(For(with_binder_made(counted, counted, s, f), count, looped(body, s, f)), n))
 }
 
 /* a variable's bare container kind as its open type, `a: map` a map<α1, α2> and `a: list` a list<α1>, as `{}` and `[]`
@@ -796,7 +825,7 @@ field_held(read: Node) as Node := match read {
      H["a"](2); X = 1` it reads X's default, since the late reads of the possible functions are not known at the call.
      Fix: refuse such a call when its functions read late, or check at run time. */
 called_reads(chosen: TypedFunction, at: Node, s: TypingState, f: TypeFrame) := {
-	ended(chosen.sets, s)
+	ended(chosen.sets, s, f)
 	if f.typed_function != ø {
 		f.late += chosen.late.filter(name => not read_late(name, f))
 		f.sets += chosen.sets.filter(key => not key in f.sets)

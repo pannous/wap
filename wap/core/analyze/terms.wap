@@ -170,7 +170,7 @@ parameters_locals(typed: TypedFunction, s: TypingState, by_key: map<text, TypedF
 			refused(typed.define, "a hypothesis reads its own law's parameters: a statement in a parameter's place reads only the parameters before it")
 		}
 		typed.entering_locals = yes
-		c = enclosing_checker(typed, s, by_key) ?? holes_after(s)
+		c = enclosing_checker(typed, s) ?? holes_after(s)
 		# GUESS: raise takes a text, so the error is raised again by its message
 		locals = try parameters_entered(typed, c, s, by_key) catch (e: text) { typed.entering_locals = no; raise e.message }
 		typed.entering_locals = no
@@ -180,13 +180,9 @@ parameters_locals(typed: TypedFunction, s: TypingState, by_key: map<text, TypedF
 	}
 	typed.locals
 }
-/* a function value's function is entered on the checker of the function it is written in, after that one's locals,
-   so a term typing wrote in either reads in both */
-enclosing_checker(typed: TypedFunction, s: TypingState, by_key: map<text, TypedFunction>) as Checker? := {
-	around = s.enclosing_of.get(typed.function.key) ?? return ø
-	parameters_locals(around, s, by_key)
-	around.checker
-}
+/* a function value's function is entered on the checker of the function it is written in, after the binders where it
+   is written, so a term typing wrote in either reads in both */
+enclosing_checker(typed: TypedFunction, s: TypingState) as Checker? := (s.enclosing_of.get(typed.function.key) ?? return ø).c
 # a checker whose variables are numbered on typing's own list, after its holes, so a hole never reads as a variable of its number
 holes_after(s: TypingState) as Checker := {
 	c = environment_checker()
@@ -414,6 +410,11 @@ class Entering {
 /* the same reading under more binders, entered as locals under these keys; a course's case adds the values below it
    holds (recursion.wap Below) */
 under(x: Entering, locals: list<Local>, keys: list<text>, below: Below? = ø) as Entering := if #keys != #locals then raise "a reading's binders and their variables go out of step: ${keys.join(", ")} for ${#locals} variables" else reread(x, x.binders + keys, x.variables + variables(locals), if below == ø or x.recursion == ø then x.recursion else below_added(x.recursion!, below!))
+# the same reading without the binders of these variables, premises whose decisions ended
+without(x: Entering, gone: list<Term>) as Entering := {
+	kept = (1 to #x.variables).list().filter(at => not gone.contains(x.variables#at))
+	reread(x, kept.map(at => x.binders#at), kept.map(at => x.variables#at), x.recursion)
+}
 # the same reading with a free variable taken for a value, in every binder's term
 valued(x: Entering, of: Term, value: Term) as Entering := reread(x, x.binders, x.variables.map(variable => replaced_by(variable, variable_id(of), value)), if x.recursion == ø then ø else recursion_valued(x.recursion!, of, value))
 # the same reading over other binders, their variables and a recursion, every other part carried
@@ -1308,13 +1309,13 @@ globals_read(read: list<Node>) as list<Node> := {
 	globals
 }
 # a reading that knows the statement of each decision made before the obligation, its premise (types.wap known_after)
-known_under(known: list<Node>, x: Entering) as Entering := known.fold(x, (inside, proof) => {
-	stated = value_headed(proof, inside)
-	if stated == ø { return inside }
-	# a test known yes, an arm's condition, states that it is yes
-	premise = if stated == BOOL_TERM then truth_stated(TYPES.environment, term_of(proof, inside) ?? return inside) else stated!
-	inside.under([entered(inside.c, NO_BINDER, premise)], [NO_BINDER])
-})
+known_under(known: list<Node>, x: Entering) as Entering := known.fold(x, premised)
+# a reading that knows a decision's statement as a premise; a test known yes, an arm's condition, states that it is yes
+premised(x: Entering, proof: Node) as Entering := {
+	stated = value_headed(proof, x) ?? return x
+	premise = if stated == BOOL_TERM then truth_stated(TYPES.environment, term_of(proof, x) ?? return x) else stated
+	x.under([entered(x.c, NO_BINDER, premise)], [NO_BINDER])
+}
 # obligations decided yes leave the list for the run, their lines settled
 obligations_settled(settled: list<Obligation>, s: TypingState) := {
 	s.settled += settled.map(obligation => obligation.line)
