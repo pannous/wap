@@ -410,13 +410,13 @@ class Vitals:
         now = datetime.datetime.now()
         if not snapshots or now - datetime.datetime.fromisoformat(snapshots[-1]["time"]) > SNAPSHOT_EVERY:
             listing = subprocess.run(["todo", "list", "--json"], capture_output=True, text=True, cwd=REPO)
-            if listing.returncode == 0:
+            if listing.returncode == 0 and listing.stdout.strip():
                 cards = json.loads(listing.stdout)
                 counts = collections.Counter(card["column"] for card in cards)
                 snapshots.append({"time": now.isoformat(timespec="minutes"), "columns": dict(counts), **self.board_news(cards)})
                 self.append_line(self.cards_path, snapshots[-1])
             else:
-                print("vitals: todo list failed, cards from the last snapshot: " + listing.stderr.strip()[-200:], file=sys.stderr)
+                print(f"vitals: todo list gave exit {listing.returncode}, {len(listing.stdout)} bytes of output, cards from the last snapshot; its stderr: " + (listing.stderr.strip()[-300:] or "(empty)"), file=sys.stderr)
         return snapshots
 
     # ---- the page
