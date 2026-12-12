@@ -78,20 +78,28 @@ wap_compiler_key() {
 }
 # wap_tools_built <tree> <compiler>: each tool not yet beside that compiler compiled by it, by the native wap on PATH,
 # in its folder, so the tool links the library module by its name beside it and the folder can move; each put in place
-# whole, so two runs building at once never read half a tool. The lock is taken inside a job slot (in place in a run
-# that holds one), so its holder's compiles run in that slot: a run holding a slot never waits on a lock whose holder
-# waits for a slot
+# whole, so two runs building at once never read half a tool. Each tool compiles under a lock of its own, so runs
+# asking at once build different tools side by side: a run first takes each tool no one builds, then waits for the
+# rest. A lock is taken inside a job slot (in place in a run that holds one), so its holder's compile runs in that slot:
+# a run holding a slot never waits on a lock whose holder waits for a slot
 wap_tools_built() {
-	"$JOB_SLOT" "${QUEUE_LOCK[@]}" "$(dirname "$2")/$WAP_TOOLS_LOCK" bash -c 'source "$0" && wap_tools_compiled "$@"' "$WAP_BESIDE_SCRIPT" "$@"
-}
-wap_tools_compiled() {
-	local tool tree module building
-	tree=$(cd "$1" && pwd -P) || return 1
-	for tool in "${WAP_TOOLS[@]}"; do
-		module=${tool%%:*} building=${tool%%.wasm:*}.$$.wasm
-		[ -f "$(dirname "$2")/$module" ] || (cd "$(dirname "$2")" && wap_ran "${2##*/}" "$tree/${tool#*:}" "$building" >&2 && mv -f "$building" "$module") ||
-			{ rm -f "$(dirname "$2")/$building"; echo "wap-beside: ${tool#*:} did not compile" >&2; return 1; }
+	local kind lock tool status
+	for kind in TRY_LOCK QUEUE_LOCK; do
+		lock="$kind[@]"
+		for tool in "${WAP_TOOLS[@]}"; do
+			[ -f "$(dirname "$2")/${tool%%:*}" ] && continue
+			"$JOB_SLOT" "${!lock}" "$(dirname "$2")/$WAP_TOOLS_LOCK.${tool%%:*}" bash -c 'source "$0" && wap_tool_compiled "$@"' "$WAP_BESIDE_SCRIPT" "$@" "$tool"
+			status=$?
+			[ $status = 0 ] || [ $kind = TRY_LOCK -a $status = "$LOCK_HELD_ELSEWHERE" ] || return 1
+		done
 	done
+}
+# wap_tool_compiled <tree> <compiler> <tool>: the tool compiled beside the compiler, unless a run before put it there
+wap_tool_compiled() {
+	local tool=$3 tree module=${3%%:*} building=${3%%.wasm:*}.$$.wasm
+	tree=$(cd "$1" && pwd -P) || return 1
+	[ -f "$(dirname "$2")/$module" ] || (cd "$(dirname "$2")" && wap_ran "${2##*/}" "$tree/${tool#*:}" "$building" >&2 && mv -f "$building" "$module") ||
+		{ rm -f "$(dirname "$2")/$building"; echo "wap-beside: ${tool#*:} did not compile" >&2; return 1; }
 }
 # wap_seed_linked <seed> <folder>: the seed linked into the folder as its wap.wasm, its machine code beside it, so run
 # from there it reads the library and anything its warm state lacks in that folder, the tree's copy, never the seed

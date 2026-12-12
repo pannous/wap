@@ -140,4 +140,13 @@ until compgen -G "$scratch/job-slots/landing.*.$!" >/dev/null; do sleep $POLL_SE
 release_slots
 wait
 check "a landing tree's run goes before the runs queued ahead of it" "$(log_line)" "start L end L start A end A start B end B "
+
+# two runs in two slots asking for the tools at once build two of them side by side, each tool under its own lock, a
+# stand-in wap logging each compile, one longer than a waiter's retry
+fresh_store 2
+mkdir -p "$scratch/bin" "$scratch/compiler"
+printf '#!/usr/bin/env bash\necho start >>"%s"; sleep %s; echo end >>"%s"; touch "$3"\n' "$scratch/log" $HOLD_SECONDS "$scratch/log" >"$scratch/bin/wap" && chmod +x "$scratch/bin/wap"
+for name in A B; do WARP_COMPILER_STORE=$scratch "$job_slot" "${tools_asked[@]}" $name "$scratch/built" 0 & done
+wait
+check "two runs asking for the tools at once build two side by side" "$(head -2 "$scratch/log" | tr '\n' ' ')$(ls "$scratch/compiler" | grep -c '\.wasm$')" "start start 4"
 exit $((failures > 0))
