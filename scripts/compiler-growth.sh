@@ -8,7 +8,8 @@
 # Exit 1 names each new rule or file and the missing line; rules and files already on <base> never block.
 # scripts/compiler-growth.sh --measures [<since>] [<tree>]: the plan's sizes (notes/coc-plan.md 5.3), never a gate: the
 # compiler's lines by the plan's count against its ballpark, the census's and the self-compile's ceilings with every raise
-# of them since <since> (default: 2026-11-27), and the files the plan deletes that are still there
+# of them since <since> (default: 2026-11-27), the files the plan deletes that are still there, and the uses of each bridge
+# between typing's types and the kernel's (notes/audit/s7-finish-plan.md L1: they only go down)
 set -uo pipefail
 GUARDED_FILES=(wap/core wap/kernel wap/sugar wap/extensions)
 RULE_SOURCES=(wap lib)
@@ -21,6 +22,8 @@ CEILINGS=("census size nodes:test/wap/ratchet_census.sh:SIZE_NODES=" "self-compi
 # files the plan deletes (notes/coc-plan.md, audit R5): each needs a step that removes it
 PLANNED_DELETIONS=(wap/core/analyze/letters.wap wap/core/analyze/fits.wap wap/core/analyze/conditions.wap wap/core/analyze/matching.wap)
 DEFAULT_SINCE="2026-11-27"
+# the bridges the one elaborator deletes (notes/audit/s7-finish-plan.md L1)
+BRIDGES=(kernel_type value_headed kernel_headed kernel_value entered_type kernel_settled)
 
 if [ "${1:-}" = "--help" ]; then sed -n '2,/^set /p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0; fi
 if [ "${1:-}" = "--measures" ]; then
@@ -39,6 +42,8 @@ if [ "${1:-}" = "--measures" ]; then
 		done
 	done
 	for file in "${PLANNED_DELETIONS[@]}"; do [ -f "$file" ] && echo "planned deletion without a step: $file stays ($(wc -l <"$file" | tr -d ' ') lines)"; done
+	# a bridge's uses: the lines naming it, its definition's not counted
+	for bridge in "${BRIDGES[@]}"; do echo "bridge $bridge: $(git grep -hw "$bridge" -- wap | grep -vc "^$bridge(") uses"; done
 	exit 0
 fi
 
