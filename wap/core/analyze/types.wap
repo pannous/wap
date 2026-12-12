@@ -118,6 +118,8 @@ class TypingState {
 	lambdas_at: map<text, list<text>> = {}
 	# Γ where each function value is written, by its function's key: its checker and binders, which its body reads under
 	enclosing_of: map<text, Entering> = {}
+	# the reading of closed terms, outside any Γ (closed_reading)
+	closed: Entering? = ø
 	# the empty lists' item types a use has to settle, α1, α2 …, holes of the elaboration that answers them, by id
 	unknowns: map<int, Term> = {}
 	el: Elaboration = elaboration(TYPES.environment, [])
@@ -380,12 +382,12 @@ typed_like(n: Node, source: Node) as Node := if jumps(source) then jumping(n) el
    that fits it (core/rules/typed.wap); the code a typed rule's hole took as it is, once typed
    a type in type notation where a universe is wanted, the body of `vector(T, n: nat): Type := list<T> where #it == n`, is
    the type as a value, as a type's name is (names_type_value); a universe stays the kernel's to judge, `bad: Type := Type` */
-typed_form(n: Node, s: TypingState, f: TypeFrame, expected: Term?) as Node := if fact_of(n, Fact.TypedHole) != ø and fact_of(n, TYPE) != ø then n else if universe_level(expected) != ø and universe_written(n) == ø and is_type_written(n) then written_type_value(n, s, f) else kind_rewritten(readings_typed(n, s, f, expected) ?? form_typed(n, s, f, expected), s, f, expected)
+typed_form(n: Node, s: TypingState, f: TypeFrame, expected: Term?) as Node := termed(if fact_of(n, Fact.TypedHole) != ø and fact_of(n, TYPE) != ø then n else if universe_level(expected) != ø and universe_written(n) == ø and is_type_written(n) then written_type_value(n, s, f) else kind_rewritten(readings_typed(n, s, f, expected) ?? form_typed(n, s, f, expected), s, f, expected), s, f)
 form_typed(n: Node, s: TypingState, f: TypeFrame, expected: Term?) as Node := match n {
 	Block(statements) => block_typed(n, statements, s, f, expected)
 	Define(name, parameters, body) => n
 	Set(place, value) => set_typed(n, place, value, s, f, expected)
-	Call(called, arguments) => with_call_term(call_typed(n, called, arguments, s, f, expected), s, f)
+	Call(called, arguments) => call_typed(n, called, arguments, s, f, expected)
 	Prim(operation, arguments) => prim_typed(n, operation, arguments, s, f, expected)
 	While(condition, body) => refitted(While(condition_typed(condition, s, f), looped(body, s, f)), n)
 	For(place, count, body) => for_typed(n, place, typed_form(count, s, f, INT_TERM), body, s, f)
@@ -393,8 +395,8 @@ form_typed(n: Node, s: TypingState, f: TypeFrame, expected: Term?) as Node := ma
 	Try(body, handler) => try_typed(n, body, handler, s, f, expected)
 	# a Case of a yes arm then a no arm is the If kernel/forms.wap writes, typed as one
 	Case(subject, arms) => {
-		parts = if_parts(n) ?? return with_case_term(case_typed(n, typed_form(subject, s, f, ø), arms, s, f, expected), s, f)
-		with_case_term(if_typed(n, parts.condition, parts.then_part, parts.else_part, s, f, expected), s, f)
+		parts = if_parts(n) ?? return case_typed(n, typed_form(subject, s, f, ø), arms, s, f, expected)
+		if_typed(n, parts.condition, parts.then_part, parts.else_part, s, f, expected)
 	}
 	Return(value) => return_typed(n, value, s, f)
 	Break() => { jump_checked(n, f); jumping(n) }
@@ -408,7 +410,7 @@ form_typed(n: Node, s: TypingState, f: TypeFrame, expected: Term?) as Node := ma
 	Item(subject, key) => item_typed(n, subject, key, s, f)
 	Fn(parameters, body) => function_value_typed(n, parameters, body, s, f)
 	# a proof's word, `refl`, also where it names a library case, as Equal.refl, wherever its enum is not the type wanted
-	Symbol(name) => if PROOF_WORDS.contains(name) and (question_word(n, name) or expected != ø and is_bound(n, DefinitionKind.Case) and expected_holder(enum_declaring(s.records, n), expected) == ø) then with_term_read(proof_typed(n, name, expected), s, f, (proof, x) => refl_term(proof)) else name_typed(n, s, f, expected)
+	Symbol(name) => if PROOF_WORDS.contains(name) and (question_word(n, name) or expected != ø and is_bound(n, DefinitionKind.Case) and expected_holder(enum_declaring(s.records, n), expected) == ø) then proof_typed(n, name, expected) else name_typed(n, s, f, expected)
 	Number(value) => with_type_of(n, if value is int then whole_type(n, value, expected) else if fact_of(n, WHOLE_DIGITS) != ø then INT_TERM else FLOAT_TERM)
 	/* a type as a value, typed already (type_value), stays the type it denotes when a statement in a type's place is
 	   typed again as the kernel reads it (core/analyze/calls.wap statement_term) */
@@ -434,13 +436,22 @@ with_term_of(n: Node) as Node := {
 	term = literal_term(n)
 	if term == ø then without_attribute(n, TERM) else with_fact(n, TERM, type_fact(term!))
 }
-/* a node of a function's body holds the term it gives under Γ, its parameters the function's locals, what the
-   decisions around it know its premises; read only where they are bound (terms.wap held_term); typing enters and
-   proves nothing for it */
-with_term_read(n: Node, s: TypingState, f: TypeFrame, read: (Node, Entering) -> Term?) as Node := {
-	x = f.gamma ?? return n
+/* the one writer of a node's term (one-elaborator §0): a node leaving typing, or built after it, holds the term its
+   form gives of its parts' terms under Γ, where it has one; typing enters and proves nothing for it */
+termed(n: Node, s: TypingState, f: TypeFrame) as Node := {
+	if fact_of(n, TERM) != ø { return n }
 	# a term typing cannot read leaves the node as typed: its reading never refuses a node
-	with_term(n, try read(n, x) catch (e: text) { ø })
+	with_term(n, try form_term(n, f.gamma ?? closed_reading(s)) catch (e: text) { ø })
+}
+/* the reading outside a function's Γ, or where its parameters are no kernel binders: no binders, so only a closed
+   term, `[1, 2]`, reads there; made once */
+closed_reading(s: TypingState) as Entering := {
+	if s.closed == ø {
+		x = fresh_reading(environment_checker(), {}, s)
+		x.typing = yes
+		s.closed = x
+	}
+	s.closed!
 }
 /* a function's Γ where its body starts: its locals, after the binders around a function value, its calls promising
    their callees; none where its parameters are no kernel binders */
@@ -479,21 +490,6 @@ scoped(s: TypingState, f: TypeFrame, typing: () -> T) as T := {
 	f.premises = premises
 	known_kept(s, f)
 	typed
-}
-# a node each of whose parts holds its term holds its own, read at typing; one with a part of no term is read later
-with_parts_term(n: Node, parts: list, s: TypingState, f: TypeFrame, read: (Node, Entering) -> Term?) as Node := if terms_held(parts) then with_term_read(n, s, f, read) else n
-terms_held(parts: list) as bool := parts.all(part => fact_type(fact_of(part, TERM)) != ø)
-# a call each of whose arguments holds its term holds its own, of the callee as the kernel takes it in
-with_call_term(n: Node, s: TypingState, f: TypeFrame) as Node := match n {
-	# a function value given, whose function the call typed, is read here
-	Call(called, arguments) => with_parts_term(n, arguments.filter(argument => not argument is Fn), s, f, (call, x) => call_read(call, called, arguments, x, argument => held_term(argument, x) ?? lambda_term(argument, x)))
-	_ => n
-}
-/* a match or a choice whose subject and arms' results hold their terms holds its own, its arms read under their cases;
-   an arm that jumps, `raise "negative"`, is Fail there and needs none (terms.wap part_term) */
-with_case_term(n: Node, s: TypingState, f: TypeFrame) as Node := match n {
-	Case(subject, arms) => with_parts_term(n, [subject] + arms.map(arm_result).filter(result => not jumps(result)), s, f, (case, x) => case_read(case, subject, arms, x))
-	_ => n
 }
 literal_term(n: Node) as Term? := {
 	literals = TYPES.environment.literals ?? return ø
@@ -543,7 +539,7 @@ block_typed(n: Node, written: list, s: TypingState, f: TypeFrame, expected: Term
 	}
 	typed_alone(statements, s)
 	block = refitted(Block(typed), n)
-	if typed is empty then block else with_parts_term(typed_like(block, typed.last), typed.map(statement_value), s, f, form_term)
+	if typed is empty then block else typed_like(block, typed.last)
 }
 # what a statement gives the block's term: an assignment its value, any other statement itself
 statement_value(statement: Node) as Node := match unwrapped(statement) {
@@ -878,8 +874,8 @@ name_typed(n: Node, s: TypingState, f: TypeFrame, expected: Term?) as Node := {
 		if case != ø { return case_call_typed(case, case, [], s, f, expected) }
 		# a law's name where a Node is wanted is the Node of its name, as `axioms of` lists it
 		if expected == NODE_TERM and definitions_named(text(n), s).any(definition => is_law(definition, s)) { return symbol_made(n, text(n), s) }
-		if names_constant(n, expected, s) { return with_call_term(call_typed(n, n, [], s, f, expected), s, f) }
-		return with_term_read(function_named_typed(n, expected, s), s, f, function_named)
+		if names_constant(n, expected, s) { return call_typed(n, n, [], s, f, expected) }
+		return function_named_typed(n, expected, s)
 	}
 	# A `by` proves only by the laws it names: alone it would prove anything.
 	if question_word(n, BY_WORD) {
@@ -895,7 +891,7 @@ name_typed(n: Node, s: TypingState, f: TypeFrame, expected: Term?) as Node := {
 		refused(n, "a named function inside a function reads no variables around it: a function value `x => …` does")
 	}
 	typed = with_type_of(n, type ?? refused(n, "this name is read before any value is given to it"))
-	as_found(n, if is_bound(n, DefinitionKind.Parameter) or is_bound(n, DefinitionKind.Local) then with_term_read(typed, s, f, binder_local) else typed, s, f)
+	as_found(n, termed(typed, s, f), s, f)
 }
 # whether a definition is a law, its result a statement written: `law hard: 1 == 2`
 is_law(definition: Signature, s: TypingState) as bool := match define_of(definition, s) { Define(name, parameters, body) => is_statement_written(declared_type(name)) }
@@ -919,7 +915,7 @@ as_found(n: Node, read: Node, s: TypingState, f: TypeFrame) as Node := {
 	# a value found of a subtype that is no value of its parent yet is converted to the parent, `list<int>` to `list<nat>` of `vector(nat, 3)`
 	parent = narrowed_type(known)
 	if parent != ø and not held_boxed(value_type(present)) and value_type(present) != parent { return with_type_of(converted(present, parent!, s, n, NAME_HOLDS), known) }
-	tested_reads(present, known, with_closed_term(unboxed(present, known, n), [present], s, f), n, s)
+	tested_reads(present, known, termed(unboxed(present, known, n), s, f), n, s)
 }
 /* a boxed path's value where a type is wanted: tested for each type that passes as it and read so, `text(c)` of a char
    that passed `is text`; the last way where none of them is held, the value of the wanted type itself */
@@ -1015,14 +1011,7 @@ case_index(item: Node, s: TypingState, f: TypeFrame) as Term := {
 expected_holder(enum: Node, expected: Term?) as Term? := if expected != ø and head(expected!) == head(record_term(enum)) and not is_any_instance(expected!) and not has_unknowns(expected!) then expected else ø
 case_typed_as(n: Node, called: Node, given: list, s: TypingState, holder: Term? = ø) as Node := {
 	typed = if given is empty and n === called then n else refitted(Call(called, given), n)
-	with_closed_term(with_type_of(typed, holder ?? holder_of(enum_declaring(s.records, called), [], s)), given, s)
-}
-/* a node whose parts each hold their kernel term holds its own: in a function, read as the function reads it, its
-   parameters the function's locals bound there (with_term_read), `[n, 1]` in a body of n; elsewhere read where it
-   stands; one with a part of no term is read in its context (terms.wap term_of) */
-with_closed_term(n: Node, parts: list, s: TypingState, f: TypeFrame? = ø) as Node := {
-	if not terms_held(parts) { return n }
-	if f != ø and f!.typed_function != ø then with_term_read(n, s, f!, form_term) else with_term(n, form_term(n, fresh_reading(environment_checker(), {}, s)))
+	with_type_of(typed, holder ?? holder_of(enum_declaring(s.records, called), [], s))
 }
 # a node holding this term, where there is one
 with_term(n: Node, term: Term?) as Node := if term == ø then n else with_fact(n, TERM, type_fact(term!))
@@ -1032,5 +1021,5 @@ prim_typed(n: Node, operation: Node, arguments: list, s: TypingState, f: TypeFra
 	# A primitive written by the typing stage, a test or a checked cast, keeps its type.
 	given = arguments.map(argument => typed_form(argument, s, f, ø))
 	typed = with_type_of(refitted(Prim(operation, given), n), value_type(n) ?? (if wants_value(expected) then expected else ø))
-	if has_term(text(operation)) then with_closed_term(typed, given, s, f) else with_fact(typed, TERM, Empty)
+	if has_term(text(operation)) then typed else with_fact(typed, TERM, Empty)
 }
