@@ -96,6 +96,19 @@ Six mechanisms cover every row. No row needs a fix of its own at a single site.
 | A20 | Call `kernel_called` | types.wap:385 | its proposition holes need `proof_by` (:646-651) | 3, 7 | M2+M5 |
 | A21 | Proposition-valued calls in a type's place | `statement_term` calls.wap:101-108, `statement_at` :411-416, `value_term` terms.wap:266-273, `index_read` inductives.wap:160-167 | each types the node again in a bare frame, then walks it | 2, 3 | M3 |
 
+| A22 | Call read to ø: out-of-fragment tests (`not`, `==`, `!= ø`, `#`, `present` on Optional, text, lists) | `termed` | R_form gives ø and nothing is written, so every read walks again; about 15.8k of the self-compile's 34.8k walks (miner's walk map) | 3 | M2: ø is written as Empty |
+| A23 | Literals: ø, Number, True/False with no `form_term` arm; Try | `termed` | 162 fileless ø, 94 literals, 7 Try | 3 | M2 |
+
+**The walk map (miner, on 537402b3c: walked 34804, rejected 11063, formed by typing 11886):**
+
+| form | walks | rows |
+|---|---|---|
+| Call | 21699 (62%), of which about 15.8k read to ø | A1, A13, A22 |
+| Get | 4153 (12%) | A10 |
+| If | 3539 (10%) | A13 |
+| Symbol | 2974 (9%), plus 6414 of the rejected | A3, A4 |
+| Block, Case, Fn | 863, 834, 346 | A15, A14, A16 |
+
 **Groups:**
 
 | mechanism | rows |
