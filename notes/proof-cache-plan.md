@@ -136,3 +136,15 @@ Each step lands on its own after the all-clear, with its measure in the commit. 
    - D is found once, when a certificate is made: the closed proof checked again by a checker that keeps `named`, each
      dependency kept as its name, the hash of its type's bytes and, where it was computed by, of its value's. A
      certificate applies where every one still hashes the same; any other is left, and the question searched.
+
+## 6. What a warm run still misses
+
+- One "value changed" per program, on its first warm run only: nat's condition is certified after `holds` and `>=`
+  keep their promises, while every warm run asks for it while they are still promised; the warm run's own certificate
+  then hits. It costs one declaration checked again, so it is left as is.
+- One "type changed" on every run of a program whose class has its own `text` (`class person {name:text}` and
+  `text(p:person) := …`): the function is declared twice under one key (`177#4` and `177#7 text (person 177 1:7) ->
+  text`), so the lasting name a certificate gives it finds neither (stage.wap numbered_in), and the trait's `show`
+  calling it is checked again every run. A function of another name is declared once.
+- Quiet questions found unproved are skipped where every source the writing run read hashes the same read anew
+  (`.unproved` beside the certificates file).
