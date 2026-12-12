@@ -10,7 +10,7 @@ sizes.json (wap's lines at each commit that changed wap/, a commit never changes
 data/vitals/wap-vitals.html, built from scripts/vitals.html; the supervisor republishes it to the artifact
 https://claude.ai/code/artifact/8b33d965-01c9-4a3b-9f75-d4597da4804e.
 """
-import argparse, collections, datetime, glob, json, os, re, shutil, subprocess, sys
+import argparse, collections, contextlib, datetime, glob, json, os, re, shutil, subprocess, sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TEMPLATE = os.path.join(REPO, "scripts/vitals.html")
@@ -221,18 +221,26 @@ class Vitals:
             runs.append((int(instructions.group(1)) / 1e9, float(seconds.group(1))))
         return min(r[0] for r in runs), min(r[1] for r in runs)
 
-    def self_compiled(self):
-        """One compile of wap's compiler by the native wap, [10^9 instructions, seconds]. A copy made unique, so that no
-        machine code kept from an earlier run stands in for the compile (the compiled compiler then runs without arguments
-        and refuses: that run is part of the count, its status not). The copy and its machine code are removed after."""
+    @contextlib.contextmanager
+    def fresh_compiler(self):
+        """the tip's wap/compiler.wap as a copy made unique, so that no machine code the native wap kept from an earlier
+        run (kept by the file's own text, blind to the files it reads) stands in for this tip's compiler; the copy and
+        its machine code are removed after"""
         copy = os.path.join(self.tree, "wap/compiler-measured.wap")
         with open(copy, "w") as measured:
             measured.write(open(os.path.join(self.tree, "wap/compiler.wap")).read() + f"# measured {datetime.datetime.now().isoformat()}\n")
         before = set(glob.glob(NATIVE_KEPT))
-        cost = self.cheapest_cost([*COMPILE_HEAP, copy], "", 1)
-        for path in [copy, *(set(glob.glob(NATIVE_KEPT)) - before)]:
-            os.remove(path)
-        return cost
+        try:
+            yield copy
+        finally:
+            for path in [copy, *(set(glob.glob(NATIVE_KEPT)) - before)]:
+                os.remove(path)
+
+    def self_compiled(self):
+        """One compile of wap's compiler by the native wap, [10^9 instructions, seconds], from a fresh copy (the compiled
+        compiler then runs without arguments and refuses: that run is part of the count, its status not)."""
+        with self.fresh_compiler() as copy:
+            return self.cheapest_cost([*COMPILE_HEAP, copy], "", 1)
 
     def compiles_itself(self):
         """The tip's compiler compiles itself: {"walked": the S7 meter of that compile} (nodes the kernel's reading walked
@@ -241,7 +249,8 @@ class Vitals:
         only in a folder holding its library (scripts/lib/wap-beside.sh), and the hello runs check the native wap's."""
         compiler = os.path.join(self.tree, "wap/compiler.wap")
         itself = os.path.join(self.tree, "compiler-measured.wasm")
-        built = subprocess.run([JOB_SLOT, NATIVE, NO_WINDOW, *COMPILE_HEAP, compiler, compiler, itself, STAGE_COSTS], capture_output=True, text=True, cwd=self.tree)
+        with self.fresh_compiler() as copy:
+            built = subprocess.run([JOB_SLOT, NATIVE, NO_WINDOW, *COMPILE_HEAP, copy, compiler, itself, STAGE_COSTS], capture_output=True, text=True, cwd=self.tree)
         written = os.path.exists(itself)
         if written:
             os.remove(itself)
