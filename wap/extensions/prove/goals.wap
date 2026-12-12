@@ -7,6 +7,7 @@ use kernel.inductive
 use kernel.recursors
 use kernel.equality
 use extensions.prove.integer_laws
+use extensions.prove.enum_laws
 use extensions.lasting
 use core.analyze.holes
 use core.analyze.unify
@@ -83,13 +84,13 @@ truth_choice(c: Checker, t: Term, applied: int = 0) as TruthChoice? := {
 
 /* The provers use the recursor of the enum named by a value's type to take the value apart. Return ø for a type
    that names no enum, several enums naming each other, or an enum with indices. */
-case_recursor(c: Checker, type: Term) as Declaration? := match head(type).shape {
-	Constant(name, levels, _) => {
-		facts = recursor_facts(c.environment, recursor_name(name)) ?? return ø
-		if facts.motives > 1 or facts.indices > 0 then ø else declaration(c.environment, recursor_name(name))
-	}
-	_ => ø
+case_recursor(c: Checker, type: Term) as Declaration? := {
+	name = type_recursor(c.environment, type)
+	facts = recursor_facts(c.environment, name) ?? return ø
+	if facts.motives > 1 or facts.indices > 0 then ø else declaration(c.environment, name)
 }
+# the name of the recursor of the type a term heads, by its declaration's name: a program's enum is declared by its key
+type_recursor(e: Environment, type: Term) as text := recursor_name((declared_at(e, constant_id(head(type))) ?? return "").name)
 
 /* An earlier law at holes contains its proof applied to a hole for each parameter and its levels, and its conclusion
    (core/analyze/holes.wap instance_at). */
@@ -101,11 +102,14 @@ bridged_equation(el: Elaboration, statement: Term) as BridgedEquation? := {
 	integer_laws_ready(e)
 	truth = equation_of(el.c, statement) ?? return ø
 	if not same(computed(el.c, truth.right), (e.literals!).yes_case) { return ø }
-	compared = unfolded_until(el.c, truth.left, found => bridge_of(e, found) != ø) ?? return ø
+	compared = unfolded_until(el.c, truth.left, found => is_bridged_test(e, found)) ?? return ø
 	bridge = bridge_of(e, compared)!
-	if bridge.sound == ø or bridge.complete == ø { return ø }
+	enum_bridge_proved(e, bridge)
 	BridgedEquation(arguments(compared)#1, arguments(compared)#2, bridge)
 }
+/* whether a term is a test some bridge reads as written, its arguments the test's own sides: a function wrapping a
+   test, a hypothesis's `h(x, y)`, unfolds first */
+is_bridged_test(e: Environment, t: Term) as bool := #arguments(t) == 2 and e.bridges.any(bridge => same(head(t), bridge.equality))
 # Unfold t one step at a time until it fits; return ø if it cannot unfold further first.
 unfolded_until(c: Checker, t: Term, fits: (Term) -> bool) as Term? := {
 	found = computed_folded(c, t)
@@ -122,11 +126,14 @@ named_computed(c: Checker, t: Term) as Term := {
 # The `Equal(T, a, b)` statement of a bridged equation.
 equal_stated(el: Elaboration, equation: BridgedEquation) as Term := equated(el.c.environment, TYPE_LEVEL, equation.bridge.type, equation.left, equation.right)
 # A law at holes concludes `Equal(T, a, b)` where it concludes `(a == b) == yes`, using its type's bridge.
-equal_instance(el: Elaboration, law: Declaration) as LawInstance := {
-	instance = instance_of(el, law)
+equal_instance(el: Elaboration, law: Declaration) as LawInstance := bridged_instance(el, instance_of(el, law))
+# An instance concluding `(a == b) == yes` concludes `Equal(T, a, b)` by its type's bridge; any other stays as it is.
+bridged_instance(el: Elaboration, instance: LawInstance) as LawInstance := {
 	equation = bridged_equation(el, instance.conclusion) ?? return instance
 	LawInstance(apply_all(equation.bridge.sound!, [equation.left, equation.right, instance.proof]), instance.holes, equal_stated(el, equation))
 }
+# The bridge carries a proof of `Equal(T, a, b)` back to `(a == b) == yes`.
+truth_proved(equation: BridgedEquation, proof: Term) as Term := apply_all(equation.bridge.complete!, [equation.left, equation.right, proof])
 
 /* Apply a law whose conclusion is the goal: first use `fitted` on its instance (give a hole a value before matching the
    conclusion), then use `answered` on each premise the conclusion leaves open; return ø if any fails and take its holes
@@ -157,6 +164,8 @@ attempt(el: Elaboration, trial: () -> T?) as T? := {
 first_proof(goal: Goal, provers: list<(Goal) -> Term?>) as Term? := {
 	c = goal.el.c
 	integer_laws_ready(c.environment)
+	# every bridge's laws are proved before the search, so a prover giving up does not take them back
+	for bridge in c.environment.bridges { enum_bridge_proved(c.environment, bridge) }
 	for prover in provers {
 		steps = c.steps
 		proof = kept_if_given(c.environment, () => found_within_budget(() => within_steps(c, PROVER_STEPS, () => prover(goal))))
