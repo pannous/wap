@@ -6,6 +6,8 @@
 #   scripts/typed-once.sh [--at <commit>] [program.wap ...]     (default: HEAD; LAWS below, laws over nat proved by refl and computed)
 #   scripts/typed-once.sh --sites ...   also lists each site term_of walks, with its source
 set -o pipefail
+# the whole measure runs in one job slot of the measuring class, its compiler build in it too (scripts/job-slot.sh --measure)
+[ -n "${JOB_SLOT_HELD:-}" ] || exec "$(dirname "${BASH_SOURCE[0]}")/job-slot.sh" --measure bash "${BASH_SOURCE[0]}" "$@"
 tree="$(cd -P "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 probe="$tree/data/one-elaborator"
 copy="$probe/tree"
