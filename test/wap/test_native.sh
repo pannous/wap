@@ -539,4 +539,7 @@ check "a program collecting itself while paused runs on" "$(heap_heard --heap-mb
 printf '%s\n' 'ys: list<text>? = ["ab", "cde"]' 'print(#ys!.last)' >"$stage/postfix_dot.wap"
 check "wap format keeps #ys!.last as it reads" "$(cd "$stage" && "$native_wap" format postfix_dot.wap >postfix_dot_formatted.wap && tail -1 postfix_dot_formatted.wap && "$native_wap" postfix_dot_formatted.wap 2>&1)" "print(#ys!.last)
 3"
+# a script a test run starts finds the tree's wap of the compiler under test leading PATH, and tests that compiler,
+# never building one from it
+check "a script a test run starts tests the run's compiler" "$(bash -c 'source "$0/test/wap/compile.sh" && echo "$compiler"' "$tree" 2>&1)" "$compiler"
 exit $((failures > 0))

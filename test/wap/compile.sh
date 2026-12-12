@@ -77,8 +77,11 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then [ -f "$3/wap$2.wasm" ] || { cd "$1" && s
 # the compiler under test: the module a test script is given as its first arguments, --compiler <module>
 # (test/wap/run.sh --stage passes one wap built of itself), else wap1, this tree's source compiled by the seed, built
 # once for each state of wap/, lib/ and the build steps (this file and scripts/lib/wap-beside.sh), and shared by every
-# script of every tree
+# script of every tree; a script a test run starts finds the tree's wap of the compiler under test leading PATH (below),
+# and tests that compiler, never one built from it
+under_test="$(dirname "$(dirname "$wap")")/wap1.wasm"
 if [ "$1" = --compiler ]; then compiler="$2"; shift 2
+elif [ -f "$under_test" ]; then compiler=$under_test
 else
 	compiler=$(compiler_built "$store/wap1-$(wap_compiler_key "$tree" "$seed")" 1) || { echo "wap1: $compiler" >&2; exit 1; }
 fi
