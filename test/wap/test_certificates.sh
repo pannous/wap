@@ -90,5 +90,11 @@ signed() {
 	echo "$(head -1 <<<"$said") $(grep -c '[1-9][0-9]* kernel changed' <<<"$said")"
 }
 check "a certificate one build signed is taken by another build of the same kernel" "$(signed "$seed/verify.wasm"), $(signed "$folder/other.wasm")" "r: Proved 0, r: Proved 0"
+# a class's own text replaces the one its class is given, so what calls it, the class's show, keeps its certificate
+printf 'class person {name: text}\ntext(p: person) := "P " + p.name\n' >"$folder/own_text.wap"
+own_text_changed() { "$wap" "$seed/verify.wasm" --seed "$seed" --certificates --certify "$folder/own_text.certs" "$folder/own_text.wap" 2>&1 | grep -c '[1-9][0-9]* type changed'; }
+check "a class's own text keeps the certificates of what calls it" "$(own_text_changed; own_text_changed; own_text_changed)" "0
+0
+0"
 rm -rf "$folder"
 exit $((failures > 0))
