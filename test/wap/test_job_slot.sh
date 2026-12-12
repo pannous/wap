@@ -8,7 +8,11 @@ HOLD_SECONDS=3
 WORK_SECONDS=0.4
 ARRIVAL_SECONDS=0.3
 POLL_SECONDS=0.05
-scratch="$(cd "$(dirname "$0")/../.." && pwd)/data/job-slot-test/$$"
+source "$(dirname "$job_slot")/lib/platform.sh"
+# the test's own store beside the machine's, outside every tree, and its runs started there: a run is a landing tree's
+# only where it names one, so the test means the same in a landing tree
+scratch="$slot_store/job-slot-test/$$"
+mkdir -p "$scratch" && cd "$(dirname "$scratch")" || exit 1
 trap 'rm -rf "$scratch"' EXIT
 
 # fresh_store <slots>: an empty store of that many slots, the log empty
@@ -134,7 +138,7 @@ check "a measuring run waits until no other run waits" "$(log_line)" "start A en
 fresh_store 1
 hold_slot
 for name in A B; do job_slot_run $name; done
-landing_tree=$(source "$(dirname "$job_slot")/lib/platform.sh" && echo "${INTEGRATION_TREES[0]}")
+landing_tree=${INTEGRATION_TREES[0]}
 WARP_COMPILER_STORE=$scratch "$job_slot" bash -c 'echo "start $0" >>"$1"; echo "end $0" >>"$1"' L "$scratch/log" "$landing_tree/" &
 until compgen -G "$scratch/job-slots/landing.*.$!" >/dev/null; do sleep $POLL_SECONDS; done
 release_slots
