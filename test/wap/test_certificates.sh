@@ -79,5 +79,16 @@ check "wap verify without a program says how it is called" "$(refused_verify)" "
 exit 2"
 check "wap verify refuses an option it has not" "$(refused_verify --nope "$folder/let_result.wap")" "1
 exit 2"
+# a certificate names its kernel by the kernel's sources, so another build of the same kernel takes it: here a verify
+# whose warm state was written while the kernel had one more comment line
+other="$folder/other"
+cloned "$tree/wap" "$other" && echo "# a comment" >>"$other/kernel/forms.wap" && cp "$compiler" "$other/wap.wasm"
+"$wap" "$other/wap.wasm" --sources warm "$other/warm.packed" >/dev/null 2>&1 && "$wap" "$compiler" "$other/extensions/prove/verify.wap" "$folder/other.wasm" >/dev/null 2>&1
+signed() {
+	local said
+	said=$("$wap" "$1" --seed "$seed" --certificates --certify "$folder/built.certs" "$folder/let_result.wap" 2>&1)
+	echo "$(head -1 <<<"$said") $(grep -c '[1-9][0-9]* kernel changed' <<<"$said")"
+}
+check "a certificate one build signed is taken by another build of the same kernel" "$(signed "$seed/verify.wasm"), $(signed "$folder/other.wasm")" "r: Proved 0, r: Proved 0"
 rm -rf "$folder"
 exit $((failures > 0))
