@@ -85,12 +85,16 @@ instance_entered(typed: TypedFunction, by_key: map<text, TypedFunction>, s: Typi
 		ø
 	} else ø
 	if carried != ø { return carried }
+	if (file_of(typed.define) ?? "").contains("/pw") { eprint("DBG entered: settle") }
 	type = kernel_settled(instance_type(typed), s)
+	if (file_of(typed.define) ?? "").contains("/pw") { eprint("DBG entered: settled") }
 	waited = s.waiting
 	s.waiting = no
-	value = try definition_of(typed, by_key, s) catch (e: text) { entering_refused(name, e.message) }
+	value = try definition_of(typed, by_key, s) catch (e: text) { if (file_of(typed.define) ?? "").contains("/pw") { eprint("DBG definition refused ${e.message}") }; entering_refused(name, e.message) }
+	if (file_of(typed.define) ?? "").contains("/pw") { eprint("DBG definition ${name} ${shown(value ?? EMPTY_TERM)}") }
 	kind = if value == ø then DeclarationKind.Axiom else Defined(value!)
 	signature = kernel_signature(typed, by_key, s)
+	if (file_of(typed.define) ?? "").contains("/pw") { eprint("DBG entered: signature ${shown(signature ?? EMPTY_TERM)}") }
 	stated = signature != ø and is_proposition(checker(TYPES.environment, term_levels(signature!)), signature!)
 	/* asked while typing goes on (a proof, `effects of`), a function computing a value whose callees are not all typed
 	   is no term yet, and stays unentered, so its entry once typing is done can be its definition */
@@ -215,7 +219,8 @@ dependent_place(type: Term, locals: list<Local>, c: Checker, s: TypingState) as 
 }
 /* a type naming the parameters before it by their variables, `T` of `pick(T: Type, x: T): T`; a parameter named by a
    type's word, `text` of `f(text: text): text`, leaves the word the type */
-parameters_named(type: Term, locals: list<Local>) as Term := letters_given(type, locals.filter(local => core_place(local.binder) == ø and not TYPES.names.has(local.binder)).map(local => Binding(local.binder, local.variable)))
+parameters_named(type: Term, locals: list<Local>) as Term := letters_given(type, letters_bound_to(locals))
+letters_bound_to(locals: list<Local>) as list<Binding> := locals.filter(local => core_place(local.binder) == ø and not TYPES.names.has(local.binder)).map(local => Binding(local.binder, local.variable))
 # A function's parameters are entered on this checker.
 parameters_checker(typed: TypedFunction, s: TypingState) as Checker := {
 	parameters_locals(typed, s)
@@ -226,6 +231,7 @@ parameter_nodes(typed: TypedFunction) as list := parameters_of(typed).map(parame
 /* GUESS (T6a3's value reader): the result as the kernel reads it: where a family is written applied to values, the head applied to its arguments
    read as values under the parameters (`Even(double(n))`, each value through term_of and the checker's Locals); any other result as settled */
 kernel_result(typed: TypedFunction, by_key: map<text, TypedFunction>, s: TypingState) as Term? := {
+	if (file_of(typed.define) ?? "").contains("/pw") { eprint("DBG kernel_result in values=${reads_values(typed.written)} statement=${is_statement_written(typed.written)} result=${shown(typed.result ?? EMPTY_TERM)}") }
 	if is_statement_written(typed.written) {
 		return statement_held(typed.written, typed, parameters_reading(typed, by_key, s), s)
 	}
@@ -332,7 +338,7 @@ kernel_headed(t: Term, c: Checker, s: TypingState) as Term := if not t.holds_par
 		if family == ø { return apply_all(kernel_headed(head(t), c, s), given) }
 		/* a value place typing has not settled yet, an unknown (applied to the binders in scope) or a function the
 		   kernel holds no constant of, leaves the type as typing holds it */
-		if given.any(part => function_word_name(part) != ø or is_unknown(head(part))) { return t }
+		if given.any(part => function_word_name(part) != ø or is_hole(s.el, head(part))) { return t }
 		stated = relations_stated((family!).type, given, c)
 		if (family!).levels is empty then apply_all(kernel_headed(head(t), c, s), stated) else apply_all(family_head(family!, stated, c), stated)
 	}
@@ -378,7 +384,9 @@ reading_frame(typed: TypedFunction) as TypeFrame := {
    (its locals entered first, so the reading is on the checker they were entered with) */
 parameters_reading(typed: TypedFunction, by_key: map<text, TypedFunction>, s: TypingState, around: Entering? = ø) as Entering := {
 	locals = parameters_locals(typed, s, by_key)
-	(around ?? fresh_reading(typed.checker!, by_key, s)).under(locals, parameter_nodes(typed).map(place_key))
+	reading = (around ?? fresh_reading(typed.checker!, by_key, s)).under(locals, parameter_nodes(typed).map(place_key))
+	reading.letters = reading.letters + letters_bound_to(locals)
+	reading
 }
 # a reading under no binders yet, on this checker
 fresh_reading(c: Checker, by_key: map<text, TypedFunction>, s: TypingState) as Entering := Entering([], [], c, by_key, s)
@@ -389,7 +397,9 @@ definition_of(typed: TypedFunction, by_key: map<text, TypedFunction>, s: TypingS
 		inside = parameters_reading(typed, by_key, s)
 		# GUESS: the body's type and the result name the same Free variables, so `Even(n + n)` meets `Even(double(n))` by unfolding double
 		wanted = kernel_result(typed, by_key, s) ?? return ø
+		if (file_of(typed.define) ?? "").contains("/pw") { eprint("DBG def wanted ${shown(wanted)}") }
 		given = value_headed(body, inside) ?? return ø
+		if (file_of(typed.define) ?? "").contains("/pw") { eprint("DBG def given ${shown(given)} equal ${equal(inside.c, given, wanted)} term ${shown(body_term(body, inside, wanted, []) ?? EMPTY_TERM)}") }
 		# a body converted to the result, an int given where an int? is, is no term yet; one into or out of a subtype is
 		if not equal(inside.c, given, wanted) and subset_parts(wanted, inside.c) == ø and subset_parts(given, inside.c) == ø { return ø }
 		# a body's value enters a subtype result where each path ends, the result's condition what its loops keep
@@ -408,6 +418,8 @@ class Entering {
 	s: TypingState
 	recursion: Recursion? = ø
 	lets_unfolded: (Term) -> Term = (t: Term) => t
+	# the letters of the function read, each its parameter's variable: `p` of `law either(p: Prop)`
+	letters: list<Binding> = []
 	# a reading while typing enters and proves nothing: its calls promise their callees (callee_constant)
 	typing: bool = no
 }
@@ -417,7 +429,7 @@ under(x: Entering, locals: list<Local>, keys: list<text>, below: Below? = ø) as
 # the same reading with a free variable taken for a value, in every binder's term
 valued(x: Entering, of: Term, value: Term) as Entering := reread(x, x.binders, x.variables.map(variable => replaced_by(variable, variable_id(of), value)), if x.recursion == ø then ø else recursion_valued(x.recursion!, of, value))
 # the same reading over other binders, their variables and a recursion, every other part carried
-reread(x: Entering, binders: list<text>, variables: list<Term>, recursion: Recursion?) as Entering := Entering(binders, variables, x.c, x.by_key, x.s, recursion, x.lets_unfolded, x.typing)
+reread(x: Entering, binders: list<text>, variables: list<Term>, recursion: Recursion?) as Entering := Entering(binders, variables, x.c, x.by_key, x.s, recursion, x.lets_unfolded, x.letters, x.typing)
 /* a let of a name: its body read with the name a free variable of the type, closed over it again, under the key of
    the binding the name holds, so an assignment to a name bound before binds it again (statements.wap); a statement
    read inside unfolds the name to its value */
@@ -1203,7 +1215,7 @@ kernel_domain(type: Term?) as Term? := if subset_condition(type) == ø and narro
 kernel_settled(type: Term, s: TypingState, c: Checker = environment_checker()) as Term := entered_type(type, kernel_type, c, s)
 kernel_value(n: Node) as Term? := kernel_type(value_type(n))
 # a value's type as the kernel reads it under a reading, as written: its letters are the reading's own
-value_headed(n: Node, x: Entering) as Term? := kernel_headed(kernel_value(n) ?? return ø, x.c, x.s)
+value_headed(n: Node, x: Entering) as Term? := kernel_headed(letters_given(kernel_value(n) ?? return ø, x.letters), x.c, x.s)
 
 /* Each subtype's condition, a definition of the parent's values named after the subtype, `int where it >= 0 holds`:
    its function typed with the program's functions, then its body read with `it` its last binder */
