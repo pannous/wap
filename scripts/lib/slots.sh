@@ -6,9 +6,10 @@ LOCK_HELD_ELSEWHERE=75  # a slot lock's status when another process holds it
 SLOT_HELD=JOB_SLOT_HELD
 # the system's lock command, BSD lockf, else util-linux flock: SLOT_LOCK runs a command holding a file's lock, trying
 # once and exiting LOCK_HELD_ELSEWHERE where another holds it (job-slot.sh knows the runs holding slots by this command
-# line); QUEUE_LOCK waits for the lock and keeps the file. Neither is set on a system of no lock command
-if command -v lockf >/dev/null; then SLOT_LOCK=(lockf -s -t 0); QUEUE_LOCK=(lockf -k -s)
-elif command -v flock >/dev/null; then SLOT_LOCK=(flock -n -E "$LOCK_HELD_ELSEWHERE"); QUEUE_LOCK=(flock); fi
+# line); QUEUE_LOCK waits for the lock and keeps the file; TRY_LOCK keeps it too, trying once as SLOT_LOCK does, so it
+# shares a file with QUEUE_LOCK. None is set on a system of no lock command
+if command -v lockf >/dev/null; then SLOT_LOCK=(lockf -s -t 0); QUEUE_LOCK=(lockf -k -s); TRY_LOCK=(lockf -k -s -t 0)
+elif command -v flock >/dev/null; then SLOT_LOCK=(flock -n -E "$LOCK_HELD_ELSEWHERE"); QUEUE_LOCK=(flock); TRY_LOCK=("${SLOT_LOCK[@]}"); fi
 # the queue of waiters: a ticket file <folder>/ticket.<number>.<pid>, numbers counted up under a lock; a freed slot
 # goes to the oldest ticket whose process lives
 TICKET_COUNTER=next
