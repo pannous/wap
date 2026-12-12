@@ -212,6 +212,11 @@ class TypedFunction {
 	locals: list<Local> = []
 	# while its locals are being entered, a hypothesis read under the parameters before it
 	entering_locals: bool = no
+	/* Γ where its body starts, opened once (gamma_opened); or why it has none yet, the kernel's latest refusal of its
+	   parameters, tried again once at each typing of its body, as a callee typed since may let them enter: a function
+	   outside the kernel's fragment, of an `any` or a union, enters the kernel by its signature alone */
+	opened: Entering? = ø
+	unopened: text = ""
 }
 /* the type a typed function gives: ø's own when it gives nothing, `T` of `-> T` bound to ø; none while its result is not
    known yet */
@@ -222,7 +227,7 @@ class Finding { key: text; arm: int; type: Term }
    variable finds it, until the variable or a path the findings name is given a new value */
 class HeldCondition { key: text; findings: list<Finding> }
 # a decision known in Γ: its proof, and the premise's variable that states it
-class Premise { proof: Node; variable: Term }
+class Decided { proof: Node; variable: Term }
 # The function whose body is being typed: its variables' types and its written result type
 class TypeFrame {
 	variables: list<Binding> = []
@@ -241,7 +246,7 @@ class TypeFrame {
 	/* Γ, typing's context here as the kernel reads it: the function's parameters, the binders whose scope holds the node,
 	   and a premise for each decision known (premises), each made once where it starts and dropped where it ends */
 	gamma: Entering? = ø
-	premises: list<Premise> = []
+	premises: list<Decided> = []
 	# its parameters as its body reads them, which a result type's condition reads before the result (calls.wap result_converted)
 	parameter_reads: list<Node> = []
 	# The globals it reads before the statements that give them their values (TypedFunction late).
@@ -444,11 +449,15 @@ with_term_read(n: Node, s: TypingState, f: TypeFrame, read: (Node, Entering) -> 
 	with_term(n, try read(n, x) catch (e: text) { ø })
 }
 /* a function's Γ where its body starts: its locals, after the binders around a function value, its calls promising
-   their callees; none where its parameters are no kernel binders */
-gamma_opened(typed: TypedFunction, s: TypingState) as Entering? := {
-	if typed.entering_locals { return ø }
-	x = try parameters_reading(typed, {}, s, s.enclosing_of.get(typed.function.key)) catch (e: text) { return ø }
+   their callees; none where its parameters are no kernel binders, tried again only `anew`, as its body is typed */
+gamma_opened(typed: TypedFunction, s: TypingState, anew: bool = no) as Entering? := {
+	if typed.opened != ø or typed.entering_locals or typed.unopened != "" and not anew { return typed.opened }
+	x = try parameters_reading(typed, {}, s, s.enclosing_of.get(typed.function.key)) catch (e: text) {
+		typed.unopened = e.message
+		return ø
+	}
 	x.typing = yes
+	typed.opened = x
 	x
 }
 # a decision known from here on: its statement a premise of Γ
@@ -458,7 +467,7 @@ knowing(proof: Node, s: TypingState, f: TypeFrame) := {
 	inside = try premised(x, proof) catch (e: text) { return }
 	if #inside.variables > #x.variables {
 		f.gamma = inside
-		f.premises = f.premises + [Premise(proof, inside.variables.last)]
+		f.premises = f.premises + [Decided(proof, inside.variables.last)]
 	}
 }
 # Γ keeps the premises of the decisions still known
@@ -469,17 +478,24 @@ known_kept(s: TypingState, f: TypeFrame) := {
 	f.gamma = without(f.gamma!, gone.map(premise => premise.variable))
 }
 /* code typed in a scope of its own, a block or an arm: the binders it makes and the decisions it learns end with it,
-   and a decision it ends (ended) stays ended */
+   also where its typing raises, and a decision it ends (ended) stays ended; a binder or a premise is made only in a
+   scope or after its statement is typed, so typing tried and refused leaves Γ as it was */
 scoped(s: TypingState, f: TypeFrame, typing: () -> T) as T := {
-	known = s.known
-	gamma = f.gamma
-	premises = f.premises
-	typed = typing()
-	s.known = known.filter(proof => s.known.contains(proof))
-	f.gamma = gamma
-	f.premises = premises
-	known_kept(s, f)
+	scope = Scoping(s.known, f.gamma, f.premises)
+	typed = try typing() catch (e: text) {
+		scope_closed(scope, s, f)
+		raise e.message
+	}
+	scope_closed(scope, s, f)
 	typed
+}
+# what a scope opened with: the decisions known, Γ and its premises
+class Scoping { known: list<Node>; gamma: Entering?; premises: list<Decided> }
+scope_closed(scope: Scoping, s: TypingState, f: TypeFrame) := {
+	s.known = scope.known.filter(proof => s.known.contains(proof))
+	f.gamma = scope.gamma
+	f.premises = scope.premises
+	known_kept(s, f)
 }
 # a node each of whose parts holds its term holds its own, read at typing; one with a part of no term is read later
 with_parts_term(n: Node, parts: list, s: TypingState, f: TypeFrame, read: (Node, Entering) -> Term?) as Node := if terms_held(parts) then with_term_read(n, s, f, read) else n
