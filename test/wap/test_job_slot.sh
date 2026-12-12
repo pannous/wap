@@ -128,4 +128,16 @@ for name in A B; do job_slot_run $name; done
 release_slots
 wait
 check "a measuring run waits until no other run waits" "$(log_line)" "start A end A start B end B start M end M "
+
+# a landing tree's run (named by its folder or arguments, scripts/lib/platform.sh INTEGRATION_TREES) goes before the runs
+# queued ahead of it, though it came last
+fresh_store 1
+hold_slot
+for name in A B; do job_slot_run $name; done
+landing_tree=$(source "$(dirname "$job_slot")/lib/platform.sh" && echo "${INTEGRATION_TREES[0]}")
+WARP_COMPILER_STORE=$scratch "$job_slot" bash -c 'echo "start $0" >>"$1"; echo "end $0" >>"$1"' L "$scratch/log" "$landing_tree/" &
+until compgen -G "$scratch/job-slots/landing.*.$!" >/dev/null; do sleep $POLL_SECONDS; done
+release_slots
+wait
+check "a landing tree's run goes before the runs queued ahead of it" "$(log_line)" "start L end L start A end A start B end B "
 exit $((failures > 0))
