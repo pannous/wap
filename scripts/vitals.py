@@ -210,59 +210,60 @@ class Vitals:
             runs.append((int(instructions.group(1)) / 1e9, float(seconds.group(1))))
         return min(r[0] for r in runs), min(r[1] for r in runs)
 
-    def self_compiled(self, hello):
-        """One compile of wap's compiler by the native wap, [10^9 instructions, seconds]; None, said, unless the compiler it
-        made compiles <hello> to a module that prints Hello. A copy made unique, so that no machine code kept from an earlier
-        run stands in for the compile (the compiled compiler then runs without arguments and refuses: that run is part of
-        the count, its status not). The copy, the machine code and hello's module are removed after."""
-        copy, module = os.path.join(self.tree, "wap/compiler-measured.wap"), os.path.join(self.tree, "hello-measured.wasm")
+    def self_compiled(self):
+        """One compile of wap's compiler by the native wap, [10^9 instructions, seconds]. A copy made unique, so that no
+        machine code kept from an earlier run stands in for the compile (the compiled compiler then runs without arguments
+        and refuses: that run is part of the count, its status not). The copy and its machine code are removed after."""
+        copy = os.path.join(self.tree, "wap/compiler-measured.wap")
         with open(copy, "w") as measured:
             measured.write(open(os.path.join(self.tree, "wap/compiler.wap")).read() + f"# measured {datetime.datetime.now().isoformat()}\n")
         before = set(glob.glob(NATIVE_KEPT))
         cost = self.cheapest_cost([*COMPILE_HEAP, copy], "", 1)
-        built = subprocess.run([NATIVE, NO_WINDOW, *COMPILE_HEAP, copy, hello, module], capture_output=True, text=True, cwd=self.tree)
-        said = subprocess.run([NATIVE, NO_WINDOW, module], capture_output=True, text=True, cwd=self.tree) if os.path.exists(module) else built
-        for path in [copy, *(set(glob.glob(NATIVE_KEPT)) - before), *glob.glob(module)]:
+        for path in [copy, *(set(glob.glob(NATIVE_KEPT)) - before)]:
             os.remove(path)
-        if "Hello" not in said.stdout:
-            print(f"vitals: the compiler the native wap compiled does not compile hello: {(said.stdout + said.stderr).strip()[-300:]}", file=sys.stderr)
-            return None
         return cost
 
-    def walked(self):
-        """The S7 meter: the nodes walked for want of a term while the tip's compiler (wap/compiler.wap, compiled by the
-        native wap) compiles wap's compiler; None where the tip's compiler has no such meter (before it, "not measured",
-        never 0), and None, said, where it should have one and the run printed none."""
-        copy, module = os.path.join(self.tree, "wap/compiler-measured.wap"), os.path.join(self.tree, "walked-measured.wasm")
+    def compiles_itself(self, hello):
+        """The tip's compiler compiles itself, and the compiler it made compiles <hello> to a module that prints Hello:
+        {"walked": the S7 meter of that self-compile} (nodes the kernel's reading walked for want of a term; left out where
+        the tip's compiler has no meter, "not measured", never 0); None, said, where any step fails or a tip with the meter
+        printed no `walked:` line."""
         compiler = os.path.join(self.tree, "wap/compiler.wap")
-        with open(copy, "w") as measured:
-            measured.write(open(compiler).read() + f"# measured {datetime.datetime.now().isoformat()}\n")
-        before = set(glob.glob(NATIVE_KEPT))
-        run = subprocess.run([JOB_SLOT, NATIVE, NO_WINDOW, *COMPILE_HEAP, copy, compiler, module, STAGE_COSTS], capture_output=True, text=True, cwd=self.tree)
-        for path in [copy, *(set(glob.glob(NATIVE_KEPT)) - before), *glob.glob(module)]:
+        itself, module = os.path.join(self.tree, "compiler-measured.wasm"), os.path.join(self.tree, "hello-measured.wasm")
+        built = subprocess.run([JOB_SLOT, NATIVE, NO_WINDOW, *COMPILE_HEAP, compiler, compiler, itself, STAGE_COSTS], capture_output=True, text=True, cwd=self.tree)
+        steps = [built]
+        if os.path.exists(itself):
+            steps.append(subprocess.run([NATIVE, NO_WINDOW, itself, hello, module], capture_output=True, text=True, cwd=self.tree))
+        if os.path.exists(module):
+            steps.append(subprocess.run([NATIVE, NO_WINDOW, module], capture_output=True, text=True, cwd=self.tree))
+        for path in glob.glob(itself) + glob.glob(module):
             os.remove(path)
-        if match := WALKED_LINE.search(run.stdout + run.stderr):
-            return int(match[1])
+        if "Hello" not in steps[-1].stdout:
+            print(f"vitals: the tip's compiler compiled by itself does not compile hello: {(steps[-1].stdout + steps[-1].stderr).strip()[-300:]}", file=sys.stderr)
+            return None
+        if match := WALKED_LINE.search(built.stdout + built.stderr):
+            return {"walked": int(match[1])}
         if WALKED_MARK in open(os.path.join(self.tree, STAGE_SOURCE)).read():
-            print(f"vitals: the tip's compiler has the S7 meter but printed no `walked:` line with {STAGE_COSTS}: {(run.stdout + run.stderr).strip()[-300:]}", file=sys.stderr)
-        return None
+            print(f"vitals: the tip's compiler has the S7 meter but printed no `walked:` line with {STAGE_COSTS}: {(built.stdout + built.stderr).strip()[-300:]}", file=sys.stderr)
+            return None
+        return {}
 
     def costs(self):
         """What wap costs by the native wap, [10^9 instructions, seconds], None where a run failed: hello, its first run after
-        a change and its cheapest warm run; and wap compiling its own compiler (the self-compile)."""
+        a change and its cheapest warm run; wap compiling its own compiler (the self-compile); and the S7 meter of the
+        tip's compiler compiling itself, the run that checks it still compiles hello."""
         source = os.path.join(self.tree, "hello.wap")
         with open(source, "w") as hello:
             hello.write(HELLO_SOURCE)
-        builds = [self.self_compiled(source) for _ in range(HELLO_RUNS)]
+        builds = [self.self_compiled() for _ in range(HELLO_RUNS)]
+        itself = self.compiles_itself(source)
         first = self.cheapest_cost([source], "Hello", 1)
         warm = first and self.cheapest_cost([source], "Hello")
-        if None in (*builds, first, warm):
+        if None in (*builds, itself, first, warm):
             return None
         costed = lambda cost: [round(cost[0], 3), round(cost[1], 3)]
         build = [min(b[0] for b in builds), min(b[1] for b in builds)]
-        walked = self.walked()
-        return {"by": MEASURED_BY, "native_build": costed(build), "native_hello_first": costed(first), "native_hello": costed(warm),
-                **({} if walked is None else {"walked": walked})}
+        return {"by": MEASURED_BY, "native_build": costed(build), "native_hello_first": costed(first), "native_hello": costed(warm), **itself}
 
     def nodes_in(self, measured):
         """the nodes per layer ({"nodes": …}) of each wap/*.wap file of <measured>, by the native wap running the tip's
