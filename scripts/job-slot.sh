@@ -45,8 +45,8 @@ slot_holders() {
 		END {
 			for (pid in command) if (index(command[pid], slot) == 1) held[pid] = substr(command[pid], length(slot) + 1, 2)
 			for (pid in command) {
-				# (the sampling sleep of guarded.sh and a process ending are no part of what the slot does)
-				if (pid in has_child || command[pid] ~ /^(\(|sleep [0-9]+$)/) continue
+				# (the sampling of guarded.sh, its sleep, ps and awk, and a process ending are no part of what the slot does)
+				if (pid in has_child || command[pid] ~ /^(\(|sleep [0-9]+$|ps -A |awk -v root)/) continue
 				for (up = parent[pid]; up > 1 && !(up in held); up = parent[up]);
 				if (up in held) print "  slot " held[up] + 0 ": " substr(command[pid], 1, 200)
 			}
