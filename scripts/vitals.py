@@ -405,8 +405,9 @@ class Vitals:
         return json.loads(subprocess.run(["todo", "columns", "--json"], capture_output=True, text=True, check=True, cwd=REPO).stdout)
 
     def card_counts(self):
-        """The board's cards per column, one snapshot per SNAPSHOT_EVERY kept in cards.jsonl (todo list costs GraphQL quota)"""
-        snapshots = self.read_lines(self.cards_path)
+        """The board's cards per column, one snapshot per SNAPSHOT_EVERY kept in cards.jsonl (todo list costs GraphQL quota).
+        Returns them and, when the listing failed, {"time", "error"}: the page then marks the board section stale."""
+        snapshots, failure = self.read_lines(self.cards_path), None
         now = datetime.datetime.now()
         if not snapshots or now - datetime.datetime.fromisoformat(snapshots[-1]["time"]) > SNAPSHOT_EVERY:
             listing = subprocess.run(["todo", "list", "--json"], capture_output=True, text=True, cwd=REPO)
@@ -416,17 +417,19 @@ class Vitals:
                 snapshots.append({"time": now.isoformat(timespec="minutes"), "columns": dict(counts), **self.board_news(cards)})
                 self.append_line(self.cards_path, snapshots[-1])
             else:
-                print(f"vitals: todo list gave exit {listing.returncode}, {len(listing.stdout)} bytes of output, cards from the last snapshot; its stderr: " + (listing.stderr.strip()[-300:] or "(empty)"), file=sys.stderr)
-        return snapshots
+                error = f"todo list gave exit {listing.returncode}, {len(listing.stdout)} bytes of output; its stderr: " + (listing.stderr.strip()[-300:] or "(empty)")
+                failure = {"time": now.isoformat(timespec="minutes"), "error": error}
+                print(f"vitals: {error}; the board section shows the last snapshot, marked stale", file=sys.stderr)
+        return snapshots, failure
 
     # ---- the page
 
     def page(self):
         os.makedirs(self.data, exist_ok=True)
-        cards = self.card_counts()
+        cards, cards_failure = self.card_counts()
         sizes, over = self.sizes()
         snapshots, census_missing = self.road()
-        data = {"board_columns": self.board_columns(), "cards": cards, "sizes": sizes, "over": over, "limit": LINE_LIMIT,
+        data = {"board_columns": self.board_columns(), "cards": cards, "cards_failure": cards_failure, "sizes": sizes, "over": over, "limit": LINE_LIMIT,
                 "stages": self.folders(sizes, 3), "layers": self.folders(sizes, 5, sum), "snapshots": snapshots,
                 "census_missing": census_missing, "recent": self.recent(), "pace": self.pace(),
                 "own_commits": git("log", "--format=%h", "--abbrev=10", self.tip).split(),
