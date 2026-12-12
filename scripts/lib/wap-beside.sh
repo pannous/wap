@@ -11,11 +11,11 @@ WAP_WARM=wap/warm.packed
 # the library compiled once a built compiler holds (wap/compiler.wap LIBRARY), written before each build
 WAP_LIBRARY_MODULE=wap/types.wasm
 # everything in wap/ but what the compiled compiler holds, its own source and its warm state, and the modules compiled
-# there (its library, and the copy a compiler run from source writes beside itself): a new folder there goes along
+# there and their machine code (its library, and the copy a compiler run from source writes beside itself): a new folder there goes along
 # the compiler's own source in wap/, which a build copies into the folder it builds in (test/wap/compile.sh)
 WAP_SOURCE=(core compiler.wap)
 WAP_COMPILED=("${WAP_SOURCE[@]}" "${WAP_WARM##*/}")
-WAP_BESIDE=($(cd "$(dirname "${BASH_SOURCE[0]}")/../../wap" && ls | grep -vxF "${WAP_COMPILED[@]/#/-e}" | grep -v '\.wasm$'))
+WAP_BESIDE=($(cd "$(dirname "${BASH_SOURCE[0]}")/../../wap" && ls | grep -vxF "${WAP_COMPILED[@]/#/-e}" | grep -vE '\.c?wasm$'))
 WAP_LIBRARY=lib
 # the files of wap/ and the library a compiler build reads, by their endings, and how many hex digits of their hash name
 # the compiler built (wap_compiler_key)
