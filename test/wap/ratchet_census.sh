@@ -43,7 +43,7 @@ census="$stage/wap-census.wasm"
 # the compiler's source finds its standard modules (`use foreign`) beside the census, as beside a compiler
 wap_beside_copied "$root" "$stage" || exit 1
 (cd "$root" && $wap "$compiler" scripts/wap-census.warp "$census" >"$report" 2>&1 &&
-	scripts/job-slot.sh $wap "$census" $(compiler_sources) >"$report" 2>&1)
+	scripts/job-slot.sh --measure $wap "$census" $(compiler_sources) >"$report" 2>&1)
 total=$(grep '^total' "$report" | cut -f2)
 # the typed functions the compile's kernel environment holds as assumptions, shown beside the total
 assumed=$(grep '^assumed' "$report" | cut -f2)

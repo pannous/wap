@@ -118,4 +118,14 @@ holder=$!
 for second in $(seq $((HOLD_SECONDS - 1))); do grep -q 'orphan ran' "$scratch/log" && break; sleep 1; done
 check "an orphaned run inside a slot runs in that slot while it is held" "$(log_line)" "orphan ran "
 wait $holder
+
+# a run that only measures (--measure) waits while any other run waits, though it came first
+fresh_store 1
+hold_slot
+WARP_COMPILER_STORE=$scratch "$job_slot" --measure bash -c 'echo "start $0" >>"$1"; echo "end $0" >>"$1"' M "$scratch/log" &
+until compgen -G "$scratch/job-slots/measure.*.$!" >/dev/null; do sleep $POLL_SECONDS; done
+for name in A B; do job_slot_run $name; done
+release_slots
+wait
+check "a measuring run waits until no other run waits" "$(log_line)" "start A end A start B end B start M end M "
 exit $((failures > 0))

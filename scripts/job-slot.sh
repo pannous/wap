@@ -1,15 +1,19 @@
 #!/usr/bin/env bash
-# scripts/job-slot.sh [--alone] <command…>: the command run in one of the machine's job slots, niced, its output and exit status
+# scripts/job-slot.sh [--measure] [--alone] <command…>: the command run in one of the machine's job slots, niced, its output and exit status
 # its own. Every wap test script and census run goes through it, from every worktree (test/wap/run.sh,
 # ratchet_census.sh, vitals.py): it takes the first free slot of <store>/job-slots, job_slots() of them
-# (scripts/lib/platform.sh), and waits for one when all are taken, saying so once
+# (scripts/lib/platform.sh), and waits for one when all are taken, saying so once. --measure: a run that only measures
+# (typed-once, the census, vitals) waits while any run that leads to a landing waits (slots.sh TICKET_CLASSES)
 set -uo pipefail
 RETRY_SECONDS=1
 # an --alone run that, the oldest in the queue, found no idle machine within this time gives up loudly, freeing the slots it held meanwhile
 ALONE_WAIT_SECONDS=1800
+# a run waiting this long for a slot names, once, what holds each slot, so a hang's report says what it waits on
+HOLDERS_SAID_AFTER_SECONDS=600
 source "$(dirname "$0")/lib/platform.sh"
 source "$(dirname "$0")/lib/slots.sh"
-[ $# -gt 0 ] || { echo "usage: job-slot.sh [--alone] <command…>" >&2; exit 2; }
+[ $# -gt 0 ] || { echo "usage: job-slot.sh [--measure] [--alone] <command…>" >&2; exit 2; }
+[ "$1" != --measure ] || { slot_class=${TICKET_CLASSES[1]}; shift; }
 # a runaway command, past the memory or time cap, is killed and named (scripts/guarded.sh)
 guarded="$(dirname "$0")/guarded.sh"
 # without a lock command there are no slots: every command runs at once, an --alone one too
@@ -25,8 +29,27 @@ jobs_folder=$slot_store/job-slots
 # the start of the command line of a process holding a job slot
 slot_holder="${SLOT_LOCK[*]} $jobs_folder/"
 waited=
-# says once that the run waits
-say_waiting() { [ -n "$waited" ] || { echo "job-slot.sh: all $(job_slots) job slots taken, waiting" >&2; waited=1; }; }
+holders_said=
+# says once that the run waits, and once more, after a long wait, what holds the slots
+say_waiting() {
+	[ -n "$waited" ] || { echo "job-slot.sh: all $(job_slots) job slots taken, waiting" >&2; waited=$SECONDS; }
+	[ -n "$holders_said" ] || [ $((SECONDS - waited)) -lt $HOLDERS_SAID_AFTER_SECONDS ] || { slot_holders >&2; holders_said=1; }
+}
+# each slot taken and the innermost commands of its process tree: what the slot's run is doing or waiting in
+slot_holders() {
+	echo "job-slot.sh: waited $((SECONDS - waited)) s; the slots are held by:"
+	ps -A -o pid=,ppid=,command= | awk -v slot="$slot_holder" '
+		{ pid = $1; parent[pid] = $2; $1 = $2 = ""; command[pid] = substr($0, 3); has_child[parent[pid]] = 1 }
+		END {
+			for (pid in command) if (index(command[pid], slot) == 1) held[pid] = substr(command[pid], length(slot) + 1, 2)
+			for (pid in command) {
+				# (the sampling sleep of guarded.sh and a process ending are no part of what the slot does)
+				if (pid in has_child || command[pid] ~ /^(\(|sleep [0-9]+$)/) continue
+				for (up = parent[pid]; up > 1 && !(up in held); up = parent[up]);
+				if (up in held) print "  slot " held[up] + 0 ": " substr(command[pid], 1, 200)
+			}
+		}' | sort
+}
 # the command run in the slot that frees for the oldest waiter, its status; a landing run not yet the oldest tries its
 # extra slot only
 slot_waited() {

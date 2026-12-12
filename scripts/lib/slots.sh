@@ -3,7 +3,6 @@
 LOCK_HELD_ELSEWHERE=75  # a slot lock's status when another process holds it
 # the variable a slot's command inherits naming the slot it runs in, <folder>/<slot>, as every process under it inherits
 # the slot's lock: one there runs in that slot (job-slot.sh slot_above), never waiting for a second one
-# (state job-slot.sh passes to its own descendants, as make's jobserver does, never an interface people configure)
 SLOT_HELD=JOB_SLOT_HELD
 # the system's lock command, BSD lockf, else util-linux flock: SLOT_LOCK runs a command holding a file's lock, trying
 # once and exiting LOCK_HELD_ELSEWHERE where another holds it (job-slot.sh knows the runs holding slots by this command
@@ -14,6 +13,9 @@ elif command -v flock >/dev/null; then SLOT_LOCK=(flock -n -E "$LOCK_HELD_ELSEWH
 # goes to the oldest ticket whose process lives
 TICKET_COUNTER=next
 TICKET_DIGITS=9
+# the classes of waiters, served in this order: a run that leads to a landing (a build, a test) before one that only
+# measures (job-slot.sh --measure), which gets a slot only while none of the first class waits
+TICKET_CLASSES=(ticket measure)
 alive() { kill -0 "$1" 2>/dev/null; }
 # slot_ticket_take <folder> [number]: slot_ticket is this process's new place in the queue (at its end, or at the given
 # number: 0 is its head), removed when its command starts (slot_tried) or the process ends
@@ -21,17 +23,21 @@ slot_ticket_take() {
 	local number=${2:-}
 	mkdir -p "$1"
 	[ -n "$number" ] || number=$("${QUEUE_LOCK[@]}" "$1/$TICKET_COUNTER" sh -c 'n=$(cat "$0"); n=$((n + 1)); echo "$n" >"$0"; echo "$n"' "$1/$TICKET_COUNTER")
-	slot_ticket=$(printf '%s/ticket.%0*d.%d' "$1" $TICKET_DIGITS "$number" $$)
+	slot_ticket=$(printf '%s/%s.%0*d.%d' "$1" "${slot_class:-${TICKET_CLASSES[0]}}" $TICKET_DIGITS "$number" $$)
 	: >"$slot_ticket"
 	trap 'rm -f "$slot_ticket"' EXIT
 }
-# slot_ticket_oldest <folder>: whether this process's ticket is the oldest of a living process; dead ones are removed
+# slot_ticket_oldest <folder>: whether this process's ticket is the first of a living process, the classes in their
+# order and each class by age; dead ones are removed
 slot_ticket_oldest() {
-	local ticket
-	for ticket in "$1"/ticket.*; do
-		alive "${ticket##*.}" || { rm -f "$ticket"; continue; }
-		[ "$ticket" = "$slot_ticket" ]
-		return
+	local class ticket
+	for class in "${TICKET_CLASSES[@]}"; do
+		for ticket in "$1/$class".*; do
+			[ -e "$ticket" ] || continue
+			alive "${ticket##*.}" || { rm -f "$ticket"; continue; }
+			[ "$ticket" = "$slot_ticket" ]
+			return
+		done
 	done
 	return 1
 }

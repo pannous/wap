@@ -198,7 +198,7 @@ class Vitals:
         /usr/bin/time -l; None when its output doesn't say `said`."""
         runs = []
         for _ in range(runs_count):
-            run = subprocess.run([JOB_SLOT, "/usr/bin/time", "-l", NATIVE, NO_WINDOW, *arguments], capture_output=True, text=True, cwd=cwd or self.tree)
+            run = subprocess.run([JOB_SLOT, "--measure", "/usr/bin/time", "-l", NATIVE, NO_WINDOW, *arguments], capture_output=True, text=True, cwd=cwd or self.tree)
             instructions, seconds = re.search(r"(\d+)\s+instructions retired", run.stderr), re.search(r"([\d.]+) real", run.stderr)
             if said not in run.stdout or not instructions or not seconds:
                 print(f"vitals: wap {' '.join(arguments)} failed: {(run.stdout + run.stderr).strip()[-200:]}", file=sys.stderr)
