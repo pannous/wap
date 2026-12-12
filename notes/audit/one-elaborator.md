@@ -24,6 +24,58 @@ the fact on the node. The kernel checks that term when something asks for it: a 
 typing and enters the kernel only by its signature, as an assumption. The kernel's fragment is the pure functions
 whose types have the kernel's shape.
 
+## 0. The one rule for S7
+
+**TERM(n) = R_form(n)(TERM(children), Γ_n).** Γ_n is typing's context at the node as one telescope:
+
+- the function's parameter locals;
+- its own instance as a promised constant (recursion);
+- each binder whose scope holds n (let, loop, pattern, lambda parameter);
+- one premise local per test that decides n's arm.
+
+Typing pushes a binder where its scope opens and pops it where it closes: the places that already change
+`f.variables`, `f.present` and `s.known`. A binder's local is made once, when it is bound.
+
+R_form is `form_term`'s arm for n's form (core/analyze/terms.wap:458-469), reading children only as facts. A child
+without a TERM leaves n without one; a jumping child is `Fail`. The one writer is a wrap at `typed_form`
+(core/analyze/types.wap:380), `termed`, which gives every node leaving typing a TERM or `Empty`, rewritten nodes
+included. Nodes built after typing (conversions, `arm_as`, raising arms, tested reads) call `termed` too. A function's
+close writes `λ params. TERM(body)` as its definition and as the TERM of its `Fn` nodes. `definition_of` compiles the
+own-call variable into the recursor, term to term, never at a read.
+
+Under the rule these go:
+- `with_call_term`, `with_case_term`, `with_parts_term`, `with_closed_term`, `built_termed`;
+- `reading_typing` and per-node `known_under`;
+- `binder_locals` / `binders` and `before`;
+- `own_calls_read` and `callees_entered` in `held_term`.
+
+A proof node (`by`, a chain, a settled call) holds a promised proof that verify pulls.
+
+**Each S7 branch is reviewed against these checks:**
+1. No arm of `form_typed` and no reader gains a term writer. The writers are `termed` and the function close.
+2. Every node leaving typing, or built after it, holds TERM or `Empty`.
+3. `form_term` reads children through `held_term` only, never `term_of` on a child without a fact.
+4. A name's TERM is the local made when it was bound. No reader enters a fresh local for a name typing bound.
+5. Γ is built once per scope. No rebuild per node (`reading_typing`, `known_under`, instance scans, `effects_joined`).
+6. Typing makes only binder locals. Promise, purity and effects are answered once, at pull.
+7. TERM goes on nodes of one instance's Define only, never on a node two instances share.
+8. Walked counts go only down, measured against the branch's own base. Verify verdicts on the laws, proof, subtype
+   and int pages stay the same.
+9. The "type and typed rules" stage on the self-compile changes by a few percent at most.
+10. Core lines are net ≤ 0, apart from the one-time `termed`/Γ introduction.
+
+**Order to the walk's deletion:**
+1. Typing's cost: under `x.typing`, `lambda_term` leaves the purity gate (`changes_in_place` over `effects_joined`,
+   terms.wap:498) to pull, and `called_term` keys its instance lookup (terms.wap:676).
+2. Γ as frame state.
+3. One `termed` at types.wap:380.
+4. Builders after typing call `termed`.
+5. The function close writes the Fn and Define TERM.
+6. Recursion compiled in `definition_of`.
+7. Proof nodes promised.
+8. `held_term` without `callees_entered`.
+9. Delete the walk, then the bridges.
+
 ## 1. State on main
 
 | step | what | state | evidence |
