@@ -17,6 +17,9 @@ PROFILE=/etc/profile.d/wap-toolchain.sh
 # mirrors are out of its network gets a warning)
 REQUIRED_PACKAGES=(clang:clang)
 OPTIONAL_PACKAGES=(rsync:rsync binaryen:wasm-opt time:/usr/bin/time openssh-client:ssh-keygen)
+# the lines of apt's output that say why a package did not come, and how many of them a warning quotes
+APT_ERROR_LINES='^(E|W|Err):'
+APT_REASONS=3
 LOCK=wap-seed.lock
 SEED_ASSETS=(wap.wasm wap-seed-beside.tar.gz)
 # the folders on PATH, first first: bin/ holds cc, so clang wins over gcc
@@ -36,15 +39,16 @@ missing() {
 		if [[ $command == /* ]]; then [ -x "$command" ]; else command -v "$command" >/dev/null; fi || echo "${entry%%:*}"
 	done
 }
-# the apt packages missing, installed quietly; a required one apt cannot give fails the run, an optional one is named
+# the apt packages missing, installed; a required one apt cannot give fails the run, an optional one is named, each
+# with apt's own reason (a box whose network reaches no Ubuntu mirror: "Failed to fetch … 403")
 packages_installed() {
-	local wanted=($(missing "${REQUIRED_PACKAGES[@]}" "${OPTIONAL_PACKAGES[@]}"))
+	local wanted=($(missing "${REQUIRED_PACKAGES[@]}" "${OPTIONAL_PACKAGES[@]}")) said
 	[ ${#wanted[@]} -eq 0 ] && return
-	(apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${wanted[@]}") >/dev/null 2>&1 || true
+	said=$( { apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q "${wanted[@]}"; } 2>&1 | grep -E "$APT_ERROR_LINES" | head -"$APT_REASONS" | tr '\n' ' ') || true
 	wanted=($(missing "${REQUIRED_PACKAGES[@]}"))
-	[ ${#wanted[@]} -eq 0 ] || fail "apt-get could not install ${wanted[*]}"
+	[ ${#wanted[@]} -eq 0 ] || fail "apt-get could not install ${wanted[*]}: $said"
 	wanted=($(missing "${OPTIONAL_PACKAGES[@]}"))
-	[ ${#wanted[@]} -eq 0 ] || echo "cloud-toolchain: no ${wanted[*]} (apt-get could not install it): the tests needing it fail" >&2
+	[ ${#wanted[@]} -eq 0 ] || echo "cloud-toolchain: WARNING no ${wanted[*]}, so the tests needing it fail: apt-get could not install it: $said" >&2
 }
 
 # whether every part of the archive is installed, and PATH for it

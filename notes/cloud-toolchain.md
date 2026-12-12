@@ -16,9 +16,10 @@ the pre-release `cloud-toolchain` on pannous/wap, which `.github/workflows/cloud
 
 Each part is installed once. A second run checks them (a box whose snapshot lacks a part the archive now has
 installs the archive anew) in a hundredth of a second and fetches only a seed the
-checkout's lock changed. clang is required: a box without it takes it from apt or fails. rsync, which only
-`scripts/refresh-seed.sh` uses, comes from apt where the box's network reaches Ubuntu's mirrors and is otherwise
-named in a warning.
+checkout's lock changed. clang is required: a box without it takes it from apt or fails. rsync, binaryen, time and
+openssh-client come from apt where the box's network reaches Ubuntu's mirrors; otherwise a `cloud-toolchain: WARNING`
+line names them with apt's own reason, and a cloud run's report.md shows it first. The landing routine's box reaches
+no Ubuntu mirror (its network allows only listed hosts), so none of the four comes there.
 
 ## The environment's setup script
 
