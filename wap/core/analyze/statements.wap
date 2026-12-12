@@ -87,7 +87,8 @@ block_term(statements: list, x: Entering, flow: Flow, ending: ((Entering) -> Ter
 		}
 		# the rest after a part that never finishes is the other part's: `if c { return 0 }; rest` is `if c { return 0 } else { rest }`
 		If(condition, then_part, else_part) => if rest is not empty and jumps(then_part) then chosen(condition, then_part, refitted(Block(statements_of(unwrapped(else_part)) + rest), else_part), x, flow, ending) else (if rest is empty and ending == ø then valued(written, x, flow) else ø) ?? joined(statement, rest, x, flow, ending, (inside, after) => chosen(condition, then_part, else_part, inside, flow, after))
-		For(place, count, body) => joined(statement, rest, x, flow, ending, (inside, after) => walked(statement, place, count, body, inside, flow, after))
+		For(place, count, body) => looped(statement, rest, x, flow, ending)
+		While(condition, body) => looped(statement, rest, x, flow, ending)
 		_ => if rest is empty and ending == ø then valued(written, x, flow) else proof_known(written, rest, x, flow, ending)
 	}
 }
@@ -199,22 +200,22 @@ kept_given(function: Term, kept: list<Invariant>, given: Given, x: Entering) as 
    subtype there is proved by */
 chosen(condition: Node, then_part: Node, else_part: Node, x: Entering, flow: Flow, ending: ((Entering) -> Term?)?) as Term? := arms_chosen(flow.result, premised_arms(condition, then_part, else_part, x, (part, inside) => block_term(statements_of(unwrapped(part)), inside, flow, ending)) ?? return ø)
 
-/* A for, For(at, n, body): the count's recursor walking down the rounds left from ups(n), the walk a function of the
-   names the body gives and of the premise that the rounds left are at most ups(n), at the start at_most_same. With
-   none left it ends as the block goes on; with l + 1 left its round is at = ups(n) - l, read with what the provers
-   show of its range from the premise, and ends by calling the walk of the l after it, its premise chained through
-   l <= l + 1; a break ends as the loop does */
-walked(loop: Node, place: Node, count: Node, body: Node, x: Entering, flow: Flow, ending: ((Entering) -> Term?)?) as Term? := {
+/* A loop, a for or a while: the count's recursor walking down the rounds left from ups(n), n the for's count or the
+   while's measure (loops.wap), the walk a function of the names the body gives and of the premise that the rounds
+   left are at most ups(n), at the start at_most_same. With none left it ends as the block goes on; with l + 1 left
+   its round is read (round_read) and ends by calling the walk of the l after it, its premise chained through
+   l <= l + 1; a break ends as the loop does. A while with no measure has no term: it may not end (Div). */
+looped(loop: Node, rest: list, x: Entering, flow: Flow, ending: ((Entering) -> Term?)?) as Term? := joined(loop, rest, x, flow, ending, (inside, after) => walked(loop, inside, flow, after))
+walked(loop: Node, x: Entering, flow: Flow, ending: ((Entering) -> Term?)?) as Term? := {
 	given = given_of(loop, x) ?? return ø
-	kept_read(candidates(given, flow, x), keeping => walked_keeping(place, count, body, x, flow, ending, given, keeping))
+	kept_read(candidates(given, flow, x), keeping => walked_keeping(loop, x, flow, ending, given, keeping))
 }
-walked_keeping(place: Node, count: Node, body: Node, x: Entering, flow: Flow, ending: ((Entering) -> Term?)?, given: Given, kept: list<Invariant>) as Term? := {
+walked_keeping(loop: Node, x: Entering, flow: Flow, ending: ((Entering) -> Term?)?, given: Given, kept: list<Invariant>) as Term? := {
 	after = ending ?? return ø
 	held = given_held(given, kept, x) ?? return ø
 	keys = held_keys(given, kept)
-	place_type = value_headed(place, x) ?? return ø
 	# Unfold the preceding lets in the count so the walk's premise and the round's range read the same terms.
-	counted = x.lets_unfolded(term_of(count, x) ?? return ø)
+	counted = x.lets_unfolded(rounds_counted(loop, x) ?? return ø)
 	total = apply(named_constant(UPS), counted)
 	c = x.c
 	e = TYPES.environment
@@ -228,11 +229,24 @@ walked_keeping(place: Node, count: Node, body: Node, x: Entering, flow: Flow, en
 	still = apply_all(named_constant(AT_MOST_TRANS), [left.variable, successor_of(e, left.variable), total, at_most_successor(left.variable, c), premise.variable])
 	next: (Entering) -> Term? = (at: Entering) => apply(kept_given(below.variable, kept, given, at) ?? return ø, still)
 	place_value = apply((e.integers!).natural, apply_all(named_constant(SUBTRACT), [total, left.variable]))
-	ran = let_read(round, place, place_type, place_value, at => ranged(at, place, counted, inside => block_term(statements_of(unwrapped(body)), inside, Flow(flow.result, flow.returns, after, next, flow.meets, flow.names_only), next))) ?? return ø
+	ran = round_read(loop, round, place_value, counted, Flow(flow.result, flow.returns, after, next, flow.meets, flow.names_only)) ?? return ø
 	finished = lambdas(at_none, after(x.under(held, keys)) ?? return ø)
 	k = entered(c, ROUNDS_BINDER, named_constant(COUNT))
 	recursor = named_constant(recursor_name(COUNT), [level_of(c, walk(k.variable))])
 	apply(kept_given(apply_all(recursor, [lambdas([k], walk(k.variable)), finished, lambdas([left, below] + round_held + [premise], ran), total]), kept, given, x) ?? return ø, apply(named_constant(AT_MOST_SAME), total))
+}
+# the rounds a loop runs at most: a for's count, a while's measure; ø for a while with none
+rounds_counted(loop: Node, x: Entering) as Term? := match unwrapped(loop) {
+	For(place, count, body) => term_of(count, x)
+	While(condition, body) => counted_measure(x.c, term_of(condition, x) ?? return ø)
+	_ => ø
+}
+/* a round, ending as the flow goes on: a for's body with its place at the round's value and the range the provers
+   show; a while's `if condition { body } else { break }` */
+round_read(loop: Node, round: Entering, place_value: Term, counted: Term, flow: Flow) as Term? := match unwrapped(loop) {
+	For(place, count, body) => let_read(round, place, value_headed(place, round) ?? return ø, place_value, at => ranged(at, place, counted, inside => block_term(statements_of(unwrapped(body)), inside, flow, flow.next)))
+	While(condition, body) => chosen(condition, body, Break(), round, flow, flow.next)
+	_ => ø
 }
 /* A round is read with each part of its place's range, 1 <= at <= n, that the provers prove from the rounds left
    as a hypothesis. An unproved part is left out, so an obligation it would prove stays checked at run time. */
