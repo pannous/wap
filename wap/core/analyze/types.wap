@@ -118,6 +118,8 @@ class TypingState {
 	lambdas_at: map<text, list<text>> = {}
 	# Γ where each function value is written, by its function's key: its checker and binders, which its body reads under
 	enclosing_of: map<text, Entering> = {}
+	# Γ where each instance's body starts, by its key (gamma_opened), opened at each typing of the body
+	body_gammas: map<text, Entering> = {}
 	# the empty lists' item types a use has to settle, α1, α2 …, holes of the elaboration that answers them, by id
 	unknowns: map<int, Term> = {}
 	el: Elaboration = elaboration(TYPES.environment, [])
@@ -212,10 +214,9 @@ class TypedFunction {
 	locals: list<Local> = []
 	# while its locals are being entered, a hypothesis read under the parameters before it
 	entering_locals: bool = no
-	/* Γ where its body starts, opened once (gamma_opened); or why it has none yet, the kernel's latest refusal of its
-	   parameters, tried again once at each typing of its body, as a callee typed since may let them enter: a function
-	   outside the kernel's fragment, of an `any` or a union, enters the kernel by its signature alone */
-	opened: Entering? = ø
+	/* why its body has no Γ (gamma_opened): the kernel's latest refusal of its parameters, tried again at each typing of
+	   its body, as a callee typed since may let them enter; a function outside the kernel's fragment, of an `any` or a
+	   union, enters the kernel by its signature alone */
 	unopened: text = ""
 }
 /* the type a typed function gives: ø's own when it gives nothing, `T` of `-> T` bound to ø; none while its result is not
@@ -449,15 +450,20 @@ with_term_read(n: Node, s: TypingState, f: TypeFrame, read: (Node, Entering) -> 
 	with_term(n, try read(n, x) catch (e: text) { ø })
 }
 /* a function's Γ where its body starts: its locals, after the binders around a function value, its calls promising
-   their callees; none where its parameters are no kernel binders, tried again only `anew`, as its body is typed */
+   their callees; none where its parameters are no kernel binders; opened `anew` at each typing of its body, on the
+   checker that typing has */
 gamma_opened(typed: TypedFunction, s: TypingState, anew: bool = no) as Entering? := {
-	if typed.opened != ø or typed.entering_locals or typed.unopened != "" and not anew { return typed.opened }
+	if typed.entering_locals { return ø }
+	key = instance_key(typed)
+	if not anew and (s.body_gammas.has(key) or typed.unopened != "") { return s.body_gammas.get(key) }
+	s.body_gammas.remove(key)
 	x = try parameters_reading(typed, {}, s, s.enclosing_of.get(typed.function.key)) catch (e: text) {
 		typed.unopened = e.message
 		return ø
 	}
 	x.typing = yes
-	typed.opened = x
+	typed.unopened = ""
+	s.body_gammas[key] = x
 	x
 }
 # a decision known from here on: its statement a premise of Γ
