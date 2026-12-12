@@ -50,6 +50,10 @@ COMPILE_HEAP = ["--heap-mb", "3072"]  # the heap every compile of wap itself run
 NO_WINDOW = "--no-window"
 # the built files wap/compiler.wap embeds: empty in an extracted tip, as test/wap/compile.sh starts it, so the compiler's
 # source reads and compiles its sources instead
+WALKED_MARK = "walked: "
+WALKED_LINE = re.compile(rf"^{WALKED_MARK}(\d+)$", re.MULTILINE)  # the S7 meter the compiler prints with --stage-costs (wap/core/stage.wap): nodes the kernel's reading walked for want of a term
+STAGE_COSTS = "--stage-costs"
+STAGE_SOURCE = "wap/core/stage.wap"  # where the compiler prints the meter: a tip without its line has no meter
 BUILT_EMPTY = ["wap/warm.packed", "wap/types.wasm"]
 TEST_LINE = re.compile(r"(\d+) ✓, (\d+) ✗")
 COVERAGE_LINE = re.compile(r"^coverage: lib modules (\d+)/(\d+), samples (\d+)/(\d+) at (\w+) (.+)$", re.MULTILINE)
@@ -225,6 +229,24 @@ class Vitals:
             return None
         return cost
 
+    def walked(self):
+        """The S7 meter: the nodes walked for want of a term while the tip's compiler (wap/compiler.wap, compiled by the
+        native wap) compiles wap's compiler; None where the tip's compiler has no such meter (before it, "not measured",
+        never 0), and None, said, where it should have one and the run printed none."""
+        copy, module = os.path.join(self.tree, "wap/compiler-measured.wap"), os.path.join(self.tree, "walked-measured.wasm")
+        compiler = os.path.join(self.tree, "wap/compiler.wap")
+        with open(copy, "w") as measured:
+            measured.write(open(compiler).read() + f"# measured {datetime.datetime.now().isoformat()}\n")
+        before = set(glob.glob(NATIVE_KEPT))
+        run = subprocess.run([JOB_SLOT, NATIVE, NO_WINDOW, *COMPILE_HEAP, copy, compiler, module, STAGE_COSTS], capture_output=True, text=True, cwd=self.tree)
+        for path in [copy, *(set(glob.glob(NATIVE_KEPT)) - before), *glob.glob(module)]:
+            os.remove(path)
+        if match := WALKED_LINE.search(run.stdout + run.stderr):
+            return int(match[1])
+        if WALKED_MARK in open(os.path.join(self.tree, STAGE_SOURCE)).read():
+            print(f"vitals: the tip's compiler has the S7 meter but printed no `walked:` line with {STAGE_COSTS}: {(run.stdout + run.stderr).strip()[-300:]}", file=sys.stderr)
+        return None
+
     def costs(self):
         """What wap costs by the native wap, [10^9 instructions, seconds], None where a run failed: hello, its first run after
         a change and its cheapest warm run; and wap compiling its own compiler (the self-compile)."""
@@ -238,7 +260,9 @@ class Vitals:
             return None
         costed = lambda cost: [round(cost[0], 3), round(cost[1], 3)]
         build = [min(b[0] for b in builds), min(b[1] for b in builds)]
-        return {"by": MEASURED_BY, "native_build": costed(build), "native_hello_first": costed(first), "native_hello": costed(warm)}
+        walked = self.walked()
+        return {"by": MEASURED_BY, "native_build": costed(build), "native_hello_first": costed(first), "native_hello": costed(warm),
+                **({} if walked is None else {"walked": walked})}
 
     def nodes_in(self, measured):
         """the nodes per layer ({"nodes": …}) of each wap/*.wap file of <measured>, by the native wap running the tip's
