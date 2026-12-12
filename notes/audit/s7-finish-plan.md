@@ -91,7 +91,8 @@ Six mechanisms cover every row. No row needs a fix of its own at a single site.
 | A16 | Fn (fallback) | function close: the lambda's Define, then its Fn node | never written; read again at every use with fresh locals and an `effects_joined` gate (terms.wap:498) | 1, 5 | M3 + close |
 | A17 | Call `recursive_called`/`items_called`; Case `guard_read` | an own call as a promise; compiled in `definition_of` | readable only under a `Recursion` that rereads the body (recursion.wap:68-353) | 6 | M4 |
 | A18 | Call of the own instance, or of a mutual callee, before it is done | `callee_constant` (terms.wap:520) | `waiting` (:548) defers it, and the read walks later | 6 | M4 where the result is written; M6 where it is not (pending until close) |
-| A19 | Call `settled_term`/`by_term`/`chain_term`; Symbol `refl_term`; `proof_known` | `termed` | typing proves nothing (`proof_by` returns ø when `x.typing`, :833) | 7 | M5 |
+| A19 | Call `by_term`/`chain_term`; Symbol `refl_term`; `proof_known` | `termed` | typing proves nothing (`proof_by` returns ø when `x.typing`, :833) | 7 | M5 |
+| A19b | Call `settled_term` (statements.wap:105, `obligation_entered`) | `termed` | a plain build decides closed obligations by computation, so it stays a plain R_form arm, never a promise | 3 | M2 |
 | A20 | Call `kernel_called` | types.wap:385 | its proposition holes need `proof_by` (:646-651) | 3, 7 | M2+M5 |
 | A21 | Proposition-valued calls in a type's place | `statement_term` calls.wap:101-108, `statement_at` :411-416, `value_term` terms.wap:266-273, `index_read` inductives.wap:160-167 | each types the node again in a bare frame, then walks it | 2, 3 | M3 |
 
