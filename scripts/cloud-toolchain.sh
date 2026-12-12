@@ -11,21 +11,23 @@ REPOSITORY=pannous/wap
 ARCHIVE_URL=https://github.com/$REPOSITORY/releases/download/cloud-toolchain/wap-cloud-toolchain-linux-x86_64.tar.gz
 ROOT=/opt/wap-toolchain
 PROFILE=/etc/profile.d/wap-toolchain.sh
-# the commands the archive leaves to the system, as <apt package>:<command>, from apt when missing: clang required;
-# rsync for scripts/refresh-seed.sh, binaryen for `wap build --wasm`, time for test_self's measures, ssh-keygen for
-# wap verify's check of the certificates' signatures (a box whose apt
-# mirrors are out of its network gets a warning)
+# the commands wap's runs take from the system, as <apt package>:<command>: clang required, from apt when missing;
+# rsync for scripts/refresh-seed.sh and the tools' copies, binaryen for `wap build --wasm`, time for test_self's
+# measures, ssh-keygen for wap verify's check of the certificates' signatures, which the archive carries, apt asked
+# only for one still missing (a box whose apt mirrors are out of its network gets a warning)
+# test_self measures with the time command at its usual place, which a bare box lacks
+TIME_COMMAND=/usr/bin/time
 REQUIRED_PACKAGES=(clang:clang)
-OPTIONAL_PACKAGES=(rsync:rsync binaryen:wasm-opt time:/usr/bin/time openssh-client:ssh-keygen)
+OPTIONAL_PACKAGES=(rsync:rsync binaryen:wasm-opt time:$TIME_COMMAND openssh-client:ssh-keygen)
 # the lines of apt's output that say why a package did not come, and how many of them a warning quotes
 APT_ERROR_LINES='^(E|W|Err):'
 APT_REASONS=3
 LOCK=wap-seed.lock
 SEED_ASSETS=(wap.wasm wap-seed-beside.tar.gz)
 # the folders on PATH, first first: bin/ holds cc, so clang wins over gcc
-PATH_FOLDERS=("$ROOT/bin" "$ROOT/warp" "$ROOT/wasmtime" "$ROOT/wabt/bin" "$ROOT/llvm/bin")
+PATH_FOLDERS=("$ROOT/bin" "$ROOT/warp" "$ROOT/wasmtime" "$ROOT/wabt/bin" "$ROOT/llvm/bin" "$ROOT/binaryen/bin")
 # a command of each part of the archive: a box missing one (a snapshot of an older archive) installs the archive anew
-ARCHIVE_COMMANDS=(warp/warp wasmtime/wasmtime wabt/bin/wasm2c llvm/bin/llvm-dwarfdump)
+ARCHIVE_COMMANDS=(warp/warp wasmtime/wasmtime wabt/bin/wasm2c llvm/bin/llvm-dwarfdump binaryen/bin/wasm-opt bin/rsync bin/time bin/ssh-keygen)
 
 usage() { sed -n '2,8s/^# \{0,1\}//p' "$0"; }
 fail() { echo "cloud-toolchain: $*" >&2; exit 1; }
@@ -54,13 +56,12 @@ packages_installed() {
 # whether every part of the archive is installed, and PATH for it
 toolchain_present() { local command; for command in "${ARCHIVE_COMMANDS[@]}"; do [ -x "$ROOT/$command" ] || return 1; done; [ -f "$PROFILE" ]; }
 
-# the archive unpacked over the root, cc as clang, PATH for every login shell
+# the archive unpacked over the root, PATH for every login shell
 toolchain_installed() {
 	local archive=$ROOT.download.tar.gz
 	fetched "$ARCHIVE_URL" "$archive"
 	rm -rf "$ROOT" && tar -xzf "$archive" -C / || fail "the archive $ARCHIVE_URL did not unpack into $ROOT"
 	rm -f "$archive"
-	ln -sf "$(command -v clang)" "$ROOT/bin/cc"
 	local IFS=:
 	echo "export PATH=\"${PATH_FOLDERS[*]}:\$PATH\"" >"$PROFILE"
 }
@@ -88,8 +89,11 @@ esac
 [ $# -le 1 ] || { usage >&2; fail "at most one argument: the wap checkout whose $LOCK names the seed"; }
 [ "$(id -u)" -eq 0 ] || fail "run as root (sudo): it installs into $ROOT, $PROFILE and apt packages"
 [ "$(uname -sm)" = "Linux x86_64" ] || fail "the archive is for Linux x86_64, not $(uname -sm)"
-packages_installed
 toolchain_present || toolchain_installed
+. "$PROFILE"
+[ -x "$TIME_COMMAND" ] || ln -s "$ROOT/bin/time" "$TIME_COMMAND"
+packages_installed
+ln -sf "$(command -v clang)" "$ROOT/bin/cc"
 if [ $# -eq 1 ]; then
 	checkout=$(cd "$1" && pwd) || fail "no checkout at $1"
 	seed_installed "$checkout"

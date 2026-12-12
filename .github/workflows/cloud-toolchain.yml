@@ -19,6 +19,14 @@ env:
   WASMTIME: v51.0.1
   # llvm-dwarfdump, from LLVM's own release: one older than 19 reads no module with wasm GC types, and a box's apt gives 18
   LLVM: 20.1.8
+  # binaryen's wasm-merge and wasm-opt for `wap build --wasm`, from its own release
+  BINARYEN: version_133
+  # the system's commands wap's runs use, which a box whose network reaches no Ubuntu mirror cannot take from apt:
+  # rsync, test_self's time, wap verify's ssh-keygen, carried with every library they link beyond the C library
+  SYSTEM_PACKAGES: rsync time openssh-client
+  SYSTEM_COMMANDS: /usr/bin/rsync /usr/bin/time /usr/bin/ssh-keygen
+  # the C library's own files, which every Linux box holds
+  C_LIBRARY: /(libc|libm|libdl|libpthread|librt|ld-linux-x86-64)\.so
   # the archive's root as installed (scripts/cloud-toolchain.sh ROOT), its name and the release that carries it
   ROOT: /opt/wap-toolchain
   ARCHIVE: wap-cloud-toolchain-linux-x86_64.tar.gz
@@ -55,6 +63,23 @@ jobs:
         ! ldd "$ROOT/llvm/bin/llvm-dwarfdump" | grep -q libLLVM || llvm_unpacked '*/lib/libLLVM.so*'
         rm "$RUNNER_TEMP/LLVM-$LLVM-Linux-X64.tar.xz"
         ! ldd "$ROOT/llvm/bin/llvm-dwarfdump" | grep 'not found'
+    - name: binaryen, and the system's commands with the libraries they link
+      run: |
+        gh release download "$BINARYEN" --repo WebAssembly/binaryen --pattern "binaryen-$BINARYEN-$ARCH-linux.tar.gz" --dir "$RUNNER_TEMP"
+        mkdir "$ROOT/binaryen" "$ROOT/lib" && tar -xzf "$RUNNER_TEMP/binaryen-$BINARYEN-$ARCH-linux.tar.gz" -C "$ROOT/binaryen" --strip-components=1
+        sudo apt-get install -y -q $SYSTEM_PACKAGES patchelf
+        cp $SYSTEM_COMMANDS "$ROOT/bin/"
+        # each copy finds the libraries it links beyond the C library in the archive's lib/, binaryen's its own lib/ too
+        for binary in "$ROOT"/bin/* "$ROOT"/binaryen/bin/*; do
+          ldd "$binary" | awk '$3 ~ /^\// { print $3 }' | grep -vE "$C_LIBRARY" | grep -v "^$ROOT/" | xargs -r cp -Ln -t "$ROOT/lib/"
+          patchelf --force-rpath --set-rpath "$ROOT/lib:\$ORIGIN/../lib" "$binary"
+        done
+        # a library finds the ones it links beside itself, as the loader finds them for the command that links it
+        for library in "$ROOT"/lib/*; do patchelf --force-rpath --set-rpath "$ROOT/lib" "$library"; done
+        # a library linked from outside the archive and the C library is one a bare box may lack: the build stops
+        outside=$(for binary in "$ROOT"/bin/* "$ROOT"/binaryen/bin/* "$ROOT"/lib/*; do ldd "$binary" | awk '$3 ~ /^\// { print $3 }'; done | grep -vE "$C_LIBRARY" | grep -v "^$ROOT/" | sort -u)
+        [ -z "$outside" ] || { echo "::error::linked from outside the archive: $outside"; exit 1; }
+        ! ldd "$ROOT"/bin/* "$ROOT"/binaryen/bin/* | grep 'not found'
     - name: wabt
       run: |
         git clone -q https://github.com/WebAssembly/wabt "$RUNNER_TEMP/wabt" && cd "$RUNNER_TEMP/wabt"
@@ -64,6 +89,7 @@ jobs:
     - name: the archive
       run: |
         test -x "$ROOT/warp/warp" && "$ROOT/wasmtime/wasmtime" --version && "$ROOT/llvm/bin/llvm-dwarfdump" --version; "$ROOT/wabt/bin/wasm2c" --version
+        "$ROOT/binaryen/bin/wasm-opt" --version && "$ROOT/bin/rsync" --version | head -1 && "$ROOT/bin/time" --version && test -x "$ROOT/bin/ssh-keygen"
         tar -czf "$RUNNER_TEMP/$ARCHIVE" -C / "${ROOT#/}"
         ls -l "$RUNNER_TEMP/$ARCHIVE"
     - name: the release
@@ -74,6 +100,8 @@ jobs:
           - wasmtime ${{ env.WASMTIME }}
           - wabt ${{ env.WABT_COMMIT }}
           - llvm-dwarfdump ${{ env.LLVM }}
+          - binaryen ${{ env.BINARYEN }}
+          - ${{ env.SYSTEM_PACKAGES }} from Ubuntu 24.04, with the libraries they link
           Built from ${{ github.sha }} (${{ github.ref_name }}).
       run: |
         gh release view "$RELEASE" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
@@ -89,3 +117,5 @@ jobs:
     - uses: actions/checkout@v4
     - run: sudo bash scripts/cloud-toolchain.sh "$PWD"
     - run: . /etc/profile.d/wap-toolchain.sh && cc -std=gnu23 -x c -c /dev/null -o /dev/null && llvm-dwarfdump --version | grep -F "$LLVM" && bash test/wap/test_hello.sh
+    # the archive's own copies answer, not the runner's
+    - run: . /etc/profile.d/wap-toolchain.sh && [ "$(command -v wasm-opt)" = "$ROOT/binaryen/bin/wasm-opt" ] && [ "$(command -v rsync)" = "$ROOT/bin/rsync" ] && [ "$(command -v ssh-keygen)" = "$ROOT/bin/ssh-keygen" ] && wasm-opt --version && rsync --version && /usr/bin/time true

@@ -10,6 +10,10 @@ the pre-release `cloud-toolchain` on pannous/wap, which `.github/workflows/cloud
 - `/opt/wap-toolchain/wabt/`: wasm2c from wabt's source at `WABT_COMMIT`, with its runtime and headers
 - `/opt/wap-toolchain/llvm/bin/llvm-dwarfdump`: from LLVM's release at `LLVM`, as test_debug reads a debug module's
   line table with it and LLVM before 19 reads no module with wasm GC types (Ubuntu 24.04's apt gives 18)
+- `/opt/wap-toolchain/binaryen/`: wasm-merge and wasm-opt from binaryen's release at `BINARYEN`, for `wap build --wasm`
+- `/opt/wap-toolchain/bin/`: rsync, time and ssh-keygen from Ubuntu 24.04, with every library they link beyond the C
+  library in `/opt/wap-toolchain/lib/`, where each finds it; the workflow stops on a library linked from anywhere else.
+  `/usr/bin/time`, where test_self measures, links to this time on a box without one
 - `/opt/wap-toolchain/bin/cc`: clang, as wap's C is gnu23, which Ubuntu's gcc lacks
 - `/opt/wap-toolchain/warp/wap-seed/`: the seed `wap-seed.lock` names, never in the archive
 - `/etc/profile.d/wap-toolchain.sh`: those folders on PATH for every login shell
@@ -17,9 +21,9 @@ the pre-release `cloud-toolchain` on pannous/wap, which `.github/workflows/cloud
 Each part is installed once. A second run checks them (a box whose snapshot lacks a part the archive now has
 installs the archive anew) in a hundredth of a second and fetches only a seed the
 checkout's lock changed. clang is required: a box without it takes it from apt or fails. rsync, binaryen, time and
-openssh-client come from apt where the box's network reaches Ubuntu's mirrors; otherwise a `cloud-toolchain: WARNING`
-line names them with apt's own reason, and a cloud run's report.md shows it first. The landing routine's box reaches
-no Ubuntu mirror (its network allows only listed hosts), so none of the four comes there.
+openssh-client come with the archive; apt is asked only for one still missing, and where the box's network reaches no
+Ubuntu mirror a `cloud-toolchain: WARNING` line names it with apt's own reason, which a cloud run's report.md shows
+first.
 
 ## The environment's setup script
 
