@@ -96,26 +96,36 @@ Six mechanisms cover every row. No row needs a fix of its own at a single site.
 | A20 | Call `kernel_called` | types.wap:385 | its proposition holes need `proof_by` (:646-651) | 3, 7 | M2+M5 |
 | A21 | Proposition-valued calls in a type's place | `statement_term` calls.wap:101-108, `statement_at` :411-416, `value_term` terms.wap:266-273, `index_read` inductives.wap:160-167 | each types the node again in a bare frame, then walks it | 2, 3 | M3 |
 
-| A22 | Call read to ø: out-of-fragment tests (`not`, `==`, `!= ø`, `#`, `present` on Optional, text, lists) | `termed` | R_form gives ø and nothing is written, so every read walks again; about 15.8k of the self-compile's 34.8k walks (miner's walk map) | 3 | M2: ø is written as Empty |
+| A22 | Call read to ø: out-of-fragment tests (`not`, `==`, `!= ø`, `#`, `present` on Optional, text, lists) | `termed` | R_form gives ø and nothing is written, so every read walks again; about 10.9k of the self-compile's 32.2k walks (the walk map) | 3 | M2: ø is written as Empty |
 | A23 | Literals: ø, Number, True/False with no `form_term` arm; Try | `termed` | 162 fileless ø, 94 literals, 7 Try | 3 | M2 |
+| A24 | If, Case, Block read to ø because a part reads to ø (`holes#i.pattern == ø` as a condition) | `termed` | 3506 walks; A22 writes Empty for the Call only, so the If around it reads again | 3 | M2: a form with an Empty part is Empty |
+| A25 | A term held under a local the reading frame does not bind (rejected, "unbound local") | the Γ API: a read enters the frame the term was written in | 12010 rejections, 430 of them lambda parameters; §0.8 covers only the 153 "callee not entered" | 2 | M3 |
+| A26 | Get that `field_term` reads to ø: the record is no kernel structure, or has no such field (`r.n`, `r.last`, `statement.loose`) | `field_read`'s arm, then `termed` | 1576 on a named receiver, 307 on a receiver read to ø (A22, A24) | 3 | M2: Empty |
 
-**The walk map (miner, on 537402b3c: walked 34804, rejected 11063, formed by typing 11886):**
+**The walk map (miner, on 502e07b7d, cold as `vitals.py --walked`: walked 32153, rejected 12224, formed by typing
+12736; data/s7-walk-map/map-502e07b7d.md):**
 
-| form | walks | rows |
-|---|---|---|
-| Call | 21699 (62%), of which about 15.8k read to ø | A1, A13, A22 |
-| Get | 4153 (12%) | A10 |
-| If | 3539 (10%) | A13 |
-| Symbol | 2974 (9%), plus 6414 of the rejected | A3, A4 |
-| Block, Case, Fn | 863, 834, 346 | A15, A14, A16 |
+| form | walks | read to ø | rows |
+|---|---|---|---|
+| Call | 18152 (56%) | 10931 (`==` 3145, `not` 2325, `#` 1885, `missing` 1063, `!` 893) | A1, A13, A22 |
+| Get | 4583 (14%) | 1883 | A10, A26 |
+| Symbol | 3870 (12%) | 1956: locals and pattern names 810, function names 732, constants 414 | A3, A4, A5, A7 |
+| If, Case, Block | 3066, 827, 796 | 2188, 756, 562 | A13, A14, A15, A24 |
+| Fn, Prim, literals, Try | 383, 107, 175, 7 | 383, 89, 298, 7 | A16, A11, A23 |
+
+Walked nodes read to a term, by path: `called_term` 6581, `case_term` 3480, `field_term` 2708, `binder_term` 1914,
+`kernel_called` 362, `binder_called` 124, `recursive_called` 68.
+
+Rejected, by reason: unbound local 12010 (Symbol 6520, Call 4876, Case 299, List 175, If 140), callee not entered
+153, headed read gave none 61.
 
 **Groups:**
 
 | mechanism | rows |
 |---|---|
 | M1 | A1, A3, A5, A8, A9, A11, A12, A13, A15 |
-| M2 | A6, A7, A10, A11, A15, A20 |
-| M3 | A2, A3, A4, A13, A14, A16, A21 |
+| M2 | A6, A7, A10, A11, A15, A20, A22, A23, A24, A26 |
+| M3 | A2, A3, A4, A13, A14, A16, A21, A25 |
 | M4 | A17, A18 |
 | M5 | A19, A20 |
 | M6 | A6, A8, A9, A18 |
