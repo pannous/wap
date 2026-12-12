@@ -51,6 +51,7 @@ NO_WINDOW = "--no-window"
 # the built files wap/compiler.wap embeds: empty in an extracted tip, as test/wap/compile.sh starts it, so the compiler's
 # source reads and compiles its sources instead
 WALKED_MARK = "walked: "
+LANDED_WALKED = re.compile(r"vitals walked (\d+) *-> *(\d+)")  # a landing's merge message: --walked of its base and of its merge
 WALKED_LINE = re.compile(rf"^{WALKED_MARK}(\d+)$", re.MULTILINE)  # the S7 meter the compiler prints with --stage-costs (wap/core/stage.wap): nodes the kernel's reading walked for want of a term
 STAGE_COSTS = "--stage-costs"
 STAGE_SOURCE = "wap/core/stage.wap"  # where the compiler prints the meter: a tip without its line has no meter
@@ -98,6 +99,16 @@ class Vitals:
         self.append_line(self.snapshots_path, snapshot)
 
     # ---- git
+
+    def landed_walked(self):
+        """the S7 meter of each landing whose merge message gives it (`vitals walked <base> -> <merge>`, two --walked runs
+        of the landing's own check): one snapshot per merge on main, so the trend needs no run of its own"""
+        merges = git("log", "--first-parent", "--merges", "--format=%h%x09%cd%x09%B%x00", "--abbrev=10", "--date=iso-strict", self.tip)
+        for merge in merges.split("\0"):
+            commit, _, rest = merge.strip().partition("\t")
+            time, _, message = rest.partition("\t")
+            if match := LANDED_WALKED.search(message):
+                yield {"kind": "walked", "time": time[:16].replace("T", " "), "commit": commit, "walked": int(match[2])}
 
     def commit_date(self, revision):
         return git("log", "-1", "--format=%cd", "--date=iso-strict", revision).strip()[:16].replace("T", " ")
@@ -223,40 +234,51 @@ class Vitals:
             os.remove(path)
         return cost
 
-    def compiles_itself(self, hello):
-        """The tip's compiler compiles itself, and the compiler it made compiles <hello> to a module that prints Hello:
-        {"walked": the S7 meter of that self-compile} (nodes the kernel's reading walked for want of a term; left out where
-        the tip's compiler has no meter, "not measured", never 0); None, said, where any step fails or a tip with the meter
-        printed no `walked:` line."""
+    def compiles_itself(self):
+        """The tip's compiler compiles itself: {"walked": the S7 meter of that compile} (nodes the kernel's reading walked
+        for want of a term; left out where the tip's compiler has no meter, "not measured", never 0); None, said, where the
+        compile fails or a tip with the meter printed no `walked:` line. The module it writes is not run: a compiler runs
+        only in a folder holding its library (scripts/lib/wap-beside.sh), and the hello runs check the native wap's."""
         compiler = os.path.join(self.tree, "wap/compiler.wap")
-        itself, module = os.path.join(self.tree, "compiler-measured.wasm"), os.path.join(self.tree, "hello-measured.wasm")
+        itself = os.path.join(self.tree, "compiler-measured.wasm")
         built = subprocess.run([JOB_SLOT, NATIVE, NO_WINDOW, *COMPILE_HEAP, compiler, compiler, itself, STAGE_COSTS], capture_output=True, text=True, cwd=self.tree)
-        steps = [built]
-        if os.path.exists(itself):
-            steps.append(subprocess.run([NATIVE, NO_WINDOW, itself, hello, module], capture_output=True, text=True, cwd=self.tree))
-        if os.path.exists(module):
-            steps.append(subprocess.run([NATIVE, NO_WINDOW, module], capture_output=True, text=True, cwd=self.tree))
-        for path in glob.glob(itself) + glob.glob(module):
-            os.remove(path)
-        if "Hello" not in steps[-1].stdout:
-            print(f"vitals: the tip's compiler compiled by itself does not compile hello: {(steps[-1].stdout + steps[-1].stderr).strip()[-300:]}", file=sys.stderr)
+        written = os.path.exists(itself)
+        if written:
+            os.remove(itself)
+        said = (built.stdout + built.stderr).strip()
+        if built.returncode != 0 or not written:
+            print(f"vitals: the tip's compiler does not compile itself: {said[-300:]}", file=sys.stderr)
             return None
-        if match := WALKED_LINE.search(built.stdout + built.stderr):
+        if match := WALKED_LINE.search(said):
             return {"walked": int(match[1])}
         if WALKED_MARK in open(os.path.join(self.tree, STAGE_SOURCE)).read():
-            print(f"vitals: the tip's compiler has the S7 meter but printed no `walked:` line with {STAGE_COSTS}: {(built.stdout + built.stderr).strip()[-300:]}", file=sys.stderr)
+            print(f"vitals: the tip's compiler has the S7 meter but printed no `walked:` line with {STAGE_COSTS}: {said[-300:]}", file=sys.stderr)
             return None
         return {}
+
+    def print_walked(self, revision):
+        """prints `walked: N` for <revision>, extracted into its own folder (a page run's tree stays); 1 when not measured"""
+        try:
+            self.tip = git("rev-parse", "--verify", f"{revision}^{{commit}}").strip()
+        except subprocess.CalledProcessError:
+            print(f"vitals: {revision} names no commit", file=sys.stderr)
+            return 2
+        self.tree = os.path.join(os.path.dirname(self.tree), "walked-tree")
+        self.extracted()
+        measured = self.compiles_itself() or {}
+        if "walked" in measured:
+            print(f"{WALKED_MARK}{measured['walked']}")
+        return 0 if "walked" in measured else 1
 
     def costs(self):
         """What wap costs by the native wap, [10^9 instructions, seconds], None where a run failed: hello, its first run after
         a change and its cheapest warm run; wap compiling its own compiler (the self-compile); and the S7 meter of the
-        tip's compiler compiling itself, the run that checks it still compiles hello."""
+        tip's compiler compiling itself, the run that checks it still compiles."""
         source = os.path.join(self.tree, "hello.wap")
         with open(source, "w") as hello:
             hello.write(HELLO_SOURCE)
         builds = [self.self_compiled() for _ in range(HELLO_RUNS)]
-        itself = self.compiles_itself(source)
+        itself = self.compiles_itself()
         first = self.cheapest_cost([source], "Hello", 1)
         warm = first and self.cheapest_cost([source], "Hello")
         if None in (*builds, itself, first, warm):
@@ -357,6 +379,10 @@ class Vitals:
                 self.keep(snapshots[-1])
         if due:
             self.nodes_history()
+        for landed in self.landed_walked():
+            if not any(s.get("walked") is not None and s["commit"] == landed["commit"] for s in snapshots):
+                snapshots.append(landed)
+                self.keep(landed)
         for snapshot in (self.tests_run(), self.coverage()):
             if snapshot and not any(s["kind"] == snapshot["kind"] and s["time"] == snapshot["time"] for s in snapshots):
                 snapshots.append(snapshot)
@@ -473,8 +499,12 @@ def main():
     parser = argparse.ArgumentParser(description="wap's vitals page: size, self-build, tests, speed, pace and board, built from this checkout (see the head of this file)")
     parser.add_argument("--data", default=DEFAULT_DATA, help="the folder of kept state (cards.jsonl, snapshots.jsonl, sizes.json) and extracted tips (default: %(default)s)")
     parser.add_argument("--out", help=f"the page (default: <data>/{PAGE_NAME})")
+    parser.add_argument("--walked", metavar="REVISION", help="only print the S7 meter of the revision's compiler compiling itself, measured as the page measures it (extracted, empty warm state): a landing's merge message says `vitals walked <base> -> <merge>` from two of these")
     options = parser.parse_args()
-    Vitals(options.data, options.out or os.path.join(options.data, PAGE_NAME)).page()
+    vitals = Vitals(options.data, options.out or os.path.join(options.data, PAGE_NAME))
+    if options.walked:
+        sys.exit(vitals.print_walked(options.walked))
+    vitals.page()
 
 
 if __name__ == "__main__":
