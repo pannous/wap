@@ -441,27 +441,6 @@ whole_type(n: Node, value: int, expected: Term?) as Term := {
 # The type of a typed form's value, or ø when it gives none.
 value_type(n: Node) as Term? := if n is Empty then EMPTY_TERM else fact_type(fact_of(n, TYPE))
 with_type_of(n: Node, type: Term?) as Node := if type == ø then n else with_term_of(with_fact(n, TYPE, type_fact(type!)))
-# a literal typed holds its kernel term beside its type, the one term_of reads; one of no term, a float, holds none
-with_term_of(n: Node) as Node := {
-	term = literal_term(n)
-	if term == ø then without_attribute(n, TERM) else with_fact(n, TERM, type_fact(term!))
-}
-/* A typed node of a function's body holds its term, the one R_form reads from its parts' terms under Γ (terms.wap
-   form_term): its parameters the function's locals, what the decisions around it know its premises; read only where
-   they are bound (terms.wap held_term); typing enters and proves nothing for it. A node of none holds Empty, so no
-   reading walks it again: one of a function outside the kernel's fragment, whose function keeps why (unopened), or
-   one R_form reads to ø or refuses; one calling a function not typed yet holds none, read once that function is. */
-termed(n: Node, s: TypingState, f: TypeFrame?) as Node := {
-	if f == ø or fact_of(n, TERM) != ø or fact_of(n, TYPE) == ø and not jumps(n) { return n }
-	if f!.gamma == ø { return if f!.typed_function != ø and f!.typed_function!.unopened != "" then with_fact(n, TERM, Empty) else n }
-	x = f!.gamma!
-	waited = s.waiting
-	s.waiting = no
-	term = try typing_formed(n, x) catch (e: text) { ø }
-	held = if term != ø then with_fact(n, TERM, type_fact(term!)) else if s.waiting then postponed(n, x, s, f) else with_fact(n, TERM, Empty)
-	s.waiting = waited
-	held
-}
 /* a function's Γ where its body starts: its locals, after the binders around a function value, its calls promising
    their callees; none where its parameters are no kernel binders; opened `anew` at each typing of its body, on the
    checker that typing has */
@@ -519,7 +498,6 @@ scope_closed(scope: Scoping, s: TypingState, f: TypeFrame) := {
 	f.premises = scope.premises
 	known_kept(s, f)
 }
-terms_held(parts: list) as bool := parts.all(part => fact_type(fact_of(part, TERM)) != ø)
 literal_term(n: Node) as Term? := {
 	literals = TYPES.environment.literals ?? return ø
 	match n {
@@ -800,14 +778,6 @@ name_set_typed(n: Node, place: Node, value: Node, s: TypingState, f: TypeFrame, 
 	value = fitted ?? given
 	with_type_of(refitted(Set(with_binder_made(with_name_fact(bound_place(place, name, f), TYPE, type_fact(held)), value, s, f), value), n), held)
 }
-/* a let's or loop's name holds its local as its TERM, made once on its function's checker, at its value's type, and
-   bound in Γ to its scope's end; the reading enters that same local (terms.wap binder_entered) */
-with_binder_made(place: Node, value: Node, s: TypingState, f: TypeFrame) as Node := {
-	x = f.gamma ?? return place
-	local = entered(x.c, text(declared_name(place)), value_headed(value, x) ?? return place)
-	f.gamma = x.under([local], [binding_key(declared_name(place))])
-	with_name_fact(place, TERM, type_fact(local.variable))
-}
 
 # A counted loop has an int for its place in the body.
 for_typed(n: Node, place: Node, count: Node, body: Node, s: TypingState, f: TypeFrame) as Node := {
@@ -1044,20 +1014,11 @@ case_typed_as(n: Node, called: Node, given: list, s: TypingState, holder: Term? 
 	typed = if given is empty and n === called then n else refitted(Call(called, given), n)
 	with_closed_term(with_type_of(typed, holder ?? holder_of(enum_declaring(s.records, called), [], s)), given, s)
 }
-/* a node whose parts each hold their kernel term holds its own: in a function, read as the function reads it, its
-   parameters the function's locals bound there (termed), `[n, 1]` in a body of n; elsewhere read where it
-   stands; one with a part of no term is read in its context (terms.wap term_of) */
-with_closed_term(n: Node, parts: list, s: TypingState, f: TypeFrame? = ø) as Node := {
-	if f != ø and f!.typed_function != ø { return termed(n, s, f) }
-	if terms_held(parts) then with_term(n, typing_formed(n, fresh_reading(environment_checker(), {}, s))) else n
-}
-# a node holding this term, where there is one
-with_term(n: Node, term: Term?) as Node := if term == ø then n else with_fact(n, TERM, type_fact(term!))
 /* a primitive's value is of the type its built-in's definition writes, or its place expects (`x: int = prim …`, a
    value of another module), none when neither says one */
 prim_typed(n: Node, operation: Node, arguments: list, s: TypingState, f: TypeFrame, expected: Term?) as Node := {
 	# A primitive written by the typing stage, a test or a checked cast, keeps its type.
 	given = arguments.map(argument => typed_form(argument, s, f, ø))
 	typed = with_type_of(refitted(Prim(operation, given), n), value_type(n) ?? (if wants_value(expected) then expected else ø))
-	if has_term(text(operation)) then with_closed_term(typed, given, s, f) else with_fact(typed, TERM, Empty)
+	with_closed_term(typed, given, s, f)
 }
