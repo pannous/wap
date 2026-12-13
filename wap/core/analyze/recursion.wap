@@ -313,13 +313,14 @@ MEASURE_PREMISE := "·measured"
 at_most_yes(m: Term, n: Term) as Term := truths_equal(TYPES.environment, apply_all(named_constant(AT_MOST), [m, n]), (TYPES.environment.literals!).yes_case)
 /* a call of the function itself in its measured recursion: the recursion below the bound at the call's arguments,
    given that the call's measure is below the bound, chained from the provers' proof that it is below the function's
-   at the values the parameters are known as there (`s(m)` for a in the case `s(m)`) and the premise riding there */
+   at the values the parameters are known as there (`s(m)` for a in the case `s(m)`) and the premise riding there; a
+   call on an item whose fall its choice premised (itemwise) takes that premise */
 measured_called(given: list<Term>, m: Measured, k: Compiling, x: Entering) as Term? := {
 	if #given != #k.belows { return ø }
 	read = compiled_all(given, k, x) ?? return ø
 	smaller = successor_of(TYPES.environment, beta(m.measure, read))
 	whole = beta(m.measure, k.belows.map(known => known.value))
-	falls = measure_proved(at_most_yes(smaller, whole), x) ?? return ø
+	falls = (if #read == 1 then known_term(k.hypotheses, read#1, k) else ø) ?? measure_proved(at_most_yes(smaller, whole), x) ?? return ø
 	apply_all(m.below, read + [apply_all(named_constant(AT_MOST_TRANS), [smaller, whole, m.bound, falls, k.belows#1.term])])
 }
 /* A call of a word annotated `@on_items(xs)` (core/stage.wap Annotation.OnItems), which calls the functions it is given
@@ -328,7 +329,7 @@ measured_called(given: list<Term>, m: Measured, k: Compiling, x: Entering) as Te
    y else a value of its result`, its value compiled where that premise holds. The other arm is never taken where xs is
    a field of the value taken apart, as its items count in the size of the value holding them; ø for any other call */
 items_compiled(t: Term, m: Measured, k: Compiling, x: Entering) as Term? := {
-	typed = x.by_key.get(constant_name(head(t))) ?? return ø
+	typed = word_of(constant_name(head(t)), x) ?? return ø
 	given = arguments(t)
 	# a generic word's type parameters come first
 	at = #given - #typed.arguments + parameter_names(typed).index_of(text(annotated(typed.define!, OnItems) ?? return ø))
@@ -337,6 +338,9 @@ items_compiled(t: Term, m: Measured, k: Compiling, x: Entering) as Term? := {
 	read = given.map(argument => if names_constant(argument, k.course.key) then itemwise(argument, item, m, k, x) else compiled(argument, k, x))
 	if read.any(term => term == ø) then ø else apply_all(head(t), read.map(term => term!))
 }
+# the word a constant is: a typed function's own, or the word written `@kernel(list.map)` for that kernel constant
+word_of(name: text, x: Entering) as TypedFunction? := x.by_key.get(name) ?? x.by_key.values().find(each => kernel_named(each) == name)
+kernel_named(typed: TypedFunction) as text? := dotted_text(annotated(typed.define ?? return ø, Kernel) ?? return ø)
 # The type of a list's items is T of list(T).
 item_type(list_type: Term) as Term? := if #arguments(list_type) == 1 then arguments(list_type)#1 else ø
 # the function given at each item: its value where the item's measure is below the function's, else a value of its result
@@ -346,7 +350,7 @@ itemwise(given: Term, item: Term, m: Measured, k: Compiling, x: Entering) as Ter
 	at_y = x.under([y], [NO_BINDER])
 	condition = apply_all(named_constant(AT_MOST), [successor_of(TYPES.environment, beta(m.measure, [y.variable])), beta(m.measure, k.belows.map(known => known.value))])
 	at_no = premised_read(condition, truths.no_case, at_y, (inside, holds) => some_value(m.result, x.c, VALUE_DEPTH)) ?? return ø
-	at_yes = premised_read(condition, truths.yes_case, at_y, (inside, holds) => compiled(beta(given, [y.variable]), k, inside)) ?? return ø
+	at_yes = premised_read(condition, truths.yes_case, at_y, (inside, holds) => compiled(beta(given, [y.variable]), Compiling(k.course, k.belows, k.hypotheses + [Known(y.variable, holds)], k.depth), inside)) ?? return ø
 	lambdas([y], premised_choice(m.result, PremisedArms(condition, at_no, at_yes, x.c)))
 }
 # The search for a value of a type goes this many cases deep.
