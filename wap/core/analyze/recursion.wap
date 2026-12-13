@@ -58,8 +58,10 @@ course_compiled(typed: TypedFunction, x: Entering) as Term? := {
 taken_value(t: Term, c: Checker) as Term? := {
 	major = major_of(t, c) ?? return ø
 	if not same(type_of(c, major), BOOL_TERM) { return major }
-	waiting_on(c, within_steps(c, GUARD_STEPS, () => computed(c, major)))
+	waiting_on(c, decided(major, c))
 }
+# a choice's condition computed as far as the guard's steps go
+decided(condition: Term, c: Checker) as Term := within_steps(c, GUARD_STEPS, () => computed(c, condition))
 # the value a recursor applied takes apart, ø for a term of another head
 major_of(t: Term, c: Checker) as Term? := match (declared_at(c.environment, constant_id(head(t))) ?? return ø).kind {
 	Recursor(facts) => if #arguments(t) > before_major(facts) then arguments(t)#(before_major(facts) + 1) else ø
@@ -113,12 +115,13 @@ compiled(t: Term, k: Compiling, x: Entering) as Term? := {
 	if constant_name(head(t)) == k.course.key { return own_called(arguments(t), k, x) }
 	major = major_of(t, x.c)
 	if major != ø and same(type_of(x.c, major!), BOOL_TERM) {
-		decided = within_steps(k.course.by_equations, GUARD_STEPS, () => computed(k.course.by_equations, major!))
+		condition = decided(major!, k.course.by_equations)
 		truths = TYPES.environment.literals!
-		if same(decided, truths.yes_case) or same(decided, truths.no_case) {
-			return compiled(head_reduced(eliminated(k.course.by_equations, head(t), arguments(t)) ?? return ø), k, x)
+		if same(condition, truths.yes_case) or same(condition, truths.no_case) {
+			chosen = eliminated(k.course.by_equations, head(t), arguments(t)) ?? return ø
+			return compiled(beta(head(chosen), arguments(chosen)), k, x)
 		}
-		waiting = waiting_on(k.course.by_equations, decided)
+		waiting = waiting_on(k.course.by_equations, condition)
 		if waiting != ø and k.depth < GUARD_DEPTH {
 			split = taken_apart_at(waiting!, value => replaced_by(type_of(x.c, t), variable_id(waiting!), value), (case, value, bound, inside, below) => compiled(replaced_by(t, variable_id(waiting!), value), below, inside), Compiling(k.course, k.belows, k.hypotheses, k.depth + 1), x)
 			if split != ø { return split }
@@ -160,11 +163,6 @@ descended(t: Term, k: Compiling, x: Entering) as Term? := match t.shape {
 bound_compiled(binder: text, domain: Term, body: Term, k: Compiling, x: Entering, closed: (Local, Term) -> Term) as Term? := {
 	local = entered(x.c, binder, compiled(domain, k, x) ?? return ø)
 	closed(local, compiled(instantiated(body, local.variable), k, x.under([local], [NO_BINDER])) ?? return ø)
-}
-# a term whose head is a function applied, its arguments taken in, until its head is none
-head_reduced(t: Term) as Term := match head(t).shape {
-	Lambda(binder, domain, body) => if arguments(t) is empty then t else head_reduced(beta(head(t), arguments(t)))
-	_ => t
 }
 /* a recursor on a value whose values below are known: the values below riding it, its motive over them, each case's
    minor premise taking the values below the case's value after its own binders; ø for a minor that reads its
