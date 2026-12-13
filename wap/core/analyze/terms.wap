@@ -401,7 +401,7 @@ parameters_reading(typed: TypedFunction, by_key: map<text, TypedFunction>, s: Ty
 	(around ?? fresh_reading(typed.checker!, by_key, s)).under(locals, parameter_nodes(typed).map(place_key))
 }
 # a reading under no binders yet, on this checker
-fresh_reading(c: Checker, by_key: map<text, TypedFunction>, s: TypingState) as Entering := Entering([], [], c, by_key, s)
+fresh_reading(c: Checker, by_key: map<text, TypedFunction>, s: TypingState) as Entering := Entering([], [], [], c, by_key, s)
 # a pure function's value, the function of its parameters its body computes; ø for any other
 definition_of(typed: TypedFunction, by_key: map<text, TypedFunction>, s: TypingState) as Term? := match typed.define {
 	Define(name, parameters, body) => {
@@ -424,10 +424,12 @@ definition_of(typed: TypedFunction, by_key: map<text, TypedFunction>, s: TypingS
 	_ => ø
 }
 /* what a body is read in, locally nameless (kernel/terms.wap): the binders around it by their keys, the innermost last,
-   each the free variable of the checker c it was entered with; a term read under them is closed over them with `lambdas` */
+   each the free variable of the checker c it was entered with; a term read under them is closed over them with `lambdas`.
+   A value taken for a variable (valued) changes the binders' variables, never the locals they were entered as */
 class Entering {
 	binders: list<text>
 	variables: list<Term>
+	entered: list<Term>
 	c: Checker
 	by_key: map<text, TypedFunction>
 	s: TypingState
@@ -436,18 +438,22 @@ class Entering {
 	typing: bool = no
 }
 # the same reading under more binders, entered as locals under these keys
-under(x: Entering, locals: list<Local>, keys: list<text>) as Entering := if #keys != #locals then raise "a reading's binders and their variables go out of step: ${keys.join(", ")} for ${#locals} variables" else reread(x, x.binders + keys, x.variables + variables(locals))
+under(x: Entering, locals: list<Local>, keys: list<text>) as Entering := {
+	if #keys != #locals { raise "a reading's binders and their variables go out of step: ${keys.join(", ")} for ${#locals} variables" }
+	entering = variables(locals)
+	reread(x, x.binders + keys, x.variables + entering, x.entered + entering)
+}
 # the same reading without the binders of these variables, premises whose decisions ended
 without(x: Entering, gone: list<Term>) as Entering := {
 	kept = (1 to #x.variables).list().filter(at => not gone.contains(x.variables#at))
-	reread(x, kept.map(at => x.binders#at), kept.map(at => x.variables#at))
+	reread(x, kept.map(at => x.binders#at), kept.map(at => x.variables#at), kept.map(at => x.entered#at))
 }
 # the same reading with a free variable taken for a value, in every binder's term
-valued(x: Entering, of: Term, value: Term) as Entering := reread(x, x.binders, x.variables.map(variable => replaced_by(variable, variable_id(of), value)))
-# the same reading over other binders and their variables, every other part carried
-reread(x: Entering, binders: list<text>, variables: list<Term>) as Entering := Entering(binders, variables, x.c, x.by_key, x.s, x.lets_unfolded, x.typing)
+valued(x: Entering, of: Term, value: Term) as Entering := reread(x, x.binders, x.variables.map(variable => replaced_by(variable, variable_id(of), value)), x.entered)
+# the same reading over other binders, their variables and the ones they were entered as, every other part carried
+reread(x: Entering, binders: list<text>, variables: list<Term>, entered: list<Term>) as Entering := Entering(binders, variables, entered, x.c, x.by_key, x.s, x.lets_unfolded, x.typing)
 # the same reading on a checker of its own over the same hypotheses, so what one read computes is not kept on a function's Γ
-checked_apart(x: Entering) as Entering := Entering(x.binders, x.variables, holes_after(x.s), x.by_key, x.s, x.lets_unfolded, x.typing)
+checked_apart(x: Entering) as Entering := Entering(x.binders, x.variables, x.entered, holes_after(x.s), x.by_key, x.s, x.lets_unfolded, x.typing)
 /* a let of a name: its body read with the name a free variable of the type, closed over it again, under the key of
    the binding the name holds, so an assignment to a name bound before binds it again (statements.wap); a statement
    read inside unfolds the name to its value */
@@ -559,14 +565,17 @@ callee_constant(typed: TypedFunction, x: Entering) as Term? := {
 	}
 	named_constant(name)
 }
-/* the term typing wrote on a node (types.wap termed), where its locals are the reading's innermost binders and
-   each function it calls is one the kernel took in, its promise kept; else ø, and the node is read anew */
+/* the term typing wrote on a node (types.wap termed), where its locals are the ones the reading's innermost binders
+   were entered as, each taken for the binder's value here, and each function it calls is one the kernel took in, its
+   promise kept; else ø, and the node is read anew */
 held_term(n: Node, x: Entering) as Term? := {
-	term = resumed_in(fact_type(fact_of(n, TERM)) ?? return ø, x.s)
-	bound = free_variables(term).all(id => {
-		at = x.variables.index_where(variable => variable_id(variable) == id)
+	written = resumed_in(fact_type(fact_of(n, TERM)) ?? return ø, x.s)
+	bound = free_variables(written).all(id => {
+		at = x.entered.index_where(variable => variable_id(variable) == id)
 		at > 0 and binder_place(x, x.binders#at) == at or x.typing and pending_open(id, x.s)
 	})
+	valued_at = (1 to #x.entered).list().filter(at => x.variables#at != x.entered#at)
+	term = valued_at.fold(written, (t, at) => replaced_by(t, variable_id(x.entered#at), x.variables#at))
 	if bound and (x.typing or callees_entered(term, x)) then headed_read(term, n, x) else ø
 }
 # a literal typed holds its kernel term beside its type, the one term_of reads; one of no term, a float, holds none
