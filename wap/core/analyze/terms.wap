@@ -53,6 +53,11 @@ MATCH_RULE := "match"
 EQUAL_ROW := "i64.eq"
 # the name of an enum's derived test after its own
 DERIVED_EQUALITY := "·equals"
+/* the host operations a term reads its own way, the others by their rows: a value found of its subtype, an enum's
+   derived test, an optional's test for its none */
+OPERATION_TERMS: map<text, (Node, list<Node>, Entering) -> Term?> := {
+	text(OptionalValue): found_term, text(Cast): found_term, text(Box): found_term, text(TagEqual): tag_equal_term, text(Missing): missing_term
+}
 
 # Typed functions are keyed by their keys; a function value without a Define has no declaration of its own.
 instances_keyed(functions: list<TypedFunction>) as map<text, TypedFunction> := {
@@ -470,19 +475,18 @@ form_term(n: Node, x: Entering) as Term? := match n {
 	Prim(operation, arguments) => prim_term(n, operation, arguments, x)
 	Case(subject, arms) => case_read(n, subject, arms, x)
 	Block(statements) => block_term(statements, x, Flow(value_headed(n, x) ?? return ø, no), ø)
+	# ø is the optional of nothing, the none of whichever optional it is fitted into (fitted_into)
+	Empty => optional_case(OPTIONAL_CASES#1, [EMPTY_TERM])
 	_ => literal_term(n)
 }
 # a host operation's term: a value found of its own subtype, or its row's constant applied
-prim_term(n: Node, operation: Node, arguments: list, x: Entering) as Term? := found_term(n, operation, arguments, x) ?? row_term(n, text(operation), arguments, x) ?? tag_equal_term(operation, arguments, x)
-# These host operations give a value found of its subtype.
-FOUND_OPERATIONS := [text(OptionalValue), text(Cast)]
+prim_term(n: Node, operation: Node, arguments: list<Node>, x: Entering) as Term? := (OPERATION_TERMS.get(text(operation)) ?? return row_term(n, text(operation), arguments, x))(n, arguments, x)
 # whether a host operation has a term in some reading (prim_term's cases); one that has none, `prim array.len(t)`, has none in every reading
-has_term(operation: text) as bool := FOUND_OPERATIONS.contains(operation) or ROW_OPERATIONS.contains(operation) or operation == text(TagEqual)
+has_term(operation: text) as bool := OPERATION_TERMS.has(operation) or ROW_OPERATIONS.contains(operation)
 /* a value a condition found of its own subtype, `x` read as a nat where `x >= 0` holds: the value put into the subtype
    with the proof its condition holds there; a cast's, `v` of `full(v)` on a box<nat> held as an any, the value at the
-   type the kernel gives it; ø for a boxed value's read */
-found_term(n: Node, operation: Node, arguments: list, x: Entering) as Term? := {
-	if not FOUND_OPERATIONS.contains(text(operation)) { return ø }
+   type the kernel gives it, a box's, `3` given where an int? is wanted, the optional's some; ø for a boxed value's read */
+found_term(n: Node, arguments: list<Node>, x: Entering) as Term? := {
 	value = term_of(arguments#1, x) ?? return ø
 	typed_read(value, n, x)
 }
@@ -727,10 +731,17 @@ row_term(n: Node, operation: text, arguments: list, x: Entering) as Term? := {
 }
 /* `a == b` of an enum, the test wap derives from its parts (wiki/proposition.md): yes where both are one case whose
    fields are equal, each field by its own type's equality */
-tag_equal_term(operation: Node, arguments: list, x: Entering) as Term? := {
-	if text(operation) != text(TagEqual) { return ø }
+tag_equal_term(n: Node, arguments: list<Node>, x: Entering) as Term? := {
 	equality_at(value_headed(arguments#1, x) ?? return ø, term_of(arguments#1, x) ?? return ø, term_of(arguments#2, x) ?? return ø, x)
 }
+# an optional tested for its none, `missing(x)`: its recursor into bool, yes at none, no at some value
+missing_term(n: Node, arguments: list<Node>, x: Entering) as Term? := {
+	type = value_headed(arguments#1, x) ?? return ø
+	literals = TYPES.environment.literals ?? return ø
+	recursor_applied(type, lambda("_", type, BOOL_TERM), [literals.yes_case, lambda("value", base_of_optional(type) ?? return ø, literals.no_case), term_of(arguments#1, x) ?? return ø], x.c)
+}
+# a case of the optional block, `?.none(T)` or `?.some(T, value)`, applied to its parts
+optional_case(case: text, parts: list<Term>) as Term := apply_all(constant_of(TYPES.environment, case_constructed(OPTIONAL_MARK, case), []), parts)
 # two values of a type equal by its own test: whole numbers by their row, an enum's by its derived test
 equality_at(type: Term, a: Term, b: Term, x: Entering) as Term? := {
 	if type == INT_TERM { return apply_all(row_constant(EQUAL_ROW, INTS_COMPARED, INTS_COMPARED), [a, b]) }
@@ -1166,6 +1177,10 @@ part_term(result: Node, wanted: Term, x: Entering) as Term? := if jumps(result) 
    ø where none */
 fitted_into(term: Term, given: Term, wanted: Term, x: Entering) as Term? := {
 	if equal(x.c, given, wanted) { return term }
+	# where an optional is wanted, ø is its none and a value its some (fits.wap Wrapped)
+	inside = base_of_optional(wanted)
+	if inside != ø and base_of(given) == EMPTY_TERM { return optional_case(OPTIONAL_CASES#1, [inside!]) }
+	if inside != ø and base_of_optional(given) == ø { return optional_case(OPTIONAL_CASES#2, [inside!, fitted_into(term, given, inside!, x) ?? return ø]) }
 	subset = subset_parts(wanted, x.c) ?? return read_out(term, given, wanted, x)
 	if equal(x.c, type_of(x.c, term), wanted) { return term }
 	# a let's name unfolded to its value, as the provers read the condition, so the intro is typed where it stands
@@ -1185,6 +1200,9 @@ fitted_into(term: Term, given: Term, wanted: Term, x: Entering) as Term? := {
 }
 # a subtype's value read as its parent's, the first part of the subset it is, fitted on into the type wanted
 read_out(term: Term, given: Term, wanted: Term, x: Entering) as Term? := {
+	# an optional's value, `x!`: its recursor, Fail at none, the value at some
+	held = base_of_optional(given)
+	if held != ø { return fitted_into(recursor_applied(given, lambda("_", given, held!), [failed(held!, x.c), lambda("value", held!, bound(0)), term], x.c), held!, wanted, x) }
 	parent = (subset_parts(given, x.c) ?? return ø)#1
 	fitted_into(projection(subset_structure(), 1, term), parent, wanted, x)
 }
