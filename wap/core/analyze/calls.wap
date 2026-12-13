@@ -115,7 +115,7 @@ call_typed(n: Node, called: Node, arguments: list, s: TypingState, f: TypeFrame,
 	if is_bound(called, DefinitionKind.Case) { return case_call_typed(n, called, arguments, s, f, expected) }
 	letter = letter_function(called, s, f)
 	if letter != ø {
-		return if fact_of(letter!, DENOTES) != ø and #arguments == 1 then converted(typed_form(arguments#1, s, f, ø), fact_type(fact_of(letter!, DENOTES))!, s, n, "the type made is") else call_typed(n, letter!, arguments, s, f, expected)
+		return if fact_of(letter!, DENOTES) != ø and #arguments == 1 then converted(typed_form(arguments#1, s, f, ø), fact_type(fact_of(letter!, DENOTES))!, s, n, "the type made is", f) else call_typed(n, letter!, arguments, s, f, expected)
 	}
 	# A family applied to values in a value's place is the type it writes, as in `Even(4)`.
 	if fact_of(called, DECLARED_BY) != ø and is_family_call(n) { return type_value(type_read(n, f, s), n, s) }
@@ -125,7 +125,7 @@ call_typed(n: Node, called: Node, arguments: list, s: TypingState, f: TypeFrame,
 		return written_type_value(n, s, f)
 	}
 	if is_type_written(called) and #arguments == 1 {
-		return converted(typed_form(arguments#1, s, f, ø), type_term(called), s, n, "the type made is")
+		return converted(typed_form(arguments#1, s, f, ø), type_term(called), s, n, "the type made is", f)
 	}
 	if is_type_written(called) and declared_by(type_term(called)) == ø {
 		refused(n, "a type makes its value of one other, ${text(fact_of(called, WRITTEN) ?? called)}(x): this gives ${#arguments}")
@@ -271,7 +271,7 @@ call_chosen(n: Node, called: Node, scopes: list, given: list, expected: Term?, s
 	if memory_of(s) != ø and meant.parameters.any(type => type == ANY_TERM) {
 		refused(n, "a build keeping values in the memory holds no any, which ${called} takes: give it a text, ${called}(text(x))")
 	}
-	taken = arguments_fitted(n, meant, given, s) + defaults_given(meant, given, s, f ?? TypeFrame())
+	taken = arguments_fitted(n, meant, given, s, f) + defaults_given(meant, given, s, f ?? TypeFrame())
 	s.levels_written.remove(text(called))
 	s.letters_given.remove(text(called))
 	call = call_typed_of(meant, called, taken, n, s, f)
@@ -396,7 +396,7 @@ defaults_given(definition: Signature, given: list, s: TypingState, f: TypeFrame)
 	parameters = parameters_in(definition, s)
 	(#given + 1 to #parameters).list().map(at => {
 		wanted = hypothesis_at(definition, at, given, s, f) ?? type_given(parameters#at)
-		as_wanted(typed_form(parameter_default(parameters#at), s, f, wanted), wanted, s)
+		as_wanted(typed_form(parameter_default(parameters#at), s, f, wanted), wanted, s, f)
 	})
 }
 /* a hypothesis a definition writes, at a call: the statement typed once in the definition's frame, read at the
@@ -426,10 +426,10 @@ takes_map(parameter: Node) as bool := {
 /* a field's value read as its holder's type has it: a field of a parameter's type, `item: T`, holds any value (its
    write boxed it, fits.wap field_checked), so its read is checked into the type the holder gives it, `int` of a
    Box<int>; inside generic code, where that type is still a letter, it stays the any it is */
-field_read(read: Node, field: Node, holder: Term, record: Node, s: TypingState) as Node := {
+field_read(read: Node, field: Node, holder: Term, record: Node, s: TypingState, f: TypeFrame?) as Node := {
 	type = field_type_in(field, holder, record)
 	if type == ø or has_letters(type) or not letter_field(field, record) { return with_type_of(read, type) }
-	converted(with_type_of(read, ANY_TERM), type!, s, read, FIELD_HOLDS)
+	converted(with_type_of(read, ANY_TERM), type!, s, read, FIELD_HOLDS, f)
 }
 /* A value's part by a text key, `x.f`: a field of x's record type, a hole of x's declared pattern, else a call of the
    function f that takes x alone, `f(x)`; a map's value by its key (core/analyze/data.wap); on an any or a union, the
@@ -443,7 +443,7 @@ part_typed(n: Node, typed: Node, key: Node, s: TypingState, f: TypeFrame, expect
 	record = record_named(s.records, value_type(typed))
 	field = if record == ø then ø else field_named(record, key)
 	if field != ø {
-		return as_found(n, with_closed_term(field_read(refitted(Get(typed, key), n), field!, value_type(typed)!, record!, s), [typed], s, f), s, f)
+		return as_found(n, with_closed_term(field_read(refitted(Get(typed, key), n), field!, value_type(typed)!, record!, s, f), [typed], s, f), s, f)
 	}
 	part = pattern_part(n, typed, key, s)
 	if part != ø { return typed_form(part, s, f, expected) }
@@ -462,7 +462,7 @@ part_typed(n: Node, typed: Node, key: Node, s: TypingState, f: TypeFrame, expect
 # whether a union has a part whose record holds a field of that name, read as an any's is, the part met at run time
 union_field(type: Term?, key: Node, s: TypingState) as bool := is_union(type) and union_parts(type!).any(part => record_named(s.records, part) != ø and field_named(record_named(s.records, part)!, key) != ø)
 # a value where the type it reads as is wanted, by that type's word: a range list(r), an atom Node('a')
-as_read(n: Node, wanted: Term, s: TypingState) as Node := {
+as_read(n: Node, wanted: Term, s: TypingState, f: TypeFrame?) as Node := {
 	given = value_type(n)
 	/* a list whose items read as the wanted list's, for every item type a read is declared for: a list written out item
 	   by item, each by its declared read; any other is a list of its own, which a read would copy, so only `as` makes it */
@@ -473,7 +473,7 @@ as_read(n: Node, wanted: Term, s: TypingState) as Node := {
 		}) {
 			refused(n, "${n} is a list of its own, a list of ${type_text(wanted)} only as a copy: write `${n} as ${type_text(wanted)}`")
 		}
-		return with_type_of(refitted(with_items(n, items_of(n).map(item => converted(item, item_type(wanted)!, s, item, LIST_HOLDS))), n), wanted)
+		return with_type_of(refitted(with_items(n, items_of(n).map(item => converted(item, item_type(wanted)!, s, item, LIST_HOLDS, f))), n), wanted)
 	}
 	read = read_type(given, wanted, s) ?? refused(n, "this value reads as no other type")
 	/* a read a word declared @read gives is a call of that word, by its key: a program's own text(c: codepoint) takes no
@@ -481,7 +481,7 @@ as_read(n: Node, wanted: Term, s: TypingState) as Node := {
 	   own letters, `R` of `quotient(a: T): quotient(T, R)` where a rational is */
 	declared = read_found(given, read, s.reads)
 	if declared != ø {
-		return settled_for(call_chosen(n, refitted(symbol((declared!).word), n), [definitions_keyed((declared!).key, s)], [n], read, s, ø), wanted, s)
+		return settled_for(call_chosen(n, refitted(symbol((declared!).word), n), [definitions_keyed((declared!).key, s)], [n], read, s, f), wanted, s)
 	}
 	# an enum's case where a Node is wanted is the Symbol of its text: `n == int`, `n: Node = TypeWord.int`
 	if read == NODE_TERM { return case_as_node(n, s) }
@@ -498,17 +498,16 @@ case_as_node(n: Node, s: TypingState) as Node := {
 symbol_made(at: Node, word: text, s: TypingState) as Node := case_typed_as(at, case_bound(symbol(SYMBOL_CASE), NODE_TERM, s), [with_type_of(refitted(Text(word), at), TEXT_TERM)], s)
 /* a call's typed arguments as their parameters (their letters bound by the call) have them: a range read as its list,
    a plain value boxed for an any or an optional */
-arguments_fitted(n: Node, definition: Signature, given: list, s: TypingState) as list := {
+arguments_fitted(n: Node, definition: Signature, given: list, s: TypingState, f: TypeFrame?) as list := {
 	binding = () => letters_bound(definition, binding_types(definition, given, s), s, denoted_types(given))
 	letters = taken_back(s.el, binding) ?? refused(n, "${definition.name}'s arguments give one letter two types")
 	wanted = opened(definition, letters, s)
-	(1 to #given).map(at => if counted(value_type(given#at), wanted#at) then with_type_of(placed_like(Prim(symbol(COUNTING), [given#at]), given#at), wanted#at) else as_wanted(given#at, wanted#at, s))
+	(1 to #given).map(at => if counted(value_type(given#at), wanted#at) then with_type_of(placed_like(Prim(symbol(COUNTING), [given#at]), given#at), wanted#at) else as_wanted(given#at, wanted#at, s, f))
 }
 /* the call of a word with these typed arguments, the definition chosen among all of the word's; made in a function's
    body (`i + 1` of `xs[i]`), it holds its term as a written call does */
 word_called(n: Node, word: text, given: list, expected: Term?, s: TypingState, f: TypeFrame?) as Node := {
-	call = call_chosen(n, symbol(word), word_scopes(word, s), given, expected, s, f)
-	if f == ø then call else termed(call, s, f!)
+	termed(call_chosen(n, symbol(word), word_scopes(word, s), given, expected, s, f), s, f)
 }
 /* a word's definitions layer by layer, as a call written at the program's top finds them, the program's hiding the
    library's; then those typing wrote itself */
@@ -1164,7 +1163,7 @@ returns_converted(n: Node, result: Term, s: TypingState, f: TypeFrame) as Node :
 }
 /* a function's value as its result type wants it, the condition reading the parameters as the body does; refused, it
    names the result as the function writes it, `Equal(nat, 1 + 1, 3)` that the kernel holds as made */
-result_converted(n: Node, result: Term, s: TypingState, at: Node, f: TypeFrame) as Node := converted(n, result, s, at, FUNCTION_GIVES, earlier(result, f.parameter_reads), result_written(f))
+result_converted(n: Node, result: Term, s: TypingState, at: Node, f: TypeFrame) as Node := converted(n, result, s, at, FUNCTION_GIVES, f, earlier(result, f.parameter_reads), result_written(f))
 result_written(f: TypeFrame) as text? := code_shown((f.typed_function ?? return ø).written ?? return ø)
 parameter_read(parameter: Node, type: Term) as Node := with_type_of(with_fact(with_binding(placed_like(symbol(text(parameter_name(parameter))), parameter), DefinitionKind.Parameter), DEFINED_AT, parameter_name(parameter)), type)
 /* A parameter is of its written type, its letters bound, whatever an argument gives: `f(x: int?)` takes 3 and ø as an
