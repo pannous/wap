@@ -454,14 +454,14 @@ denoted_term(n: Node, x: Entering) as Term? := {
 	type = fact_type(fact_of(n, DENOTES)) ?? return ø
 	if is_word(kernel_type(type)) then entered_type(type, kernel_type, x.c, x.s) else ø
 }
-/* A typed node's term is ø if the node is not pure; one typing wrote (types.wap with_term_of, with_term_read) is put into
+/* A typed node's term is ø if the node is not pure; one typing wrote (types.wap with_term_of, termed) is put into
    the subtype typing gave it, `2` of a nat; one typing found has none, has none; a node without that fact is walked, and counted; one whose term held_term turns down is counted as rejected */
 term_of(n: Node, x: Entering) as Term? := { fact = fact_of(n, TERM); if fact == ø { stage_costs.walked += 1 }; held_term(n, x) ?? (if fact is Empty then ø else { if fact != ø { stage_costs.rejected += 1 }; form_term(n, x) }) }
 # a node's term as typing reads it from the node's form, counted
 typing_formed(n: Node, x: Entering) as Term? := { stage_costs.formed += 1; form_term(n, x) }
 # a node's term read from its form and parts, as typing writes it (types.wap with_closed_term)
 form_term(n: Node, x: Entering) as Term? := match n {
-	Text(value) => denoted_term(n, x)
+	Text(value) => denoted_term(n, x) ?? literal_term(n)
 	List(items, Square, separator) => list_term(n, items, x)
 	Symbol(name) => binder_term(n, x) ?? refl_term(n) ?? case_term(n, constructor_called(n), [], x)
 	Get(receiver, field) => field_term(receiver, field, x)
@@ -470,7 +470,7 @@ form_term(n: Node, x: Entering) as Term? := match n {
 	Prim(operation, arguments) => prim_term(n, operation, arguments, x)
 	Case(subject, arms) => case_read(n, subject, arms, x)
 	Block(statements) => block_term(statements, x, Flow(value_headed(n, x) ?? return ø, no), ø)
-	_ => ø
+	_ => literal_term(n)
 }
 # a host operation's term: a value found of its own subtype, or its row's constant applied
 prim_term(n: Node, operation: Node, arguments: list, x: Entering) as Term? := found_term(n, operation, arguments, x) ?? row_term(n, text(operation), arguments, x) ?? tag_equal_term(operation, arguments, x)
@@ -533,7 +533,7 @@ callee_constant(typed: TypedFunction, x: Entering) as Term? := {
 	}
 	named_constant(name)
 }
-/* the term typing wrote on a node (types.wap with_term_read), where its locals are the reading's innermost binders and
+/* the term typing wrote on a node (types.wap termed), where its locals are the reading's innermost binders and
    each function it calls is one the kernel took in, its promise kept; else ø, and the node is read anew */
 held_term(n: Node, x: Entering) as Term? := {
 	term = fact_type(fact_of(n, TERM)) ?? return ø
@@ -667,19 +667,13 @@ definition_called(called: Node, x: Entering) as TypedFunction? := {
 }
 # A name is written with dots, `quotient.of`.
 dotted_text(n: Node) as text := (dotted_words(n) ?? [text(n)]).join(text(Op.Dot))
-/* a call as typing reads it, of a kernel word or of a function the kernel took in, each argument read by `read`: none
-   settled, a chain or a `by`, which the provers read */
-call_read(n: Node, called: Node, arguments: list, x: Entering, read: (Node) -> Term?) as Term? := {
-	if settling_lines(n) != ø or question_word(called, BY_WORD) or question_word(called, EQUAL_CHAIN_WORD) { return ø }
-	kernel_called(n, called, arguments, x, read) ?? called_term(n, called, arguments, x, read) ?? binder_called(called, arguments, x, read)
-}
 /* a call of a typed function the kernel took in, each argument read by `read` of its parameter's own type, giving its
    own result */
 called_term(n: Node, called: Node, arguments: list, x: Entering, read: (Node) -> Term?) as Term? := {
 	definer = fact_of(called, DEFINED_AT) ?? return ø
 	key = place_key(definer)
 	# typing has no instances keyed yet: the typed version of its definition the call chose
-	typed = x.by_key.get(key) ?? (if x.typing then instances_of(definition_key(definer), x.s).find(typed => typed.define is Define and instance_key(typed) == key) else ø) ?? return ø
+	typed = x.by_key.get(key) ?? (if x.typing then instances_of(definition_key(definer), x.s).find(typed => typed.define is Define and instance_key(typed) == key) else ø) ?? return (if x.typing then waiting(x.s) else ø)
 	if #arguments != #typed.arguments { return ø }
 	function = callee_constant(typed, x) ?? return ø
 	wanted = value_headed(n, x) ?? return ø
@@ -836,7 +830,7 @@ by_term(n: Node, called: Node, laws: list<Node>, x: Entering) as Term? := {
 /* the proof TYPES.prove finds of a statement from the laws named, over every binder around it, a binder a split took
    for a value no longer one
    (quiet: a loop's measure asks, answered ø where they find none, no refusal); none while typing, which proves nothing */
-proof_by(statement: Term, laws: list<Node>, x: Entering, quiet: bool = no) as Term? := if x.typing then ø else (TYPES.prove ?? return ø)(ByHole(x.c, scope_closed(x.c, x.variables.filter(variable => variable_id(variable) != 0)), statement, laws, name => function_named(name, x), quiet))
+proof_by(statement: Term, laws: list<Node>, x: Entering, quiet: bool = no) as Term? := if x.typing then waiting(x.s) else (TYPES.prove ?? return ø)(ByHole(x.c, scope_closed(x.c, x.variables.filter(variable => variable_id(variable) != 0)), statement, laws, name => function_named(name, x), quiet))
 /* variables in scope, each after the variables its type reads: a premise a match carries reads the bound of the
    recursion around it, which no binder of the code names */
 scope_closed(c: Checker, variables: list<Term>) as list<Term> := {
@@ -1099,7 +1093,7 @@ class Inverse { condition: Term; value: Term; type: Term }
 inverse_at(pattern: Node, major: Term, x: Entering) as Inverse? := {
 	called = match unboxed(fact_of(pattern, INVERSE) ?? return ø) { Prim(name, given) => given#1; other => other }
 	function = match called { Call(callee, arguments) => callee; _ => return ø }
-	typed = x.by_key.get(place_key(fact_of(function, DEFINED_AT) ?? return ø)) ?? return ø
+	typed = definition_called(function, x) ?? return ø
 	inside = parameters_reading(typed, x.by_key, x.s)
 	# the subject as the inverse's parameter takes it, `n` itself where both are a nat
 	whole = fitted_into(major, type_of(x.c, major), type_of(inside.c, inside.variables#1), x) ?? return ø
