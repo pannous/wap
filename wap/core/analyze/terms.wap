@@ -485,8 +485,6 @@ form_term(n: Node, x: Entering) as Term? := match n {
 }
 # a host operation's term: a value found of its own subtype, or its row's constant applied
 prim_term(n: Node, operation: Node, arguments: list<Node>, x: Entering) as Term? := (OPERATION_TERMS.get(text(operation)) ?? return row_term(n, text(operation), arguments, x))(n, arguments, x)
-# whether a host operation has a term in some reading (prim_term's cases); one that has none, `prim array.len(t)`, has none in every reading
-has_term(operation: text) as bool := OPERATION_TERMS.has(operation) or ROW_OPERATIONS.contains(operation)
 /* a value a condition found of its own subtype, `x` read as a nat where `x >= 0` holds: the value put into the subtype
    with the proof its condition holds there; a cast's, `v` of `full(v)` on a box<nat> held as an any, the value at the
    type the kernel gives it; ø for a boxed value's read */
@@ -553,6 +551,45 @@ held_term(n: Node, x: Entering) as Term? := {
 	})
 	if bound and (x.typing or callees_entered(term, x)) then headed_read(term, n, x) else ø
 }
+# a literal typed holds its kernel term beside its type, the one term_of reads; one of no term, a float, holds none
+with_term_of(n: Node) as Node := {
+	term = literal_term(n)
+	if term == ø then without_attribute(n, TERM) else with_fact(n, TERM, type_fact(term!))
+}
+/* A typed node of a function's body holds its term, the one R_form reads from its parts' terms under Γ
+   (form_term): its parameters the function's locals, what the decisions around it know its premises; read only where
+   they are bound (held_term); typing enters and proves nothing for it. A node of none holds Empty, so no
+   reading walks it again: one of a function outside the kernel's fragment, whose function keeps why (unopened), or
+   one R_form reads to ø or refuses; one calling a function not typed yet holds none, read once that function is. */
+termed(n: Node, s: TypingState, f: TypeFrame?) as Node := {
+	if f == ø or fact_of(n, TERM) != ø or fact_of(n, TYPE) == ø and not jumps(n) { return n }
+	if f!.gamma == ø { return if f!.typed_function != ø and f!.typed_function!.unopened != "" then with_fact(n, TERM, Empty) else n }
+	x = f!.gamma!
+	waited = s.waiting
+	s.waiting = no
+	term = try typing_formed(n, x) catch (e: text) { ø }
+	held = if term != ø then with_fact(n, TERM, type_fact(term!)) else if s.waiting then postponed(n, x, s, f) else with_fact(n, TERM, Empty)
+	s.waiting = waited
+	held
+}
+terms_held(parts: list) as bool := parts.all(part => fact_type(fact_of(part, TERM)) != ø)
+/* a let's or loop's name holds its local as its TERM, made once on its function's checker, at its value's type, and
+   bound in Γ to its scope's end; the reading enters that same local (binder_entered) */
+with_binder_made(place: Node, value: Node, s: TypingState, f: TypeFrame) as Node := {
+	x = f.gamma ?? return place
+	local = entered(x.c, text(declared_name(place)), value_headed(value, x) ?? return place)
+	f.gamma = x.under([local], [binding_key(declared_name(place))])
+	with_name_fact(place, TERM, type_fact(local.variable))
+}
+/* a node whose parts each hold their kernel term holds its own: in a function, read as the function reads it, its
+   parameters the function's locals bound there (termed), `[n, 1]` in a body of n; elsewhere read where it
+   stands; one with a part of no term is read in its context (term_of) */
+with_closed_term(n: Node, parts: list, s: TypingState, f: TypeFrame? = ø) as Node := {
+	if f != ø and f!.typed_function != ø { return termed(n, s, f) }
+	if terms_held(parts) then with_term(n, typing_formed(n, fresh_reading(environment_checker(), {}, s))) else n
+}
+# a node holding this term, where there is one
+with_term(n: Node, term: Term?) as Node := if term == ø then n else with_fact(n, TERM, type_fact(term!))
 /* a node calling a function not typed yet holds a fresh local of its type, which the terms around it read as any
    local; its function's close reads the node once more under this Γ and the local stands for that term (M6) */
 class Pending { node: Node; local: Local; gamma: Entering }

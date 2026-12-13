@@ -24,6 +24,9 @@ PLANNED_DELETIONS=(wap/core/analyze/letters.wap wap/core/analyze/fits.wap wap/co
 DEFAULT_SINCE="2026-11-27"
 # the bridges the one elaborator deletes (notes/audit/s7-finish-plan.md L1)
 BRIDGES=(kernel_type value_headed kernel_headed kernel_value entered_type kernel_settled)
+# the only files that name the fact of the term a node holds, as code: the rules file and the stage defining it
+# (notes/audit/s7-finish-plan.md K3)
+TERM_HOMES=(wap/core/analyze/terms.wap wap/core/stage.wap)
 
 if [ "${1:-}" = "--help" ]; then sed -n '2,/^set /p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0; fi
 if [ "${1:-}" = "--measures" ]; then
@@ -84,8 +87,15 @@ fresh_in_new=$(git diff --unified=0 "$range" -- "${GUARDED_FILES[@]}" | awk -v n
 [ "$fresh_in_new" -eq 0 ] && new_files=""
 # only the kernel's rule functions make a judgement (notes/theory.md "Rules every file keeps"), so a Checked found is one
 # the rules concluded
-judgements_made=$(git grep -n -E '(^|[^A-Za-z_])Checked\(' "$tip" -- 'wap/*.wap' ':!wap/kernel/typing.wap' | grep -v -E '^[^:]+:[^:]+:[0-9]+:[[:space:]]*#')
-[ -n "$judgements_made" ] && { echo "FAIL only wap/kernel/typing.wap's rule functions make a judgement:"; echo "$judgements_made"; exit 1; }
+# only_in <pattern> <what> <file>...: fails naming each code line outside these files that matches the pattern
+only_in() {
+	local pattern=$1 what=$2; shift 2
+	local found
+	found=$(git grep -n -E "$pattern" "$tip" -- 'wap/*.wap' "${@/#/:!}" | grep -v -E '^[^:]+:[^:]+:[0-9]+:[[:space:]]*#')
+	[ -z "$found" ] || { echo "FAIL only $* $what:"; echo "$found"; exit 1; }
+}
+only_in '(^|[^A-Za-z_])Checked\(' "make a judgement, the kernel's rule functions" wap/kernel/typing.wap
+only_in '(\(|, )TERM[,)]' "name TERM, the term a node holds" "${TERM_HOMES[@]}"
 [ -z "$new_rules$new_files" ] && exit 0
 
 messages=$(git log --format=%B "$base..$tip")
