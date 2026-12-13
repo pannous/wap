@@ -170,11 +170,15 @@ globals_used(x: Joining) := for key in x.by_key.keys {
 is_round(group: list<text>, x: Joining) as bool := #group > 1 or own_of(group#1, x).calls.any(call => call.key == group#1)
 /* whether a group's functions may not end: they call each other round and the kernel defined not each of them, as it
    defines a recursion it takes as a course */
-may_not_end(group: list<text>, x: Joining) as bool := is_round(group, x) and not group.all(key => kernel_defined(x.by_key[key], x))
-# The kernel enters the function when asked and checks whether it is a definition rather than an assumption.
-kernel_defined(typed: TypedFunction, x: Joining) as bool := {
+may_not_end(group: list<text>, x: Joining) as bool := is_round(group, x) and not group.all(key => kernel_defined(x.by_key[key], group, x))
+/* The kernel enters the function when asked and checks whether it is a definition rather than an assumption, one
+   resting on no function it only assumes that calls back into the group: through that one the recursion runs unmeasured */
+kernel_defined(typed: TypedFunction, group: list<text>, x: Joining) as bool := {
 	instance_entered(typed, x.by_key, x.s)
-	match (declaration(TYPES.environment, instance_key(typed)) ?? return no).kind { Defined(value) => yes; _ => no }
+	match (declaration(TYPES.environment, instance_key(typed)) ?? return no).kind {
+		Defined(value) => not axioms_named(TYPES.environment, instance_key(typed)).any(axiom => x.by_key.has(axiom) and reaches(axiom, x, {}, key => group.contains(key)))
+		_ => no
+	}
 }
 # `effects of` includes State when a typed function writes into a value it is given.
 shown_of(key: text, x: Joining) as list<Effect> := found_of(key, x) + (if own_of(key, x).written is empty and own_of(key, x).captured is empty then [] else [Effect.State])
@@ -276,15 +280,17 @@ effects_in(n: Node, caught: bool, own: Own, x: Joining) := match n {
 		# a value made holding a shared list stores it away
 		if is_made(n, x) { for argument in arguments.filter(argument => has_fact(argument, SHARED_AS)) { added_once(own.shared, argument) } }
 		named = fact_of(called, DEFINED_AT)
-		key = if named == ø then "" else place_key(named!)
-		if not x.by_key.has(key) { return effects_in(called, caught, own, x) }
-		callee = own_of(key, x)
-		divisors = callee.divisors
-		# each divisor met, so each one the caller is given is recorded
-		safe = divisors != ø and (divisors!).map(at => divisor_met(arguments#at, caught, own)).all(met => met)
-		if divisors == ø { divisor_met(Empty, caught, own) }
-		own.passes.add(Pass(key, arguments, caught))
-		own.calls += [Callee(key, caught or safe)]
+		# a call bound to the definition, not to one typed instance of it, calls each instance, as a name of it does
+		keys = instances_named(if named == ø then "" else place_key(named!), x)
+		if keys is empty { return effects_in(called, caught, own, x) }
+		for key in keys {
+			divisors = own_of(key, x).divisors
+			# each divisor met, so each one the caller is given is recorded
+			safe = divisors != ø and (divisors!).map(at => divisor_met(arguments#at, caught, own)).all(met => met)
+			if divisors == ø { divisor_met(Empty, caught, own) }
+			own.passes.add(Pass(key, arguments, caught))
+			own.calls += [Callee(key, caught or safe)]
+		}
 	}
 	Prim(operation, arguments) => {
 		effects_in_each(arguments, caught, own, x)
