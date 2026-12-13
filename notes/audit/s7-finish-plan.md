@@ -265,9 +265,15 @@ The self-compile meter counts the compiler's own source; law types, enum indices
 |---|---|---|
 | a function's definition does not compute: block, loop, join and match read their parts under their own reading (K7's term half, K5, the loop/join regiven, the valued rebase) | 25 | **worker-5**, **int-split** |
 | a law's or family's type cannot read its values: the written type is typed under one reading and read under another | 15 | **fable-match** |
-| a refusal raised inside a reader vanishes: typing raises it where it writes the term | 7 | **t4e-port** |
-| an enum index in a declaration has no term: declarations are typed in no frame (a declaration Γ, as for globals) | 4 | **worker-5** |
+| a refusal raised inside a reader vanishes: typing raises it where it writes the term (a proof is judged unfitted by the kernel; a `by` proof is proved where it resumes) | 7 | **worker-4** |
+| an enum index in a declaration has no term: declarations are typed in no frame (a declaration Γ, as for globals) | 4 | **wap-worker** |
 | `by` and axiom proofs, `type of f`: follow from the rows above | 8 | none |
+
+Guards that wait for a mechanism, each marking its node Empty with a reason the meter counts:
+
+| guard | removed by | owner |
+|---|---|---|
+| the close writes no term when a type holds a family's level parameter (`quotient(T, R)` before R settles) | a local entered at a family whose letters are not settled waits and is read at the close, as an unsettled node does | **fable-match** |
 
 ## 6. Open questions
 
