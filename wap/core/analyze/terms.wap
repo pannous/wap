@@ -563,7 +563,7 @@ callee_constant(typed: TypedFunction, x: Entering) as Term? := {
 /* the term typing wrote on a node (types.wap termed), where its locals are the reading's innermost binders and
    each function it calls is one the kernel took in, its promise kept; else ø, and the node is read anew */
 held_term(n: Node, x: Entering) as Term? := {
-	term = proved_in(resumed_in(fact_type(fact_of(n, TERM)) ?? return ø, x.s), x)
+	term = resumed_in(fact_type(fact_of(n, TERM)) ?? return ø, x.s)
 	bound = free_variables(term).all(id => {
 		at = x.variables.index_where(variable => variable_id(variable) == id)
 		at > 0 and binder_place(x, x.binders#at) == at or x.typing and pending_open(id, x.s)
@@ -655,10 +655,10 @@ pending_resumed(key: text, s: TypingState, later: text? = ø) := {
 	waited = s.waiting
 	for p in s.pending.get(key) ?? [] {
 		s.waiting = no
-		term = try typing_formed(facts_settled(p.node, s), p.gamma) catch (e: text) { ø }
+		# read as the kernel enters, its callees typed: a proof waiting since typing is proved here, refused where it fails
+		term = typing_formed(facts_settled(p.node, s), Entering(p.gamma.binders, p.gamma.variables, p.gamma.c, instances_keyed(s.functions), s, p.gamma.recursion, p.gamma.lets_unfolded))
 		if term != ø and not s.waiting { s.resumed[variable_id(p.local.variable)] = resumed_in(term!, s) }
 		else if later != ø and s.waiting { s.pending[later!] = (s.pending.get(later!) ?? []) + [p] }
-		else if s.waiting { s.unproved[variable_id(p.local.variable)] = p }
 	}
 	s.pending.remove(key)
 	s.waiting = waited
@@ -667,15 +667,6 @@ pending_resumed(key: text, s: TypingState, later: text? = ø) := {
 closed_term(typed: TypedFunction, s: TypingState) as Term? := resumed_in(fact_type(fact_of(typed.define, TERM)) ?? return ø, s)
 # a term whose pending locals stand for the terms their functions' closes read
 resumed_in(term: Term, s: TypingState) as Term := free_variables(term).filter(id => s.resumed.has(id)).fold(term, (t, id) => replaced_by(t, id, s.resumed[id]))
-/* a term whose waiting locals stand for their nodes read once more where the kernel enters, so a proof in them, a `by`,
-   is proved there; typing proves nothing */
-proved_in(term: Term, x: Entering) as Term := if x.typing then term else free_variables(term).fold(term, (t, id) => {
-	waits = waiting_node(id, x.s)
-	if waits == ø then t else replaced_by(t, id, proved_anew(waits!, x) ?? free(id))
-})
-proved_anew(p: Pending, x: Entering) as Term? := typing_formed(facts_settled(p.node, x.s), Entering(p.gamma.binders, p.gamma.variables, p.gamma.c, x.by_key, x.s, p.gamma.recursion, p.gamma.lets_unfolded))
-# the node a pending local stands for, its function open or typing done
-waiting_node(id: int, s: TypingState) as Pending? := s.unproved.get(id) ?? s.pending.values().flat_map(waits => waits).find(p => variable_id(p.local.variable) == id)
 # a pending local whose function is not closed yet
 pending_open(id: int, s: TypingState) as bool := s.pending.values().any(waits => waits.any(p => variable_id(p.local.variable) == id))
 /* each function a term calls is one the reading keys, as a call read anew finds it (called_term), and none the kernel
