@@ -61,7 +61,8 @@ A proof node (`by`, a chain, a settled call) holds a promised proof that verify 
 7. TERM goes on nodes of one instance's Define only, never on a node two instances share.
 8. Walked counts go only down, measured against the branch's own base. Verify verdicts on the laws, proof, subtype
    and int pages stay the same.
-9. The "type and typed rules" stage on the self-compile changes by a few percent at most.
+9. The "type and typed rules" stage on the self-compile is measured and reported in the merge message; until the one
+   elaborator is done it holds no landing (speed comes after).
 10. Core lines are net ≤ 0, apart from the one-time `termed`/Γ introduction.
 
 **Order to the walk's deletion:**
