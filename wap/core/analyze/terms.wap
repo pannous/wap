@@ -409,9 +409,11 @@ definition_of(typed: TypedFunction, by_key: map<text, TypedFunction>, s: TypingS
 		# a body's value enters a subtype result where each path ends, the result's condition what its loops keep
 		meets = if typed.result == ø or subset_condition(typed.result) == ø then [] else [Obligation("", body, typed.result!, typed)]
 		# a function closed after its typing holds its term fitted into its result (closed_define), taken as it is where its callees are entered
-		closed = resumed_in(fact_type(fact_of(typed.define, TERM)) ?? EMPTY_TERM, s)
+		closed = closed_term(typed, s) ?? EMPTY_TERM
 		if closed != EMPTY_TERM and callees_entered(closed, inside) and meets is empty { return closed }
-		lambdas(typed.locals, body_term(body, inside, wanted, meets) ?? fitted_into(found_within_budget(() => course_defined(typed, body, inside)) ?? measured_defined(typed, body, inside) ?? return ø, given, wanted, inside) ?? return ø)
+		# a body calling itself is no term of its own: the kernel has no constant of the function before its definition
+		plain = if calls_itself(typed, s) then ø else body_term(body, inside, wanted, meets)
+		lambdas(typed.locals, plain ?? fitted_into(found_within_budget(() => course_compiled(typed, inside)) ?? measured_defined(typed, body, inside) ?? return ø, given, wanted, inside) ?? return ø)
 	}
 	_ => ø
 }
@@ -428,16 +430,15 @@ class Entering {
 	# a reading while typing enters and proves nothing: its calls promise their callees (callee_constant)
 	typing: bool = no
 }
-/* the same reading under more binders, entered as locals under these keys; a course's case adds the values below it
-   holds (recursion.wap Below) */
-under(x: Entering, locals: list<Local>, keys: list<text>, below: Below? = ø) as Entering := if #keys != #locals then raise "a reading's binders and their variables go out of step: ${keys.join(", ")} for ${#locals} variables" else reread(x, x.binders + keys, x.variables + variables(locals), if below == ø or x.recursion == ø then x.recursion else below_added(x.recursion!, below!))
+# the same reading under more binders, entered as locals under these keys
+under(x: Entering, locals: list<Local>, keys: list<text>) as Entering := if #keys != #locals then raise "a reading's binders and their variables go out of step: ${keys.join(", ")} for ${#locals} variables" else reread(x, x.binders + keys, x.variables + variables(locals), x.recursion)
 # the same reading without the binders of these variables, premises whose decisions ended
 without(x: Entering, gone: list<Term>) as Entering := {
 	kept = (1 to #x.variables).list().filter(at => not gone.contains(x.variables#at))
 	reread(x, kept.map(at => x.binders#at), kept.map(at => x.variables#at), x.recursion)
 }
 # the same reading with a free variable taken for a value, in every binder's term
-valued(x: Entering, of: Term, value: Term) as Entering := reread(x, x.binders, x.variables.map(variable => replaced_by(variable, variable_id(of), value)), if x.recursion == ø then ø else recursion_valued(x.recursion!, of, value))
+valued(x: Entering, of: Term, value: Term) as Entering := reread(x, x.binders, x.variables.map(variable => replaced_by(variable, variable_id(of), value)), x.recursion)
 # the same reading over other binders, their variables and a recursion, every other part carried
 reread(x: Entering, binders: list<text>, variables: list<Term>, recursion: Recursion?) as Entering := Entering(binders, variables, x.c, x.by_key, x.s, recursion, x.lets_unfolded, x.typing)
 /* a let of a name: its body read with the name a free variable of the type, closed over it again, under the key of
@@ -641,6 +642,8 @@ pending_resumed(key: text, s: TypingState, later: text? = ø) := {
 	s.pending.remove(key)
 	s.waiting = waited
 }
+# the term a function's close wrote of it, its body's term over its locals (closed_define); ø while it holds none
+closed_term(typed: TypedFunction, s: TypingState) as Term? := resumed_in(fact_type(fact_of(typed.define, TERM)) ?? return ø, s)
 # a term whose pending locals stand for the terms their functions' closes read
 resumed_in(term: Term, s: TypingState) as Term := free_variables(term).filter(id => s.resumed.has(id)).fold(term, (t, id) => replaced_by(t, id, s.resumed[id]))
 # a pending local whose function is not closed yet
@@ -781,9 +784,13 @@ called_term(n: Node, called: Node, arguments: list, x: Entering, read: (Node) ->
 	wanted = value_headed(n, x) ?? return ø
 	terms_read(function, arguments, x, read, (applied, type) => fitted_into(applied, type, wanted, x))
 }
-/* an argument's type as the kernel reads it; a function value's, which typing names by its function, the type of the
-   lambda read, and a value read out of its subset, which typing names by the subset, its parent's */
-argument_headed(argument: Node, read: Term, x: Entering) as Term? := if function_value_key(value_type(argument)) != ø or subset_value(read) != ø then type_of(x.c, read) else value_headed(argument, x)
+/* an argument's type as the kernel reads it; a function value's the type of the function read, which typing names by
+   its function or by the parameter's type it was typed into, and a value read out of its subset, which typing names
+   by the subset, its parent's */
+argument_headed(argument: Node, read: Term, x: Entering) as Term? := {
+	own = type_of(x.c, read)
+	if own.shape is Pi or subset_value(read) != ø then own else value_headed(argument, x)
+}
 /* whether a function is one the kernel only assumes and that computes a value: what it does is unknown (it may write,
    raise or never end), so a call of it is no term and its caller is assumed too; an assumed proof states a proposition
    (its declared type is closed, so a checker of its own reads it, the caller's step budget untouched)
@@ -910,9 +917,7 @@ choice_term(n: Node, condition: Node, at_yes: Node?, at_no: Node?, x: Entering) 
 	else_part = at_no ?? return ø
 	# each arm a function of its premise: a proof by cases, or a measured recursion's choice whose calls prove the fall
 	proved = in_prop(value_type(n))
-	premised = proved or x.recursion != ø and (x.recursion!).measured != ø
-	guarded = if premised or x.recursion == ø then ø else guard_read(n, condition, then_part, else_part, x)
-	if guarded != ø { return guarded }
+	premised = proved or x.recursion != ø
 	# Each arm is read under its premise, which proves that a value there enters a subtype.
 	arms = premised_arms(condition, then_part, else_part, x, (arm, inside) => part_term(arm, type, inside)) ?? return ø
 	if proved then cases_term(type, arms) else arms_chosen(type, arms, premised)
@@ -1027,7 +1032,7 @@ match_term(n: Node, subject: Node, arms: list, x: Entering) as Term? := {
 		return inverses_term(arms, major, type, x)
 	}
 	if domain == INT_TERM { return if alike then literals_term(subject, arms, type, x) else ø }
-	convoy = measure_convoy(arms, major, domain, type, x) ?? course_convoy(major, domain, type, x)
+	convoy = measure_convoy(arms, major, domain, type, x)
 	if convoy != ø {
 		return apply(cases_read(rows_of(arms), major, domain, (convoy!).motive, (convoy!).riding, x) ?? return ø, (convoy!).premise)
 	}
@@ -1156,8 +1161,7 @@ minor_of(id: int, given_names: list<Node>?, r: Recursed, riding: (Term) -> Term?
 	below_locals = if below == ø then [] else [entered(x.c, NO_BINDER, below!)]
 	locals = field_locals + hypothesis_locals + below_locals
 	keys = names.map(name => if fact_of(name, DEFINER) == ø then NO_BINDER else place_key(name)) + recursive.map(at => NO_BINDER) + (if below == ø then [] else [BELOW_BINDER])
-	subjects = if x.recursion == ø or (x.recursion!).of == ø then [] else recursive.filter(at => place_held(fields#at, r.types, x) == 1).map(at => replaced_by((x.recursion!).held!, variable_id((x.recursion!).of!), field_locals#at.variable))
-	result = body(x.under(locals, keys, if subjects is empty or below_locals is empty then ø else Below(subjects, below_locals#1.variable)), value, fields) ?? return ø
+	result = body(x.under(locals, keys), value, fields) ?? return ø
 	lambdas(locals, result)
 }
 # The kernel's equality finds a type's place among the block's types, or 0 if there is none.
@@ -1278,6 +1282,11 @@ fitted_into(term: Term, given: Term, wanted: Term, x: Entering) as Term? := {
 	inside = base_of_optional(wanted)
 	if inside != ø and base_of(given) == EMPTY_TERM { return optional_case(OPTIONAL_CASES#1, [inside!]) }
 	if inside != ø and base_of_optional(given) == ø { return optional_case(OPTIONAL_CASES#2, [inside!, fitted_into(term, given, inside!, x) ?? return ø]) }
+	# a function where one taking the same parameter is wanted: its result fitted under that parameter
+	if given.shape is Pi and wanted.shape is Pi and equal(x.c, taken(given), taken(wanted)) {
+		parameter = entered(x.c, "·argument", taken(given))
+		return lambdas([parameter], fitted_into(apply(term, parameter.variable), after_arguments(given, [parameter.variable]), after_arguments(wanted, [parameter.variable]), x) ?? return ø)
+	}
 	subset = subset_parts(wanted, x.c) ?? return read_out(term, given, wanted, x)
 	if equal(x.c, type_of(x.c, term), wanted) { return term }
 	# a let's name unfolded to its value, as the provers read the condition, so the intro is typed where it stands
