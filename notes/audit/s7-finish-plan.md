@@ -251,11 +251,23 @@ Each owner holds the regions named, and no region has two owners at once.
 | constants and Prop-valued calls (A7, A20 constants, A21), K10 | **fable-match** | inductives.wap:150-357; calls.wap:79-110, :400-420; terms.wap:226-300, :624-661 | `termed` |
 | §0.7 proof nodes (A19, A20's holes) | **t4e-port** | terms.wap:562-573, :824-872; statements.wap:93-100 | fable-match's kernel_called change landed |
 | §0.8 `held_term` without `callees_entered`, K9 | **t4e-port** | terms.wap:530-561, :65-125 | proof nodes, recursion |
-| §0.9 delete the walk (K1-K3 finish), K4, K5, K7's term half | **worker-5** | rules file; terms.wap:403-447, :1311-1342; statements.wap:55-109 | all above; miner confirms walked = rejected = 0 |
+| §0.9 delete the walk (K1-K3 finish), K4, K5, K7's term half | **worker-5** | rules file; terms.wap:403-447, :1311-1342; statements.wap:55-109 | all above; miner confirms walked = rejected = 0, and the walkless rehearsal (wip-s7-walkless) passes theory_verify, theory_elaborate, theory_values and theory_statements at the listed reds |
 | A24/A15 Block, If, Case read to ø (Block 181, If 65, Case 9) | **worker-5** | the rules file's Block/If/Case arms | the close |
 | K7's Flow half | **t4e-port** | statements.wap, the rest | K1 |
 | K11a | **worker-4** | rules file arms (after int-split hands it over), recursion.wap, statements.wap | K7, K8 |
 | K11b | **worker-4** (S4, lane C), **wap-worker** (S3), **fable-match** (S5, lane D) | type_notation.wap; terms.wap:154-350 | each with its S-step |
+
+## 5b. What the walkless rehearsal found
+
+The self-compile meter counts the compiler's own source; law types, enum indices and refusals sit in readers that source barely uses. The rehearsal (term_of reads only held terms) on c991cf9f8 found 52 regressions:
+
+| reason | count | owner |
+|---|---|---|
+| a function's definition does not compute: block, loop, join and match read their parts under their own reading (K7's term half, K5, the loop/join regiven, the valued rebase) | 25 | **worker-5**, **int-split** |
+| a law's or family's type cannot read its values: the written type is typed under one reading and read under another | 15 | **fable-match** |
+| a refusal raised inside a reader vanishes: typing raises it where it writes the term | 7 | **t4e-port** |
+| an enum index in a declaration has no term: declarations are typed in no frame (a declaration Γ, as for globals) | 4 | **worker-5** |
+| `by` and axiom proofs, `type of f`: follow from the rows above | 8 | none |
 
 ## 6. Open questions
 
