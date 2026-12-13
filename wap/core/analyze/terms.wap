@@ -65,12 +65,14 @@ instance_key(typed: TypedFunction) as text := function_key(typed.define)
 environment_checker() as Checker := checker(TYPES.environment, [])
 /* a typed function's constant, entered the first time: defined where its body is pure and the kernel takes it, else
    assumed. While it is being entered its name is taken, so a call back to it finds no constant and leaves it opaque */
+# a function's constant the kernel holds defined, not only promised; ø for one not entered
+defined_constant(name: text) as Term? := if promise_of(TYPES.environment, name) == ø then constant(named_id(TYPES.environment, name) ?? return ø, name, []) else ø
 instance_entered(typed: TypedFunction, by_key: map<text, TypedFunction>, s: TypingState) as Term? := {
 	# one still being typed, its define not written yet, is no constant yet
 	if not typed.define is Define { return ø }
 	name = instance_key(typed)
-	known = named_id(TYPES.environment, name)
-	if known != ø and promise_of(TYPES.environment, name) == ø { return constant(known!, name, []) }
+	known = defined_constant(name)
+	if known != ø { return known }
 	if s.entering.has(name) or (s.holds_only and not typed.done) { return ø }
 	if s.holds_only { s.holds_only = no; entered = instance_entered(typed, by_key, s); s.holds_only = yes; return entered }
 	# one whose body is still being typed has no definition yet, nor has any entry asking for it
@@ -543,12 +545,12 @@ held_term(n: Node, x: Entering) as Term? := {
 	})
 	if bound and (x.typing or callees_entered(term, x)) then headed_read(term, n, x) else ø
 }
-/* each function a term calls is one the reading keys, as a call read anew finds it (called_term), and none the kernel
-   only assumes that computes a value, which is unknown */
+/* each function a term calls is one the reading keys or the kernel defines, as a call read anew finds it (called_term),
+   and none the kernel only assumes that computes a value, which is unknown */
 callees_entered(term: Term, x: Entering) as bool := constants_in(term).all(used => {
 	name = constant_name(used)
 	callee = x.by_key.get(name)
-	if callee == ø then one_typed([name], x) == ø else entered_function(callee!, x) != ø
+	if callee == ø then defined_constant(name) != ø or one_typed([name], x) == ø else entered_function(callee!, x) != ø
 })
 # an entry asked for a callee not typed yet: ø, and the entries asking wait for it (instance_entered)
 waiting(s: TypingState) as Term? := {
@@ -678,10 +680,11 @@ call_read(n: Node, called: Node, arguments: list, x: Entering, read: (Node) -> T
 called_term(n: Node, called: Node, arguments: list, x: Entering, read: (Node) -> Term?) as Term? := {
 	definer = fact_of(called, DEFINED_AT) ?? return ø
 	key = place_key(definer)
-	# typing has no instances keyed yet: the typed version of its definition the call chose
-	typed = x.by_key.get(key) ?? (if x.typing then instances_of(definition_key(definer), x.s).find(typed => typed.define is Define and instance_key(typed) == key) else ø) ?? return ø
+	# the typed version of its definition the call chose, one the reading keys or, typing's and an imported module's, its definition's
+	typed = x.by_key.get(key) ?? instances_of(definition_key(definer), x.s).find(instance => instance.define is Define and instance_key(instance) == key) ?? return ø
 	if #arguments != #typed.arguments { return ø }
-	function = callee_constant(typed, x) ?? return ø
+	# one a reading after typing does not key, an imported module's, is the constant the kernel defines, never entered here
+	function = (if x.typing or x.by_key.has(key) then callee_constant(typed, x) else defined_constant(key)) ?? return ø
 	wanted = value_headed(n, x) ?? return ø
 	terms_read(function, arguments, x, read, (applied, type) => fitted_into(applied, type, wanted, x))
 }
