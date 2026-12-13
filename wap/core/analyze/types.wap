@@ -446,10 +446,10 @@ with_term_of(n: Node) as Node := {
    they are bound (terms.wap held_term); typing enters and proves nothing for it. A node of none holds Empty, so no
    reading walks it again: one of a function outside the kernel's fragment, whose function keeps why (unopened), or
    one R_form reads to ø or refuses; one calling a function not typed yet holds none, read once that function is. */
-termed(n: Node, s: TypingState, f: TypeFrame) as Node := {
-	if fact_of(n, TERM) != ø or fact_of(n, TYPE) == ø and not jumps(n) { return n }
-	if f.gamma == ø { return if f.typed_function != ø and f.typed_function!.unopened != "" then with_fact(n, TERM, Empty) else n }
-	x = f.gamma!
+termed(n: Node, s: TypingState, f: TypeFrame?) as Node := {
+	if f == ø or fact_of(n, TERM) != ø or fact_of(n, TYPE) == ø and not jumps(n) { return n }
+	if f!.gamma == ø { return if f!.typed_function != ø and f!.typed_function!.unopened != "" then with_fact(n, TERM, Empty) else n }
+	x = f!.gamma!
 	waited = s.waiting
 	s.waiting = no
 	term = try typing_formed(n, x) catch (e: text) { ø }
@@ -710,7 +710,7 @@ try_typed(n: Node, written: Node, handler: Fn, s: TypingState, f: TypeFrame, exp
 		if expected == ø and value_type(body) == ø and not jumps(body) and value_bearing(value_type(handled)) != ø {
 			refused(n, "the try gives nothing when it succeeds, only its catch gives a value: give it one, `try { g(3); \"ok\" } catch e { … }`")
 		}
-		parts = parts_fitted([body, handled], s, expected)
+		parts = parts_fitted([body, handled], s, f, expected)
 		joined_of(refitted(Try(parts#1, refitted(Fn(with_items(parameters, caught), parts#2), handler)), n), parts, s, expected)
 	}
 }
@@ -738,17 +738,17 @@ set_typed(n: Node, place: Node, value: Node, s: TypingState, f: TypeFrame, expec
 	Get(subject, key) => {
 		forgotten(path_key(place) ?? "", f)
 		held = typed_form(subject, s, f, ø)
-		setter_called(n, held, key, value, s, f) ?? field_boxed(item_set_typed(n, part_got(place, held, key, s, f, ø), value, s, f), held, key, s)
+		setter_called(n, held, key, value, s, f) ?? field_boxed(item_set_typed(n, part_got(place, held, key, s, f, ø), value, s, f), held, key, s, f)
 	}
 	Item(subject, key) => item_set_typed(n, typed_form(place, s, f, ø), value, s, f)
 	_ => if is_bound(place, DefinitionKind.Field) then item_set_typed(n, typed_form(receiver_field(place), s, f, ø), value, s, f) else name_set_typed(n, place, value, s, f, expected)
 }
 # a field of a parameter's type, `item: T`, given its value boxed, as a construction gives it (fits.wap field_checked)
-field_boxed(set: Node, held: Node, key: Node, s: TypingState) as Node := {
+field_boxed(set: Node, held: Node, key: Node, s: TypingState, f: TypeFrame?) as Node := {
 	record = record_named(s.records, value_type(held)) ?? return set
 	field = field_named(record, key) ?? return set
 	if not letter_field(field, record) { return set }
-	match set { Set(place, given) => refitted(Set(place, converted(given, ANY_TERM, s, set, FIELD_HOLDS)), set); _ => set }
+	match set { Set(place, given) => refitted(Set(place, converted(given, ANY_TERM, s, set, FIELD_HOLDS, f)), set); _ => set }
 }
 # a receiver's field named bare in a method, `c`, as the Get `self.c` (core/analyze/scope.wap receiver_fields)
 receiver_field(name: Node) as Node := {
@@ -777,8 +777,8 @@ name_set_typed(n: Node, place: Node, value: Node, s: TypingState, f: TypeFrame, 
 	}
 	/* a value the name's type does not hold is read through its class's get, or given to it by that type's set,
 	   `set(to: 5, of: x)`, else is a binding of its own (core/analyze/flow.wap), unless the name keeps its type */
-	fitted = if wanted == ø then given else try converted(given, wanted, s, n, NAME_HOLDS) catch (e: text) {
-		try converted(got(given, s, f), wanted, s, n, NAME_HOLDS) catch (unread: text) {
+	fitted = if wanted == ø then given else try converted(given, wanted, s, n, NAME_HOLDS, f) catch (e: text) {
+		try converted(got(given, s, f), wanted, s, n, NAME_HOLDS, f) catch (unread: text) {
 			try return word_called(n, SET_WORD, [given, typed_form(name, s, f, ø)], ø, s, f) catch (unset: text) {
 				if key in s.fixed { raise e.message }
 				rebound(name, s, f)
@@ -826,7 +826,7 @@ STORING_PLACES := [FIELD_HOLDS, PLACE_HOLDS, LIST_HOLDS, ITEM_HOLDS, FUNCTION_TA
 item_set_typed(n: Node, read: Node, value: Node, s: TypingState, f: TypeFrame) as Node := {
 	place = field_held(read)
 	wanted = value_of(place, "as a place")
-	given = converted(typed_form(value, s, f, wanted), wanted, s, n, PLACE_HOLDS)
+	given = converted(typed_form(value, s, f, wanted), wanted, s, n, PLACE_HOLDS, f)
 	# an item or an entry, read by a call of `#`, `xs[0]`, `m["a"]`, is given its value by its subject's set
 	match place {
 		Call(called, arguments) => if text(called) == PLACE_WORD then return word_called(n, SET_WORD, [given, arguments#1, arguments#2], ø, s, f)
@@ -940,12 +940,12 @@ as_found(n: Node, read: Node, s: TypingState, f: TypeFrame) as Node := {
 	if value_type(present) == known { return present }
 	# a value found of a subtype that is no value of its parent yet is converted to the parent, `list<int>` to `list<nat>` of `vector(nat, 3)`
 	parent = narrowed_type(known)
-	if parent != ø and not held_boxed(value_type(present)) and value_type(present) != parent { return with_type_of(converted(present, parent!, s, n, NAME_HOLDS), known) }
-	tested_reads(present, known, with_closed_term(unboxed(present, known, n), [present], s, f), n, s)
+	if parent != ø and not held_boxed(value_type(present)) and value_type(present) != parent { return with_type_of(converted(present, parent!, s, n, NAME_HOLDS, f), known) }
+	tested_reads(present, known, with_closed_term(unboxed(present, known, n), [present], s, f), n, s, f)
 }
 /* a boxed path's value where a type is wanted: tested for each type that passes as it and read so, `text(c)` of a char
    that passed `is text`; the last way where none of them is held, the value of the wanted type itself */
-tested_reads(held: Node, wanted: Term, last: Node, at: Node, s: TypingState) as Node := readers_of(wanted, s).fold(last, (otherwise, given) => with_type_of(placed_like(If(boxed_tested(held, given, at), as_read(unboxed(held, given, at), wanted, s), otherwise), at), wanted))
+tested_reads(held: Node, wanted: Term, last: Node, at: Node, s: TypingState, f: TypeFrame?) as Node := readers_of(wanted, s).fold(last, (otherwise, given) => with_type_of(placed_like(If(boxed_tested(held, given, at), as_read(unboxed(held, given, at), wanted, s, f), otherwise), at), wanted))
 # the types that pass as a wanted one and read as it by a declared read, each tested where a held value may be one
 readers_of(wanted: Term, s: TypingState) as list<Term> := passing_types(wanted, s.reads).filter(given => given != wanted and read_found(given, wanted, s.reads) != ø)
 unboxed(read: Node, type: Term, at: Node) as Node := with_type_of(placed_like(Prim(symbol(text(OptionalValue)), [read]), at), type)
@@ -1024,7 +1024,7 @@ case_call_typed(n: Node, called: Node, arguments: list<Node>, s: TypingState, f:
 	bound = if known == ø then case_bound(made, typed, called, s) else []
 	holder = known ?? holder_bound(enum, case, made, bound, called, s, expected)
 	in_member = if written then case_in(made, bound, s) else []
-	case_typed_as(n, called, (1 to #values).map(at => field_checked(typed#at, fields#at, holder, enum, values#at, s, if written then in_member#at else ø)), s, holder)
+	case_typed_as(n, called, (1 to #values).map(at => field_checked(typed#at, fields#at, holder, enum, values#at, s, f, if written then in_member#at else ø)), s, holder)
 }
 /* a value given an enum's parameter as the kernel reads it, under the parameters of the function around, `[6, 2, 4]` of
    `Equal.refl(list<int>, [6, 2, 4])`; a function's name or a letter a word while typing (type_notation.wap index_term) */
@@ -1043,7 +1043,7 @@ case_typed_as(n: Node, called: Node, given: list, s: TypingState, holder: Term? 
    parameters the function's locals bound there (termed), `[n, 1]` in a body of n; elsewhere read where it
    stands; one with a part of no term is read in its context (terms.wap term_of) */
 with_closed_term(n: Node, parts: list, s: TypingState, f: TypeFrame? = ø) as Node := {
-	if f != ø and f!.typed_function != ø { return termed(n, s, f!) }
+	if f != ø and f!.typed_function != ø { return termed(n, s, f) }
 	if terms_held(parts) then with_term(n, typing_formed(n, fresh_reading(environment_checker(), {}, s))) else n
 }
 # a node holding this term, where there is one
