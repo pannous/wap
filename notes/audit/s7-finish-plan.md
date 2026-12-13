@@ -103,23 +103,24 @@ Six mechanisms cover every row. No row needs a fix of its own at a single site.
 | A26 | Get that `field_term` reads to ø: 904 on a record the kernel holds as no inductive (Reader, TypeTerms, Range …), 830 on an inductive that is no structure (TypingState, Term, Matcher), 149 on a receiver read to ø (A22, A24), none on a missing field | every class declared as a one-constructor inductive: a function-typed field is a Pi field under the positivity check (no `writes_function` gate, inductives.wap:83), a parent is the first field `to_parent` whose projection is the conversion (Range < list<int>), defaults are construction sugar; `field_term` projects through the one-case eliminator, so a type in a mutual or nested block (Term, TypingState, Matcher) projects like a lone one | 1883 | 3 | M2: projection; Empty only for what stays ø |
 | A27 | (a) a block refused by strict positivity because a type of it sat inside `map`: TypingState, Joining, Entering through `body_gammas: map<text, Entering>`; (b) Language and Build are refused: the field Language -> text -> bool is a negative occurrence | (a) `map` as a kernel block `map(K, V) { entries(keys: list(K), values: list(V)) }` (wap-worker); (b) none, the refusal is right | 137 TypingState field reads | – | M2 |
 
-**The walk map (miner, on bf60fdf7f after the close, cold as `vitals.py --walked`: walked 572, rejected 14765, formed
-by typing 149740, 9125 functions typed whole; data/s7-walk-map/runs/bf60fdf7f/map.md):**
+**The walk map (miner, on c0b3e63a9 after arm-statements, cold as `vitals.py --walked`: walked 24, rejected 15236,
+formed by typing 150610, 9124 functions typed whole; data/s7-walk-map/runs/c0b3e63a9/map.md). Done is walked = rejected
+= 0:**
 
-| form | walks | read to ø | rows |
-|---|---|---|---|
-| Block | 181 (32%) | 176 (`lists.wap` loop bodies `{ out.add(x) }` 55) | A15, A24 |
-| Call | 174 (30%) | 166 (`#` 31, `not` 12, `==` 12, `truthy` 12, `case_term` 10) | A13, A22 |
-| If, Case | 65, 9 | 60, 9 | A13, A14, A24 |
-| List other, List Square | 61, 29 | 61, 29 (`{}` defaults, `[]` 29 fileless) | A23 |
-| Symbol, Get | 29, 5 | 23, 5 (enum left open 3, Term no structure 2) | A3, A26 |
-| literals, Prim, Fn | 14 (`no`), 3, 2 | 0, 3, 2 | A23, A11, A16 |
+| walks | form and place | owner |
+|---|---|---|
+| 20 | the compiler's top-level script, wap/compiler.wap:61-150: `==` 9, Symbol 6, `in` 2, `>` 2, `<` 1 | worker-5 (globals) |
+| 2 | Fn: format.wap:26 `at => kept_given(…)`, statements.wap:137 | worker-4 |
+| 2 | Call `!`: emit/functions.wap:138, analyze/declarations.wap:82 | wap-99 (Calls) |
 
-267 of the walks (47%) are nodes a stage built, no file. Walked nodes read to a term, by path: `binder_term` 54365,
-`called_term` 39332, `field_term` 4407, `case_term` 3762, `kernel_called` 3168, `binder_called` 591.
+| rejected | reason and form | owner |
+|---|---|---|
+| 14982 | unbound local: Call 9382 (`==` 1406, `present` 1098, `not` 1070), Symbol 4363, If 409, List 252, Case 223, Block 185, Get 143, Prim 24, Try 1 | int-split (A25) |
+| 254 | callee not entered: Call 211, If 26, Case 8, Block 6, List 3 | t4e-port (§0.8) |
 
-Rejected, by reason: unbound local 14553 (Call 9076, Symbol 4299, If 409, List 252, Case 221, Block 185), callee not
-entered 175. The rejections are A25's work now.
+Rejected by file: scope.wap 1283, rules/patterns.wap 796, types/lists.wap 745, calls.wap 684, type_notation.wap 643,
+stage.wap 642, types/maps.wap 636; top sites maps.wap:55 (153 + 102), scope.wap:306 (110 + 110), patterns.wap:139 (85,
+84, 84), lists.wap:214-216 (72-73 each), kernel/terms.wap:47 `enum Level` show 68.
 
 **Groups:**
 
