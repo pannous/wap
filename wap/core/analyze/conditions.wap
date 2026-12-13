@@ -73,7 +73,7 @@ found(condition: Node, tested: Node, s: TypingState, f: TypeFrame) as list<Findi
 		return (found(parts.first, typed_parts.first, s, f) + found(parts.second, typed_parts.second, s, f)).filter(finding => finding.arm == parts.arm)
 	}
 	# a test typing writes anew, a subtype's condition called, keeps what it tests on the code as written
-	one = present_tested(condition, tested, s, f) ?? type_tested(tested) ?? type_tested(condition) ?? subset_found(tested, s)
+	one = present_tested(condition, tested, s, f) ?? type_tested(tested) ?? type_tested(condition) ?? subset_found(tested, s, f)
 	if one == ø then [] else [one]
 }
 /* the path a condition finds present, of its value's type: `not missing(x)`, `not missing(m.pattern)` and `if x` in the
@@ -123,11 +123,17 @@ found_keyed(key: text, type: Term?) as Finding? := {
 }
 /* a variable a condition finds of a subtype, in the then-arm: the kernel finds the condition the subtype's at the
    variable, which holds the subtype's parent: `#line == 1` of a text line, `text where #it == 1`, never of a list */
-subset_found(tested: Node, s: TypingState) as Finding? := {
-	# read entering nothing, the condition needs only the functions it calls, not a map of all typed so far
-	reading = variables_reading(tested, path_key, instances_keyed(called_keys(tested).flat_map(key => instances_of(key, s))), s)
+subset_found(tested: Node, s: TypingState, f: TypeFrame) as Finding? := {
+	/* read by Γ where the function has one, as typing reads, so the terms typing wrote are read as they are and no callee
+	   is entered; else entering only the functions the condition calls, each path a free variable; on a checker of its
+	   own either way. The variable found is a binder's, a parameter's or a let's, its key the path's */
+	reading = checked_apart(f.gamma ?? variables_reading(tested, path_key, instances_keyed(called_keys(tested).flat_map(key => instances_of(key, s))), s))
 	subtypes = TYPES.subtypes.values.filter(each => dependency_of(each.condition) is empty)
-	statement = entered_only(s, () => term_of(tested, reading)) ?? return ø
+	waited = s.waiting
+	read = entered_only(s, () => term_of(tested, reading))
+	# a call typing cannot read yet leaves the condition finding nothing, not the node typed around it waiting
+	s.waiting = waited
+	statement = read ?? return ø
 	for subtype in subtypes {
 		subject = condition_subject(statement, subtype.word, reading) ?? continue
 		place = (1 to #reading.variables).list().find(at => variable_id(reading.variables#at) == variable_id(subject)) ?? continue
