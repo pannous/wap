@@ -558,12 +558,15 @@ function_named(n: Node, x: Entering) as Term? := {
 	key = place_key(fact_of(n, DEFINED_AT) ?? return ø)
 	callee_constant(x.by_key.get(key) ?? one_typed([key], x) ?? return ø, x)
 }
-/* a function a term names: the one the kernel took in; while typing, which enters nothing and judges no purity, its
-   constant, promised at its signature where the kernel names it not yet, its purity judged where the term is read
-   (held_term); ø for one still being typed or of an open signature */
+/* a function a term names: the one the kernel took in; while typing, which enters nothing, its constant, promised at
+   its signature where the kernel names it not yet; ø for one still being typed or of an open signature
+   One the kernel only assumes is a sound constant too, applied to its arguments though it does not compute: what it
+   may do beyond computing, not ending (Div) or failing (Fail), is deterministic, so equal arguments give equal calls
+   (a partial correctness reading), and a proposition it states is never assumed so; one that acts (IO, State, FFI) is
+   refused where a term enters a type or a law (effects.wap conditions_computing, calls.wap statement_held) */
 callee_constant(typed: TypedFunction, x: Entering) as Term? := {
 	name = instance_key(typed)
-	if not x.typing { return entered_function(typed, x) }
+	if not x.typing { return instance_entered(typed, x.by_key, x.s) }
 	if not typed.define is Define { return ø }
 	if named_id(TYPES.environment, name) == ø {
 		signature = kernel_signature(typed, x.by_key, x.s) ?? return ø
@@ -572,8 +575,7 @@ callee_constant(typed: TypedFunction, x: Entering) as Term? := {
 	named_constant(name)
 }
 /* the term typing wrote on a node (types.wap termed), where its locals are the ones the reading's innermost binders
-   were entered as, each taken for the binder's value here, and each function it calls is one the kernel took in, its
-   promise kept; else ø, and the node is read anew */
+   were entered as, each taken for the binder's value here; else ø, and the node is read anew */
 held_term(n: Node, x: Entering) as Term? := {
 	written = resumed_in(fact_type(fact_of(n, TERM)) ?? return ø, x.s)
 	if not x.typing { for id in free_variables(written) { match x.s.resumed.get(id) { Error(reason) => raise text(reason); _ => {} } } }
@@ -586,7 +588,7 @@ held_term(n: Node, x: Entering) as Term? := {
 	})
 	valued_at = (1 to #x.entered).list().filter(at => x.variables#at != x.entered#at)
 	term = valued_at.reverse.fold(written, (t, at) => replaced_by(t, variable_id(x.entered#at), x.variables#at))
-	if bound and (x.typing or callees_entered(term, x)) then headed_read(term, n, x) else ø
+	if bound then headed_read(term, n, x) else ø
 }
 # a literal typed holds its kernel term beside its type, the one term_of reads; one of no term, a float, holds none
 with_term_of(n: Node) as Node := {
@@ -688,14 +690,6 @@ closed_term(typed: TypedFunction, s: TypingState) as Term? := resumed_in(fact_ty
 resumed_in(term: Term, s: TypingState) as Term := free_variables(term).filter(id => fact_type(s.resumed.get(id)) != ø).fold(term, (t, id) => replaced_by(t, id, fact_type(s.resumed[id])!))
 # a pending local whose function is not closed yet
 pending_open(id: int, s: TypingState) as bool := s.pending.values().any(waits => waits.any(p => variable_id(p.local.variable) == id))
-/* each function a term calls is one the reading keys, as a call read anew finds it (called_term), and none the kernel
-   only assumes that computes a value, which is unknown; each is entered, so a body calling itself, whose own
-   constant waits, still computes by the others */
-callees_entered(term: Term, x: Entering) as bool := constants_in(term).map(used => {
-	name = constant_name(used)
-	callee = x.by_key.get(name)
-	if callee == ø then one_typed([name], x) == ø else entered_function(callee!, x) != ø
-}).all(entered => entered)
 # an entry asked for a callee not typed yet, or a proof while typing: ø, and the entries asking wait for it (instance_entered)
 waiting(s: TypingState, proof: bool = no) as Term? := {
 	s.waiting = yes
@@ -706,11 +700,6 @@ waiting(s: TypingState, proof: bool = no) as Term? := {
 one_typed(keys: list<text>, x: Entering) as TypedFunction? := {
 	typed = keys.flat_map(key => instances_of(key, x.s))
 	if #typed == 1 then typed#1 else ø
-}
-# a typed function as the kernel took it in; ø for one it only assumes that computes a value
-entered_function(typed: TypedFunction, x: Entering) as Term? := {
-	function = instance_entered(typed, x.by_key, x.s) ?? return ø
-	if computes_unknown(function) and not x.s.stated.has(typed.function.key) and not ends_pure(instance_key(typed), x.s) then ø else function
 }
 /* a call whose obligations the kernel computes yes, as the call it settles as (types.wap settled_value), put into the
    subtype the call gives; a statement typed anew makes its obligations anew, so they are decided here */
@@ -840,15 +829,6 @@ called_term(n: Node, called: Node, arguments: list, x: Entering, read: (Node) ->
 argument_headed(argument: Node, read: Term, x: Entering) as Term? := {
 	own = type_of(x.c, read)
 	if own.shape is Pi or subset_value(read) != ø then own else value_headed(argument, x)
-}
-/* whether a function is one the kernel only assumes and that computes a value: what it does is unknown (it may write,
-   raise or never end), so a call of it is no term and its caller is assumed too; an assumed proof states a proposition
-   (its declared type is closed, so a checker of its own reads it, the caller's step budget untouched)
-   DONE (card t5b-effects) cut where EFFECTS is not Pure
-   (called_term reads a call of one that ends pure, effects.wap ends_pure) */
-computes_unknown(function: Term) as bool := {
-	d = declaration_of(TYPES.environment, function)
-	d.kind is Axiom and not is_proposition(environment_checker(), d.type)
 }
 /* an arm of a match on a bare parameter, directly in the function's result, is expected the result with the parameter
    taken for the arm's case applied to its fields (entered on the function's checker); any other arm keeps `expected` */
