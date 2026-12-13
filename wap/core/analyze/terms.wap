@@ -416,7 +416,7 @@ definition_of(typed: TypedFunction, by_key: map<text, TypedFunction>, s: TypingS
 		if closed != EMPTY_TERM and callees_entered(closed, inside) and meets is empty { return closed }
 		# a body calling itself is no term of its own: the kernel has no constant of the function before its definition
 		plain = if calls_itself(typed, s) then ø else body_term(body, inside, wanted, meets)
-		lambdas(typed.locals, plain ?? fitted_into(found_within_budget(() => course_compiled(typed, inside)) ?? measured_defined(typed, body, inside) ?? return ø, given, wanted, inside) ?? return ø)
+		lambdas(typed.locals, plain ?? fitted_into(found_within_budget(() => course_compiled(typed, inside)) ?? measured_compiled(typed, inside) ?? return ø, given, wanted, inside) ?? return ø)
 	}
 	_ => ø
 }
@@ -428,24 +428,23 @@ class Entering {
 	c: Checker
 	by_key: map<text, TypedFunction>
 	s: TypingState
-	recursion: Recursion? = ø
 	lets_unfolded: (Term) -> Term = (t: Term) => t
 	# a reading while typing enters and proves nothing: its calls promise their callees (callee_constant)
 	typing: bool = no
 }
 # the same reading under more binders, entered as locals under these keys
-under(x: Entering, locals: list<Local>, keys: list<text>) as Entering := if #keys != #locals then raise "a reading's binders and their variables go out of step: ${keys.join(", ")} for ${#locals} variables" else reread(x, x.binders + keys, x.variables + variables(locals), x.recursion)
+under(x: Entering, locals: list<Local>, keys: list<text>) as Entering := if #keys != #locals then raise "a reading's binders and their variables go out of step: ${keys.join(", ")} for ${#locals} variables" else reread(x, x.binders + keys, x.variables + variables(locals))
 # the same reading without the binders of these variables, premises whose decisions ended
 without(x: Entering, gone: list<Term>) as Entering := {
 	kept = (1 to #x.variables).list().filter(at => not gone.contains(x.variables#at))
-	reread(x, kept.map(at => x.binders#at), kept.map(at => x.variables#at), x.recursion)
+	reread(x, kept.map(at => x.binders#at), kept.map(at => x.variables#at))
 }
 # the same reading with a free variable taken for a value, in every binder's term
-valued(x: Entering, of: Term, value: Term) as Entering := reread(x, x.binders, x.variables.map(variable => replaced_by(variable, variable_id(of), value)), x.recursion)
-# the same reading over other binders, their variables and a recursion, every other part carried
-reread(x: Entering, binders: list<text>, variables: list<Term>, recursion: Recursion?) as Entering := Entering(binders, variables, x.c, x.by_key, x.s, recursion, x.lets_unfolded, x.typing)
+valued(x: Entering, of: Term, value: Term) as Entering := reread(x, x.binders, x.variables.map(variable => replaced_by(variable, variable_id(of), value)))
+# the same reading over other binders and their variables, every other part carried
+reread(x: Entering, binders: list<text>, variables: list<Term>) as Entering := Entering(binders, variables, x.c, x.by_key, x.s, x.lets_unfolded, x.typing)
 # the same reading on a checker of its own over the same hypotheses, so what one read computes is not kept on a function's Γ
-checked_apart(x: Entering) as Entering := Entering(x.binders, x.variables, holes_after(x.s), x.by_key, x.s, x.recursion, x.lets_unfolded, x.typing)
+checked_apart(x: Entering) as Entering := Entering(x.binders, x.variables, holes_after(x.s), x.by_key, x.s, x.lets_unfolded, x.typing)
 /* a let of a name: its body read with the name a free variable of the type, closed over it again, under the key of
    the binding the name holds, so an assignment to a name bound before binds it again (statements.wap); a statement
    read inside unfolds the name to its value */
@@ -493,7 +492,7 @@ form_term(n: Node, x: Entering) as Term? := match n {
 	Symbol(name) => binder_term(n, x) ?? refl_term(n) ?? case_term(n, constructor_called(n), [], x)
 	Get(receiver, field) => field_term(receiver, field, x)
 	Key(head, Op.None, List(items, Bracket.Curly, separator)) => instance_term(n, items, x)
-	Call(called, arguments) => settled_term(n, x) ?? chain_term(called, arguments, x) ?? by_term(n, called, arguments, x) ?? recursive_called(called, arguments, x) ?? kernel_called(n, called, arguments, x, argument => argument_term(argument, x)) ?? items_called(n, called, arguments, x) ?? binder_called(called, arguments, x, argument => term_of(argument, x)) ?? called_term(n, called, arguments, x, argument => argument_term(argument, x)) ?? case_term(n, constructor_called(called), arguments, x)
+	Call(called, arguments) => settled_term(n, x) ?? chain_term(called, arguments, x) ?? by_term(n, called, arguments, x) ?? kernel_called(n, called, arguments, x, argument => argument_term(argument, x)) ?? binder_called(called, arguments, x, argument => term_of(argument, x)) ?? called_term(n, called, arguments, x, argument => argument_term(argument, x)) ?? case_term(n, constructor_called(called), arguments, x)
 	Prim(operation, arguments) => prim_term(n, operation, arguments, x)
 	Case(subject, arms) => case_read(n, subject, arms, x)
 	Block(statements) => block_term(statements, x, Flow(value_headed(n, x) ?? return ø, no), ø)
@@ -657,12 +656,13 @@ resumed_in(term: Term, s: TypingState) as Term := free_variables(term).filter(id
 # a pending local whose function is not closed yet
 pending_open(id: int, s: TypingState) as bool := s.pending.values().any(waits => waits.any(p => variable_id(p.local.variable) == id))
 /* each function a term calls is one the reading keys, as a call read anew finds it (called_term), and none the kernel
-   only assumes that computes a value, which is unknown */
-callees_entered(term: Term, x: Entering) as bool := constants_in(term).all(used => {
+   only assumes that computes a value, which is unknown; each is entered, so a body calling itself, whose own
+   constant waits, still computes by the others */
+callees_entered(term: Term, x: Entering) as bool := constants_in(term).map(used => {
 	name = constant_name(used)
 	callee = x.by_key.get(name)
 	if callee == ø then one_typed([name], x) == ø else entered_function(callee!, x) != ø
-})
+}).all(entered => entered)
 # an entry asked for a callee not typed yet: ø, and the entries asking wait for it (instance_entered)
 waiting(s: TypingState) as Term? := {
 	s.waiting = yes
@@ -923,19 +923,18 @@ choice_term(n: Node, condition: Node, at_yes: Node?, at_no: Node?, x: Entering) 
 	type = bool_choice_type(n, condition) ?? return ø
 	then_part = at_yes ?? return ø
 	else_part = at_no ?? return ø
-	# each arm a function of its premise: a proof by cases, or a measured recursion's choice whose calls prove the fall
+	# each arm a function of its premise where it is a proof by cases
 	proved = in_prop(value_type(n))
-	premised = proved or x.recursion != ø
 	# Each arm is read under its premise, which proves that a value there enters a subtype.
 	arms = premised_arms(condition, then_part, else_part, x, (arm, inside) => part_term(arm, type, inside)) ?? return ø
-	if proved then cases_term(type, arms) else arms_chosen(type, arms, premised)
+	if proved then cases_term(type, arms) else arms_chosen(type, arms)
 }
-/* a choice of arms read under their premises: each given its premise where one reads it or the choice is premised,
-   else bool's plain recursor of the arms */
-arms_chosen(type: Term, arms: PremisedArms, premised: bool = no) as Term := {
+/* a choice of arms read under their premises: each given its premise where one reads it, else bool's plain recursor
+   of the arms */
+arms_chosen(type: Term, arms: PremisedArms) as Term := {
 	at_no = unpremised(arms.at_no)
 	at_yes = unpremised(arms.at_yes)
-	if premised or at_no == ø or at_yes == ø then premised_choice(type, arms) else recursor_applied(BOOL_TERM, lambda("_", BOOL_TERM, type), [at_no!, at_yes!, arms.condition], arms.checker)
+	if at_no == ø or at_yes == ø then premised_choice(type, arms) else recursor_applied(BOOL_TERM, lambda("_", BOOL_TERM, type), [at_no!, at_yes!, arms.condition], arms.checker)
 }
 # an arm's body where it does not read its premise, ø where it does
 unpremised(arm: Term) as Term? := match arm.shape {
@@ -1040,10 +1039,6 @@ match_term(n: Node, subject: Node, arms: list, x: Entering) as Term? := {
 		return inverses_term(arms, major, type, x)
 	}
 	if domain == INT_TERM { return if alike then literals_term(subject, arms, type, x) else ø }
-	convoy = measure_convoy(arms, major, domain, type, x)
-	if convoy != ø {
-		return apply(cases_read(rows_of(arms), major, domain, (convoy!).motive, (convoy!).riding, x) ?? return ø, (convoy!).premise)
-	}
 	cases_read(rows_of(arms), major, domain, motive, value => ø, x)
 }
 /* a match on a value of a case's shape, `c.radius` of `c: Circle` (shapes.wap pattern_part): its enum's value read out
