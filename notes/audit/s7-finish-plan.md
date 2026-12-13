@@ -102,22 +102,23 @@ Six mechanisms cover every row. No row needs a fix of its own at a single site.
 | A25 | A term held under a local the reading frame does not bind (rejected, "unbound local") | the Γ API: a read enters the frame the term was written in | 12010 rejections, 430 of them lambda parameters; §0.8 covers only the 153 "callee not entered" | 2 | M3 |
 | A26 | Get that `field_term` reads to ø: 904 on a record the kernel holds as no inductive (Reader, TypeTerms, Range …), 830 on an inductive that is no structure (TypingState, Term, Matcher), 149 on a receiver read to ø (A22, A24), none on a missing field | every class declared as a one-constructor inductive: a function-typed field is a Pi field under the positivity check (no `writes_function` gate, inductives.wap:83), a parent is the first field `to_parent` whose projection is the conversion (Range < list<int>), defaults are construction sugar; `field_term` projects through the one-case eliminator, so a type in a mutual or nested block (Term, TypingState, Matcher) projects like a lone one | 1883 | 3 | M2: projection; Empty only for what stays ø |
 
-**The walk map (miner, on b023c5508 after Γ, cold as `vitals.py --walked`: walked 17390, rejected 11541, formed by
-typing 12804; data/s7-walk-map/runs/b023c5508/map.md):**
+**The walk map (miner, on bf60fdf7f after the close, cold as `vitals.py --walked`: walked 572, rejected 14765, formed
+by typing 149740, 9125 functions typed whole; data/s7-walk-map/runs/bf60fdf7f/map.md):**
 
 | form | walks | read to ø | rows |
 |---|---|---|---|
-| Call | 10153 (58%) | 6266 (`==` 1777, `not` 1176, `#` 1039, `!` 469, `missing` 405) | A1, A13, A22 |
-| Symbol | 2448 (14%) | 908 | A3, A4, A5, A7 |
-| Get | 1976 (11%) | 800 (Term 160, TypingState 137, Reader 101, Matcher 73, Entering 58, Range 52) | A10, A26 |
-| If, Case, Block | 1266, 443, 513 | 861, 402, 352 | A13, A14, A15, A24 |
-| Fn, Prim, literals, Try | 211, 71, 114, 6 | 211, 64, 75, 6 | A16, A11, A23 |
+| Block | 181 (32%) | 176 (`lists.wap` loop bodies `{ out.add(x) }` 55) | A15, A24 |
+| Call | 174 (30%) | 166 (`#` 31, `not` 12, `==` 12, `truthy` 12, `case_term` 10) | A13, A22 |
+| If, Case | 65, 9 | 60, 9 | A13, A14, A24 |
+| List other, List Square | 61, 29 | 61, 29 (`{}` defaults, `[]` 29 fileless) | A23 |
+| Symbol, Get | 29, 5 | 23, 5 (enum left open 3, Term no structure 2) | A3, A26 |
+| literals, Prim, Fn | 14 (`no`), 3, 2 | 0, 3, 2 | A23, A11, A16 |
 
-Walked nodes read to a term, by path: `case_term` 3503, `called_term` 3440, `binder_term` 1540, `field_term` 1184,
-`kernel_called` 189, `binder_called` 104, `recursive_called` 68.
+267 of the walks (47%) are nodes a stage built, no file. Walked nodes read to a term, by path: `binder_term` 54365,
+`called_term` 39332, `field_term` 4407, `case_term` 3762, `kernel_called` 3168, `binder_called` 591.
 
-Rejected, by reason: unbound local 11376 (Symbol 5913, Call 4884, Case 299, List 175, If 105), callee not entered
-149, headed read gave none 16. Γ halved the walks and left the rejections (A25) almost as they were.
+Rejected, by reason: unbound local 14553 (Call 9076, Symbol 4299, If 409, List 252, Case 221, Block 185), callee not
+entered 175. The rejections are A25's work now.
 
 **Groups:**
 
