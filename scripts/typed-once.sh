@@ -9,7 +9,9 @@ set -o pipefail
 # the whole measure runs in one job slot of the measuring class, its compiler build in it too (scripts/job-slot.sh --measure)
 [ -n "${JOB_SLOT_HELD:-}" ] || exec "$(dirname "${BASH_SOURCE[0]}")/job-slot.sh" --measure bash "${BASH_SOURCE[0]}" "$@"
 tree="$(cd -P "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
-probe="$tree/data/one-elaborator"
+# each run in a folder of its own, so runs side by side from one checkout never write each other's copy or door
+mkdir -p "$tree/data/one-elaborator" && probe=$(mktemp -d "$tree/data/one-elaborator/run.XXXXXX") || exit 2
+trap 'rm -rf "$probe"' EXIT
 copy="$probe/tree"
 LAWS='twice(n: nat) as nat := n + n
 law four_refl: Equal(nat, 2 + 2, 4) := Equal.refl(nat, 4)
@@ -47,6 +49,8 @@ wrapped(reading, "term_of(n: Node, x: Entering) as Term? :=", "term_of_visited",
 EOF
 # the copy's compiler and its verify door (test/wap/scripted.wap verified)
 source "$copy/test/wap/compile.sh"
+# compile.sh's own trap removes its stage, which lies in the run's folder: removing the folder removes both
+trap 'rm -rf "$probe"' EXIT
 door="$probe/verify.wasm"
 $wap "$compiler" "$copy/$VERIFY_DOOR" "$door" > "$probe/door.log" 2>&1 || { echo "the verify door does not compile:"; tail -5 "$probe/door.log"; exit 1; }
 for program in "${programs[@]}"; do
