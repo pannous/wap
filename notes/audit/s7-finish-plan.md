@@ -196,7 +196,7 @@ the laws, proof, subtype and int pages, plus the self-compile `--stage-costs`.
 | K3 | **(L3) one rules file.** `termed` and the R_form arms move into one file, the only one naming TERM, behind one signature `termed(n, Γ)`. The typing-time writers fold in: `with_term_of`, `with_term_read`, `reading_typing`, `with_parts_term`, `terms_held`, `with_call_term`, `with_case_term`, `with_closed_term`, `with_term` (types.wap:428-465, :997-1002) | as listed | about −40 +15 |
 | K4 | **(L2)** Pending and its one resume replace `waiting`/`s.waiting`, `entered_only`/`s.holds_only`, `typed.done`'s wait and `Entering.typing` (:412 and its readers :498, :522, :538, :676, :833, :1195, :1328, types.wap:448) | as listed | about −40 +12 |
 | K5 | binder re-entry goes | `binder_entered`, `local_entered`, the search in `binder_local`/`binder_place`, `binder_locals/binders`, `known_under`; `Obligation.known` becomes a Γ snapshot | about −35 |
-| K6 | lambdas | `lambda_term`, `lambda_read`, `LambdaRead` (:493-512) become a read of the Fn's TERM | about −20 |
+| K6 | lambdas | none: a Fn's lambda term fits only where a call checks it against a function parameter (`argument_term`); elsewhere the value is a closure of type fn<…>, so `lambda_term` stays the call-argument rule and `lambda_read` stays for recursion.wap | 0 |
 | K7 | blocks | the term half of `block_term`/`body_term`/`valued` becomes R_Block; the Flow prover half stays verify's | about −40 |
 | K8 | recursion | rereads under a `Recursion` become transforms of TERM(body) (recursion.wap, 353 lines) | about −60 |
 | K9 | `definition_of`/`instance_entered` | `definition_of` becomes the close's fact plus the recursion compile plus the result fit; `instance_entered` loses its wait and re-entry branches | about −35 |
@@ -250,7 +250,7 @@ Each owner holds the regions named, and no region has two owners at once.
 | §0.7 proof nodes (A19, A20's holes) | **t4e-port** | terms.wap:562-573, :824-872; statements.wap:93-100 | fable-match's kernel_called change landed |
 | §0.8 `held_term` without `callees_entered`, K9 | **t4e-port** | terms.wap:530-561, :65-125 | proof nodes, recursion |
 | §0.9 delete the walk (K1-K3 finish), K4, K5, K7's term half | **int-split** | rules file; terms.wap:403-447, :1311-1342; statements.wap:55-109 | all above; miner confirms walked = rejected = 0 |
-| K6 | **worker-5** | terms.wap:493-529 | K1 |
+| A24/A15 Block, If, Case read to ø (Block 181, If 65, Case 9) | **worker-5** | the rules file's Block/If/Case arms | the close |
 | K7's Flow half | **t4e-port** | statements.wap, the rest | K1 |
 | K11a | **worker-4** | rules file arms (after int-split hands it over), recursion.wap, statements.wap | K7, K8 |
 | K11b | **worker-4** (S4, lane C), **wap-worker** (S3), **fable-match** (S5, lane D) | type_notation.wap; terms.wap:154-350 | each with its S-step |
