@@ -120,6 +120,10 @@ class TypingState {
 	enclosing_of: map<text, Entering> = {}
 	# Γ where each instance's body starts, by its key (gamma_opened), opened at each typing of the body
 	body_gammas: map<text, Entering> = {}
+	# the nodes whose terms wait for a function not typed yet, by their instance's key, each read once where it closes
+	pending: map<text, list<Pending>> = {}
+	# the term each pending node's local stands for, by the local's id, once its function closed (calls.wap pending_resumed)
+	resumed: map<int, Term> = {}
 	# the empty lists' item types a use has to settle, α1, α2 …, holes of the elaboration that answers them, by id
 	unknowns: map<int, Term> = {}
 	el: Elaboration = elaboration(TYPES.environment, [])
@@ -453,9 +457,18 @@ termed(n: Node, s: TypingState, f: TypeFrame?) as Node := {
 	waited = s.waiting
 	s.waiting = no
 	term = try typing_formed(n, x) catch (e: text) { ø }
-	held = if term != ø then with_fact(n, TERM, type_fact(term!)) else if s.waiting then n else with_fact(n, TERM, Empty)
+	held = if term != ø then with_fact(n, TERM, type_fact(term!)) else if s.waiting then postponed(n, x, s, f) else with_fact(n, TERM, Empty)
 	s.waiting = waited
 	held
+}
+/* a node calling a function not typed yet holds a fresh local of its type, which the terms around it read as any
+   local; its function's close reads the node once more under this Γ and the local stands for that term (M6) */
+class Pending { node: Node; local: Local; gamma: Entering }
+postponed(n: Node, x: Entering, s: TypingState, f: TypeFrame) as Node := {
+	local = entered(x.c, PENDING_NAME, value_headed(n, x) ?? return n)
+	key = instance_key(f.typed_function ?? return n)
+	s.pending[key] = (s.pending.get(key) ?? []) + [Pending(n, local, x)]
+	with_fact(n, TERM, type_fact(local.variable))
 }
 /* a function's Γ where its body starts: its locals, after the binders around a function value, its calls promising
    their callees; none where its parameters are no kernel binders; opened `anew` at each typing of its body, on the

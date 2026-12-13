@@ -1084,16 +1084,33 @@ shaped_typed(definition: Signature, argument_types: list, s: TypingState, at: No
 		}
 		typed.done = yes
 		s.finished += 1
-		typed.define = closed_define(typed)
+		pending_resumed(typed, s)
+		typed.define = closed_define(typed, s)
 		typed
 	}
 	_ => refused(define_of(definition, s), A_DEFINE)
 }
 /* a function closed after its last typing: its Define holds the lambda over its locals of the term its body gives
    under Γ, or none while its body has none (one-elaborator §0.5) */
-closed_define(typed: TypedFunction) as Node := match typed.define {
-	Define(name, parameters, body) => with_term(typed.define, lambdas(typed.locals, fact_type(fact_of(body, TERM)) ?? return typed.define))
+closed_define(typed: TypedFunction, s: TypingState) as Node := match typed.define {
+	Define(name, parameters, body) => {
+		term = resumed_in(fact_type(fact_of(body, TERM)) ?? return typed.define, s)
+		if free_variables(term).any(id => pending_open(id, s)) then typed.define else with_term(typed.define, lambdas(typed.locals, term))
+	}
 	_ => typed.define
+}
+/* the nodes of a closing function that waited for one not typed yet, each read once more under its Γ, its local then
+   standing for that term; one that waits again keeps none */
+pending_resumed(typed: TypedFunction, s: TypingState) := {
+	key = instance_key(typed)
+	waited = s.waiting
+	for p in s.pending.get(key) ?? [] {
+		s.waiting = no
+		term = try typing_formed(p.node, p.gamma) catch (e: text) { ø }
+		if term != ø and not s.waiting { s.resumed[variable_id(p.local.variable)] = resumed_in(term!, s) }
+	}
+	s.pending.remove(key)
+	s.waiting = waited
 }
 # an instance's parameters and body typed, its result the written one, else what the body gives
 body_typed(typed: TypedFunction, definition: Signature, name: Node, parameters: Node, body: Node, letters: list<Binding>, written: Term?, s: TypingState) := {
