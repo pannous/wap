@@ -306,6 +306,13 @@ nearest_function(name: text, s: TypingState) as Signature? := definitions_named(
 type_read(written: Node, frame: TypeFrame, s: TypingState) as Term := if is_family_call(written) then family_term(call_written(written)!, frame, () => frame_reading(frame, s), s) ?? refused(written, ACTING_TYPE) else type_term(written)
 # values read under the parameters of the function the frame types; at the top level under the variables they read
 frame_reading(frame: TypeFrame, s: TypingState, read: list<Node> = []) as Entering := if frame.typed_function == ø then top_reading(globals_read(read), instances_keyed(s.functions), s) else parameters_reading(frame.typed_function!, instances_keyed(s.functions), s)
+# the top level's frame: its Γ binds each global where it is given, a function's parameters it has none of
+top_frame(s: TypingState) as TypeFrame := {
+	frame = TypeFrame()
+	frame.gamma = fresh_reading(holes_after(s), {}, s)
+	(frame.gamma!).typing = yes
+	frame
+}
 /* the top level's reading of its variables: each a value the code holds for, as a function's parameter is, one for each
    assignment reaching it and the same wherever it is read, so a decision about it speaks of the value a call is given */
 top_reading(globals: list<Node>, by_key: map<text, TypedFunction>, s: TypingState) as Entering := fresh_reading(holes_after(s), by_key, s).under(globals.map(global => global_local(global, s)), globals.map(global => place_key(definer_of(global)!)))
@@ -580,15 +587,17 @@ terms_held(parts: list) as bool := parts.all(part => free_variables(fact_type(fa
    bound in Γ to its scope's end; the reading enters that same local (binder_entered) */
 with_binder_made(place: Node, value: Node, s: TypingState, f: TypeFrame) as Node := {
 	x = f.gamma ?? return place
+	key = binding_key(declared_name(place))
 	local = entered(x.c, text(declared_name(place)), value_headed(value, x) ?? return place)
-	f.gamma = x.under([local], [binding_key(declared_name(place))])
+	# a global's local is the one every reading of the top level takes for it (global_local)
+	if f.typed_function == ø { s.global_values[key] = local }
+	f.gamma = x.under([local], [key])
 	with_name_fact(place, TERM, type_fact(local.variable))
 }
-/* a node whose parts each hold their kernel term holds its own: in a function, read as the function reads it, its
-   parameters the function's locals bound there (termed), `[n, 1]` in a body of n; elsewhere read where it
-   stands; one with a part of no term is read in its context (term_of) */
+/* a node whose parts each hold their kernel term holds its own: in a function or at the top level, read under its Γ, a
+   function's parameters its locals bound there (termed), `[n, 1]` in a body of n; elsewhere read where it stands; one with a part of no term is read in its context (term_of) */
 with_closed_term(n: Node, parts: list, s: TypingState, f: TypeFrame? = ø) as Node := {
-	if f != ø and f!.typed_function != ø { return termed(n, s, f) }
+	if f != ø and (f!.typed_function != ø or f!.gamma != ø) { return termed(n, s, f) }
 	if terms_held(parts) then with_term(n, typing_formed(n, fresh_reading(environment_checker(), {}, s))) else n
 }
 # a node holding this term, where there is one
