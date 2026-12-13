@@ -265,7 +265,7 @@ call_chosen(n: Node, called: Node, scopes: list, given: list, expected: Term?, s
 	} catch (e: text) {
 		no
 	}) {
-		given = given.map(argument => got(argument, s))
+		given = given.map(argument => got(argument, s, f))
 	}
 	meant = chosen_definition(n, called, scopes, numerals_beside(given), expected, s)
 	if memory_of(s) != ø and meant.parameters.any(type => type == ANY_TERM) {
@@ -298,7 +298,7 @@ settled_directly(call: Node, lone: Signature, called: Node, given: list, taken: 
 # whether a value is of a record its class reads through `get(of: Signal)`
 got_from(argument: Node, s: TypingState) as bool := record_named(s.records, value_type(argument)) != ø and definitions_named(GETTER_WORD, s).any(definition => #definition.parameters == 1 and definition.parameters#1 ?? ANY_TERM == value_type(argument)!)
 # a value read through its class's get where it has one, `get(of: x)`, else as it is
-got(argument: Node, s: TypingState) as Node := if got_from(argument, s) then word_called(argument, GETTER_WORD, [argument], ø, s) else argument
+got(argument: Node, s: TypingState, f: TypeFrame?) as Node := if got_from(argument, s) then word_called(argument, GETTER_WORD, [argument], ø, s, f) else argument
 /* a list literal given alone where no definition takes one argument, its items the arguments: `no_comma (1, 2)` is
    no_comma(1, 2) (wiki/function.md); a map `{…}` stays one argument, as does a form, `(Call f 3)`, which is no list */
 spread_alone(arguments: list, candidates: list<Signature>, s: TypingState) as list := if #arguments != 1 or candidates.any(definition => takes_count(definition, 1, s)) then arguments else match arguments#1 {
@@ -443,7 +443,7 @@ part_typed(n: Node, typed: Node, key: Node, s: TypingState, f: TypeFrame, expect
 	record = record_named(s.records, value_type(typed))
 	field = if record == ø then ø else field_named(record, key)
 	if field != ø {
-		return as_found(n, with_closed_term(field_read(refitted(Get(typed, key), n), field!, value_type(typed)!, record!, s), [typed], s), s, f)
+		return as_found(n, with_closed_term(field_read(refitted(Get(typed, key), n), field!, value_type(typed)!, record!, s), [typed], s, f), s, f)
 	}
 	part = pattern_part(n, typed, key, s)
 	if part != ø { return typed_form(part, s, f, expected) }
@@ -490,7 +490,7 @@ as_read(n: Node, wanted: Term, s: TypingState) as Node := {
 # a literal case is its Symbol built where it is typed, a constant; any other value of an enum the Symbol of its text
 case_as_node(n: Node, s: TypingState) as Node := {
 	if not is_bound(n, DefinitionKind.Case) {
-		return word_called(n, SYMBOL_WORD, [word_called(n, TEXT_TYPE, [n], ø, s)], ø, s)
+		return word_called(n, SYMBOL_WORD, [word_called(n, TEXT_TYPE, [n], ø, s, ø)], ø, s, ø)
 	}
 	symbol_made(n, case_text(case_declaring(s.records, n)), s)
 }
@@ -504,8 +504,12 @@ arguments_fitted(n: Node, definition: Signature, given: list, s: TypingState) as
 	wanted = opened(definition, letters, s)
 	(1 to #given).map(at => if counted(value_type(given#at), wanted#at) then with_type_of(placed_like(Prim(symbol(COUNTING), [given#at]), given#at), wanted#at) else as_wanted(given#at, wanted#at, s))
 }
-# the call of a word with these typed arguments, the definition chosen among all of the word's
-word_called(n: Node, word: text, given: list, expected: Term?, s: TypingState) as Node := call_chosen(n, symbol(word), word_scopes(word, s), given, expected, s, ø)
+/* the call of a word with these typed arguments, the definition chosen among all of the word's; made in a function's
+   body (`i + 1` of `xs[i]`), it holds its term as a written call does */
+word_called(n: Node, word: text, given: list, expected: Term?, s: TypingState, f: TypeFrame?) as Node := {
+	call = call_chosen(n, symbol(word), word_scopes(word, s), given, expected, s, f)
+	if f == ø then call else termed(call, s, f!)
+}
 /* a word's definitions layer by layer, as a call written at the program's top finds them, the program's hiding the
    library's; then those typing wrote itself */
 word_scopes(word: text, s: TypingState) as list<list<Signature>> := {
