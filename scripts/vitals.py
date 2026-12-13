@@ -51,8 +51,13 @@ NO_WINDOW = "--no-window"
 # the built files wap/compiler.wap embeds: empty in an extracted tip, as test/wap/compile.sh starts it, so the compiler's
 # source reads and compiles its sources instead
 WALKED_MARK = "walked: "
-LANDED_WALKED = re.compile(r"vitals walked (\d+) *-> *(\d+)")  # a landing's merge message: --walked of its base and of its merge
-WALKED_LINE = re.compile(rf"^{WALKED_MARK}(\d+)$", re.MULTILINE)  # the S7 meter the compiler prints with --stage-costs (wap/core/stage.wap): nodes the kernel's reading walked for want of a term
+# the S7 meters the compiler prints with --stage-costs (wap/core/stage.wap): nodes the kernel's reading walked for want of
+# a term, and terms held_term turned down; the S7 finish line is both at 0
+METERS = ["walked", "rejected"]
+METER_LINE = {meter: re.compile(rf"^{meter}: (\d+)$", re.MULTILINE) for meter in METERS}
+# a landing's merge message: --walked of its base and of its merge, `vitals walked <base> -> <merge>, rejected <base> -> <merge>`
+LANDED_METER = {meter: re.compile(rf"\b{meter} (\d+) *-> *(\d+)") for meter in METERS}
+LANDED_WALKED = re.compile(r"vitals walked (\d+) *-> *(\d+)")
 STAGE_COSTS = "--stage-costs"
 STAGE_SOURCE = "wap/core/stage.wap"  # where the compiler prints the meter: a tip without its line has no meter
 BUILT_EMPTY = ["wap/warm.packed", "wap/types.wasm"]
@@ -101,14 +106,15 @@ class Vitals:
     # ---- git
 
     def landed_walked(self):
-        """the S7 meter of each landing whose merge message gives it (`vitals walked <base> -> <merge>`, two --walked runs
+        """the S7 meters of each landing whose merge message gives them (`vitals walked <base> -> <merge>, rejected <base> -> <merge>`, two --walked runs
         of the landing's own check): one snapshot per merge on main, so the trend needs no run of its own"""
         merges = git("log", "--first-parent", "--merges", "--format=%h%x09%cd%x09%B%x00", "--abbrev=10", "--date=iso-strict", self.tip)
         for merge in merges.split("\0"):
             commit, _, rest = merge.strip().partition("\t")
             time, _, message = rest.partition("\t")
-            if match := LANDED_WALKED.search(message):
-                yield {"kind": "walked", "time": time[:16].replace("T", " "), "commit": commit, "walked": int(match[2])}
+            if LANDED_WALKED.search(message):
+                meters = {meter: int(match[2]) for meter in METERS if (match := LANDED_METER[meter].search(message))}
+                yield {"kind": "walked", "time": time[:16].replace("T", " "), "commit": commit, **meters}
 
     def commit_date(self, revision):
         return git("log", "-1", "--format=%cd", "--date=iso-strict", revision).strip()[:16].replace("T", " ")
@@ -243,8 +249,8 @@ class Vitals:
             return self.cheapest_cost([*COMPILE_HEAP, copy], "", 1)
 
     def compiles_itself(self):
-        """The tip's compiler compiles itself: {"walked": the S7 meter of that compile} (nodes the kernel's reading walked
-        for want of a term; left out where the tip's compiler has no meter, "not measured", never 0); None, said, where the
+        """The tip's compiler compiles itself: {"walked": …, "rejected": …} the S7 meters of that compile (METERS), each
+        left out where the tip's compiler has no meter, "not measured", never 0); None, said, where the
         compile fails or a tip with the meter printed no `walked:` line. The module it writes is not run: a compiler runs
         only in a folder holding its library (scripts/lib/wap-beside.sh), and the hello runs check the native wap's."""
         compiler = os.path.join(self.tree, "wap/compiler.wap")
@@ -258,15 +264,15 @@ class Vitals:
         if built.returncode != 0 or not written:
             print(f"vitals: the tip's compiler does not compile itself: {said[-300:]}", file=sys.stderr)
             return None
-        if match := WALKED_LINE.search(said):
-            return {"walked": int(match[1])}
+        if measured := {meter: int(match[1]) for meter in METERS if (match := METER_LINE[meter].search(said))}:
+            return measured
         if WALKED_MARK in open(os.path.join(self.tree, STAGE_SOURCE)).read():
             print(f"vitals: the tip's compiler has the S7 meter but printed no `walked:` line with {STAGE_COSTS}: {said[-300:]}", file=sys.stderr)
             return None
         return {}
 
     def print_walked(self, revision):
-        """prints `walked: N` for <revision>, extracted into its own folder (a page run's tree stays); 1 when not measured"""
+        """prints `walked: N` and `rejected: N` for <revision>, extracted into its own folder (a page run's tree stays); 1 when not measured"""
         try:
             self.tip = git("rev-parse", "--verify", f"{revision}^{{commit}}").strip()
         except subprocess.CalledProcessError:
@@ -275,8 +281,9 @@ class Vitals:
         self.tree = os.path.join(os.path.dirname(self.tree), "walked-tree")
         self.extracted()
         measured = self.compiles_itself() or {}
-        if "walked" in measured:
-            print(f"{WALKED_MARK}{measured['walked']}")
+        for meter in METERS:
+            if meter in measured:
+                print(f"{meter}: {measured[meter]}")
         return 0 if "walked" in measured else 1
 
     def costs(self):
@@ -508,7 +515,7 @@ def main():
     parser = argparse.ArgumentParser(description="wap's vitals page: size, self-build, tests, speed, pace and board, built from this checkout (see the head of this file)")
     parser.add_argument("--data", default=DEFAULT_DATA, help="the folder of kept state (cards.jsonl, snapshots.jsonl, sizes.json) and extracted tips (default: %(default)s)")
     parser.add_argument("--out", help=f"the page (default: <data>/{PAGE_NAME})")
-    parser.add_argument("--walked", metavar="REVISION", help="only print the S7 meter of the revision's compiler compiling itself, measured as the page measures it (extracted, empty warm state): a landing's merge message says `vitals walked <base> -> <merge>` from two of these")
+    parser.add_argument("--walked", metavar="REVISION", help="only print the S7 meters (walked, rejected) of the revision's compiler compiling itself, measured as the page measures it (extracted, empty warm state): a landing's merge message says `vitals walked <base> -> <merge>, rejected <base> -> <merge>` from two of these")
     options = parser.parse_args()
     vitals = Vitals(options.data, options.out or os.path.join(options.data, PAGE_NAME))
     if options.walked:
