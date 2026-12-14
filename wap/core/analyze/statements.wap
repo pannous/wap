@@ -78,6 +78,8 @@ block_term(statements: list, x: Entering, flow: Flow, ending: ((Entering) -> Ter
 		Continue() => ended(flow.next, x)
 		Block(inner) => block_term(inner + rest, x, flow, ending)
 		Set(place, value) => {
+			# a value that may return is read as the statements it is, `x = (f() ?? return ø)` its tails each giving x or exiting
+			if flow.returns and at_tails(value, tail => tail) != ø and nodes_in(value).any(part => unwrapped(part) is Return) { return block_term([exit_spliced(written, place, value)] + rest, x, flow, ending) }
 			type = (if assignable(place, x) then value_headed(value, x) else ø) ?? return ø
 			given = term_of(value, x)
 			if given == ø and flow.names_only {
@@ -86,12 +88,20 @@ block_term(statements: list, x: Entering, flow: Flow, ending: ((Entering) -> Ter
 			let_read(x, place, type, given ?? return ø, inside => block_term(rest, inside, flow, ending))
 		}
 		# the rest after a part that never finishes is the other part's: `if c { return 0 }; rest` is `if c { return 0 } else { rest }`
-		If(condition, then_part, else_part) => if rest is not empty and jumps(then_part) then chosen(condition, then_part, refitted(Block([else_part] + rest), else_part), x, flow, ending) else (if rest is empty and ending == ø then valued(written, x, flow) else ø) ?? joined(statement, rest, x, flow, ending, (inside, after) => chosen(condition, then_part, else_part, inside, flow, after))
+		If(condition, then_part, else_part) => if rest is not empty and (jumps(then_part) or jumps(else_part)) then chosen(condition, followed_by(then_part, rest), followed_by(else_part, rest), x, flow, ending) else (if rest is empty and ending == ø then valued(written, x, flow) else ø) ?? joined(statement, rest, x, flow, ending, (inside, after) => chosen(condition, then_part, else_part, inside, flow, after))
+		# a choice on a truth, `held ?? return ø` lowered, is the if it is
+		Case(subject, arms) => if truth_arm(arms, yes) != ø and truth_arm(arms, no) != ø then block_term([refitted(If(subject, truth_arm(arms, yes)!, truth_arm(arms, no)!), written)] + rest, x, flow, ending) else statement_read(written, rest, x, flow, ending)
 		For(place, count, body) => looped(statement, rest, x, flow, ending)
 		While(condition, body) => looped(statement, rest, x, flow, ending)
-		_ => if rest is empty and ending == ø then valued(written, x, flow) else proof_known(written, rest, x, flow, ending)
+		_ => statement_read(written, rest, x, flow, ending)
 	}
 }
+# a statement the rest follows, its value the block's where it ends one
+statement_read(written: Node, rest: list, x: Entering, flow: Flow, ending: ((Entering) -> Term?)?) as Term? := if rest is empty and ending == ø then valued(written, x, flow) else proof_known(written, rest, x, flow, ending)
+# a part the rest follows, unless it never finishes
+followed_by(part: Node, rest: list) as Node := if jumps(part) then part else refitted(Block([part] + rest), part)
+# a let's statement with its value's tails each setting the place, one that never finishes left as it is
+exit_spliced(set: Node, place: Node, value: Node) as Node := at_tails(value, tail => exit_spliced(set, place, tail)) ?? (if jumps(value) then value else refitted(Set(place, value), set))
 /* a statement whose value is a proof, `assert(n > 0)`: the rest is read knowing its statement, the proof bound
    before it (wiki/decidability.md "Data from a proof") */
 proof_known(statement: Node, rest: list, x: Entering, flow: Flow, ending: ((Entering) -> Term?)?) as Term? := {
