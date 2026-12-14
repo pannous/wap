@@ -542,4 +542,6 @@ check "wap format keeps #ys!.last as it reads" "$(cd "$stage" && "$native_wap" f
 # a script a test run starts finds the tree's wap of the compiler under test leading PATH, and tests that compiler,
 # never building one from it
 check "a script a test run starts tests the run's compiler" "$(bash -c 'source "$0/test/wap/compile.sh" && echo "$compiler"' "$tree" 2>&1)" "$compiler"
+# a run whose live data outgrows half its GC heap is told the heap's size and the option that changes it, not the memory cap
+check "a run past its GC heap names the heap and its option" "$( (cd "$stage" && "$native_wap" --heap-mb 64 holding.wap 2>&1) | grep -o -m1 'GC heap of 64 MB (--heap-mb')" "GC heap of 64 MB (--heap-mb"
 exit $((failures > 0))

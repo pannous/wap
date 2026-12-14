@@ -11,8 +11,10 @@ JOB_SLOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)/job-slot.sh"
 # wap_ran <module.wasm> [<arguments>…]: the module run with the arguments, its status the run's
 wap_ran() { if command -v wap >/dev/null; then "$JOB_SLOT" wap "$@"; else wasmtime_ran "$@"; fi; }
 # wasmtime_ran <module.wasm> [<arguments>…]: the module run on wasmtime's own command, as the native wap runs it; a
-# machine with no native wap yet takes a `wap` command that does only this (.github/workflows/windows.yml)
+# machine with no native wap yet takes a `wap` command that does only this (.github/workflows/windows.yml); the native
+# wap's caps before the module, each with its value (`--heap-mb 4096`), are its own, which wasmtime's command takes none of
 wasmtime_ran() (
+	while [[ $1 == --heap-mb || $1 == --seconds || $1 == --memory-gb ]]; do shift 2; done
 	read=()
 	for argument in "$@"; do read+=("$(module_path "$argument")"); done
 	ulimit -s unlimited 2>/dev/null || ulimit -s "$(ulimit -H -s)" 2>/dev/null

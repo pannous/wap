@@ -6,6 +6,9 @@ source "$(dirname "${BASH_SOURCE[0]}")/platform.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/slots.sh"
 # this file by its real path, sourced again by functions that run after the caller changed folder
 WAP_BESIDE_SCRIPT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/wap-beside.sh
+# the GC heap a compile of wap or of a tool runs in, the default's, given whatever native wap is on PATH: the most a
+# 32-bit heap holds (wap/extensions/native/run.wap heap_mb)
+WAP_COMPILE_HEAP=(--heap-mb 4096)
 # the warm state a built compiler embeds (wap/compiler.wap WARM_STATE), written from the sources before each build
 WAP_WARM=wap/warm.packed
 # the library compiled once a built compiler holds (wap/compiler.wap LIBRARY), written before each build
@@ -102,7 +105,7 @@ wap_tools_built() {
 wap_tool_compiled() {
 	local tool=$3 tree module=${3%%:*} building=${3%%.wasm:*}.$$.wasm
 	tree=$(cd "$1" && pwd -P) || return 1
-	[ -f "$(dirname "$2")/$module" ] || (cd "$(dirname "$2")" && wap_ran "${2##*/}" "$tree/${tool#*:}" "$building" >&2 && mv -f "$building" "$module") ||
+	[ -f "$(dirname "$2")/$module" ] || (cd "$(dirname "$2")" && wap_ran "${WAP_COMPILE_HEAP[@]}" "${2##*/}" "$tree/${tool#*:}" "$building" >&2 && mv -f "$building" "$module") ||
 		{ rm -f "$(dirname "$2")/$building"; echo "wap-beside: ${tool#*:} did not compile" >&2; return 1; }
 }
 # wap_seed_linked <seed> <folder>: the seed linked into the folder as its wap.wasm, its machine code beside it, so run
