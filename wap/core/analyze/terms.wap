@@ -187,7 +187,7 @@ parameters_locals(typed: TypedFunction, s: TypingState, by_key: map<text, TypedF
 		# GUESS: raise takes a text, so the error is raised again by its message
 		locals = try parameters_entered(typed, c, s, by_key) catch (e: text) { typed.entering_locals = no; raise e.message }
 		typed.entering_locals = no
-		typed.arguments = (1 to #typed.arguments).list().map(at => if is_held_place(parameters_of(typed), at) then locals#at.domain else typed.arguments#at)
+		typed.arguments = (1 to #typed.arguments).list().map(at => if typed_held(parameters_of(typed), at) then locals#at.domain else typed.arguments#at)
 		typed.locals = locals
 		typed.checker = c
 	}
@@ -209,18 +209,9 @@ parameters_entered(typed: TypedFunction, c: Checker, s: TypingState, by_key: map
 		before = fresh_reading(c, by_key, s).under(locals, names.take(at - 1).map(place_key))
 		held = held_read(declared_type(parameters_of(typed)#at), parameters_of(typed).take(at - 1), typed, reading_frame(typed, s, before), () => before, s)
 		type = typed.arguments#at
-		locals += [entered(c, text(names#at), held ?? dependent_place(type, locals, c, s))]
+		locals += [entered(c, text(names#at), held ?? entered_type(parameters_named(type, locals), kernel_type, c, s))]
 	}
 	locals
-}
-/* a parameter's type as the kernel declares it: a subtype reading earlier parameters, its word applied to its letters
-   as entered, then to those parameters' variables */
-dependent_place(type: Term, locals: list<Local>, c: Checker, s: TypingState) as Term := {
-	enter = (written: Term) => entered_type(parameters_named(written, locals), kernel_type, c, s)
-	condition = subset_condition(type) ?? return enter(type)
-	reads = condition_reads(condition)
-	if reads is empty { return enter(type) }
-	apply_all(head(type), arguments(type).map(enter) + reads.map(word => locals.find(local => local.binder == text(word))!.variable))
 }
 /* a type naming the parameters before it by their variables, `T` of `pick(T: Type, x: T): T`; a parameter named by a
    type's word, `text` of `f(text: text): text`, leaves the word the type */
@@ -242,16 +233,24 @@ kernel_result(typed: TypedFunction, by_key: map<text, TypedFunction>, s: TypingS
 }
 /* The telescope's one reading: a type read under the parameters before it as the kernel reads it, each word naming one
    that parameter: a statement, the truth it holds; a family applied to values, `Even(m)` of `keep(m: nat, e: Even(m))`,
-   each value a term there; ø for a type read as written */
+   each value a term there; a subtype whose condition reads them, `m: int where it < n`, its word applied to them; ø
+   for a type read as written */
 held_read(written: Node?, earlier: list<Node>, typed: TypedFunction, frame: TypeFrame, reading: () -> Entering, s: TypingState) as Term? := {
 	if is_statement_written(written) { return statement_held(written, typed, reading(), s) }
 	marked = parameters_marked(written ?? return ø, earlier)
+	reads = written_reads(marked)
+	if reads is not empty {
+		type = written_type(marked)!
+		return apply_all(head(type), arguments(type).map(each => entered_type(each, as_written, reading().c, s)) + reads.map(word => value_term(word, frame, reading, s)!))
+	}
 	if not reads_values(marked) { return ø }
 	read = family_term(call_written(marked)!, frame, reading, s) ?? return ø
 	entered_type(read, as_written, reading().c, s)
 }
 # whether a type is read under the parameters before it (held_read), so a call reads it at its arguments
-is_held_written(written: Node?, earlier: list<Node>) as bool := is_statement_written(written) or reads_values(parameters_marked(written ?? return no, earlier))
+is_held_written(written: Node?, earlier: list<Node>) as bool := is_typed_held(written, earlier) or written_reads(parameters_marked(written ?? return no, earlier)) is not empty
+# whether typing reads it so too: a statement or a family at values, not a subtype reading them, typed as written
+is_typed_held(written: Node?, earlier: list<Node>) as bool := is_statement_written(written) or reads_values(parameters_marked(written ?? return no, earlier))
 /* each value given a family, read as the parameter it fills wants it: a bool function where a proposition-valued one is
    wanted is the truths it states, `same_value` of `quotient(fraction, same_value)` (notes/coc-q1.md step 1) */
 relations_stated(family: Term, given: list<Term>, c: Checker) as list<Term> := (1 to #given).list().map(at => match after_arguments(family, given.take(at - 1)).shape {
