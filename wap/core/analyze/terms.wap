@@ -177,7 +177,7 @@ kernel_signature(typed: TypedFunction, by_key: map<text, TypedFunction>, s: Typi
 	   (the result names the parameters, so only the whole signature, closed over them, is open or not)
 	   a family written bare, `walked(g: Iterable): list`, is applied to any, as the kernel reads one (any_items) */
 	signature = any_items(pis(parameters_locals(typed, s, by_key), kernel_result(typed, by_key, s) ?? return ø))
-	if has_letters(signature) or has_unknowns(signature) then ø else signature
+	if has_letters(signature) or signature.holds_free then ø else signature
 }
 /* a function's parameters as Locals, entered once on one checker: every term made of the function names the same Free variables
    (a hypothesis, a parameter written as a statement, is entered as its truth under the parameters before it, and
@@ -192,7 +192,7 @@ parameters_locals(typed: TypedFunction, s: TypingState, by_key: map<text, TypedF
 		# GUESS: raise takes a text, so the error is raised again by its message
 		locals = try parameters_entered(typed, c, s, by_key) catch (e: text) { typed.entering_locals = no; raise e.message }
 		typed.entering_locals = no
-		typed.arguments = (1 to #typed.arguments).list().map(at => if typed_held(parameters_of(typed), at) then locals#at.domain else typed.arguments#at)
+		typed.arguments = (1 to #typed.arguments).list().map(at => if is_held_place(parameters_of(typed), at) then locals#at.domain else typed.arguments#at)
 		typed.locals = locals
 		typed.checker = c
 	}
@@ -254,9 +254,11 @@ held_read(written: Node?, earlier: list<Node>, typed: TypedFunction, typed_type:
 	entered_type(read, as_written, reading().c, s)
 }
 # whether a type is read under the parameters before it (held_read), so a call reads it at its arguments
-is_held_written(written: Node?, earlier: list<Node>) as bool := is_typed_held(written, earlier) or written_reads(parameters_marked(written ?? return no, earlier)) is not empty
-# whether typing reads it so too: a statement or a family at values, not a subtype reading them, typed as written
-is_typed_held(written: Node?, earlier: list<Node>) as bool := is_statement_written(written) or reads_values(parameters_marked(written ?? return no, earlier))
+is_held_written(written: Node?, earlier: list<Node>) as bool := {
+	if is_statement_written(written) { return yes }
+	marked = parameters_marked(written ?? return no, earlier)
+	reads_values(marked) or written_reads(marked) is not empty
+}
 /* each value given a family, read as the parameter it fills wants it: a bool function where a proposition-valued one is
    wanted is the truths it states, `same_value` of `quotient(fraction, same_value)` (notes/coc-q1.md step 1) */
 relations_stated(family: Term, given: list<Term>, c: Checker) as list<Term> := (1 to #given).list().map(at => match after_arguments(family, given.take(at - 1)).shape {
@@ -620,12 +622,12 @@ termed(n: Node, s: TypingState, f: TypeFrame?) as Node := {
 	waited = s.waiting
 	s.waiting = no
 	term = try typing_formed(n, x) catch (e: text) { stage_costs.rejected += 1; if stage_costs.on { eprint("refused while typing: ${e.message}") }; ø }
-	held = if term != ø then with_fact(n, TERM, type_fact(term!)) else if s.waiting or unsettled(n) then postponed(n, x, s, f) else with_fact(n, TERM, Empty)
+	held = if term != ø then with_fact(n, TERM, type_fact(term!)) else if s.waiting or unsettled(n, s.el) then postponed(n, x, s, f) else with_fact(n, TERM, Empty)
 	s.waiting = waited
 	held
 }
 # one whose letters are not found yet, read once they are
-unsettled(n: Node) as bool := has_unknowns(fact_type(fact_of(n, TYPE)) ?? return no)
+unsettled(n: Node, el: Elaboration) as bool := has_unknowns(fact_type(fact_of(n, TYPE)) ?? return no, el)
 # each part holds a closed term, one a reading under no binders reads: a term of a local is read where Γ binds it (termed)
 terms_held(parts: list) as bool := parts.all(part => free_variables(term_written(part) ?? return no) is empty)
 /* a let's or loop's name holds its local as its TERM, made once on its function's checker, at its value's type, and
@@ -1128,7 +1130,7 @@ taken_apart_into(domain: Term, motive: Term, minor_for: (int, Recursed) -> Term?
 	member = block_member(domain) ?? return ø
 	facts = member_facts(member)
 	# a type of a generic function's letters is taken apart in each instance, where they are known
-	if has_letters(domain) or has_unknowns(domain) or #facts.block.types != 1 or facts.block.parameters != 0 and facts.nested is not empty {
+	if has_letters(domain) or has_unknowns(domain, x.s.el) or #facts.block.types != 1 or facts.block.parameters != 0 and facts.nested is not empty {
 		return ø
 	}
 	r = Recursed([member] + facts.nested, [facts] + facts.nested.map(member_facts), [motive] + facts.nested.map(container => lambda("_", container, container)))
