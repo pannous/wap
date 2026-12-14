@@ -50,8 +50,6 @@ FAIL_LEVEL := "u"
 CASE_PREMISE := "·case"
 # the binder a node waiting for a function not typed yet holds in its place (types.wap postponed)
 PENDING_NAME := "·pending"
-# the key the nodes waiting for unknowns past their function's close are kept under, resumed where every unknown settles
-LATE_UNKNOWNS := "·late unknowns"
 # why a function closes no term: its type still at a family's level parameters, `quotient(T, R)` before R settles
 LEVELS_UNSETTLED := "its type is still at a family's level parameters, which its Γ holds none of"
 # the rule a domain's block is asked for by, which its refusal names: a match
@@ -196,10 +194,12 @@ parameters_locals(typed: TypedFunction, s: TypingState, by_key: map<text, TypedF
 /* a function value's function is entered on the checker of the function it is written in, after the binders where it
    is written, so a term typing wrote in either reads in both */
 enclosing_checker(typed: TypedFunction, s: TypingState) as Checker? := (s.enclosing_of.get(typed.function.key) ?? return ø).c
-# a checker whose variables are numbered on typing's own list, after its holes, so a hole never reads as a variable of its number
+/* a checker whose variables are numbered on typing's own list, after its holes, so a hole never reads as a variable of
+   its number, and reads a hole answered since as its answer, `xs: list<α1>` as a list<int> once α1 settles */
 holes_after(s: TypingState) as Checker := {
 	c = environment_checker()
 	c.hypotheses = s.el.c.hypotheses
+	c.filled_in = s.el.c.filled_in
 	c
 }
 parameters_entered(typed: TypedFunction, c: Checker, s: TypingState, by_key: map<text, TypedFunction>) as list<Local> := {
@@ -491,7 +491,12 @@ denoted_term(n: Node, x: Entering) as Term? := {
    the subtype typing gave it, `2` of a nat; one typing found has none, has none; a node without that fact is walked, and counted; one whose term held_term turns down is counted as rejected */
 term_of(n: Node, x: Entering) as Term? := { fact = fact_of(n, TERM); if fact == ø { stage_costs.walked += 1 }; held_term(n, x) ?? (if fact is Empty then ø else { if fact != ø { stage_costs.rejected += 1 }; form_term(n, x) }) }
 # a node's term as typing reads it from the node's form, counted
-typing_formed(n: Node, x: Entering) as Term? := { stage_costs.formed += 1; form_term(n, x) }
+# a term holding an unknown nothing answered yet waits for it: no term is held with an unsettled type in it (M6)
+typing_formed(n: Node, x: Entering) as Term? := {
+	stage_costs.formed += 1
+	term = filled(x.s.el, form_term(n, x) ?? return ø)
+	if free_variables(term).any(id => x.s.unknowns.has(id)) then waiting(x.s) else term
+}
 # a node's term read from its form and parts, as typing writes it (types.wap with_closed_term)
 form_term(n: Node, x: Entering) as Term? := match n {
 	Text(value) => denoted_term(n, x) ?? literal_term(n)
@@ -634,8 +639,8 @@ with_term(n: Node, term: Term?) as Node := if term == ø then n else with_fact(n
 class Pending { node: Node; local: Local; gamma: Entering }
 postponed(n: Node, x: Entering, s: TypingState, f: TypeFrame) as Node := {
 	local = entered(x.c, PENDING_NAME, value_headed(n, x) ?? return n)
-	key = instance_key(f.typed_function ?? return n)
-	s.pending[key] = (s.pending.get(key) ?? []) + [Pending(n, local, x)]
+	typed = f.typed_function ?? return n
+	typed.pending += [Pending(n, local, x)]
 	with_fact(n, TERM, type_fact(local.variable))
 }
 /* a function closed after its last typing: its Define holds the lambda over its locals of the term its body gives
@@ -643,7 +648,7 @@ postponed(n: Node, x: Entering, s: TypingState, f: TypeFrame) as Node := {
 closed_define(typed: TypedFunction, s: TypingState) as Node := match typed.define {
 	Define(name, parameters, body) => {
 		# the body's term fitted into the result as a return is; a subtype result's fit is the value and a promise hole (M5, §0.7), never proved while typing, so none yet
-		x = s.body_gammas.get(instance_key(typed)) ?? return typed.define
+		x = typed.gamma ?? return typed.define
 		term = resumed_in(fact_type(fact_of(body, TERM)) ?? return typed.define, s)
 		given = type_of(x.c, term)
 		wanted = kernel_result(typed, x.by_key, s) ?? return typed.define
@@ -659,20 +664,20 @@ closed_define(typed: TypedFunction, s: TypingState) as Node := match typed.defin
 	}
 	_ => typed.define
 }
-/* the nodes kept under this key that waited, each read once more under its Γ, its local then standing for that term:
-   at its function's close, where one that waits again is kept for the settle of the late unknowns, and there, where
-   one that waits again holds Empty, counted as waiting for unknowns nothing settles (M6) */
-pending_resumed(key: text, s: TypingState, later: text? = ø) := {
+/* nodes that waited, each read once more under its Γ, its local then standing for that term: at its function's close,
+   where one that waits again or is refused is kept for the settle of the late unknowns, and there, where one that
+   waits again holds Empty, counted as waiting for unknowns nothing settles (M6); none waits after */
+pending_resumed(waits: list<Pending>, s: TypingState, late: bool = no) := {
 	waited = s.waiting
-	for p in s.pending.get(key) ?? [] {
+	for p in waits {
 		s.waiting = no
-		# a refusal is kept in its term's place, an Error the kernel's entry raises (held_term)
-		term = try typing_formed(facts_settled(p.node, s), p.gamma) catch (e: text) { s.resumed[variable_id(p.local.variable)] = error(e.message); ø }
+		# a refusal where every unknown settled is kept in its term's place, an Error the kernel's entry raises (held_term)
+		term = try typing_formed(facts_settled(p.node, s), p.gamma) catch (e: text) { if not late { s.resumed[variable_id(p.local.variable)] = error(e.message) }; ø }
 		if term != ø and not s.waiting { s.resumed[variable_id(p.local.variable)] = type_fact(resumed_in(term!, s)) }
-		else if later != ø and s.waiting { s.pending[later!] = (s.pending.get(later!) ?? []) + [p] }
+		else if late { s.late += [p] }
 		else if s.waiting { stage_costs.unsettled += 1; s.resumed[variable_id(p.local.variable)] = Empty }
 	}
-	s.pending.remove(key)
+	waits.clear()
 	s.waiting = waited
 }
 # the term a function's close wrote of it, its body's term over its locals (closed_define); ø while it holds none
@@ -680,7 +685,7 @@ closed_term(typed: TypedFunction, s: TypingState) as Term? := resumed_in(fact_ty
 # a term whose pending locals stand for the terms their functions' closes read
 resumed_in(term: Term, s: TypingState) as Term := free_variables(term).filter(id => fact_type(s.resumed.get(id)) != ø).fold(term, (t, id) => replaced_by(t, id, fact_type(s.resumed[id])!))
 # a pending local whose function is not closed yet
-pending_open(id: int, s: TypingState) as bool := s.pending.values().any(waits => waits.any(p => variable_id(p.local.variable) == id))
+pending_open(id: int, s: TypingState) as bool := (s.late + s.functions.flat_map(typed => typed.pending)).any(p => variable_id(p.local.variable) == id)
 /* each function a term calls is one the reading keys, as a call read anew finds it (called_term), and none the kernel
    only assumes that computes a value, which is unknown; each is entered, so a body calling itself, whose own
    constant waits, still computes by the others */
