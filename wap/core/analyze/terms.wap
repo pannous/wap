@@ -187,7 +187,7 @@ parameters_locals(typed: TypedFunction, s: TypingState, by_key: map<text, TypedF
 		# GUESS: raise takes a text, so the error is raised again by its message
 		locals = try parameters_entered(typed, c, s, by_key) catch (e: text) { typed.entering_locals = no; raise e.message }
 		typed.entering_locals = no
-		typed.arguments = (1 to #typed.arguments).list().map(at => if is_statement_written(declared_type(parameters_of(typed)#at)) then locals#at.domain else typed.arguments#at)
+		typed.arguments = (1 to #typed.arguments).list().map(at => if is_held_place(parameters_of(typed), at) then locals#at.domain else typed.arguments#at)
 		typed.locals = locals
 		typed.checker = c
 	}
@@ -207,7 +207,7 @@ parameters_entered(typed: TypedFunction, c: Checker, s: TypingState, by_key: map
 	names = parameter_nodes(typed)
 	for at in 1 to #typed.arguments {
 		before = fresh_reading(c, by_key, s).under(locals, names.take(at - 1).map(place_key))
-		held = statement_held(declared_type(parameters_of(typed)#at), typed, before, s)
+		held = held_read(declared_type(parameters_of(typed)#at), parameters_of(typed).take(at - 1), typed, reading_frame(typed, s, before), () => before, s)
 		type = typed.arguments#at
 		locals += [entered(c, text(names#at), held ?? dependent_place(type, locals, c, s))]
 	}
@@ -235,17 +235,23 @@ parameter_nodes(typed: TypedFunction) as list := parameters_of(typed).map(parame
 /* GUESS (T6a3's value reader): the result as the kernel reads it: where a family is written applied to values, the head applied to its arguments
    read as values under the parameters (`Even(double(n))`, each value through term_of and the checker's Locals); any other result as settled */
 kernel_result(typed: TypedFunction, by_key: map<text, TypedFunction>, s: TypingState) as Term? := {
-	if is_statement_written(typed.written) {
-		return statement_held(typed.written, typed, parameters_reading(typed, by_key, s), s)
+	if is_held_written(typed.written, parameters_of(typed)) {
+		return held_read(typed.written, parameters_of(typed), typed, reading_frame(typed, s), () => parameters_reading(typed, if is_statement_written(typed.written) then by_key else instances_keyed(s.functions), s), s)
 	}
-	if not reads_values(typed.written) {
-		return kernel_settled(parameters_named(typed.result ?? return ø, parameters_locals(typed, s, by_key)), s, parameters_checker(typed, s))
-	}
-	call = call_written(typed.written!) ?? return ø
-	# Reading the family's values enters the parameters and their checker, with the instances typing the values made.
-	read = family_term(call, reading_frame(typed, s), () => parameters_reading(typed, instances_keyed(s.functions), s), s) ?? return ø
-	entered_type(read, as_written, typed.checker ?? refused(call#1, "${call#1}(…) is read before the parameters of ${typed.function.name} are"), s)
+	kernel_settled(parameters_named(typed.result ?? return ø, parameters_locals(typed, s, by_key)), s, parameters_checker(typed, s))
 }
+/* The telescope's one reading: a type read under the parameters before it as the kernel reads it, each word naming one
+   that parameter: a statement, the truth it holds; a family applied to values, `Even(m)` of `keep(m: nat, e: Even(m))`,
+   each value a term there; ø for a type read as written */
+held_read(written: Node?, earlier: list<Node>, typed: TypedFunction, frame: TypeFrame, reading: () -> Entering, s: TypingState) as Term? := {
+	if is_statement_written(written) { return statement_held(written, typed, reading(), s) }
+	marked = parameters_marked(written ?? return ø, earlier)
+	if not reads_values(marked) { return ø }
+	read = family_term(call_written(marked)!, frame, reading, s) ?? return ø
+	entered_type(read, as_written, reading().c, s)
+}
+# whether a type is read under the parameters before it (held_read), so a call reads it at its arguments
+is_held_written(written: Node?, earlier: list<Node>) as bool := is_statement_written(written) or reads_values(parameters_marked(written ?? return no, earlier))
 /* each value given a family, read as the parameter it fills wants it: a bool function where a proposition-valued one is
    wanted is the truths it states, `same_value` of `quotient(fraction, same_value)` (notes/coc-q1.md step 1) */
 relations_stated(family: Term, given: list<Term>, c: Checker) as list<Term> := (1 to #given).list().map(at => match after_arguments(family, given.take(at - 1)).shape {

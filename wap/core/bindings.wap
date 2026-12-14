@@ -90,8 +90,12 @@ class Signature {
    them, each letter a loose variable, the first outermost, which a call fills with holes of its own
    (core/analyze/letters.wap lettered) */
 class Lettered { names: list<text>; domains: list<Term>; parameters: list<Term?>; result: Term? }
-# This creates the record of a named function, with its parameters' types and its written result.
-signature_from(name: Node, parameters: list<Node>, result: Node?, read: (Node?) -> Term? = written_type) as Signature := Signature(text(name), place_key(name), DefinitionKind.Function, name, (1 to #parameters).map(at => type_given(depending(parameters#at, parameters.take(at - 1)), read)), read(type_depending(result, parameters)), file_of(name) ?? "")
+/* This creates the record of a named function, with its parameters' types and its written result, each word naming a
+   parameter that parameter: a family applied to one is read under them (core/analyze/terms.wap held_read) */
+signature_from(name: Node, parameters: list<Node>, result: Node?, read: (Node?) -> Term? = written_type) as Signature := {
+	marked = (type: Node?) => read(if type == ø then ø else parameters_marked(type!, parameters))
+	Signature(text(name), place_key(name), DefinitionKind.Function, name, (1 to #parameters).map(at => type_given(depending(parameters#at, parameters.take(at - 1)), marked)), marked(type_depending(result, parameters)), file_of(name) ?? "")
+}
 /* A parameter whose subtype's condition names earlier parameters carries them on the condition. They bind as the
    condition's own first parameters where it is read (core/rules/typed.wap written_bound). */
 depending(parameter: Node, earlier: list<Node>) as Node := match parameter {
@@ -115,6 +119,12 @@ letters_marked(type: Node, earlier: list<Node>) as Node := {
 	named = if type is symbol then earlier.find(each => is_type_parameter(each) and text(declared_name(each)) == text(type)) else ø
 	if named != ø then with_fact(type, LETTER, declared_type(named!)!) else rebuilt(type, part => letters_marked(part, earlier))
 }
+/* each word in a type that names an earlier parameter marked as it, as the body reads it: `m` of `e: Even(m)` that
+   parameter, a type parameter's word its letter (core/analyze/terms.wap held_read) */
+parameters_marked(type: Node, earlier: list<Node>) as Node := {
+	named = if type is symbol then earlier.find(each => text(declared_name(each)) == text(type)) else ø
+	if named == ø then rebuilt(type, part => parameters_marked(part, earlier)) else if is_type_parameter(named!) then letters_marked(type, earlier) else with_fact(with_binding(type, DefinitionKind.Parameter), DEFINED_AT, declared_name(named!))
+}
 # A parameter holds a type when its declared type is a universe.
 is_type_parameter(parameter: Node) as bool := declared_type(parameter) != ø and universe_written(declared_type(parameter)!) != ø
 # This returns the name a definition declares, `f` of `f(x) := …`.
@@ -136,9 +146,9 @@ fixed_items(items: list) as list := items.filter(item => rest_named(item) == ø)
    a name, type and default, and the result follows the arrow if present, as in `add(a: int, b: int = 1) → int`. */
 signature_text(name: Node, parameters: list<Node>, result: Term?, arrow: text) as text := "${name}(${parameters.map(parameter_text).join(", ")})${if result == ø then "" else " ${arrow} ${type_text(result)}"}"
 parameter_text(parameter: Node) as text := {
-	type = type_given(parameter)
+	type = if type_given(parameter) == ø then (if declared_type(parameter) == ø then ø else code(declared_type(parameter)!)) else type_text(type_given(parameter)!)
 	default = fact_of(parameter, DEFAULT)
-	text(declared_name(parameter)) + (if type == ø then "" else ": " + type_text(type)) + (if default == ø then "" else " = " + code(default!))
+	text(declared_name(parameter)) + (if type == ø then "" else ": " + type!) + (if default == ø then "" else " = " + code(default!))
 }
 /* A parameter's type comes from an earlier typing, or from the written type. A generic function's instance takes its
    own types, and typing a typed program again changes nothing. */
