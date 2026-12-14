@@ -668,16 +668,16 @@ closed_define(typed: TypedFunction, s: TypingState) as Node := match typed.defin
 }
 /* the nodes kept under this key that waited, each read once more under its Γ, its local then standing for that term:
    at its function's close, where one that waits again is kept for the settle of the late unknowns, and there, where
-   one that waits again holds Empty, counted as waiting for unknowns nothing settles (M6) */
+   one that waits again holds Empty, counted where it waits for unknowns nothing settles (M6) */
 pending_resumed(key: text, s: TypingState, later: text? = ø) := {
 	waited = s.waiting
 	for p in s.pending.get(key) ?? [] {
-		s.waiting = no
+		s.waiting = no; s.waits_for_unknown = no
 		# a refusal is kept in its term's place, an Error the kernel's entry raises (held_term)
 		term = try typing_formed(facts_settled(p.node, s), p.gamma) catch (e: text) { s.resumed[variable_id(p.local.variable)] = error(e.message); ø }
 		if term != ø and not s.waiting { s.resumed[variable_id(p.local.variable)] = type_fact(resumed_in(term!, s)) }
 		else if later != ø and s.waiting { s.pending[later!] = (s.pending.get(later!) ?? []) + [p] }
-		else if s.waiting { stage_costs.unsettled += 1; s.resumed[variable_id(p.local.variable)] = Empty }
+		else if s.waiting { if s.waits_for_unknown { stage_costs.unsettled += 1 }; s.resumed[variable_id(p.local.variable)] = Empty }
 	}
 	s.pending.remove(key)
 	s.waiting = waited
@@ -696,9 +696,10 @@ callees_entered(term: Term, x: Entering) as bool := constants_in(term).map(used 
 	callee = x.by_key.get(name)
 	if callee == ø then one_typed([name], x) == ø else entered_function(callee!, x) != ø
 }).all(entered => entered)
-# an entry asked for a callee not typed yet: ø, and the entries asking wait for it (instance_entered)
-waiting(s: TypingState) as Term? := {
+# an entry asked for a callee not typed yet, or a proof while typing: ø, and the entries asking wait for it (instance_entered)
+waiting(s: TypingState, proof: bool = no) as Term? := {
 	s.waiting = yes
+	s.waits_for_unknown = s.waits_for_unknown or not proof
 	ø
 }
 # These keys name one typed function, or ø if typing made none or several.
@@ -823,7 +824,9 @@ called_term(n: Node, called: Node, arguments: list, x: Entering, read: (Node) ->
 	definer = fact_of(called, DEFINED_AT) ?? return ø
 	key = place_key(definer)
 	# typing has no instances keyed yet: the typed version of its definition the call chose
-	typed = x.by_key.get(key) ?? (if x.typing then instances_of(definition_key(definer), x.s).find(typed => typed.define is Define and instance_key(typed) == key) else ø) ?? return (if x.typing then waiting(x.s) else ø)
+	# a call of what typing makes no function of, a case or a binder, waits for none
+	instances = if x.typing then instances_of(definition_key(definer), x.s) else []
+	typed = x.by_key.get(key) ?? instances.find(typed => typed.define is Define and instance_key(typed) == key) ?? return (if instances is empty then ø else waiting(x.s))
 	if #arguments != #typed.arguments { return ø }
 	function = callee_constant(typed, x) ?? return ø
 	wanted = value_headed(n, x) ?? return ø
@@ -987,7 +990,7 @@ by_term(n: Node, called: Node, laws: list<Node>, x: Entering) as Term? := {
 /* the proof TYPES.prove finds of a statement from the laws named, over every binder around it, a binder a split took
    for a value no longer one
    (quiet: a loop's measure asks, answered ø where they find none, no refusal); none while typing, which proves nothing */
-proof_by(statement: Term, laws: list<Node>, x: Entering, quiet: bool = no) as Term? := if x.typing then waiting(x.s) else (TYPES.prove ?? return ø)(ByHole(x.c, scope_closed(x.c, x.variables.filter(variable => variable_id(variable) != 0)), statement, laws, name => function_named(name, x), quiet))
+proof_by(statement: Term, laws: list<Node>, x: Entering, quiet: bool = no) as Term? := if x.typing then waiting(x.s, proof: yes) else (TYPES.prove ?? return ø)(ByHole(x.c, scope_closed(x.c, x.variables.filter(variable => variable_id(variable) != 0)), statement, laws, name => function_named(name, x), quiet))
 /* variables in scope, each after the variables its type reads: a premise a match carries reads the bound of the
    recursion around it, which no binder of the code names */
 scope_closed(c: Checker, variables: list<Term>) as list<Term> := {
