@@ -119,10 +119,8 @@ class TypingState {
 	   and where each while is, by its function's instance and its place, which the proof that it ends reads under
 	   (loops.wap loop_reading) */
 	gamma_at: map<text, Entering> = {}
-	# Γ where each instance's body starts, by its key (gamma_opened), opened at each typing of the body
-	body_gammas: map<text, Entering> = {}
-	# the nodes whose terms wait for a function not typed yet, by their instance's key, each read once where it closes
-	pending: map<text, list<Pending>> = {}
+	# the nodes still waiting past their function's close, read once more where every unknown settles (terms.wap pending_resumed)
+	late: list<Pending> = []
 	# the pending nodes still waiting once typing is done, a proof's, by their local's id, read where the kernel enters what names them (terms.wap entry_resumed)
 	at_entry: map<int, Pending> = {}
 	# the term each pending node's local stands for, or the Error it is refused with, by the local's id, once its function closed (terms.wap pending_resumed)
@@ -225,6 +223,10 @@ class TypedFunction {
 	   its body, as a callee typed since may let them enter; a function outside the kernel's fragment, of an `any` or a
 	   union, enters the kernel by its signature alone */
 	unopened: text = ""
+	# Γ where its body starts (gamma_opened), opened at each typing of the body
+	gamma: Entering? = ø
+	# the nodes of its body whose terms wait, each read once more where it closes (terms.wap postponed)
+	pending: list<Pending> = []
 }
 /* the type a typed function gives: ø's own when it gives nothing, `T` of `-> T` bound to ø; none while its result is not
    known yet */
@@ -316,7 +318,7 @@ typed_program(program: Block, from: Library, rules: KindRules, declared: list<Si
 	statements = library_typed + statements_in(typed)
 	if memory_of(s) == ø { exported_dispatchers(kept, s) }
 	dispatches_completed(s)
-	pending_resumed(LATE_UNKNOWNS, s)
+	pending_resumed(s.late, s)
 	distinct_instances(s)
 	# the instances kept distinct are joined anew
 	s.joined = ø
@@ -330,8 +332,6 @@ typed_program(program: Block, from: Library, rules: KindRules, declared: list<Si
 	if TYPES.proving or TYPES.judged_all { conditions_entered(conditions, by_key, s) }
 	# the obligations next, so a function enters with the checks they settle gone: `Box.one(3)` of a field `b: nat` is Pure
 	obligations_entered(by_key, s)
-	# an obligation's Γ is this typing's, read no more, so the typing is let go with it
-	for obligation in obligations { obligation.gamma = ø }
 	if TYPES.judged_all { for function in by_key.values() { instance_entered(function, by_key, s) } }
 	for own in kept.flat_map(definition => instances_of(definition.key, s)).filter(own => TYPES.proving or annotation(own.define, Proof) == ø) {
 		instance_entered(own, by_key, s)
@@ -343,11 +343,17 @@ typed_program(program: Block, from: Library, rules: KindRules, declared: list<Si
 	conditions_assumed()
 	for word in RECORD_WORDS { kept_opaque(word) }
 	promises_kept(TYPES.environment)
+	gammas_released(s)
 	written = defines + s.lambdas.values() + s.dispatchers + s.conditions_made.values().map(made => define_of(made, s))
 	# the records stand first, shaped: the program's own leave the statements
 	placed = statements_in(instances_placed(refitted(Block(statements), typed), s)).filter(statement => not statement is Record)
 	whole = refitted(Block(s.records.items + functions_typed_from(written, s) + placed), typed)
 	uncalled_left(if s.unknowns is not empty then settled_everywhere(whole, s) else whole, s)
+}
+# Γ, an obligation's and a function's, is this typing's, read no more once all have entered, so the typing is let go before emit
+gammas_released(s: TypingState) := {
+	for obligation in obligations { obligation.gamma = ø }
+	for function in s.functions { function.gamma = ø }
 }
 # a function the typing stage wrote that no call names, each of its calls settled, is no function of the program; one a module exports stays
 uncalled_left(program: Node, s: TypingState) as Node := {
@@ -455,9 +461,8 @@ with_type_of(n: Node, type: Term?) as Node := if type == ø or fact_type(fact_of
    checker that typing has */
 gamma_opened(typed: TypedFunction, s: TypingState, anew: bool = no) as Entering? := {
 	if typed.entering_locals { return ø }
-	key = instance_key(typed)
-	if not anew and (s.body_gammas.has(key) or typed.unopened != "") { return s.body_gammas.get(key) }
-	s.body_gammas.remove(key)
+	if not anew and (typed.gamma != ø or typed.unopened != "") { return typed.gamma }
+	typed.gamma = ø
 	x = try parameters_reading(typed, {}, s, s.gamma_at.get(typed.function.key)) catch (e: text) {
 		if typed.unopened == "" { stage_costs.unopened += 1 }
 		typed.unopened = e.message
@@ -465,7 +470,7 @@ gamma_opened(typed: TypedFunction, s: TypingState, anew: bool = no) as Entering?
 	}
 	x.typing = yes
 	typed.unopened = ""
-	s.body_gammas[key] = x
+	typed.gamma = x
 	x
 }
 # a decision known from here on: its statement a premise of Γ
