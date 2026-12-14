@@ -50,9 +50,11 @@ wap_certified_parts() {
 	(cd "$1" && { ls "${WAP_CERTIFIED[@]}" "$WAP_LIBRARY_SIGNATURE" 2>/dev/null; find "$WAP_LIBRARY" -name '*.certs' 2>/dev/null; } | LC_ALL=C sort)
 }
 # wap_certified_copied <seed folder> <folder>: the certificates the seed folder has, copied into the other one, each
-# put in place by a move, so a link standing there is replaced, never written through
+# put in place by a move, so a link standing there is replaced, never written through; one the seed folder no longer
+# has goes, said, as a signature covering the set fails with it there
 wap_certified_copied() {
 	local part
+	for part in $(wap_certified_parts "$2"); do [[ -f $1/$part ]] || { echo "certificates: $2/$part is no longer certified: removed" >&2; rm -f "$2/$part"; }; done
 	for part in $(wap_certified_parts "$1"); do mkdir -p "$(dirname "$2/$part")" && cp "$1/$part" "$2/$part.new" && mv -f "$2/$part.new" "$2/$part" || return 1; done
 }
 # wap_certified_digest <seed folder>: its certificates hashed, so what carries them is built again when they change
