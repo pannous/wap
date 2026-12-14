@@ -86,8 +86,6 @@ class TypingState {
 	within: TypedFunction? = ø
 	# the lines of the obligations decided yes while compiling, whose narrowed calls are placed as their values
 	settled: list<text> = []
-	# the decisions the code typed so far has made where it stands, `assert(n > 0)`, each a proof its obligations know
-	known: list<Node> = []
 	# the top level's variables as values the kernel holds no more of, one for each assignment, by its place (terms.wap top_reading)
 	global_values: map<text, Local> = {}
 	# the same typed functions by their function's key, where a call finds the instance it reuses
@@ -332,6 +330,8 @@ typed_program(program: Block, from: Library, rules: KindRules, declared: list<Si
 	if TYPES.proving or TYPES.judged_all { conditions_entered(conditions, by_key, s) }
 	# the obligations next, so a function enters with the checks they settle gone: `Box.one(3)` of a field `b: nat` is Pure
 	obligations_entered(by_key, s)
+	# an obligation's Γ is this typing's, read no more, so the typing is let go with it
+	for obligation in obligations { obligation.gamma = ø }
 	if TYPES.judged_all { for function in by_key.values() { instance_entered(function, by_key, s) } }
 	for own in kept.flat_map(definition => instances_of(definition.key, s)).filter(own => TYPES.proving or annotation(own.define, Proof) == ø) {
 		instance_entered(own, by_key, s)
@@ -469,8 +469,7 @@ gamma_opened(typed: TypedFunction, s: TypingState, anew: bool = no) as Entering?
 	x
 }
 # a decision known from here on: its statement a premise of Γ
-knowing(proof: Node, s: TypingState, f: TypeFrame) := {
-	s.known = s.known + [proof]
+knowing(proof: Node, f: TypeFrame) := {
 	x = f.gamma ?? return
 	inside = try premised(x, proof) catch (e: text) { return }
 	if #inside.variables > #x.variables {
@@ -478,34 +477,33 @@ knowing(proof: Node, s: TypingState, f: TypeFrame) := {
 		f.premises = f.premises + [Decided(proof, inside.variables.last)]
 	}
 }
-# Γ keeps the premises of the decisions still known
-known_kept(s: TypingState, f: TypeFrame) := {
-	gone = f.premises.filter(premise => not s.known.contains(premise.proof))
-	if gone is empty { return }
-	f.premises = f.premises.filter(premise => s.known.contains(premise.proof))
-	f.gamma = without(f.gamma!, gone.map(premise => premise.variable))
+# Γ keeps these of its premises, the decisions still known
+premises_kept(f: TypeFrame, kept: list<Decided>) := {
+	gone = f.premises.filter(premise => not kept.contains(premise))
+	f.premises = kept
+	if gone is not empty { f.gamma = without(f.gamma!, gone.map(premise => premise.variable)) }
 }
 /* code typed in a scope of its own, a block or an arm: the binders it makes and the decisions it learns end with it,
    also where its typing raises, and a decision it ends (ended) stays ended; a binder or a premise is made only in a
    scope or after its statement is typed, so typing tried and refused leaves Γ as it was */
-scoped(s: TypingState, f: TypeFrame, typing: () -> T) as T := scoped(s, f, (none: bool) => typing(), no)
+scoped(f: TypeFrame, typing: () -> T) as T := scoped(f, (none: bool) => typing(), no)
 # code typed in a scope of its own by a typing of what it is given, `at` a part's position
-scoped(s: TypingState, f: TypeFrame, typing: (U) -> T, at: U) as T := {
-	scope = Scoping(s.known, f.gamma, f.premises)
+scoped(f: TypeFrame, typing: (U) -> T, at: U) as T := {
+	scope = Scoping(f.gamma, f.premises)
 	typed = try typing(at) catch (e: text) {
-		scope_closed(scope, s, f)
+		scope_closed(scope, f)
 		raise e.message
 	}
-	scope_closed(scope, s, f)
+	scope_closed(scope, f)
 	typed
 }
-# what a scope opened with: the decisions known, Γ and its premises
-class Scoping { known: list<Node>; gamma: Entering?; premises: list<Decided> }
-scope_closed(scope: Scoping, s: TypingState, f: TypeFrame) := {
-	s.known = scope.known.filter(proof => s.known.contains(proof))
+# what a scope opened with: Γ and its premises
+class Scoping { gamma: Entering?; premises: list<Decided> }
+scope_closed(scope: Scoping, f: TypeFrame) := {
+	still = f.premises
 	f.gamma = scope.gamma
 	f.premises = scope.premises
-	known_kept(s, f)
+	premises_kept(f, scope.premises.filter(premise => still.contains(premise)))
 }
 literal_term(n: Node) as Term? := {
 	literals = TYPES.environment.literals ?? return ø
@@ -553,7 +551,7 @@ block_typed(n: Node, written: list, s: TypingState, f: TypeFrame, expected: Term
 	   may come after a definition naming its type */
 	statements = written.map(statement => if statement is Define then define_of(held_function(statement, s), s) else statement)
 	# a statement wap refuses still lets the definitions beside it be typed, so their refusals are said with its own
-	typed = try scoped(s, f, () => (1 to #statements).map(at => known_after(statement_read(statements#at, s, f, if at == #statements then expected else EMPTY_TERM), s, f))) catch (e: text) {
+	typed = try scoped(f, () => (1 to #statements).map(at => known_after(statement_read(statements#at, s, f, if at == #statements then expected else EMPTY_TERM), s, f))) catch (e: text) {
 		typed_alone(statements, s)
 		raise e.message
 	}
@@ -562,16 +560,13 @@ block_typed(n: Node, written: list, s: TypingState, f: TypeFrame, expected: Term
 	if typed is empty then block else typed_like(block, typed.last)
 }
 # Giving a variable a value, by an assignment or a call of a function that sets it, ends what the decisions before knew of it.
-ended(keys: list<text>, s: TypingState, f: TypeFrame) := {
-	s.known = s.known.filter(proof => not variables_named(proof).any(key => key in keys))
-	known_kept(s, f)
-}
+ended(keys: list<text>, f: TypeFrame) := premises_kept(f, f.premises.filter(premise => not variables_named(premise.proof).any(key => key in keys)))
 # the variables code names, each by its definer's place
 variables_named(code: Node) as list<text> := nodes_in(code).filter(n => n is symbol and fact_of(n, DEFINED_AT) != ø).map(n => place_key(defined_at(n)))
 # A statement whose value is a proof, `assert(n > 0)`, is known by the statements after it in its block.
 known_after(typed: Node, s: TypingState, f: TypeFrame) as Node := {
-	ended(nodes_in(typed).flat_map(n => match n { Set(place, value) => variables_named(place); _ => [] }), s, f)
-	if in_prop(fact_type(fact_of(typed, TYPE))) { knowing(typed, s, f) }
+	ended(nodes_in(typed).flat_map(n => match n { Set(place, value) => variables_named(place); _ => [] }), f)
+	if in_prop(fact_type(fact_of(typed, TYPE))) { knowing(typed, f) }
 	typed
 }
 /* each definition whose parameters all have their types typed, even when nothing calls it, unless TYPED_WHEN_CALLED; a
@@ -792,7 +787,7 @@ name_set_typed(n: Node, place: Node, value: Node, s: TypingState, f: TypeFrame, 
 for_typed(n: Node, place: Node, count: Node, body: Node, s: TypingState, f: TypeFrame) as Node := {
 	remembered(place, INT_TERM, s, f)
 	counted = with_type_of(place, INT_TERM)
-	scoped(s, f, () => refitted(For(with_binder_made(counted, counted, s, f), count, looped(body, s, f)), n))
+	scoped(f, () => refitted(For(with_binder_made(counted, counted, s, f), count, looped(body, s, f)), n))
 }
 
 /* a variable's bare container kind as its open type, `a: map` a map<α1, α2> and `a: list` a list<α1>, as `{}` and `[]`
@@ -831,7 +826,7 @@ field_held(read: Node) as Node := match read {
      H["a"](2); X = 1` it reads X's default, since the late reads of the possible functions are not known at the call.
      Fix: refuse such a call when its functions read late, or check at run time. */
 called_reads(chosen: TypedFunction, at: Node, s: TypingState, f: TypeFrame) := {
-	ended(chosen.sets, s, f)
+	ended(chosen.sets, f)
 	if f.typed_function != ø {
 		f.late += chosen.late.filter(name => not read_late(name, f))
 		f.sets += chosen.sets.filter(key => not key in f.sets)
