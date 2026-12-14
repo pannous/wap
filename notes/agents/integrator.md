@@ -148,6 +148,10 @@ measured on the merge with main, named in the merge message: the change's approv
   verdict line (Proved, Untested in theory_verify, law_runs, proof_*) goes into test/reds.txt and never refuses a
   landing; only a crash of the mechanism and the compiler's own build count.
 - A theory batch's areas include theory_elaborate.
+- A landing that changes wap/kernel/ moves the kernel hash, so the seed's certificates fail with it ("kernel
+  changed"): after the push run `scripts/job-slot.sh scripts/certify.sh --install`, then the refl check
+  (`bash test/wap/run.sh --wait proposition_refusals_wanted`: "refl proves what computes to the same" green), and only
+  then report it landed.
 - Every landing is fast: it lands as soon as the merged tree's compiler builds itself and test_hello is green
   (`bash test/wap/run.sh --wait hello`); the author already ran the areas on the branch, and the integrator repeats
   none of them. After the push, in the background: test_self (alone, never beside other tests: a parallel run reads
