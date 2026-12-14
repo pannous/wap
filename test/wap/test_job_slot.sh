@@ -123,15 +123,16 @@ for second in $(seq $((HOLD_SECONDS - 1))); do grep -q 'orphan ran' "$scratch/lo
 check "an orphaned run inside a slot runs in that slot while it is held" "$(log_line)" "orphan ran "
 wait $holder
 
-# a run that only measures (--measure) waits while any other run waits, though it came first
+# a run that only measures (--measure) takes its turn as it came, though other runs keep arriving after it
 fresh_store 1
 hold_slot
+job_slot_run A
 WARP_COMPILER_STORE=$scratch "$job_slot" --measure bash -c 'echo "start $0" >>"$1"; echo "end $0" >>"$1"' M "$scratch/log" &
-until compgen -G "$scratch/job-slots/measure.*.$!" >/dev/null; do sleep $POLL_SECONDS; done
-for name in A B; do job_slot_run $name; done
+arrived $!
+for name in B C; do job_slot_run $name; done
 release_slots
 wait
-check "a measuring run waits until no other run waits" "$(log_line)" "start A end A start B end B start M end M "
+check "a measuring run starts in its turn while other runs keep arriving" "$(log_line)" "start A end A start M end M start B end B start C end C "
 
 # a landing tree's run (named by its folder or arguments, scripts/lib/platform.sh INTEGRATION_TREES) goes before the runs
 # queued ahead of it, though it came last

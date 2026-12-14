@@ -3,7 +3,7 @@
 # its own. Every wap test script and census run goes through it, from every worktree (test/wap/run.sh,
 # ratchet_census.sh, vitals.py): it takes the first free slot of <store>/job-slots, job_slots() of them
 # (scripts/lib/platform.sh), and waits for one when all are taken, saying so once. --measure: a run that only measures
-# (typed-once, the census, vitals) waits while any run that leads to a landing waits (slots.sh TICKET_CLASSES)
+# (typed-once, the census, vitals) takes a ticket like any other: its instruction counts do not depend on the load
 set -uo pipefail
 RETRY_SECONDS=1
 # an --alone run that, the oldest in the queue, found no idle machine within this time gives up loudly, freeing the slots it held meanwhile
@@ -14,15 +14,15 @@ source "$(dirname "$0")/lib/platform.sh"
 source "$(dirname "$0")/lib/slots.sh"
 [ $# -gt 0 ] || { echo "usage: job-slot.sh [--measure] [--alone] <command…>" >&2; exit 2; }
 slot_class=ticket
-[ "$1" != --measure ] || { slot_class=measure; shift; }
+[ "$1" != --measure ] || shift
 # a runaway command, past the memory or time cap, is killed and named (scripts/guarded.sh)
 guarded="$(dirname "$0")/guarded.sh"
 # without a lock command there are no slots: every command runs at once, an --alone one too
 [ -n "${SLOT_LOCK:-}" ] || { [ "$1" = --alone ] && shift; exec nice -n 19 "$guarded" "$@"; }
-# a landing tree's run (its build, hello, its areas) waits ahead of every other but a measure; in the shared store it has
+# a landing tree's run (its build, hello, its areas) waits ahead of every other; in the shared store it has
 # an extra slot too, which no other run takes: a store of its own (a test's) has exactly its count
 landing=
-! landing_run "$@" || { [ $slot_class = measure ] || slot_class=landing; [ -n "${WARP_COMPILER_STORE:-}" ] || landing=1; }
+! landing_run "$@" || { slot_class=landing; [ -n "${WARP_COMPILER_STORE:-}" ] || landing=1; }
 # the slots this run may take, read again on each try, so a changed count reaches the runs already waiting: a landing
 # run has one more
 slots_read() { slots=$(job_slots) || exit 2; [ -z "$landing" ] || slots=$((slots + 1)); }
