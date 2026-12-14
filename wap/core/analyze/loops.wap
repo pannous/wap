@@ -35,11 +35,15 @@ ROUND_FACT := "·round"
 LOOP_VARIABLES := [DefinitionKind.Local, DefinitionKind.Parameter, Capture]
 # No call changes values of these types in place.
 UNCHANGED_IN_PLACE := [INT_TERM, BOOL_TERM, TEXT_TERM]
+# The top level's code is keyed as the instance of no function.
+PROGRAM_KEY := ""
+# Typing keeps Γ at every while it reads; a while without one was never typed.
+LOOP_UNREAD := "typing kept no Γ for the while at"
 
-loop_ends(loop: Node, joining: Joining) as bool := match loop {
+loop_ends(loop: Node, joining: Joining, key: text) as bool := match loop {
 	While(condition, body) => {
 		if sets_from_outside(loop, joining) { return no }
-		x = loop_reading(loop, joining.by_key, joining.s)
+		x = loop_reading(loop, key, joining.by_key, joining.s)
 		held = term_of(condition, x) ?? return no
 		measure = counted_measure(x.c, held) ?? return no
 		values = values_named(loop, x)
@@ -54,9 +58,17 @@ loop_ends(loop: Node, joining: Joining) as bool := match loop {
 	}
 	_ => no
 }
-/* Read each variable the loop names as a free variable of its type. Keep subtypes so the provers can read the
-   condition. */
-loop_reading(loop: Node, by_key: map<text, TypedFunction>, s: TypingState) as Entering := variables_reading(loop, n => if unwrapped(n) is Symbol and LOOP_VARIABLES.any(kind => is_bound(n, kind)) and definer_of(n) != ø then place_key(definer_of(n)!) else ø, by_key, s)
+/* Read the loop of the function of this instance key, or of the top level, under Γ where typing read it, so the terms
+   typing wrote are read as they are. Keep subtypes so the provers can read the condition. */
+loop_reading(loop: Node, key: text, by_key: map<text, TypedFunction>, s: TypingState) as Entering := {
+	x = checked_apart(s.gamma_at.get(loop_place(key, loop)) ?? raise "${LOOP_UNREAD} ${loop_place(key, loop)}")
+	# read as the provers read, each function it calls entered, so a comparison unfolds to the kernel's
+	x.by_key = by_key
+	x.typing = no
+	x
+}
+# a while's key among the places Γ is kept at: its function's instance key and its place in the source
+loop_place(key: text, loop: Node) as text := "${key} ${declaration_place(loop)}"
 # each variable a node names, by the key it is known by, read as a free variable of its type
 variables_reading(n: Node, key: (Node) -> text?, by_key: map<text, TypedFunction>, s: TypingState) as Entering := {
 	c = checker(TYPES.environment, [])
