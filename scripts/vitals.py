@@ -46,7 +46,7 @@ HELLO_RUNS = 3  # the cheapest of these runs counts: instructions and wall time 
 # cheapest of HELLO_RUNS warm runs
 NATIVE = os.path.expanduser("~/dev/bin/wap")
 NATIVE_KEPT = os.path.expanduser("~/dev/bin/wap-seed/program-*.cwasm")  # the machine code it keeps of each program
-COMPILE_HEAP = ["--heap-mb", "4096"]  # the heap every compile of wap itself runs in (test/wap/compile.sh WAP_COMPILE_HEAP)
+COMPILE_HEAP = ["--heap-mb", "4096"]  # the heap every compile of wap itself runs in (scripts/lib/wap-beside.sh WAP_COMPILE_HEAP)
 NO_WINDOW = "--no-window"
 # the built files wap/compiler.wap embeds: empty in an extracted tip, as test/wap/compile.sh starts it, so the compiler's
 # source reads and compiles its sources instead
