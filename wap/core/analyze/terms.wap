@@ -102,6 +102,11 @@ instance_entered(typed: TypedFunction, by_key: map<text, TypedFunction>, s: Typi
 	s.waiting = no
 	# one with a loop that may not end (Div) has no definition: the kernel assumes it, its laws refused as acting
 	value = if own_of(name, joined).effects.contains(Effect.Div) then ø else try definition_of(typed, by_key, s) catch (e: text) { entering_refused(name, e.message) }
+	# where the provers answer, each proof its body still promises is filled, its term reading it or not (a statement's `by`), so one refused refuses the function before anything rests on it
+	for id in s.at_entry.keys().filter(id => TYPES.prove != ø and s.at_entry[id].key == name) {
+		promise_filled(id, by_key, s)
+		match s.resumed.get(id) { Error(reason) => return entering_refused(name, text(reason)); _ => {} }
+	}
 	kind = if value == ø then DeclarationKind.Axiom else Defined(value!)
 	signature = kernel_signature(typed, by_key, s)
 	stated = signature != ø and is_proposition(checker(TYPES.environment, term_levels(signature!)), signature!)
@@ -649,12 +654,13 @@ term_written(n: Node) as Term? := fact_type(fact_of(n, TERM))
 # a node rebuilt from another holding what typing wrote on that one: its term, or Empty where it found none
 term_kept(rebuilt: Node, original: Node) as Node := with_fact(rebuilt, TERM, fact_of(original, TERM) ?? return rebuilt)
 /* a node calling a function not typed yet holds a fresh local of its type, which the terms around it read as any
-   local; its function's close reads the node once more under this Γ and the local stands for that term (M6) */
-class Pending { node: Node; local: Local; gamma: Entering }
+   local; its function's close reads the node once more under this Γ and the local stands for that term (M6); key: the
+   instance key of the function whose body holds it */
+class Pending { node: Node; local: Local; gamma: Entering; key: text }
 postponed(n: Node, x: Entering, s: TypingState, f: TypeFrame) as Node := {
 	local = entered(x.c, PENDING_NAME, value_headed(n, x) ?? return n)
 	key = instance_key(f.typed_function ?? return n)
-	s.pending[key] = (s.pending.get(key) ?? []) + [Pending(n, local, x)]
+	s.pending[key] = (s.pending.get(key) ?? []) + [Pending(n, local, x, key)]
 	with_fact(n, TERM, type_fact(local.variable))
 }
 /* a function closed after its last typing: its Define holds the lambda over its locals of the term its body gives
@@ -700,13 +706,16 @@ closed_term(typed: TypedFunction, s: TypingState) as Term? := resumed_in(term_wr
 /* a term read by the kernel's entry, its locals still waiting once typing is done read there once more, where the
    provers answer, each standing for that term or the Error its refusal is */
 entry_resumed(term: Term, x: Entering) as Term := {
-	for id in free_variables(term).filter(id => not x.typing and x.s.at_entry.has(id)) {
-		p = x.s.at_entry[id]
-		x.s.at_entry.remove(id)
-		read = try typing_formed(facts_settled(p.node, x.s), proving_reading(p.gamma, x.by_key)) catch (e: text) { x.s.resumed[id] = error(e.message); ø }
-		if read != ø { x.s.resumed[id] = type_fact(entry_resumed(read!, x)) }
-	}
+	for id in free_variables(term).filter(id => not x.typing and x.s.at_entry.has(id)) { promise_filled(id, x.by_key, x.s) }
 	resumed_in(term, x.s)
+}
+# a node kept for the kernel's entry read once more where the provers answer, its local then standing for that term or the Error its refusal is
+promise_filled(id: int, by_key: map<text, TypedFunction>, s: TypingState) := {
+	p = s.at_entry.get(id) ?? return
+	s.at_entry.remove(id)
+	at = proving_reading(p.gamma, by_key)
+	read = try typing_formed(facts_settled(p.node, s), at) catch (e: text) { s.resumed[id] = error(e.message); ø }
+	if read != ø { s.resumed[id] = type_fact(entry_resumed(read!, at)) }
 }
 # a term whose pending locals stand for the terms their functions' closes read
 resumed_in(term: Term, s: TypingState) as Term := free_variables(term).filter(id => fact_type(s.resumed.get(id)) != ø).fold(term, (t, id) => replaced_by(t, id, fact_type(s.resumed[id])!))
