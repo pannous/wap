@@ -25,27 +25,28 @@ CLOSURE_NAME := "closure"
      function settles it (`apply(fs[0], 3)` is refused). Captures are copied when made, so a later change is refused.
      Fix: a deferred call settles unknown function values by typing them for its argument types. */
 function_value_typed(n: Node, parameters: Node, body: Node, s: TypingState, f: TypeFrame) as Node := {
-	lambda = lambda_of(n, parameters, body, s, f.letters)
+	lambda = lambda_of(n, parameters, body, s, f)
 	captures = captures_of(n).map(definer => type_keyed(place_key(definer), f.variables + s.globals) ?? refused(definer, "a function value reads this before any value is given to it"))
 	s.captured += captures_of(n).map(place_key)
 	s.found_in[lambda.key] = f.present.filter(known => captures_of(n).any(definer => within(known.key, place_key(definer))))
 	if f.gamma != ø { s.gamma_at[lambda.key] = f.gamma! }
 	with_type_of(n, function_value_type(lambda.key, captures))
 }
-/* A function value has one function for each binding of the letters around it; its body reads those letters as its
-   own. For example, `x => x as U` has one function where U is a float and another where it is a text. */
-lambda_of(n: Node, parameters: Node, body: Node, s: TypingState, letters: list<Binding> = []) as Signature := {
+/* A function value has one function for each instance of the function around it, entered under that instance's Γ;
+   its body reads its letters as its own: `x => x as U` has one function where U is a float and another for a text. */
+lambda_of(n: Node, parameters: Node, body: Node, s: TypingState, f: TypeFrame) as Signature := {
 	name = name_for(LAMBDA_NAME, n)
-	made = lambda_keys(n, s).filter(key => letters_shown(s.letters_in[key]) == letters_shown(letters))
+	# one written outside any function is reused only outside any
+	made = lambda_keys(n, s).filter(key => if f.typed_function == ø then not s.around_of.has(key) else s.around_of.has(key) and same_instance(s.around_of[key], (f.typed_function!).function.key, (f.typed_function!).arguments, s))
 	if made is not empty { return definition_keyed(made#1, s)! }
 	lambda = lambda_made(if s.lambdas_at.has(place_key(name)) then name_once(LAMBDA_NAME, n, s) else name, n, parameters, body, s)
 	s.lambdas_at[place_key(name)] = lambda_keys(n, s) + [lambda.key]
-	s.letters_in[lambda.key] = letters
+	s.letters_in[lambda.key] = f.letters
+	if f.typed_function != ø { s.around_of[lambda.key] = f.typed_function! }
 	lambda
 }
-# A function value has one function key for each binding of the letters around it.
+# A function value has one function key for each instance of the function around it.
 lambda_keys(n: Node, s: TypingState) as list<text> := s.lambdas_at.get(place_key(name_for(LAMBDA_NAME, n))) ?? []
-letters_shown(letters: list<Binding>) as text := letters.map(letter => "${letter.key} ${type_text(letter.type)}").join(", ")
 lambda_made(name: Node, n: Node, parameters: Node, body: Node, s: TypingState) as Signature := {
 	lambda = refitted(Define(name, with_items(parameters, [name_for(CLOSURE_NAME, n)] + items_of(parameters)), body), n)
 	s.lambdas[place_key(name)] = lambda
