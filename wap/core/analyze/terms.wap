@@ -570,6 +570,7 @@ callee_constant(typed: TypedFunction, x: Entering) as Term? := {
    promise kept; else ø, and the node is read anew */
 held_term(n: Node, x: Entering) as Term? := {
 	written = resumed_in(fact_type(fact_of(n, TERM)) ?? return ø, x.s)
+	if not x.typing { for id in free_variables(written) { match x.s.resumed.get(id) { Error(reason) => raise text(reason); _ => {} } } }
 	bound = free_variables(written).all(id => {
 		# the innermost binder entered as it: a name a loop or a choice binds again stands for the same local
 		from_end = x.entered.reverse.index_where(variable => variable_id(variable) == id)
@@ -660,14 +661,16 @@ closed_define(typed: TypedFunction, s: TypingState) as Node := match typed.defin
 }
 /* the nodes kept under this key that waited, each read once more under its Γ, its local then standing for that term:
    at its function's close, where one that waits again is kept for the settle of the late unknowns, and there, where
-   one that waits again keeps none (M6) */
+   one that waits again holds Empty, counted as waiting for unknowns nothing settles (M6) */
 pending_resumed(key: text, s: TypingState, later: text? = ø) := {
 	waited = s.waiting
 	for p in s.pending.get(key) ?? [] {
 		s.waiting = no
-		term = try typing_formed(facts_settled(p.node, s), p.gamma) catch (e: text) { ø }
-		if term != ø and not s.waiting { s.resumed[variable_id(p.local.variable)] = resumed_in(term!, s) }
+		# a refusal is kept in its term's place, an Error the kernel's entry raises (held_term)
+		term = try typing_formed(facts_settled(p.node, s), p.gamma) catch (e: text) { s.resumed[variable_id(p.local.variable)] = error(e.message); ø }
+		if term != ø and not s.waiting { s.resumed[variable_id(p.local.variable)] = type_fact(resumed_in(term!, s)) }
 		else if later != ø and s.waiting { s.pending[later!] = (s.pending.get(later!) ?? []) + [p] }
+		else if s.waiting { stage_costs.unsettled += 1; s.resumed[variable_id(p.local.variable)] = Empty }
 	}
 	s.pending.remove(key)
 	s.waiting = waited
@@ -675,7 +678,7 @@ pending_resumed(key: text, s: TypingState, later: text? = ø) := {
 # the term a function's close wrote of it, its body's term over its locals (closed_define); ø while it holds none
 closed_term(typed: TypedFunction, s: TypingState) as Term? := resumed_in(fact_type(fact_of(typed.define, TERM)) ?? return ø, s)
 # a term whose pending locals stand for the terms their functions' closes read
-resumed_in(term: Term, s: TypingState) as Term := free_variables(term).filter(id => s.resumed.has(id)).fold(term, (t, id) => replaced_by(t, id, s.resumed[id]))
+resumed_in(term: Term, s: TypingState) as Term := free_variables(term).filter(id => fact_type(s.resumed.get(id)) != ø).fold(term, (t, id) => replaced_by(t, id, fact_type(s.resumed[id])!))
 # a pending local whose function is not closed yet
 pending_open(id: int, s: TypingState) as bool := s.pending.values().any(waits => waits.any(p => variable_id(p.local.variable) == id))
 /* each function a term calls is one the reading keys, as a call read anew finds it (called_term), and none the kernel
@@ -760,7 +763,11 @@ binder_local(n: Node, x: Entering) as Term? := {
 	if at > 0 then x.variables#at else ø
 }
 # a term as of the type typing read its node at, where that type is a kernel one
-headed_read(term: Term, n: Node, x: Entering) as Term? := if value_headed(n, x) == ø then term else typed_read(term, n, x)
+headed_read(term: Term, n: Node, x: Entering) as Term? := {
+	type = value_headed(n, x) ?? return term
+	# a proof is not fitted: the kernel checks it against its statement, refusing one of another, `refl` of sides apart
+	typed_read(term, n, x) ?? (if is_proposition(x.c, type) then term else ø)
+}
 # the rule a call is refused by whose obligation the provers prove none of, lift's respect proof (wiki/quotient.md)
 UNPROVED_CONDITION_RULE := "unproved condition"
 /* A call of a word that is a kernel constant, written `@kernel(quotient.of)` where the word is defined, `quotient.of(a)`
