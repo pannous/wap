@@ -98,7 +98,7 @@ check "an --alone run inside a slot goes before the runs queued behind its slot"
 # test/wap/run.sh builds them, while the one slot's run asks for them too: both finish, a stand-in wap writing each tool
 fresh_store 1
 mkdir -p "$scratch/bin" "$scratch/compiler"
-printf '#!/usr/bin/env bash\nsleep %s; touch "$3"\n' $WORK_SECONDS >"$scratch/bin/wap" && chmod +x "$scratch/bin/wap"
+printf '#!/usr/bin/env bash\nsleep %s; touch "${@: -1}"\n' $WORK_SECONDS >"$scratch/bin/wap" && chmod +x "$scratch/bin/wap"
 # tools_asked <name> <log> <pause>: the tools asked for after the pause, the name logged once they are there
 tools_asked=(env PATH="$scratch/bin:$PATH" WARP_COMPILER_STORE="$scratch" bash -c 'sleep "$5"; source "$0" && wap_tools_built "$1" "$2" && echo "built $3" >>"$4"' "$(dirname "$job_slot")/lib/wap-beside.sh" "$(dirname "$job_slot")/.." "$scratch/compiler/wap.wasm")
 WARP_COMPILER_STORE=$scratch "$job_slot" "${tools_asked[@]}" A "$scratch/log" $HOLD_SECONDS &
@@ -150,7 +150,7 @@ check "a landing tree's run goes before the runs queued ahead of it" "$(log_line
 # stand-in wap logging each compile, one longer than a waiter's retry
 fresh_store 2
 mkdir -p "$scratch/bin" "$scratch/compiler"
-printf '#!/usr/bin/env bash\necho start >>"%s"; sleep %s; echo end >>"%s"; touch "$3"\n' "$scratch/log" $HOLD_SECONDS "$scratch/log" >"$scratch/bin/wap" && chmod +x "$scratch/bin/wap"
+printf '#!/usr/bin/env bash\necho start >>"%s"; sleep %s; echo end >>"%s"; touch "${@: -1}"\n' "$scratch/log" $HOLD_SECONDS "$scratch/log" >"$scratch/bin/wap" && chmod +x "$scratch/bin/wap"
 for name in A B; do WARP_COMPILER_STORE=$scratch "$job_slot" "${tools_asked[@]}" $name "$scratch/built" 0 & done
 wait
 check "two runs asking for the tools at once build two side by side" "$(head -2 "$scratch/log" | tr '\n' ' ')$(ls "$scratch/compiler" | grep -c '\.wasm$')" "start start 4"
