@@ -106,12 +106,18 @@ instance_entered(typed: TypedFunction, by_key: map<text, TypedFunction>, s: Typi
 	signature = kernel_signature(typed, by_key, s)
 	stated = signature != ø and is_proposition(checker(TYPES.environment, term_levels(signature!)), signature!)
 	/* asked while typing goes on (a proof, `effects of`), a function computing a value whose callees are not all typed
-	   is no term yet, and stays unentered, so its entry once typing is done can be its definition */
-	if (value == ø or signature == ø) and not s.typed_all and not stated and s.waiting {
+	   is no term yet, and stays unentered, so its entry once typing is done can be its definition; so is a law whose proof waits */
+	if (value == ø or signature == ø and not stated) and not s.typed_all and s.waiting {
 		s.entering.remove(name)
 		return ø
 	}
 	s.waiting = waited
+	/* where the compile proves (wap verify's laws), a law holds by its proof, else it is refused: only one written an
+	   axiom or unproven is assumed (wiki/proof.md), and one calling itself is the effects' to judge; a plain build proves
+	   nothing and assumes it */
+	if value == ø and stated and not calls_itself(typed, s) and not is_axiom(typed.define) and not question_word(unwrapped(body_of(typed)), UNPROVEN_WORD) and TYPES.refused != ø and not TYPES.refused!.has(name) {
+		return entering_refused(name, warning_of(written_name(typed.define), "refused by proof: this proof gives the kernel no term to check; a law's proof is refl, its statement computed, by the laws it follows from, or unproven"))
+	}
 	/* a closed signature is checked by the kernel before anything reads it, defined or assumed, its level letters its
 	   level parameters, `u` of `pick(T: Sort(u), x: T): T`; an open one is assumed */
 	if signature != ø {
@@ -589,10 +595,11 @@ held_term(n: Node, x: Entering) as Term? := {
    not, so a body calling itself still computes by the others; no for one not entered yet, the function itself while its own body is read: a definition through its own promise
    would make a recursion that may not end a value */
 callees_kept(term: Term, x: Entering) as bool := constants_in(term).map(constant_name).filter(name => promise_of(TYPES.environment, name) != ø).map(name => instance_entered(x.by_key.get(name) ?? one_typed([name], x) ?? return no, x.by_key, x.s) != ø).all(kept => kept)
-# a literal typed holds its kernel term beside its type, the one term_of reads; one of no term, a float, holds none
+/* a literal typed holds its kernel term beside its type, the one term_of reads; one of no term, a float, holds none;
+   any other node keeps the term typing wrote, which held_term puts into the type it holds now */
 with_term_of(n: Node) as Node := {
 	term = literal_term(n)
-	if term == ø then without_attribute(n, TERM) else with_fact(n, TERM, type_fact(term!))
+	if term != ø then with_fact(n, TERM, type_fact(term!)) else if n is Number or n is Text then without_attribute(n, TERM) else n
 }
 /* A typed node of a function's body holds its term, the one R_form reads from its parts' terms under Γ
    (form_term): its parameters the function's locals, what the decisions around it know its premises; read only where
