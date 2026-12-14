@@ -465,6 +465,8 @@ valued(x: Entering, of: Term, value: Term) as Entering := reread(x, x.binders, x
 reread(x: Entering, binders: list<text>, variables: list<Term>, entered: list<Term>) as Entering := Entering(binders, variables, entered, x.c, x.by_key, x.s, x.lets_unfolded, x.typing)
 # the same reading on a checker of its own over the same hypotheses, so what one read computes is not kept on a function's Γ
 checked_apart(x: Entering) as Entering := Entering(x.binders, x.variables, x.entered, holes_after(x.s), x.by_key, x.s, x.lets_unfolded, x.typing)
+# Γ where typing read code, read as the provers read: on a checker of its own, each function it calls entered, so a call unfolds
+proving_reading(gamma: Entering, by_key: map<text, TypedFunction>) as Entering := Entering(gamma.binders, gamma.variables, gamma.entered, holes_after(gamma.s), by_key, gamma.s, gamma.lets_unfolded, no)
 /* a let of a name: its body read with the name a free variable of the type, closed over it again, under the key of
    the binding the name holds, so an assignment to a name bound before binds it again (statements.wap); a statement
    read inside unfolds the name to its value */
@@ -579,7 +581,7 @@ callee_constant(typed: TypedFunction, x: Entering) as Term? := {
    were entered as, each taken for the binder's value here, and the promises it names are kept; else ø, and the node
    is read anew */
 held_term(n: Node, x: Entering) as Term? := {
-	written = resumed_in(term_written(n) ?? return ø, x.s)
+	written = entry_resumed(term_written(n) ?? return ø, x)
 	if not x.typing { for id in free_variables(written) { match x.s.resumed.get(id) { Error(reason) => raise text(reason); _ => {} } } }
 	bound = free_variables(written).all(id => {
 		# the innermost binder entered as it: a name a loop or a choice binds again stands for the same local
@@ -688,13 +690,25 @@ pending_resumed(key: text, s: TypingState, later: text? = ø) := {
 		term = try typing_formed(facts_settled(p.node, s), p.gamma) catch (e: text) { s.resumed[variable_id(p.local.variable)] = error(e.message); ø }
 		if term != ø and not s.waiting { s.resumed[variable_id(p.local.variable)] = type_fact(resumed_in(term!, s)) }
 		else if later != ø and s.waiting { s.pending[later!] = (s.pending.get(later!) ?? []) + [p] }
-		else if s.waiting { if s.waits_for_unknown { stage_costs.unsettled += 1 }; s.resumed[variable_id(p.local.variable)] = Empty }
+		else if s.waiting and s.waits_for_unknown { stage_costs.unsettled += 1; s.resumed[variable_id(p.local.variable)] = Empty }
+		else if s.waiting { s.at_entry[variable_id(p.local.variable)] = p }
 	}
 	s.pending.remove(key)
 	s.waiting = waited
 }
 # the term a function's close wrote of it, its body's term over its locals (closed_define); ø while it holds none
 closed_term(typed: TypedFunction, s: TypingState) as Term? := resumed_in(term_written(typed.define) ?? return ø, s)
+/* a term read by the kernel's entry, its locals still waiting once typing is done read there once more, where the
+   provers answer, each standing for that term or the Error its refusal is */
+entry_resumed(term: Term, x: Entering) as Term := {
+	for id in free_variables(term).filter(id => not x.typing and x.s.at_entry.has(id)) {
+		p = x.s.at_entry[id]
+		x.s.at_entry.remove(id)
+		read = try typing_formed(facts_settled(p.node, x.s), proving_reading(p.gamma, x.by_key)) catch (e: text) { x.s.resumed[id] = error(e.message); ø }
+		if read != ø { x.s.resumed[id] = type_fact(entry_resumed(read!, x)) }
+	}
+	resumed_in(term, x.s)
+}
 # a term whose pending locals stand for the terms their functions' closes read
 resumed_in(term: Term, s: TypingState) as Term := free_variables(term).filter(id => fact_type(s.resumed.get(id)) != ø).fold(term, (t, id) => replaced_by(t, id, fact_type(s.resumed[id])!))
 # a pending local whose function is not closed yet
@@ -718,7 +732,8 @@ settled_term(n: Node, x: Entering) as Term? := {
 		left = obligations_held(line, n)
 		(left is not empty or x.s.settled.contains(line)) and left.all(kept => obligation_entered(kept, x.by_key, x.s, x))
 	})
-	if not decided { return ø }
+	# while typing, which decides nothing, it waits for the kernel's entry to decide them
+	if not decided { return if x.typing then waiting(x.s, proof: yes) else ø }
 	value = term_of(settled_node(n)!, x) ?? return ø
 	typed_read(value, n, x)
 }
