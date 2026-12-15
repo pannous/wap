@@ -50,8 +50,6 @@ FAIL_LEVEL := "u"
 CASE_PREMISE := "·case"
 # the binder a node waiting for a function not typed yet holds in its place (types.wap postponed)
 PENDING_NAME := "·pending"
-# the key the nodes waiting for unknowns past their function's close are kept under, resumed where every unknown settles
-LATE_UNKNOWNS := "·late unknowns"
 # why a function closes no term: its type still at a family's level parameters, `quotient(T, R)` before R settles
 LEVELS_UNSETTLED := "its type is still at a family's level parameters, which its Γ holds none of"
 # the rule a domain's block is asked for by, which its refusal names: a match
@@ -658,8 +656,8 @@ term_converted(retyped: Node, original: Node) as Node := if term_written(origina
 class Pending { node: Node; local: Local; gamma: Entering }
 postponed(n: Node, x: Entering, s: TypingState, f: TypeFrame) as Node := {
 	local = entered(x.c, PENDING_NAME, value_headed(n, x) ?? return n)
-	key = instance_key(f.typed_function ?? return n)
-	s.pending[key] = (s.pending.get(key) ?? []) + [Pending(n, local, x)]
+	typed = f.typed_function ?? return n
+	typed.pending += [Pending(n, local, x)]
 	with_fact(n, TERM, type_fact(local.variable))
 }
 /* a function closed after its last typing: its Define holds the lambda over its locals of the term its body gives
@@ -667,7 +665,7 @@ postponed(n: Node, x: Entering, s: TypingState, f: TypeFrame) as Node := {
 closed_define(typed: TypedFunction, s: TypingState) as Node := match typed.define {
 	Define(name, parameters, body) => {
 		# the body's term fitted into the result as a return is; a subtype result's fit is the value and a promise hole (M5, §0.7), never proved while typing, so none yet
-		x = s.body_gammas.get(instance_key(typed)) ?? return typed.define
+		x = typed.gamma ?? return typed.define
 		term = resumed_in(term_written(body) ?? return typed.define, s)
 		given = type_of(x.c, term)
 		wanted = kernel_result(typed, x.by_key, s) ?? return typed.define
@@ -683,21 +681,22 @@ closed_define(typed: TypedFunction, s: TypingState) as Node := match typed.defin
 	}
 	_ => typed.define
 }
-/* the nodes kept under this key that waited, each read once more under its Γ, its local then standing for that term:
+/* nodes that waited, each read once more under its Γ, its local then standing for that term:
    at its function's close, where one that waits again is kept for the settle of the late unknowns, and there, where
-   one that waits again holds Empty, counted where it waits for unknowns nothing settles (M6) */
-pending_resumed(key: text, s: TypingState, later: text? = ø) := {
+   one that waits again holds Empty, counted where it waits for unknowns nothing settles (M6), and a proof's is kept for
+   the kernel's entry (entry_resumed) */
+pending_resumed(waits: list<Pending>, s: TypingState, late: bool = no) := {
 	waited = s.waiting
-	for p in s.pending.get(key) ?? [] {
+	for p in waits {
 		s.waiting = no; s.waits_for_unknown = no
 		# a refusal is kept in its term's place, an Error the kernel's entry raises (held_term)
 		term = try typing_formed(facts_settled(p.node, s), p.gamma) catch (e: text) { s.resumed[variable_id(p.local.variable)] = error(e.message); ø }
 		if term != ø and not s.waiting { s.resumed[variable_id(p.local.variable)] = type_fact(resumed_in(term!, s)) }
-		else if later != ø and s.waiting { s.pending[later!] = (s.pending.get(later!) ?? []) + [p] }
+		else if late and s.waiting { s.late += [p] }
 		else if s.waiting and s.waits_for_unknown { stage_costs.unsettled += 1; s.resumed[variable_id(p.local.variable)] = Empty }
 		else if s.waiting { s.at_entry[variable_id(p.local.variable)] = p }
 	}
-	s.pending.remove(key)
+	waits.clear()
 	s.waiting = waited
 }
 # the term a function's close wrote of it, its body's term over its locals (closed_define); ø while it holds none
@@ -716,7 +715,7 @@ entry_resumed(term: Term, x: Entering) as Term := {
 # a term whose pending locals stand for the terms their functions' closes read
 resumed_in(term: Term, s: TypingState) as Term := free_variables(term).filter(id => fact_type(s.resumed.get(id)) != ø).fold(term, (t, id) => replaced_by(t, id, fact_type(s.resumed[id])!))
 # a pending local whose function is not closed yet
-pending_open(id: int, s: TypingState) as bool := s.pending.values().any(waits => waits.any(p => variable_id(p.local.variable) == id))
+pending_open(id: int, s: TypingState) as bool := (s.late + s.functions.flat_map(typed => typed.pending)).any(p => variable_id(p.local.variable) == id)
 # an entry asked for a callee not typed yet, or a proof while typing: ø, and the entries asking wait for it (instance_entered)
 waiting(s: TypingState, proof: bool = no) as Term? := {
 	s.waiting = yes
@@ -841,7 +840,7 @@ dotted_text(n: Node) as text := (dotted_words(n) ?? [text(n)]).join(text(Op.Dot)
    own result */
 called_term(n: Node, called: Node, arguments: list, x: Entering, read: (Node) -> Term?) as Term? := {
 	definer = fact_of(called, DEFINED_AT) ?? return ø
-	key = place_key(definer)
+	key = place_key(definer_settled(definer, x.s))
 	# typing has no instances keyed yet: the typed version of its definition the call chose
 	# a call of what typing makes no function of, a case or a binder, waits for none
 	instances = if x.typing then instances_of(definition_key(definer), x.s) else []
@@ -1451,10 +1450,9 @@ obligations_entered(by_key: map<text, TypedFunction>, s: TypingState) := {
 obligation_entered(obligation: Obligation, by_key: map<text, TypedFunction>, s: TypingState, at: Entering? = ø) as bool := {
 	if subset_condition(obligation.type) == ø { return no }
 	typed = obligation.within
-	# read where its call stands where that is known, an arm's names and what it knows of the subject in scope
-	read = if typed == ø then globals_read([obligation.argument] + obligation.known) else []
-	reading = known_under(obligation.known, at ?? (if typed == ø then top_reading(read, by_key, s) else parameters_reading(typed!, by_key, s)))
-	locals = if typed == ø then read.map(global => global_local(global, s)) else (typed!).locals
+	# read where its call is read, else under Γ where it is made, each decision known there its premise
+	reading = at ?? proving_reading(obligation.gamma ?? return no, by_key)
+	locals = if typed == ø then globals_read([obligation.argument]).map(global => global_local(global, s)) else (typed!).locals
 	argument = term_of(obligation.argument, reading) ?? return no
 	if past_word(argument) { return no }
 	statement = obligation_statement(obligation, reading, argument) ?? return no
@@ -1487,8 +1485,6 @@ globals_read(read: list<Node>) as list<Node> := {
 	}
 	globals
 }
-# a reading that knows the statement of each decision made before the obligation, its premise (types.wap known_after)
-known_under(known: list<Node>, x: Entering) as Entering := known.fold(x, premised)
 # a reading that knows a decision's statement as a premise; a test known yes, an arm's condition, states that it is yes
 premised(x: Entering, proof: Node) as Entering := {
 	stated = value_headed(proof, x) ?? return x
@@ -1498,7 +1494,7 @@ premised(x: Entering, proof: Node) as Entering := {
 # obligations decided yes leave the list for the run, their lines settled
 obligations_settled(settled: list<Obligation>, s: TypingState) := {
 	s.settled += settled.map(obligation => obligation.line)
-	kept = obligations.filter(obligation => not settled.contains(obligation))
+	kept = obligations.filter(obligation => not settled.any(one => same_obligation(obligation, one.line, one.argument)))
 	obligations.clear()
 	obligations.extend(kept)
 }
