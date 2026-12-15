@@ -687,18 +687,19 @@ closed_define(typed: TypedFunction, s: TypingState) as Node := match typed.defin
 }
 /* nodes that waited, each read once more under its Γ, its local then standing for that term:
    at its function's close, where one that waits again is kept for the settle of the late unknowns, and there, where
-   one that waits again holds Empty, counted where it waits for unknowns nothing settles (M6), and a proof's is kept for
-   the kernel's entry (entry_resumed) */
+   one that waits again for unknowns holds the Error that it is never settled (M6), a proof's is kept for the kernel's
+   entry (entry_resumed), and one that reads to no term without waiting, a `sorry`, holds Empty, as termed writes */
 pending_resumed(waits: list<Pending>, s: TypingState, late: bool = no) := {
 	waited = s.waiting
 	for p in waits {
 		s.waiting = no; s.waits_for_unknown = no
+		id = variable_id(p.local.variable)
 		# a refusal is kept in its term's place, an Error the kernel's entry raises (held_term)
-		term = try answered_read(p.node, p.gamma, s) catch (e: text) { s.resumed[variable_id(p.local.variable)] = error(e.message); ø }
-		if term != ø and not s.waiting { s.resumed[variable_id(p.local.variable)] = type_fact(resumed_in(term!, s)) }
+		term = try answered_read(p.node, p.gamma, s) catch (e: text) { s.resumed[id] = error(e.message); continue }
+		if term != ø and not s.waiting { s.resumed[id] = type_fact(resumed_in(term!, s)) }
 		else if late and s.waiting { s.late += [p] }
-		else if s.waiting and s.waits_for_unknown { stage_costs.unsettled += 1; s.resumed[variable_id(p.local.variable)] = Empty }
-		else if s.waiting { s.at_entry[variable_id(p.local.variable)] = p }
+		else if s.waiting and not s.waits_for_unknown { s.at_entry[id] = p }
+		else { s.resumed[id] = if s.waiting then never_settled(p) else Empty }
 	}
 	waits.clear()
 	s.waiting = waited
@@ -716,7 +717,8 @@ closed_term(typed: TypedFunction, x: Entering) as Term? := {
 	if free_variables(term) is empty then term else ø
 }
 /* a term read by the kernel's entry, its locals still waiting once typing is done read there once more, where the
-   provers answer, each standing for that term, or its refusal raised there */
+   provers answer, each standing for that term, or its refusal raised there; one they find no proof for stays free, an
+   open proof */
 entry_resumed(term: Term, x: Entering) as Term := {
 	for id in free_variables(term).filter(id => not x.typing and x.s.at_entry.has(id)) {
 		p = x.s.at_entry[id]
@@ -726,6 +728,11 @@ entry_resumed(term: Term, x: Entering) as Term := {
 	}
 	if not x.typing { for id in free_variables(term) { match x.s.resumed.get(id) { Error(reason) => raise text(reason); _ => {} } } }
 	resumed_in(term, x.s)
+}
+# a waiting node no reading settles: its local stands for the Error saying so, counted where typing ends (M6)
+never_settled(p: Pending) as Node := {
+	stage_costs.unsettled += 1
+	error(warning_of(p.node, "typing never settles this"))
 }
 # a term whose pending locals stand for the terms their functions' closes read
 resumed_in(term: Term, s: TypingState) as Term := free_variables(term).filter(id => fact_type(s.resumed.get(id)) != ø).fold(term, (t, id) => replaced_by(t, id, fact_type(s.resumed[id])!))
