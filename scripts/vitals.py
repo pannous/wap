@@ -52,10 +52,11 @@ NO_WINDOW = "--no-window"
 # source reads and compiles its sources instead
 WALKED_MARK = "walked: "
 # the S7 meters the compiler prints with --stage-costs (wap/core/stage.wap): nodes the kernel's reading walked for want of
-# a term, terms held_term turned down, and terms holding a waiting part that read to none; the S7 finish line is walked and rejected at 0
-METERS = ["walked", "rejected", "empty roots"]
+# a term, terms held_term turned down that should exist, terms holding a waiting part that read to none, and terms of
+# functions changing a value in place; the S7 finish line is walked and rejected at 0
+METERS = ["walked", "rejected", "empty roots", "by effect"]
 METER_LINE = {meter: re.compile(rf"^{meter}: (\d+)$", re.MULTILINE) for meter in METERS}
-# a landing's merge message: --walked of its base and of its merge, `vitals walked <base> -> <merge>, rejected <base> -> <merge>, empty roots <base> -> <merge>`
+# a landing's merge message: --walked of its base and of its merge, `vitals walked <base> -> <merge>, rejected <base> -> <merge>, empty roots <base> -> <merge>, by effect <base> -> <merge>`
 LANDED_METER = {meter: re.compile(rf"\b{meter} (\d+) *-> *(\d+)") for meter in METERS}
 LANDED_WALKED = re.compile(r"vitals walked (\d+) *-> *(\d+)")
 STAGE_COSTS = "--stage-costs"
@@ -106,7 +107,7 @@ class Vitals:
     # ---- git
 
     def landed_walked(self):
-        """the S7 meters of each landing whose merge message gives them (`vitals walked <base> -> <merge>, rejected <base> -> <merge>, empty roots <base> -> <merge>`, two --walked runs
+        """the S7 meters of each landing whose merge message gives them (`vitals walked <base> -> <merge>, rejected <base> -> <merge>, empty roots <base> -> <merge>, by effect <base> -> <merge>`, two --walked runs
         of the landing's own check): one snapshot per merge on main, so the trend needs no run of its own"""
         merges = git("log", "--first-parent", "--merges", "--format=%h%x09%cd%x09%B%x00", "--abbrev=10", "--date=iso-strict", self.tip)
         for merge in merges.split("\0"):
@@ -515,7 +516,7 @@ def main():
     parser = argparse.ArgumentParser(description="wap's vitals page: size, self-build, tests, speed, pace and board, built from this checkout (see the head of this file)")
     parser.add_argument("--data", default=DEFAULT_DATA, help="the folder of kept state (cards.jsonl, snapshots.jsonl, sizes.json) and extracted tips (default: %(default)s)")
     parser.add_argument("--out", help=f"the page (default: <data>/{PAGE_NAME})")
-    parser.add_argument("--walked", metavar="REVISION", help="only print the S7 meters (walked, rejected, empty roots) of the revision's compiler compiling itself, measured as the page measures it (extracted, empty warm state): a landing's merge message says `vitals walked <base> -> <merge>, rejected <base> -> <merge>, empty roots <base> -> <merge>` from two of these")
+    parser.add_argument("--walked", metavar="REVISION", help="only print the S7 meters (walked, rejected, empty roots, by effect) of the revision's compiler compiling itself, measured as the page measures it (extracted, empty warm state): a landing's merge message says `vitals walked <base> -> <merge>, rejected <base> -> <merge>, empty roots <base> -> <merge>, by effect <base> -> <merge>` from two of these")
     options = parser.parse_args()
     vitals = Vitals(options.data, options.out or os.path.join(options.data, PAGE_NAME))
     if options.walked:
