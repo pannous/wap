@@ -631,7 +631,7 @@ held_term(n: Node, x: Entering) as Term? := {
 		from_end = x.entered.reverse.index_where(variable => variable_id(variable) == id)
 		at = #x.entered + 1 - from_end
 		# or an empty list's item type, α1, a hole the checker holds below every binder, read as the same hole there
-		from_end > 0 and binder_place(x, x.binders#at) == at or x.typing and pending_open(id, x.s) or x.s.unknowns.has(id) and id <= #x.c.hypotheses
+		from_end > 0 and binder_place(x, x.binders#at) == at or x.typing and waits_on(id, x.s) or x.s.unknowns.has(id) and id <= #x.c.hypotheses
 	})
 	valued_at = (1 to #x.entered).list().filter(at => x.variables#at != x.entered#at)
 	term = valued_at.reverse.fold(written, (t, at) => replaced_by(t, variable_id(x.entered#at), x.variables#at))
@@ -743,9 +743,9 @@ closed_define(typed: TypedFunction, s: TypingState) as Node := match typed.defin
 	_ => typed.define
 }
 /* nodes that waited, each read once more under its Γ, its local then standing for that term:
-   at its function's close, where one that waits again is kept for the settle of the late unknowns, and there, where
-   one that waits again for unknowns holds the Error that it is never settled (M6), a proof's is kept for the kernel's
-   entry (entry_resumed), and one that reads to no term without waiting, a `sorry`, holds Empty, as termed writes */
+   at its function's close, where one that waits again for unknowns is kept for the settle of the late unknowns, and
+   there, where one that waits again for unknowns holds the Error that it is never settled (M6); a proof's, at either,
+   is kept for the kernel's entry (entry_resumed), and one that reads to no term without waiting, a `sorry`, holds Empty, as termed writes */
 pending_resumed(waits: list<Pending>, s: TypingState, late: bool = no) := {
 	waited = s.waiting
 	for p in waits {
@@ -754,7 +754,7 @@ pending_resumed(waits: list<Pending>, s: TypingState, late: bool = no) := {
 		# a refusal is kept in its term's place, an Error the kernel's entry raises (held_term)
 		term = try answered_read(p.node, p.gamma, s) catch (e: text) { s.resumed[id] = error(e.message); continue }
 		if term != ø and not s.waiting { s.resumed[id] = type_fact(resumed_in(term!, s)) }
-		else if late and s.waiting { s.late += [p] }
+		else if late and s.waiting and s.waits_for_unknown { s.late += [p] }
 		else if s.waiting and not s.waits_for_unknown { s.at_entry[id] = p }
 		else { s.resumed[id] = if s.waiting then never_settled(p) else Empty }
 	}
@@ -1335,8 +1335,8 @@ inverses_term(arms: list, major: Term, type: Term, x: Entering) as Term? := {
 	premised_choice(type, PremisedArms(inverse.condition, at_no, premised_read(inverse.condition, truths.yes_case, x, taken) ?? return ø, x.c))
 }
 /* an inverse's condition and the value it gives at a subject, of the type given, `n > 0` and `n - 1` of
-   `successor⁻¹(n: nat): nat? := if n > 0 then n - 1`, a function of the condition's proof, under which it enters its
-   type; ø for an inverse of another body */
+   `successor⁻¹(n: nat): nat? := if n > 0 then n - 1`, a function of the condition's proof, under which it is read anew
+   and enters its type; ø for an inverse of another body */
 class Inverse { condition: Term; value: Term; type: Term }
 inverse_at(pattern: Node, major: Term, x: Entering) as Inverse? := {
 	called = match unboxed(fact_of(pattern, INVERSE) ?? return ø) { Prim(name, given) => given#1; other => other }
@@ -1349,7 +1349,7 @@ inverse_at(pattern: Node, major: Term, x: Entering) as Inverse? := {
 	match body_of(typed) {
 		If(condition, value, otherwise) => {
 			holding = term_of(condition, inside) ?? return ø
-			Inverse(at(holding), at(premised_read(holding, (TYPES.environment.literals!).yes_case, inside, (premised, holds) => term_of(unboxed(value), premised)) ?? return ø), kernel_value(unboxed(value)) ?? return ø)
+			Inverse(at(holding), at(premised_read(holding, (TYPES.environment.literals!).yes_case, inside, (premised, holds) => answered_read(unboxed(value), premised, x.s)) ?? return ø), kernel_value(unboxed(value)) ?? return ø)
 		}
 		_ => ø
 	}
