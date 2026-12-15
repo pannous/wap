@@ -41,10 +41,10 @@ text_operation(name: text, p: Emission, f: Frame) as WasmOperation? := {
 	text = text_layout(p.m)
 	bytes = bytes_type(p.m)
 	# the byte at an offset in a local of the text in a local, in its array
-	byte = (local: int, offset: int) => text_field(local, TEXT_BYTES_AT, p) + text_place(local, offset, p)
+	byte = (local: int, offset: int) => text_field(local, TextField.Bytes, p) + text_place(local, offset, p)
 	match name {
 		"ref.eq" => WasmOperation([text, text], [I32], REF_EQ)
-		"array.len" => WasmOperation([text], [I32], instruction(STRUCT_GET, [text_type(p.m), TEXT_COUNT_AT]))
+		"array.len" => WasmOperation([text], [I32], instruction(STRUCT_GET, [text_type(p.m), TextField.Count as index]))
 		"array.get_u" => held_operation(f, [text, I32], [I32], at => byte(at#1, at#2) + instruction(ARRAY_GET_U, [bytes]))
 		"array.new_default" => held_operation(f, [I32], [text], at => {
 			local_get(at#1) + instruction(ARRAY_NEW_DEFAULT, [bytes]) + text_of_bytes(p.m, local_get(at#1))
@@ -61,7 +61,7 @@ text_operation(name: text, p: Emission, f: Frame) as WasmOperation? := {
 			shares_by(at#1, 1, p) + fields + instruction(STRUCT_NEW, [text_type(p.m)])
 		})
 		"text.unshare" => held_operation(f, [text], [], at => {
-			text_field(at#1, TEXT_SHARES_AT, p) + if_block(shares_by(at#1, -1, p))
+			text_field(at#1, TextField.Shares, p) + if_block(shares_by(at#1, -1, p))
 		})
 		_ => ø
 	}
@@ -74,30 +74,30 @@ held_operation(f: Frame, takes: list<list<int>>, gives: list<list<int>>, body: (
 	WasmOperation(takes, gives, held.reverse.flat_map(slot => local_set(slot)) + body(held))
 }
 # A field of the text in a local, and the place in its array of the byte at the offset in another local.
-text_field(local: int, field: int, p: Emission) as list<int> := {
-	local_get(local) + instruction(STRUCT_GET, [text_type(p.m), field])
+text_field(local: int, field: TextField, p: Emission) as list<int> := {
+	local_get(local) + instruction(STRUCT_GET, [text_type(p.m), field as index])
 }
-text_field_set(local: int, field: int, value: list<int>, p: Emission) as list<int> := {
-	local_get(local) + value + instruction(STRUCT_SET, [text_type(p.m), field])
+text_field_set(local: int, field: TextField, value: list<int>, p: Emission) as list<int> := {
+	local_get(local) + value + instruction(STRUCT_SET, [text_type(p.m), field as index])
 }
 text_place(local: int, offset: int, p: Emission) as list<int> := {
-	text_field(local, TEXT_START_AT, p) + local_get(offset) + I32_ADD
+	text_field(local, TextField.Offset, p) + local_get(offset) + I32_ADD
 }
 # The count of texts sharing the bytes of the text in a local changes by a step.
 shares_by(local: int, step: int, p: Emission) as list<int> := {
-	text_field_set(local, TEXT_SHARES_AT, text_field(local, TEXT_SHARES_AT, p) + i32_const(step) + I32_ADD, p)
+	text_field_set(local, TextField.Shares, text_field(local, TextField.Shares, p) + i32_const(step) + I32_ADD, p)
 }
 # The text in the local holds bytes no other text shares: where it shares them, it copies its own first.
 text_owned(local: int, p: Emission) as list<int> := {
-	text_field(local, TEXT_SHARES_AT, p) + if_block(local_get(local) + helper_call(p, "text.owned", owning_function))
+	text_field(local, TextField.Shares, p) + if_block(local_get(local) + helper_call(p, "text.owned", owning_function))
 }
 owning_function(p: Emission) as int := {
 	bytes = bytes_type(p.m)
-	made = text_field(0, TEXT_COUNT_AT, p) + instruction(ARRAY_NEW_DEFAULT, [bytes]) + local_set(1)
-	source = text_field(0, TEXT_BYTES_AT, p) + text_field(0, TEXT_START_AT, p) + text_field(0, TEXT_COUNT_AT, p)
+	made = text_field(0, TextField.Count, p) + instruction(ARRAY_NEW_DEFAULT, [bytes]) + local_set(1)
+	source = text_field(0, TextField.Bytes, p) + text_field(0, TextField.Offset, p) + text_field(0, TextField.Count, p)
 	copied = local_get(1) + i32_const(0) + source + instruction(ARRAY_COPY, [bytes, bytes])
-	unshared = text_field_set(0, TEXT_START_AT, i32_const(0), p) + text_field_set(0, TEXT_SHARES_AT, i32_const(0), p)
-	fresh = text_field_set(0, TEXT_BYTES_AT, local_get(1), p) + unshared
+	unshared = text_field_set(0, TextField.Offset, i32_const(0), p) + text_field_set(0, TextField.Shares, i32_const(0), p)
+	fresh = text_field_set(0, TextField.Bytes, local_get(1), p) + unshared
 	added_function(p.m, [text_layout(p.m)], [], [nullable(bytes)], made + copied + fresh)
 }
 /* The code of an operation of wasm types takes its operands, wrapping each int it takes as an i32, then runs its

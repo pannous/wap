@@ -27,7 +27,7 @@ typed_helper_called(operation: text, type: Term, p: Emission) as list<int> := {
 	helper_call(p, "${operation} ${type_text(type, yes)}", q => TYPED_HELPERS[operation](q, type))
 }
 # Read the count of any list from the list base that every list type extends.
-counted_items(p: Emission) as list<int> := instruction(STRUCT_GET, [list_base(p.m), LIST_COUNT_AT]) + I64_EXTEND_I32_U
+counted_items(p: Emission) as list<int> := instruction(STRUCT_GET, [list_base(p.m), ListField.Count as index]) + I64_EXTEND_I32_U
 
 /* a new list of these items' code, of a list type
    a new list of items of a type */
@@ -63,7 +63,7 @@ adding_function(p: Emission, type: Term) as int := {
 	full = item_count + held_items + ARRAY_LEN + I32_EQ
 	capacity = held_items + ARRAY_LEN + i32_const(2) + I32_MUL + i32_const(GROWTH) + I32_ADD
 	copied_items = i32_const(0) + held_items + i32_const(0) + item_count + instruction(ARRAY_COPY, [array, array])
-	array_moved = local_get(0) + local_get(2) + instruction(STRUCT_SET, [list_struct(type, p), LIST_ITEMS_AT])
+	array_moved = local_get(0) + local_get(2) + instruction(STRUCT_SET, [list_struct(type, p), ListField.Items as index])
 	grown = capacity + instruction(ARRAY_NEW_DEFAULT, [array]) + local_set(2) + local_get(2) + copied_items + array_moved
 	put = held_items + item_count + local_get(1) + instruction(ARRAY_SET, [array]) + counted_by(type, 1, p)
 	written = list_owned(type, p) + full + if_block(grown) + put
@@ -79,9 +79,9 @@ popping_function(p: Emission, type: Term) as int := {
    which one more list now shares. Its locals: 0 the list, 1 from, 2 count. A slice past the count raises. */
 list_slicing_function(p: Emission, type: Term) as int := {
 	checked = count_in(type, 0, p) + int_local(1) + int_local(2) + I32_ADD + I32_LT_U + if_block(raised(NO_SUCH_ITEM, p))
-	sharers = list_field(type, 0, LIST_SHARES_AT, p) + i32_const(1) + I32_ADD
-	shared = local_get(0) + sharers + instruction(STRUCT_SET, [list_struct(type, p), LIST_SHARES_AT])
-	start = list_field(type, 0, LIST_START_AT, p) + int_local(1) + I32_ADD
+	sharers = list_field(type, 0, ListField.Shares, p) + i32_const(1) + I32_ADD
+	shared = local_get(0) + sharers + instruction(STRUCT_SET, [list_struct(type, p), ListField.Shares as index])
+	start = list_field(type, 0, ListField.Offset, p) + int_local(1) + I32_ADD
 	view = int_local(2) + items_in(type, 0, p) + start + i32_const(1) + instruction(STRUCT_NEW, [list_struct(type, p)])
 	list_shape = list_layout(type, p)
 	added_function(p.m, [list_shape, I64, I64], [list_shape], [], checked + shared + view)
@@ -90,16 +90,16 @@ list_slicing_function(p: Emission, type: Term) as int := {
    are copied to a new array of its own first, with room to grow. */
 list_owned(type: Term, p: Emission) as list<int> := {
 	owning = helper_call(p, "list_owned ${type_text(type, yes)}", q => owning_function(q, type))
-	list_field(type, 0, LIST_SHARES_AT, p) + if_block(local_get(0) + owning)
+	list_field(type, 0, ListField.Shares, p) + if_block(local_get(0) + owning)
 }
 owning_function(p: Emission, type: Term) as int := {
 	array = items_array(type, p)
 	made = count_in(type, 0, p) + i32_const(GROWTH) + I32_ADD + instruction(ARRAY_NEW_DEFAULT, [array]) + local_set(1)
-	source = items_in(type, 0, p) + list_field(type, 0, LIST_START_AT, p)
+	source = items_in(type, 0, p) + list_field(type, 0, ListField.Offset, p)
 	copied = made + local_get(1) + i32_const(0) + source + count_in(type, 0, p) + instruction(ARRAY_COPY, [array, array])
-	value = field => if field == LIST_ITEMS_AT then local_get(1) else i32_const(0)
-	set = field => local_get(0) + value(field) + instruction(STRUCT_SET, [list_struct(type, p), field])
-	fresh = [LIST_ITEMS_AT, LIST_START_AT, LIST_SHARES_AT].flat_map(set)
+	value = (field: ListField) => if field == ListField.Items then local_get(1) else i32_const(0)
+	set = (field: ListField) => local_get(0) + value(field) + instruction(STRUCT_SET, [list_struct(type, p), field as index])
+	fresh = [ListField.Items, ListField.Offset, ListField.Shares].flat_map(set)
 	added_function(p.m, [list_layout(type, p)], [], [nullable(array)], copied + fresh)
 }
 
@@ -120,24 +120,24 @@ items_array(type: Term, p: Emission) as int := items_index(type, p.m, p.records)
 list_item(type: Term) as Term := item_type(type) ?? refused_type(type, "this list type names no item type")
 item_layout(type: Term, p: Emission) as list<int> := known_layout(list_item(type), p)
 # Read the count or items array of the list in a local, or of the list on the stack for ø.
-count_in(type: Term, local: int?, p: Emission) as list<int> := list_field(type, local, LIST_COUNT_AT, p)
-items_in(type: Term, local: int?, p: Emission) as list<int> := list_field(type, local, LIST_ITEMS_AT, p)
+count_in(type: Term, local: int?, p: Emission) as list<int> := list_field(type, local, ListField.Count, p)
+items_in(type: Term, local: int?, p: Emission) as list<int> := list_field(type, local, ListField.Items, p)
 # Read the item at a place in the list the code `list` gives, counted from where its items start.
 item_read(type: Term, list: list<int>, place: list<int>, p: Emission) as list<int> := {
-	held = list + list_field(type, ø, LIST_ITEMS_AT, p)
-	held + list + list_field(type, ø, LIST_START_AT, p) + place + I32_ADD + instruction(ARRAY_GET, [items_array(type, p)])
+	held = list + list_field(type, ø, ListField.Items, p)
+	held + list + list_field(type, ø, ListField.Offset, p) + place + I32_ADD + instruction(ARRAY_GET, [items_array(type, p)])
 }
 # The array of the list in a local and the place in it of the item at `place`, counted from where its items start.
 item_place(type: Term, local: int, place: list<int>, p: Emission) as list<int> := {
-	items_in(type, local, p) + list_field(type, local, LIST_START_AT, p) + place + I32_ADD
+	items_in(type, local, p) + list_field(type, local, ListField.Offset, p) + place + I32_ADD
 }
-list_field(type: Term, local: int?, at: int, p: Emission) as list<int> := {
-	(if local == ø then [] else local_get(local)) + instruction(STRUCT_GET, [list_struct(type, p), at])
+list_field(type: Term, local: int?, field: ListField, p: Emission) as list<int> := {
+	(if local == ø then [] else local_get(local)) + instruction(STRUCT_GET, [list_struct(type, p), field as index])
 }
 # Change the count of the list in local 0 up or down by one.
 counted_by(type: Term, step: int, p: Emission) as list<int> := {
 	new_count = local_get(0) + count_in(type, 0, p) + i32_const(step) + I32_ADD
-	new_count + instruction(STRUCT_SET, [list_struct(type, p), LIST_COUNT_AT])
+	new_count + instruction(STRUCT_SET, [list_struct(type, p), ListField.Count as index])
 }
 # a map's struct, the types of its lists of keys and of values
 map_struct(map: Term, p: Emission) as int := map_index(map, p.m, p.records) ?? refused_type(map, "this is no map")
