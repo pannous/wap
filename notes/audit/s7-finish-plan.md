@@ -327,3 +327,70 @@ value), one is C's (theory_elaborate "recursion on a list's rest's rest"). D is 
 12. **One rules file.** compiler-growth.sh refuses `TERM` named outside it.
 - **Pending (M6) does not enter Γ's review.** Γ lands as it is; the pending list arrives with the function close
   (§0.5, worker-5), and K4 removes `waiting` then.
+
+## 8. After the elaborator: what `all … are`, is-properties and finite types lack
+
+Probed on main e5b8c747b with main's compiler (programs in data/otw7/after/, run.sh there). No compiler code
+exists yet for `are`, `that are`, `all X:`, `is <operator>`, `is a`, `∀ T:` or a type's value count.
+
+### `all … are`, `that are`, `all X:`
+- Wiki: all.md:14-21 (`are` is the plural of `is`: `all X are P` is `for x: X { it is P }`, `xs that are P`
+  keeps the items `it is P` holds for; computes over a list or finite type, a statement to prove over an
+  unbounded one); iteration.md:40-58 (`print nums that are even`, `all [1,2,3]: print it`, `all numbers > 2:`);
+  decidability.md:24-26 and effect.md:50-53 (a bool over every value of an infinite type is Noncomputable).
+- Reds: test_iteration_wanted.wap :16 `all [2, 4] are even`, :17 `all [1, 2, 3] are > 1`, :18
+  `[1, 2, 3, 4] that are even`, :9 `nums that are even`, :5-7 `all [1,2,3]: walked.add(it)`, :12-13
+  `all numbers > 2: above.add(it)` (reds.txt 216-221, 1148-1150); neighbour: test_keyword_wanted.wap:93
+  `added(all [1, 2], 10)` (reds.txt 1014, a splice, not `are`).
+- Cause (probed): `all [2, 4] are even` and `[1, 2, 3, 4] that are even` → "nothing defines this name": no
+  sugar rule reads `are` or `that are`, so `are` is read as a name. `all X:` → "wap does not lower this form".
+  The model is sugar/loops.wap:17-30 (`for $items $body` with `it`): `are` as the plural of the `is` rule
+  (sugar/types.wap:28) over `for`/`filter`, so it inherits every reading `is` has (item 2's gaps included).
+  The Noncomputable mark for a bool over an unbounded type (types/effects.wap:4, analyze/effects.wap:594-616)
+  exists, but nothing gives it to `for n: nat` yet.
+
+### is-properties: `x is p`, `x is > 0`, `n is positive`, `x is a T`
+- Wiki: equality.md:61-65 (a property is called on the value, `x is even` is `even(x)`; an operator takes the
+  value on its left, `x is > 0`; a subtype's test is its condition; `is a`/`is an` ask the type only; a word
+  naming both a value and a test is refused with both readings); theory.md:19-25 (a property is a function
+  from a value to a proposition; a type is a property of values).
+- Reds: test_equality_wanted.wap :27 `3 is > 5`, :28 `7 is positive`, :29 `3 is a number` (reds.txt
+  1145-1147); :26 `4 is even` is green.
+- Cause (probed):
+  - `3 is > 5` → "nothing defines this name": the one rule, `$x is $p: predicate => $p($x)`
+    (sugar/types.wap:28, hole resolved in core/rules/matcher.wap:187-203 hole_declaration), takes only a
+    declared one-parameter bool function; an operator after `is` matches nothing.
+  - `3 is a number` → "(Call a number) is no type": `a number` is read as a call of `a`; no rule takes
+    `is a`/`is an`.
+  - `7 is positive` → `yes` on main once the program declares `type positive = int where it > 0`: the subtype
+    condition works. The red line's file declares no `positive`, so it fails with "positive names no type and
+    no test". That is the test's missing declaration (or a library `positive`), not a compiler gap: to the
+    interviewer.
+  - The refusal of a word naming both a value and a test is not built (code reading).
+
+### Finite types: a statement or law over every value of bool, an enum, a range, a class of finite fields
+- Wiki: decidability.md:11-20 (a condition over a finite type computes by walking its values without a list;
+  a law over one is proved by running it only when its proof says so, `law one_neutral: ∀ Z5: it * 1 == it :=
+  refl`; `wap verify` runs a statement when reasoning fails and the type has few values, `--run-limit`, a
+  million by default; a type's value count comes from how it is made: an enum's cases, a range's bounds, a
+  class's product of its fields'); all.md:20.
+- Reds: test_proof_wanted.wap :66-67 `law zero_added: ∀ nat: it + 0 == it` (a `∀` over a type binding `it`),
+  :68-70 `law one_neutral: ∀ Z5: it * 1 == it := refl`, :71 `∀ Z5: it * 1 == it` → yes, :72-74
+  `class Pair5 { a: Z5; b: Z5 }` with `law swapped_sum: ∀ Pair5: …` (reds.txt 1137-1144);
+  test_proposition_wanted.wap:21 `type of ((n: nat) -> n + n == 2 * n)` → Prop (reds.txt 355).
+- Cause (probed):
+  - `∀ Z5: it * 1 == it` → "wap does not lower this form": no rule reads `∀ T:` (sugar/laws.wap:4-6 knows
+    only `law X: for $binder {$type} …`).
+  - `class Pair5 { a: Z5; b: Z5 }` → "a field has a type": a range type alias is not taken as a field type;
+    this blocks the class row before finiteness matters.
+  - `law one_neutral: for z: Z5 { z * 1 == z }` compiles on main; its verdict is not checked here.
+  - Nothing counts a type's values: law_runs (extensions/law_runs.wap:1-9, lib/laws.wap:16-27 trial_values)
+    tries samples (bool's `[no, yes]` happens to be complete; enums, ranges and classes get `[]`); proofs split
+    an enum by cases (prove/enum_laws.wap:55, kernel/counting.wap:481 for_every) but no run walks every value,
+    and there is no `--run-limit`.
+
+### Order (by what each unblocks)
+1. `is` readings (operator after `is`, `is a`) — `are` inherits them.
+2. `are` / `that are` / `all X:` as the plural of `is` over `for`/`filter`.
+3. A range alias as a field type; `∀ T:` binding `it`; a type's value count and the walk of every value,
+   behind `--run-limit`.
