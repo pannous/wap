@@ -275,6 +275,23 @@ Guards that wait for a mechanism, each marking its node Empty with a reason the 
 |---|---|---|
 | the close writes no term when a type holds a family's level parameter (`quotient(T, R)` before R settles) | a local entered at a family whose letters are not settled waits and is read at the close, as an unsettled node does | **fable-match** |
 
+### walkless D (wap-worker)
+
+The rehearsal (term_of reads only held terms) beside main, on the same 16 theory areas, turns 21 lines red that main
+passes. Six are B's (#255, nat narrowing: the four theory_statements choice and let lines, theory_verify:125-126), one is C's
+(theory_elaborate "recursion on a list's rest's rest"). D is the other 14:
+
+| line | what stays without a term |
+|---|---|
+| theory_subtypes:74, :79, :80, :81, :82 | an arm entering a subtype: its condition's proof (refused by unproved condition) |
+| theory_subtypes:70, theory_elaborate:178 | a function whose parameter's condition reads the parameter before it: its call stays opaque |
+| theory_subtypes:67 | a subtype of a subtype passed where the middle one is wanted: Proved, but rests on text |
+| theory_subtypes:45 | a place past a list's end: its refusal |
+| theory_elaborate:105 | an optional value holding a value of its type: the choice on present stays opaque |
+| theory_subtypes_wanted:29, :34 | a function value over a subtype; a narrowed value a return gives |
+| theory_verify_wanted:26 | a case whose field is a value: its proof gives no term |
+| theory_effects_wanted:18 | a while over nat locals: Div where Pure is wanted |
+
 ## 6. Open questions
 
 1. Where `termed` is called: hooked into `with_type_of` (74 builder sites, no per-site calls), or a wrap at
