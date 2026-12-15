@@ -50,6 +50,8 @@ FAIL_LEVEL := "u"
 CASE_PREMISE := "·case"
 # the binder a node waiting for a function not typed yet holds in its place (types.wap postponed)
 PENDING_NAME := "·pending"
+# the name a top-level value is the kernel's constant by, before its place
+GLOBAL_NAME := "·global "
 # why a function closes no term: its type still at a family's level parameters, `quotient(T, R)` before R settles
 LEVELS_UNSETTLED := "its type is still at a family's level parameters, which its Γ holds none of"
 # the rule a domain's block is asked for by, which its refusal names: a match
@@ -514,7 +516,7 @@ form_term(n: Node, x: Entering) as Term? := match n {
 	List(items, Square, separator) => list_term(n, items, x)
 	# a body holding a term computes without raising, so a try gives the body's value
 	Try(body, handler) => term_of(body, x)
-	Symbol(name) => binder_term(n, x) ?? refl_term(n) ?? case_term(n, constructor_called(n), [], x) ?? function_named(n, x)
+	Symbol(name) => binder_term(n, x) ?? refl_term(n) ?? case_term(n, constructor_called(n), [], x) ?? function_named(n, x) ?? global_constant(n, x)
 	Fn(parameters, body) => lambda_term(n, x)
 	Get(receiver, field) => field_term(receiver, field, x)
 	Key(head, Op.None, List(items, Bracket.Curly, separator)) => instance_term(n, items, x)
@@ -562,6 +564,17 @@ lambda_read(n: Node, x: Entering) as LambdaRead? := {
 		_ => ø
 	}
 }
+/* a top-level value read in a function, where Γ binds it not: the constant the kernel holds for it, promised at its
+   type once that is settled, opaque; a global some code changes is no constant, its reads give different values */
+global_constant(n: Node, x: Entering) as Term? := {
+	if not is_bound(n, DefinitionKind.Global) or text(n) in x.s.changed_globals or unsettled(n, x.s.el) { return ø }
+	name = GLOBAL_NAME + place_key(definer_of(n) ?? return ø)
+	if named_id(TYPES.environment, name) == ø {
+		type = entered_type(value_type(n) ?? return ø, kernel_type, x.c, x.s)
+		promise(TYPES.environment, Declaration(name, [], type, DeclarationKind.Axiom), called: yes)
+	}
+	named_constant(name)
+}
 # A function named as a value, `inc` of `twice(inc, 0)`, is the function the kernel took in.
 function_named(n: Node, x: Entering) as Term? := {
 	key = place_key(fact_of(n, DEFINED_AT) ?? return ø)
@@ -606,7 +619,7 @@ held_term(n: Node, x: Entering) as Term? := {
 /* each function a term names that the kernel holds only as typing's promise, entered, each one even past one that is
    not, so a body calling itself still computes by the others; no for one not entered yet, the function itself while its own body is read: a definition through its own promise
    would make a recursion that may not end a value; a function value's type word is no callee, opaque till its function fills it */
-callees_kept(term: Term, x: Entering) as bool := constants_in(term).filter(callee => function_value_key(callee) == ø).map(constant_name).filter(name => promise_of(TYPES.environment, name) != ø).map(name => instance_entered(x.by_key.get(name) ?? one_typed([name], x) ?? return no, x.by_key, x.s) != ø).all(kept => kept)
+callees_kept(term: Term, x: Entering) as bool := constants_in(term).filter(callee => function_value_key(callee) == ø).map(constant_name).filter(name => not name.starts_with(GLOBAL_NAME)).filter(name => promise_of(TYPES.environment, name) != ø).map(name => instance_entered(x.by_key.get(name) ?? one_typed([name], x) ?? return no, x.by_key, x.s) != ø).all(kept => kept)
 # a literal typed holds its kernel term beside its type, the one term_of reads; one of no term, a float, holds none
 with_term_of(n: Node) as Node := {
 	term = literal_term(n)
