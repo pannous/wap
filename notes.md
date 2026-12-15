@@ -14,3 +14,5 @@
 - Self-compile at 49c795e13 measured 8053G instructions (507 s) with --heap-mb 3072, against 778.9G (61 s) at 701cf927d; peak footprint 3.51G in both, at the heap cap; hello unchanged (2.68G). Heap thrash or a real regression: not told apart (performance work paused).
 
 - Cyclic records spin ==: Entering holds s: TypingState, which holds every TypedFunction, so a TypedFunction field holding an Entering made a structural == (any_equal) walk the cycle forever (wap0 ran past its cap compiling types/types.wap). A record that reaches TypingState is never stored in a fact or compared with ==; state keyed by instance_key lives in TypingState (body_gammas, enclosing_of). Finding such a spin: the backtrace repeats unnamed (T, T) -> i32 functions under any_equal; build wap0 (data/probe/gamma/wap0.sh) and read its name section.
+
+- git grep on this Mac takes POSIX ERE: `git grep -E "\bNAME\b"` matches nothing, so a leftover-name check passes falsely after a rename. Check with `grep -rnE "\bNAME\b" wap lib` or `git grep -w NAME`.
