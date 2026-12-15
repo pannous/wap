@@ -3,11 +3,13 @@
    and words, grow memory, place a text in it and write a text from it (core/emit/host.wap), and name each WASI
    call (core/emit/primitives.wap). */
 
-/* Memory holds an iovec [address, length] at 0, a call's moved count or opened file at 8, and a path's bytes from
-   16. A read goes into scratch(count). */
-IOVEC_AT := 0
-MOVED_AT := 8
-BYTES_AT := 16
+/* Memory holds, in cells of 8 bytes from 0, an iovec [address, length], a call's moved count or opened file, and a
+   path's bytes from the third. A read goes into scratch(count). */
+enum HostCell { Iovec, Moved, Bytes }
+CELL_BYTES := 8
+enum Iovec { Address, Length }
+# A record's fields are memory words of 4 bytes, unless it says otherwise.
+WORD_BYTES := 4
 /* WASI opens the current folder and then the root for a program (wap/extensions/native/run.wap); / paths use the root.
    These values follow links, grant read and seek rights, and seek from the start or the end. */
 CURRENT_FOLDER := 3
@@ -24,11 +26,13 @@ CREATED_OR_EMPTIED := 9
 WRITE_RIGHT := 64
 FROM_START := 0
 FROM_END := 2
-/* WASI uses a flag to open a folder and a right to read its entries. Each entry holds the next entry's start in its
-   first word, its name's length at 16, and its name after the header. The last value sets the bytes read at once. */
+/* WASI uses a flag to open a folder and a right to read its entries. Each entry's header holds, 8 bytes each, the next
+   entry's start, its file's number and its name's length, and its name follows the header. The last value sets the
+   bytes read at once. */
 FOLDER_FLAG := 2
 READ_ENTRIES := 16384
-NAME_LENGTH_AT := 16
+enum DirectoryEntry { Next, File, NameLength }
+ENTRY_FIELD_BYTES := 8
 ENTRY_HEADER := 24
 ENTRIES_READ := 65536
 # WASI opens a program's standard input, output and error when it starts.
@@ -39,12 +43,13 @@ STANDARD_ERROR := 2
 WALL_CLOCK := 0
 NANOS_PER_MILLI := 1000000
 WORD_RANGE := 4294967296
-/* WASI's monotonic clock uses poll_oneoff's clock subscription: its size, clock at 16 and timeout in nanoseconds
-   at 24 as two words. The timeout is relative because the other fields are 0. The last value is the event's size. */
+/* WASI's monotonic clock uses poll_oneoff's clock subscription: its size, and its fields of 8 bytes each, the timeout
+   in nanoseconds as two words. The timeout is relative because the other fields are 0. The last value is the event's
+   size. */
 MONOTONIC_CLOCK := 1
 SUBSCRIPTION_BYTES := 48
-CLOCK_AT := 16
-TIMEOUT_AT := 24
+enum ClockSubscription { Userdata, Tag, Clock, Timeout, Precision, Flags }
+SUBSCRIPTION_FIELD_BYTES := 8
 EVENT_BYTES := 32
 # splitmix64's gamma, a generator's step, and its mixer's two factors (system.wap splitmixed); a byte's bits
 GOLDEN_GAMMA := 0x9E3779B97F4A7C15
@@ -56,6 +61,16 @@ memory_byte(at: int) as int := prim i32.load8_u(at)
 memory_word(at: int) as nat := prim i32.load(at)
 set_memory_byte(at: int, b: int) := prim i32.store8(at, b)
 set_memory_word(at: int, word: int) := prim i32.store(at, word)
+# the address of a record's field in the memory: the record's address and the field's place among its fields, each
+# `width` bytes
+field_address(record: int, field: enum, width: int = WORD_BYTES) as int := record + width * index(field)
+# the address of one of the host's cells
+cell(c: HostCell) as int := field_address(0, c, CELL_BYTES)
+# the one iovec in its cell naming count bytes from an address
+iovec_named(at: int, count: int) := {
+	set_memory_word(field_address(cell(HostCell.Iovec), Iovec.Address), at)
+	set_memory_word(field_address(cell(HostCell.Iovec), Iovec.Length), count)
+}
 # Read the unsigned 32-bit word at an address.
 unsigned_word(at: int) as int := (memory_word(at) + WORD_RANGE) % WORD_RANGE
 # Read a 64-bit int as two words, with the low word first.
@@ -64,14 +79,14 @@ set_memory_int(at: int, n: int) := {
 	set_memory_word(at, n % WORD_RANGE)
 	set_memory_word(at + 4, n ÷ WORD_RANGE)
 }
-# Grow memory to hold `count` bytes from BYTES_AT (texts.wap places a text's bytes there and writes them).
+# Grow memory to hold `count` bytes from the Bytes cell (texts.wap places a text's bytes there and writes them).
 memory_holding(count: int) := prim memory_held(count)
-/* Put `count` bytes of scratch at BYTES_AT and grow memory to hold them. Where texts are in memory, use new memory:
-   their data (the literal texts) starts past 65536, where a long scratch from BYTES_AT would overwrite it. */
+/* Put `count` bytes of scratch at the Bytes cell and grow memory to hold them. Where texts are in memory, use new
+   memory: their data (the literal texts) starts past 65536, where a long scratch from the Bytes cell would overwrite it. */
 scratch(count: int) as int := {
 	if texts_in_memory() { return text_address(text_made(count)) }
 	memory_holding(count)
-	BYTES_AT
+	cell(HostCell.Bytes)
 }
 
 args_sizes_get(count_at: int, size_at: int) as int := prim args_sizes_get(count_at, size_at)
@@ -150,8 +165,8 @@ root_of(path: text) as Rooted? := {
 }
 opened_in(folder: int, path: text, flags: int, rights: int) as int? := {
 	place(path)
-	if path_open(folder, FOLLOW_LINKS, BYTES_AT, byte_count(path), flags, rights, 0, 0, MOVED_AT) != 0 { return ø }
-	memory_word(MOVED_AT)
+	if path_open(folder, FOLLOW_LINKS, cell(HostCell.Bytes), byte_count(path), flags, rights, 0, 0, cell(HostCell.Moved)) != 0 { return ø }
+	memory_word(cell(HostCell.Moved))
 }
 /* Give a path from the root, keeping its links: leave it as it is when it starts there, else put it in the current
    folder. Return ø when the host gives the current folder no absolute path. */
@@ -186,8 +201,8 @@ link_target(path: text) as text? := {
 	length = byte_count(root.inside)
 	at = scratch(length + LINK_BYTES)
 	memory_placed(at, root.inside)
-	if path_readlink(root.folder, at, length, at + length, LINK_BYTES, MOVED_AT) != 0 { return ø }
-	memory_text(at + length, memory_word(MOVED_AT))
+	if path_readlink(root.folder, at, length, at + length, LINK_BYTES, cell(HostCell.Moved)) != 0 { return ø }
+	memory_text(at + length, memory_word(cell(HostCell.Moved)))
 }
 /* Read the current folder's absolute path from the name the host gives the first folder it opens (WASI's prestat: the
    name's length at 4). Return ø when the host names it otherwise ("."). */
@@ -195,10 +210,13 @@ current_folder() as text? := {
 	name = folder_name(CURRENT_FOLDER) ?? return ø
 	if name.starts_with("/") then name else ø
 }
+# WASI's prestat of an open folder: its kind, then its name's length
+enum Prestat { Kind, NameLength }
 # Read the name the host gives an open folder; return ø for a number at which it opens no folder.
 folder_name(folder: int) as text? := {
-	if fd_prestat_get(folder, MOVED_AT) != 0 { return ø }
-	length = memory_word(MOVED_AT + 4)
+	prestat = cell(HostCell.Moved)
+	if fd_prestat_get(folder, prestat) != 0 { return ø }
+	length = memory_word(field_address(prestat, Prestat.NameLength))
 	at = scratch(length)
 	fd_prestat_dir_name(folder, at, length)
 	memory_text(at, length)
@@ -208,12 +226,12 @@ opened(path: text, flags: int, rights: int, refusal: text) as int := opened_at(p
 # Read a file's bytes into memory from `at` until `total` are read or a read gives none; return the count read.
 bytes_read(file: int, at: int, total: int) as int := {
 	done = 0
+	moved = cell(HostCell.Moved)
 	while done < total {
-		set_memory_word(IOVEC_AT, at + done)
-		set_memory_word(IOVEC_AT + 4, total - done)
-		fd_read(file, IOVEC_AT, 1, MOVED_AT)
-		if memory_word(MOVED_AT) == 0 { return done }
-		done += memory_word(MOVED_AT)
+		iovec_named(at + done, total - done)
+		fd_read(file, cell(HostCell.Iovec), 1, moved)
+		if memory_word(moved) == 0 { return done }
+		done += memory_word(moved)
 	}
 	done
 }
