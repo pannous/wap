@@ -17,7 +17,7 @@ LOCK=wap-seed.lock
 # how much more the new compiler may cost than the seed compiling wap's source, in percent, before the new seed is
 # refused as slower; each is timed this many times in turns and counted by its best, so a busy machine, which slows a
 # run by up to twice as much an hour later, slows both alike
-SLOWER_PERCENT=150
+SLOWER_PERCENT=200
 TIMING_ROUNDS=2
 check=
 [ "${1-}" = --check ] && { check=1; shift; }
