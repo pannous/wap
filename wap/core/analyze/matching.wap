@@ -56,11 +56,17 @@ arm_typed(arm: Arm, subject: Node, type: Term, s: TypingState, f: TypeFrame, exp
 		casts = f.casts
 		shape = shape_named(pattern, s)
 		known = if shape != ø and is_variable(subject) and narrowed_type(shape) != ø then [Finding(place_key(defined_at(subject)), 1, shape)] else []
-		typed = present_typed(result, known, s, f, expected)
-		given = if casts is empty then typed else typed_like(refitted(Block(casts + [typed]), result), typed)
+		given = cast_led(casts, () => present_typed(result, known, s, f, expected), result, s, f)
 		typed_like(refitted(Arm(tested, given), arm), given)
 	}
 }
+/* an arm's result led by the casts its pattern's names take their values by, a block's lets: each name bound in a
+   scope of their own, `v` of `full(v)` on a box<nat>, and the block's term read once the scope closes, as a block's is */
+cast_led(casts: list<Node>, typing: () -> Node, result: Node, s: TypingState, f: TypeFrame) as Node := if casts is empty then typing() else termed(scoped(f, () => {
+	bound = casts.map(cast => match cast { Set(place, value) => typed_like(refitted(Set(with_binder_made(place, value, s, f), value), cast), cast); _ => cast })
+	typed = typing()
+	typed_like(refitted(Block(bound + [typed]), result), typed)
+}), s, f)
 /* an arm whose result is as the match's type has it, `10` of `1 => 10; _ => ø` boxed as an int?; converted after its
    arm's Γ closed, so it holds no term of its own here */
 arm_as(arm: Arm, type: Term?, s: TypingState) as Node := match arm { Arm(pattern, result) => {
@@ -263,11 +269,13 @@ part_typed(part: Node, field: Node, type: Term, enum: Node, s: TypingState, f: T
 	if not binds_name(part) or has_letters(wanted) or not letter_field(field, enum) {
 		return pattern_typed(part, wanted, s, f)
 	}
-	held = held_name(part, s)
+	# the held name is the field's local in Γ, at the type the kernel gives the field, as a plain pattern name is
+	named = held_name(part, s)
+	held = with_binder_made(with_type_of(named, ANY_TERM), with_type_of(named, wanted), s, f)
 	remembered(held, ANY_TERM, s, f)
 	remembered(part, wanted, s, f)
-	cast = checked_cast(with_type_of(held, ANY_TERM), wanted)
-	# the name is bound by its cast as a let's name is, its local in Γ to the arm's end (types.wap with_binder_made)
-	f.casts += [with_type_of(placed_like(Set(with_binder_made(with_name_fact(part, TYPE, type_fact(wanted)), cast, s, f), cast), part), wanted)]
+	cast = termed(checked_cast(held, wanted), s, f)
+	# the name is bound by its cast as a let's name is, where the arm starts (cast_led)
+	f.casts += [with_type_of(placed_like(Set(with_name_fact(part, TYPE, type_fact(wanted)), cast), part), wanted)]
 	held
 }
