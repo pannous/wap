@@ -7,11 +7,6 @@ use extensions.native.host_words
 use extensions.native.linking
 use extensions.native.compiler
 
-# --- the program's memory: the out-cells C and WASI fill, below the data at 65536 (kernel/opcodes.wap) ---
-STATUS_AT := 1032
-ARGUMENT_COUNT_AT := 1040
-ARGUMENT_BYTES_COUNT_AT := 1044
-SIZE_AT := 1048
 # The run calls the used modules' `finished()` functions at its end, using their context, count and host extern block.
 finishing: int = 0
 finisher_count: int = 0
@@ -119,12 +114,13 @@ said_vector(vector: int) as bool := {
 	}
 	yes
 }
-/* whether a call failed: its error or trap said, the status at STATUS_AT; an exit() of status 0 is no failure, one of
-   another status a failure the program said itself */
+/* whether a call failed: its error or trap said, the status in its out-cell; an exit() of status 0 is no failure, one
+   of another status a failure the program said itself */
 failed(error: int, trap_at: int) as bool := {
-	set_memory_word(STATUS_AT, FAILED_STATUS)
-	if error != 0 and wasmtime_error_exit_status(error, host_of(c_address(STATUS_AT))) % BOOL_BYTE != 0 {
-		return memory_word(STATUS_AT) != 0
+	status = out_cell(OutCell.Status)
+	set_memory_word(status, FAILED_STATUS)
+	if error != 0 and wasmtime_error_exit_status(error, host_of(c_address(status))) % BOOL_BYTE != 0 {
+		return memory_word(status) != 0
 	}
 	trap = long_at(trap_at)
 	if error == 0 and trap == 0 { return no }
@@ -132,8 +128,10 @@ failed(error: int, trap_at: int) as bool := {
 	if error != 0 { wasmtime_error_message(error, message) } else { wasm_trap_message(trap, message) }
 	said_vector(message)
 }
+# the status the run's last call left in its out-cell
+run_status() as int := memory_word(out_cell(OutCell.Status))
 # End the run if a step of wasmtime's setup fails.
-checked(error: int) := if failed(error, host_block(8)) then ended(memory_word(STATUS_AT))
+checked(error: int) := if failed(error, host_block(8)) then ended(run_status())
 said_none(message: text) as int := {
 	eprint(message)
 	0
@@ -216,7 +214,7 @@ linker_made() as int := {
 }
 # Compile the file at the path into a module, or report its absence and return 0.
 module_compiled(path: text) as int := {
-	set_memory_word(STATUS_AT, FAILED_STATUS)
+	set_memory_word(out_cell(OutCell.Status), FAILED_STATUS)
 	size_at = host_block(8)
 	bytes = file_read(path, size_at)
 	if bytes == 0 then said_none("wap: no module at ${path}") else module_of(bytes, long_at(size_at))
@@ -292,7 +290,7 @@ each_finished() := {
 	while i < finisher_count {
 		trap_at = host_block(8)
 		if failed(wasmtime_func_call(finishing, finishers + EXTERN_BYTES * i + EXTERN_VALUE_OFFSET, 0, 0, 0, 0, trap_at), trap_at) {
-			ended(memory_word(STATUS_AT))
+			ended(run_status())
 		}
 		i += 1
 	}
