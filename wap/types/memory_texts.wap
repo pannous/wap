@@ -11,9 +11,7 @@ use types.host
    texts share them; a text's own bytes follow its header, then a zero. A slice is a header of its own whose offset
    reaches into the bytes it is cut from, an offset back kept as a 32-bit word that comes round modulo the address
    range. */
-TEXT_COUNT_AT := 0
-TEXT_OFFSET_AT := 4
-TEXT_SHARES_AT := 8
+enum TextHeader { Count, Offset, Shares }
 TEXT_HEADER_BYTES := 12
 ADDRESS_RANGE := 4294967296
 
@@ -21,20 +19,20 @@ ADDRESS_RANGE := 4294967296
 address_of(t: text) as int := prim i64.extend_i32_u(t)
 text_at(at: int) as text := prim i32.wrap_i64(at)
 # the address of a text's bytes, and how many other texts share them
-bytes_address(t: text) as int := (address_of(t) + memory_word(address_of(t) + TEXT_OFFSET_AT)) % ADDRESS_RANGE
-shares(t: text) as int := memory_word(address_of(t) + TEXT_SHARES_AT)
-set_shares(t: text, count: int) := set_memory_word(address_of(t) + TEXT_SHARES_AT, count)
+bytes_address(t: text) as int := (address_of(t) + memory_word(field_address(address_of(t), TextHeader.Offset))) % ADDRESS_RANGE
+shares(t: text) as int := memory_word(field_address(address_of(t), TextHeader.Shares))
+set_shares(t: text, count: int) := set_memory_word(field_address(address_of(t), TextHeader.Shares), count)
 
 # a text's byte count, a byte (from 0)
-byte_count(t: text) as int := memory_word(address_of(t) + TEXT_COUNT_AT)
+byte_count(t: text) as int := memory_word(field_address(address_of(t), TextHeader.Count))
 byte_at(t: text, at: int) as int := memory_byte(bytes_address(t) + at)
 # whether two texts are at one address: then equal without reading a byte
 one_text(a: text, b: text) as bool := address_of(a) == address_of(b)
 # a text of `count` zero bytes (the memory grown is zero), its own, and one of them set
 text_made(count: int) as text := {
 	at = memory_taken(TEXT_HEADER_BYTES + count + 1)
-	set_memory_word(at + TEXT_COUNT_AT, count)
-	set_memory_word(at + TEXT_OFFSET_AT, TEXT_HEADER_BYTES)
+	set_memory_word(field_address(at, TextHeader.Count), count)
+	set_memory_word(field_address(at, TextHeader.Offset), TEXT_HEADER_BYTES)
 	text_at(at)
 }
 /* the address of `bytes` new zero bytes past the memory the module started with, which grows; never freed (texts and
@@ -48,7 +46,7 @@ set_text_byte(t: text, at: int, b: int) := {
 owned(t: text) := if shares(t) != 0 {
 	own = text_made(byte_count(t))
 	bytes_copied(t, 0, byte_count(t), own, 0)
-	set_memory_word(address_of(t) + TEXT_OFFSET_AT, bytes_address(own) - address_of(t))
+	set_memory_word(field_address(address_of(t), TextHeader.Offset), bytes_address(own) - address_of(t))
 	set_shares(t, 0)
 }
 # the bytes of a text from `start` up to `stop` set in another from `at`
@@ -61,9 +59,9 @@ bytes_copied(source: text, start: int, stop: int, target: text, at: int) := {
 # the text of the bytes from `start` up to `stop`: a view sharing them, never a copy
 bytes_between(t: text, start: int, stop: int) as text := {
 	at = memory_taken(TEXT_HEADER_BYTES)
-	set_memory_word(at + TEXT_COUNT_AT, stop - start)
-	set_memory_word(at + TEXT_OFFSET_AT, bytes_address(t) + start - at)
-	set_memory_word(at + TEXT_SHARES_AT, 1)
+	set_memory_word(field_address(at, TextHeader.Count), stop - start)
+	set_memory_word(field_address(at, TextHeader.Offset), bytes_address(t) + start - at)
+	set_memory_word(field_address(at, TextHeader.Shares), 1)
 	set_shares(t, shares(t) + 1)
 	text_at(at)
 }
