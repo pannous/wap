@@ -572,8 +572,16 @@ global_constant(n: Node, x: Entering) as Term? := {
 	if named_id(TYPES.environment, name) == ø {
 		type = entered_type(value_type(n) ?? return ø, kernel_type, x.c, x.s)
 		promise(TYPES.environment, Declaration(name, [], type, DeclarationKind.Axiom), called: yes)
+		global_filled(name, x.s)
 	}
 	named_constant(name)
+}
+/* a global's constant defined by its value, once both are known: only a plain value, which no code changes in place
+   (a list, a map or a class instance is changed through calls and field sets no assignment shows), stays opaque else */
+global_filled(name: text, s: TypingState) := {
+	term = s.global_terms.get(name) ?? return
+	if promise_of(TYPES.environment, name) == ø { return }
+	declared(TYPES.environment, Declaration(name, [], (declaration(TYPES.environment, name)!).type, Defined(term)))
 }
 # A function named as a value, `inc` of `twice(inc, 0)`, is the function the kernel took in.
 function_named(n: Node, x: Entering) as Term? := {
@@ -658,7 +666,14 @@ with_binder_made(place: Node, value: Node, s: TypingState, f: TypeFrame) as Node
 	key = binding_key(declared_name(place))
 	local = entered(x.c, text(declared_name(place)), value_headed(value, x) ?? return place)
 	# a global's local is the one every reading of the top level takes for it (global_local)
-	if f.typed_function == ø { s.global_values[key] = local }
+	if f.typed_function == ø {
+		s.global_values[key] = local
+		term = term_written(value)
+		if term != ø and free_variables(term!) is empty and type_word(value_type(value) ?? ANY_TERM) in BOXED_WORDS and not text(declared_name(place)) in s.changed_globals {
+			s.global_terms[GLOBAL_NAME + key] = term!
+			global_filled(GLOBAL_NAME + key, s)
+		}
+	}
 	f.gamma = x.under([local], [key])
 	with_name_fact(place, TERM, type_fact(local.variable))
 }
