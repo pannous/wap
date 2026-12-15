@@ -502,7 +502,7 @@ denoted_term(n: Node, x: Entering) as Term? := {
 }
 /* A typed node's term is ø if the node is not pure; one typing wrote (types.wap with_term_of, termed) is put into
    the subtype typing gave it, `2` of a nat; one typing found has none, has none; a node without that fact is walked, and counted; one whose term held_term turns down is counted as rejected */
-term_of(n: Node, x: Entering) as Term? := { fact = fact_of(n, TERM); if fact == ø { stage_costs.walked += 1 }; held_term(n, x) ?? (if fact is Empty then ø else { if fact != ø { stage_costs.rejected += 1 }; form_term(n, x) }) }
+term_of(n: Node, x: Entering) as Term? := { fact = fact_of(n, TERM); if fact == ø { stage_costs.walked += 1 }; held_term(n, x) ?? (if fact is Empty or fact is Error then ø else { if fact != ø { stage_costs.rejected += 1 }; form_term(n, x) }) }
 # a node's term as typing reads it from the node's form, counted
 typing_formed(n: Node, x: Entering) as Term? := { stage_costs.formed += 1; form_term(n, x) }
 # a node's term read from its form and parts, as typing writes it (types.wap with_closed_term)
@@ -580,10 +580,13 @@ callee_constant(typed: TypedFunction, x: Entering) as Term? := {
 	}
 	named_constant(name)
 }
+# a refusal typing kept, on a node or a pending local, raised where the kernel reads it once typing is done
+kept_refusal_raised(fact: Node?, x: Entering) := if not x.typing { match fact { Error(reason) => raise text(reason); _ => {} } }
 /* the term typing wrote on a node (types.wap termed), where its locals are the ones the reading's innermost binders
    were entered as, each taken for the binder's value here, and the promises it names are kept; else ø, and the node
    is read anew */
 held_term(n: Node, x: Entering) as Term? := {
+	kept_refusal_raised(fact_of(n, TERM), x)
 	written = entry_resumed(term_written(n) ?? return ø, x)
 	bound = free_variables(written).all(id => {
 		# the innermost binder entered as it: a name a loop or a choice binds again stands for the same local
@@ -609,7 +612,8 @@ with_term_of(n: Node) as Node := {
    (form_term): its parameters the function's locals, what the decisions around it know its premises; read only where
    they are bound (held_term); typing enters and proves nothing for it. A node of none holds Empty, so no
    reading walks it again: one of a function outside the kernel's fragment, whose function keeps why (unopened), or
-   one R_form reads to ø or refuses; one calling a function not typed yet holds none, read once that function is. */
+   one R_form reads to ø; one R_form refuses holds that refusal, raised where the kernel reads it; one calling a
+   function not typed yet holds none, read once that function is. */
 termed(n: Node, s: TypingState, f: TypeFrame?) as Node := {
 	if f == ø or fact_of(n, TERM) != ø { return n }
 	if f!.gamma == ø { return if f!.typed_function != ø and f!.typed_function!.unopened != "" then with_fact(n, TERM, Empty) else n }
@@ -618,8 +622,9 @@ termed(n: Node, s: TypingState, f: TypeFrame?) as Node := {
 	x = f!.gamma!
 	waited = s.waiting
 	s.waiting = no
-	term = try typing_formed(n, x) catch (e: text) { stage_costs.rejected += 1; if stage_costs.on { eprint("refused while typing: ${e.message}") }; ø }
-	held = if term != ø then with_fact(n, TERM, type_fact(term!)) else if s.waiting or unsettled(n, s.el) then postponed(n, x, s, f) else with_fact(n, TERM, Empty)
+	refusal: Node = Empty
+	term = try typing_formed(n, x) catch (e: text) { stage_costs.rejected += 1; if stage_costs.on { eprint("refused while typing: ${e.message}") }; refusal = error(e.message); ø }
+	held = if term != ø then with_fact(n, TERM, type_fact(term!)) else if s.waiting or unsettled(n, s.el) then postponed(n, x, s, f) else with_fact(n, TERM, refusal)
 	s.waiting = waited
 	held
 }
@@ -726,7 +731,7 @@ entry_resumed(term: Term, x: Entering) as Term := {
 		read = try answered_read(p.node, proving_reading(p.gamma, x.by_key), x.s) catch (e: text) { x.s.resumed[id] = error(e.message); ø }
 		if read != ø { x.s.resumed[id] = type_fact(entry_resumed(read!, x)) }
 	}
-	if not x.typing { for id in free_variables(term) { match x.s.resumed.get(id) { Error(reason) => raise text(reason); _ => {} } } }
+	for id in free_variables(term) { kept_refusal_raised(x.s.resumed.get(id), x) }
 	resumed_in(term, x.s)
 }
 # a waiting node no reading settles: its local stands for the Error saying so, counted where typing ends (M6)
