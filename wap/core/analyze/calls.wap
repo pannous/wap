@@ -790,10 +790,8 @@ conforms(given: Term?, wanted: Term?, s: TypingState) as bool := {
 	if s.conforming.has(key) { return s.conforming[key] }
 	/* yes while the answer is open, coinductively, so a word's trial that asks it again ends and agrees with it; a no
 	   takes back all the trials found meanwhile, the yeses that read the open one among them */
-	trial = trial_taken(s)
 	s.conforming[key] = yes
-	does = fields_of(protocol).all(word => does_word(given, word, s))
-	if not does { trial_undone(trial, s) }
+	does = tried(s, () => fields_of(protocol).all(word => does_word(given, word, s)))
 	s.conforming[key] = does
 	does
 }
@@ -873,23 +871,27 @@ does_as(definition: Signature, taken: list<Term>, s: TypingState) as bool := {
 	types = definition.parameters
 	if #types != #taken { return no }
 	if types#1 != ø and not is_letter(types#1!) { return refined_from(taken#1).contains(shaped(types#1!, s)) }
-	trial = trial_taken(s)
-	does = try { function_typed(definition, taken, s, definition.definer); yes } catch (e: text) { no }
-	if not does { trial_undone(trial, s) }
-	does
+	tried(s, () => try { function_typed(definition, taken, s, definition.definer); yes } catch (e: text) { no })
 }
 /* what a trial adds to the typing state, taken back where it fails: the conformances answered, the instances typed,
    half typed ones among them, so no later call finds one, the refusals, so the definition's other instances type, and
-   the retyping hints, counted, as they are added in place (flow.wap) */
-class Trial { conforming: list<text>; functions: list<TypedFunction>; refusals: list<Refusal>; retypings: int }
-trial_taken(s: TypingState) as Trial := Trial(s.conforming.keys, s.functions, s.refusals, #s.retypings)
+   the retyping hints, each list counted, as they are added in place (`+=`) */
+class Trial { conforming: list<text>; functions: int; refusals: int; retypings: int }
+trial_taken(s: TypingState) as Trial := Trial(s.conforming.keys, #s.functions, #s.refusals, #s.retypings)
+# a test run as a trial, what it added taken back where it fails
+tried(s: TypingState, test: () -> bool) as bool := {
+	trial = trial_taken(s)
+	does = test()
+	if not does { trial_undone(trial, s) }
+	does
+}
 trial_undone(trial: Trial, s: TypingState) := {
-	for typed in s.functions.drop(#trial.functions) {
+	for typed in s.functions.drop(trial.functions) {
 		s.instances[typed.function.key] = instances_of(typed.function.key, s).filter(each => not same_object(each, typed))
 	}
 	for key in s.conforming.keys.filter(key => not trial.conforming.contains(key)) { s.conforming.remove(key) }
-	s.functions = trial.functions
-	s.refusals = trial.refusals
+	s.functions = s.functions.take(trial.functions)
+	s.refusals = s.refusals.take(trial.refusals)
 	s.retypings = s.retypings.take(trial.retypings)
 	s.joined = ø
 }
@@ -1000,7 +1002,7 @@ callee_refused(at: Node, definition: Signature, refusal: Refusal, library: bool,
 /* A function typed for these argument types, its written types' shapes known first, so it types alike however it is
    reached: from a block, a call, or alone
    It ends alone when wap refuses it: refused once, and each caller is refused naming it */
-function_typed(definition: Signature, argument_types: list, s: TypingState, at: Node, letters: list<Binding> = [], denoted: list<Term?> = []) as TypedFunction := {
+function_typed(definition: Signature, argument_types: list, s: TypingState, at: Node, letters: list<Binding> = [], denoted: list<Term?> = [], result: Term? = ø) as TypedFunction := {
 	key = definition.key
 	library = has_fact(define_of(definition, s), Fact.Unbound)
 	known = s.refusals.find(each => each.key == key)
@@ -1012,7 +1014,7 @@ function_typed(definition: Signature, argument_types: list, s: TypingState, at: 
 	}
 	before = #s.refusals
 	s.reached = ø
-	try shaped_typed(shaped_once(definition, s), argument_types, s, at, letters, denoted) catch (e: text) {
+	try shaped_typed(shaped_once(definition, s), argument_types, s, at, letters, denoted, result) catch (e: text) {
 		/* the reached raise as it arrives here, the place of each call it passed on its way written before it
 		   TODO (card verify-refused-once) the refusal itself, not its text, once a raise can carry a value: a raise is text
 		     (prelude.wap raise_text), so a later raise ending in the same words would read as this one */
@@ -1043,7 +1045,7 @@ result_given(body: Node, frame: TypeFrame, name: Node, s: TypingState) as Term? 
 	result
 }
 A_DEFINE := "a function's definition is a Define"
-shaped_typed(definition: Signature, argument_types: list, s: TypingState, at: Node, settled: list<Binding> = [], denoted: list<Term?> = []) as TypedFunction := match define_of(definition, s) {
+shaped_typed(definition: Signature, argument_types: list, s: TypingState, at: Node, settled: list<Binding> = [], denoted: list<Term?> = [], result: Term? = ø) as TypedFunction := match define_of(definition, s) {
 	Define(name, parameters, body) => {
 		key = definition.key
 		called = letters_settled(definition, argument_types, s, denoted)
@@ -1057,9 +1059,9 @@ shaped_typed(definition: Signature, argument_types: list, s: TypingState, at: No
 		if (1 to #types).any(place => has_unknowns(types#place) and not takes_any_item(definition.parameters#place)) or waits {
 			return deferred_typed(definition, types, letters, s, at, if waits then letters else [])
 		}
-		written = opened_result(definition, letters, s)
+		written = opened_result(definition, letters, s) ?? result
 		for typed in instances_of(key, s) {
-			if same_instance(typed, key, types, s) and (settled is empty or typed.result == written) {
+			if same_instance(typed, key, types, s) and (settled is empty and result == ø or written in [typed.result, result_given(typed)]) {
 				/* a call of itself before its result is known gives no value; a function giving one, or never returning, is typed
 				   again below */
 				typed.called_unknown = typed.called_unknown or not typed.done and typed.result == ø and not typed.jumps
