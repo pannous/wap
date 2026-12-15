@@ -626,17 +626,19 @@ kept_refusal_raised(fact: Node?, x: Entering) := if not x.typing { match fact { 
 held_term(n: Node, x: Entering) as Term? := {
 	kept_refusal_raised(fact_of(n, TERM), x)
 	written = entry_resumed(term_written(n) ?? return ø, x)
-	bound = free_variables(written).all(id => {
-		# the innermost binder entered as it: a name a loop or a choice binds again stands for the same local
-		from_end = x.entered.reverse.index_where(variable => variable_id(variable) == id)
-		at = #x.entered + 1 - from_end
-		# or an empty list's item type, α1, a hole the checker holds below every binder, read as the same hole there
-		from_end > 0 and binder_place(x, x.binders#at) == at or x.typing and waits_on(id, x.s) or x.s.unknowns.has(id) and id <= #x.c.hypotheses
-	})
+	bound = bound_in(written, x)
 	valued_at = (1 to #x.entered).list().filter(at => x.variables#at != x.entered#at)
 	term = valued_at.reverse.fold(written, (t, at) => replaced_by(t, variable_id(x.entered#at), x.variables#at))
 	if bound and (x.typing or callees_kept(term, x)) then headed_read(term, n, x) else ø
 }
+# whether each local a term reads is bound in Γ
+bound_in(term: Term, x: Entering) as bool := free_variables(term).all(id => {
+	# the innermost binder entered as it: a name a loop or a choice binds again stands for the same local
+	from_end = x.entered.reverse.index_where(variable => variable_id(variable) == id)
+	at = #x.entered + 1 - from_end
+	# or an empty list's item type, α1, a hole the checker holds below every binder, read as the same hole there
+	from_end > 0 and binder_place(x, x.binders#at) == at or x.typing and waits_on(id, x.s) or x.s.unknowns.has(id) and id <= #x.c.hypotheses
+})
 /* each function a term names that the kernel holds only as typing's promise, entered, each one even past one that is
    not, so a body calling itself still computes by the others; no for one not entered yet, the function itself while its own body is read: a definition through its own promise
    would make a recursion that may not end a value; a function value's type word is no callee, opaque till its function fills it */
@@ -663,7 +665,7 @@ termed(n: Node, s: TypingState, f: TypeFrame?) as Node := {
 	s.waiting = no
 	refusal: Node = Empty
 	term = try body_formed(n, x, s, f!) catch (e: text) { stage_costs.rejected += 1; if stage_costs.on { eprint("refused while typing: ${e.message}") }; refusal = error(e.message); ø }
-	held = if term != ø and not free_variables(term!).any(id => pending_open(id, s)) then with_fact(n, TERM, type_fact(term!)) else if s.waiting or unsettled(n, s.el) or term != ø then postponed(n, x, s, f) else with_fact(n, TERM, refusal)
+	held = if term != ø and not s.waiting and not free_variables(term!).any(id => pending_open(id, s)) then (if bound_in(term!, x) then with_fact(n, TERM, type_fact(term!)) else n) else if s.waiting or unsettled(n, s.el) or term != ø then postponed(n, x, s, f) else with_fact(n, TERM, refusal)
 	s.waiting = waited
 	held
 }
