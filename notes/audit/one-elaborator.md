@@ -115,7 +115,13 @@ Core and kernel costs are net lines, rough. Each step builds itself and lands al
    - Core: −10 +15. Kernel: 0.
    - Risk: low; what changes is when, not what.
    - Measure: the self-compile's instructions; the census's defined/assumed counts move to "pulled".
-3. **S3 Subtypes typed in the subset shape** (R1 2 rest, R5's subtype arms)
+3. **S3 Subtypes typed in the subset shape** (R1 2 rest, R5's subtype arms): **done**
+   - Into a subtype: narrowed_call (dispatch.wap) calls condition_function, checked or obliged. Out: erased.
+   - narrowed_type reads the kernel declaration. The change rule is SHARED_AS (fits.wap, effects.wap).
+   - kernel_type keeps its strip: a value type whose condition reads a value outside its binder's scope is read as its
+     parent, as the kernel has no variable there to state the condition with (sound, it only weakens).
+   - Subtyped stays in `conversion()`: it is the `<` alias (`type Color < int`), which the kernel does not hold equal
+     to its base. Narrowed stays: one way for shapes, union and optional parts, and condition subtypes alike.
    - What: `kernel_type`'s strip (:438) and `TYPES.narrows` go; `narrowed_type` reads the kernel declaration. Into a
      subtype is the call of S1's function, checked or left as an obligation. Out of one is the projection, erased.
      Subtyped and Narrowed leave `conversion()`.
