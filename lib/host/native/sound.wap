@@ -163,22 +163,16 @@ FILE_DATA_FORMAT := 0x66666D74 # 'ffmt'
 CLIENT_DATA_FORMAT := 0x63666D74 # 'cfmt'
 LINEAR_PCM := 0x6C70636D # 'lpcm'
 SIGNED_PACKED := 12 # kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked
-# AudioStreamBasicDescription: the rate an f64, then u32 fields
+# AudioStreamBasicDescription: the rate an f64 first, then u32 fields
 FORMAT_BYTES := 40
-FORMAT_RATE_AT := 0
-FORMAT_ID_AT := 8
-FORMAT_FLAGS_AT := 12
-FORMAT_PACKET_BYTES_AT := 16
-FORMAT_PACKET_FRAMES_AT := 20
-FORMAT_FRAME_BYTES_AT := 24
-FORMAT_CHANNELS_AT := 28
-FORMAT_BITS_AT := 32
-# AudioBufferList of one AudioBuffer: their count, then the buffer's channels, size and data
+RATE_BYTES := 8
+enum FormatField { Id, Flags, PacketBytes, PacketFrames, FrameBytes, Channels, Bits }
+format_at(field: FormatField) as int := field_address(RATE_BYTES, field, INT_BYTES)
+# AudioBufferList of one AudioBuffer: their count first, a u32 padded to 8 bytes, then the buffer's channels, size and data
 BUFFER_LIST_BYTES := 24
-BUFFER_COUNT_AT := 0
-BUFFER_CHANNELS_AT := 8
-BUFFER_SIZE_AT := 12
-BUFFER_DATA_AT := 16
+BUFFER_COUNT_BYTES := 8
+enum BufferField { Channels, Size, Data }
+buffer_at(field: BufferField) as int := field_address(BUFFER_COUNT_BYTES, field, INT_BYTES)
 toolbox_decoded(path: text, rate: int, channels: int): Decoded := {
 	url = CFURLCreateFromFileSystemRepresentation(0, path, strlen(path), no)
 	file = ExtAudioFileOpenURL(url)
@@ -188,11 +182,11 @@ toolbox_decoded(path: text, rate: int, channels: int): Decoded := {
 	size = calloc(1, POINTER_CELL_BYTES)
 	set_field_i32(size, 0, FORMAT_BYTES)
 	toolbox_checked(ExtAudioFileGetProperty(file, FILE_DATA_FORMAT, size, format), path, "read its format")
-	rate = if rate > 0 then rate else round(field_f64(format, FORMAT_RATE_AT)) as int
-	channels = if channels > 0 then channels else field_u32(format, FORMAT_CHANNELS_AT)
+	rate = if rate > 0 then rate else round(field_f64(format, 0)) as int
+	channels = if channels > 0 then channels else field_u32(format, format_at(FormatField.Channels))
 	frame_bytes = SAMPLE_BYTES * channels
-	fields_set(format, [[FORMAT_ID_AT, LINEAR_PCM], [FORMAT_FLAGS_AT, SIGNED_PACKED], [FORMAT_PACKET_BYTES_AT, frame_bytes], [FORMAT_PACKET_FRAMES_AT, 1], [FORMAT_FRAME_BYTES_AT, frame_bytes], [FORMAT_CHANNELS_AT, channels], [FORMAT_BITS_AT, 8 * SAMPLE_BYTES]])
-	set_field_f64(format, FORMAT_RATE_AT, rate)
+	fields_set(format, [[format_at(FormatField.Id), LINEAR_PCM], [format_at(FormatField.Flags), SIGNED_PACKED], [format_at(FormatField.PacketBytes), frame_bytes], [format_at(FormatField.PacketFrames), 1], [format_at(FormatField.FrameBytes), frame_bytes], [format_at(FormatField.Channels), channels], [format_at(FormatField.Bits), 8 * SAMPLE_BYTES]])
+	set_field_f64(format, 0, rate)
 	toolbox_checked(ExtAudioFileSetProperty(file, CLIENT_DATA_FORMAT, FORMAT_BYTES, format), path, "convert it to 16-bit samples")
 	chunk = calloc(DECODE_CHUNK_FRAMES, frame_bytes)
 	buffers = calloc(1, BUFFER_LIST_BYTES)
@@ -200,8 +194,8 @@ toolbox_decoded(path: text, rate: int, channels: int): Decoded := {
 	chunks: list<list<int>> = []
 	read = DECODE_CHUNK_FRAMES
 	while read > 0 {
-		fields_set(buffers, [[BUFFER_COUNT_AT, 1], [BUFFER_CHANNELS_AT, channels], [BUFFER_SIZE_AT, DECODE_CHUNK_FRAMES * frame_bytes]])
-		set_field_pointer(buffers, BUFFER_DATA_AT, chunk)
+		fields_set(buffers, [[0, 1], [buffer_at(BufferField.Channels), channels], [buffer_at(BufferField.Size), DECODE_CHUNK_FRAMES * frame_bytes]])
+		set_field_pointer(buffers, buffer_at(BufferField.Data), chunk)
 		set_field_i32(frames_read, 0, DECODE_CHUNK_FRAMES)
 		toolbox_checked(ExtAudioFileRead(file, frames_read, buffers), path, "read it")
 		read = field_u32(frames_read, 0)
@@ -224,10 +218,10 @@ wav_decoded(path: text): Decoded := {
 	samples = calloc(1, POINTER_CELL_BYTES)
 	size = calloc(1, POINTER_CELL_BYTES)
 	if not SDL_LoadWAV(path, spec, samples, size) { raise path + ": not decoded, " + SDL_GetError() }
-	rate = field_i32(spec, SDL_AUDIO_RATE_AT)
-	channels = field_i32(spec, SDL_AUDIO_CHANNELS_AT)
+	rate = field_i32(spec, sdl_audio_at(SdlAudioField.Rate))
+	channels = field_i32(spec, sdl_audio_at(SdlAudioField.Channels))
 	wanted = calloc(1, SDL_AUDIO_SPEC_BYTES)
-	fields_set(wanted, [[SDL_AUDIO_FORMAT_AT, SDL_AUDIO_S16LE], [SDL_AUDIO_CHANNELS_AT, channels], [SDL_AUDIO_RATE_AT, rate]])
+	fields_set(wanted, [[sdl_audio_at(SdlAudioField.Format), SDL_AUDIO_S16LE], [sdl_audio_at(SdlAudioField.Channels), channels], [sdl_audio_at(SdlAudioField.Rate), rate]])
 	made = calloc(1, POINTER_CELL_BYTES)
 	made_size = calloc(1, POINTER_CELL_BYTES)
 	if not SDL_ConvertAudioSamples(spec, field_pointer(samples, 0), field_i32(size, 0), wanted, made, made_size) { raise path + ": not converted, " + SDL_GetError() }
