@@ -13,7 +13,7 @@ report to wap-supervisor only for landed, blocked or a decision."
 |---|---|---|---|
 | wap-supervisor | 6da45e55-38e1-4a6b-bdb0-6dea8553060d | this file | rounds (crons die with the session: re-create integration + vitals rounds) |
 | wap-integrator | 40284324-0337-4013-8c55-dc6cc9b00cde | wap-integrator.md | integ-remerge at 23f15abd7, clean, queue empty |
-| wap-integrator-2 | 6544e2df-c56e-4ece-b8a3-9c0d8c264e7a | wap-integrator-2.md | enum-fields-native 5c7700f6b: hello was running at reboot; check whether it pushed |
+| wap-integrator-2 | 6544e2df-c56e-4ece-b8a3-9c0d8c264e7a | wap-integrator-2.md | enum-fields-native merge d13e0e296 on 23f15abd7, hello green, NOT pushed: push after reboot |
 | wap-99 | (find by name: /sessions wap-99) | wap-99.md | walkless A landed with 23f15abd7; free |
 | wap-memory | 612e90d6-7b0f-4fad-883b-6723125059c1 | wap-memory.md | #260 choice join, wip-s7-choice-join d7686a044 |
 | wap-worker-4 | 79fc6cf6-d7b5-4be6-9381-acbd3183b3d6 | wap-worker-4.md | enum sound wip-enum-fields-sound 9fc0c99e2; then gpu.wap |
