@@ -65,12 +65,9 @@ BUFFER_INDEX := 16
 FORMAT_DEPTH32 := 48
 COMPARE_LESS_EQUAL := 4
 DEPTH_WRITE := 1
-# WGPUDepthStencilState is 72 bytes; its pointer sits at 128 in the render pipeline descriptor (after the primitive
-# state, before the multisample state). The depth attachment is 48 bytes, its pointer at 40 in the render pass.
+# WGPUDepthStencilState is 72 bytes, the depth attachment 48
 DEPTH_STATE := 72
-DEPTH_STATE_AT := 128
 DEPTH_ATTACHMENT := 48
-DEPTH_ATTACHMENT_AT := 40
 VALUE_TYPES := ["f32", "vec2f", "vec3f", "vec4f"]
 VALUE_ALIGNMENTS := [1, 2, 4, 4]
 VEC4F_BYTES := 16
@@ -170,6 +167,36 @@ SURFACE_DESCRIPTOR := 24
 SURFACE_CONFIGURATION := 64
 SURFACE_TEXTURE := 24
 DEVICE_DESCRIPTOR := 144
+# the fields of those records, each at its byte offset; a descriptor leads with its chain, then a 16-byte label
+enum DescriptorField { Chain = 0 }
+enum CallbackInfoField { Mode = 8, Callback = 16 }
+enum DeviceDescriptorField { Features = 24 }
+enum TextureCopyField { Texture = 0, Aspect = 24 }
+enum CopyLayoutField { BytesPerRow = 8, RowsPerImage = 12 }
+# a buffer copy leads with its rows' layout
+enum CopyBufferField { Buffer = 16 }
+enum WgslSourceField { Type = 8, Code = 16 }
+enum SurfaceSourceField { Type = 8, Display = 16, Window = 24 }
+enum DepthStateField { Format = 8, DepthWrite = 12, DepthCompare = 16, StencilReadMask = 52, StencilWriteMask = 56 }
+enum ColorTargetField { Format = 8, Blend = 16, WriteMask = 24 }
+enum BlendField { ColorOperation = 0, ColorSource = 4, ColorDestination = 8, AlphaOperation = 12, AlphaSource = 16, AlphaDestination = 20 }
+enum FragmentField { Module = 8, EntryPoint = 16, Targets = 48 }
+enum RenderPipelineField { VertexModule = 40, VertexEntryPoint = 48, Topology = 104, FrontFace = 112, CullMode = 116, DepthStencil = 128, SampleCount = 144, SampleMask = 148, Fragment = 160 }
+enum BufferDescriptorField { Usage = 24, Size = 32 }
+enum BindEntryField { Binding = 8, Buffer = 16, Size = 32, Sampler = 40, View = 48 }
+enum BindGroupField { Layout = 24, Entries = 32 }
+enum TextureDescriptorField { Usage = 24, Dimension = 32, Width = 36, Height = 40, Layers = 44, Format = 48, MipLevels = 52, Samples = 56 }
+enum ComputePipelineField { Layout = 24, Module = 40, EntryPoint = 48 }
+enum LayoutEntryField { Binding = 8, Visibility = 16, BufferType = 40 }
+enum BindGroupLayoutField { Entries = 24 }
+enum PipelineLayoutField { Groups = 24 }
+enum DepthAttachmentField { View = 8, DepthLoad = 16, DepthStore = 20, DepthClear = 24 }
+enum ColorAttachmentField { View = 8, DepthSlice = 16, Load = 32, Store = 36 }
+enum RenderPassField { ColorAttachments = 24, DepthStencilAttachment = 40 }
+enum ExtentField { Width = 0, Height = 4, Layers = 8 }
+enum SurfaceConfigurationField { Device = 8, Format = 16, Usage = 24, Width = 32, Height = 36, PresentMode = 60 }
+enum SurfaceTextureField { Texture = 8, Status = 16 }
+enum SamplerField { AddressU = 24, AddressV = 28, AddressW = 32, Magnify = 36, Minify = 40, Mipmap = 44, Anisotropy = 60 }
 STAGE_COMPUTE := 4
 BUFFER_BINDING_STORAGE := 3
 BUFFER_BINDING_READ_ONLY := 4
@@ -346,13 +373,25 @@ struct_of(size: int): int := calloc(1, size)
 # a WGSL text, an entry point's name, a label: a C string kept for the run, its length "to its NUL"
 string_set(at: int, offset: int, t: text) := {
 	set_field_pointer(at, offset, strdup(t))
-	set_field_i64(at, offset + 8, STRLEN)
+	set_field_i64(at, offset + POINTER_BYTES, STRLEN)
+}
+# a count and the C array of its items, the count first
+entries_set(at: int, offset: int, count: int, items: int) := {
+	set_field_i64(at, offset, count)
+	set_field_pointer(at, offset + POINTER_BYTES, items)
+}
+entries_of(at: int, offset: int): int := field_pointer(at, offset + POINTER_BYTES)
+# a descriptor of the size whose chain leads to the source that says the rest
+chained(size: int, source: int): int := {
+	descriptor = struct_of(size)
+	set_field_pointer(descriptor, DescriptorField.Chain as int, source)
+	descriptor
 }
 # a callback's info: WGPUCallbackMode_AllowProcessEvents and the function
 callback_info(callback: int): int := {
 	info = struct_of(CALLBACK_INFO)
-	set_field_i32(info, 8, CALLBACK_ALLOW_PROCESS_EVENTS)
-	set_field_pointer(info, 16, callback)
+	set_field_i32(info, CallbackInfoField.Mode as int, CALLBACK_ALLOW_PROCESS_EVENTS)
+	set_field_pointer(info, CallbackInfoField.Callback as int, callback)
 	info
 }
 # a message C gave by its WGPUStringView: its text, to the NUL where its length says so
@@ -419,8 +458,7 @@ device_descriptor(adapter: int): int := {
 	if #asked > 0 {
 		features = struct_of(#asked * WORD_BYTES)
 		for i in 0 .. #asked { set_field_i32(features, i * WORD_BYTES, asked[i]) }
-		set_field_i64(descriptor, 24, #asked)
-		set_field_pointer(descriptor, 32, features)
+		entries_set(descriptor, DeviceDescriptorField.Features as int, #asked, features)
 	}
 	descriptor
 }
@@ -485,16 +523,20 @@ picture_texture(name: text, picture: Picture): int := {
 # a texture's whole image, as a copy names it
 texture_copy(texture: int): int := {
 	copy = struct_of(COPY_TEXTURE)
-	set_field_pointer(copy, 0, texture)
-	set_field_i32(copy, 24, ASPECT_ALL)
+	set_field_pointer(copy, TextureCopyField.Texture as int, texture)
+	set_field_i32(copy, TextureCopyField.Aspect as int, ASPECT_ALL)
 	copy
+}
+# a copy's rows: the bytes from one to the next, and how many
+rows_laid(layout: int, stride: int, height: int) := {
+	set_field_i32(layout, CopyLayoutField.BytesPerRow as int, stride)
+	set_field_i32(layout, CopyLayoutField.RowsPerImage as int, height)
 }
 # pixels in memory (4 bytes each, row by row) written into the texture
 pixels_written(texture: int, pixels: int, width: int, height: int) := {
 	into = texture_copy(texture)
 	rows = struct_of(COPY_LAYOUT)
-	set_field_i32(rows, 8, width * PIXEL_BYTES)
-	set_field_i32(rows, 12, height)
+	rows_laid(rows, width * PIXEL_BYTES, height)
 	wgpuQueueWriteTexture(gpu.queue, into, pixels, width * height * PIXEL_BYTES, rows, extent_of(width, height))
 	free(into)
 	free(rows)
@@ -690,21 +732,19 @@ own_vertex_stage(shader: text): text := {
 # --- the pipeline
 shader_module(code: text): int := {
 	source = struct_of(WGSL_SOURCE)
-	set_field_i32(source, 8, STYPE_WGSL)
-	string_set(source, 16, code)
-	descriptor = struct_of(SHADER_MODULE)
-	set_field_pointer(descriptor, 0, source)
-	wgpuDeviceCreateShaderModule(gpu.device, descriptor)
+	set_field_i32(source, WgslSourceField.Type as int, STYPE_WGSL)
+	string_set(source, WgslSourceField.Code as int, code)
+	wgpuDeviceCreateShaderModule(gpu.device, chained(SHADER_MODULE, source))
 }
 # depth32float, compare less-equal (a fragment at the far clear of 1 stays), write on. Stencil stays 0: this format has none.
 depth_state(): int := {
 	state = struct_of(DEPTH_STATE)
-	set_field_i32(state, 8, FORMAT_DEPTH32)
-	set_field_i32(state, 12, DEPTH_WRITE)
-	set_field_i32(state, 16, COMPARE_LESS_EQUAL)
+	set_field_i32(state, DepthStateField.Format as int, FORMAT_DEPTH32)
+	set_field_i32(state, DepthStateField.DepthWrite as int, DEPTH_WRITE)
+	set_field_i32(state, DepthStateField.DepthCompare as int, COMPARE_LESS_EQUAL)
 	# depth32float has no stencil; the masks stay the header's default so a strict adapter does not reject them
-	set_field_i32(state, 52, -1)
-	set_field_i32(state, 56, -1)
+	set_field_i32(state, DepthStateField.StencilReadMask as int, -1)
+	set_field_i32(state, DepthStateField.StencilWriteMask as int, -1)
 	state
 }
 # the code's pipeline drawing into the format, compiled anew; 0 and gpu.failure where it does not compile.
@@ -720,37 +760,36 @@ pipeline_made(code: text, format: int, blended: bool, depth: bool = no, indexed:
 	vertex = own_vertex_stage(code)
 	quads = vertex != "" and not indexed
 	target = struct_of(COLOR_TARGET)
-	set_field_i32(target, 8, format)
-	set_field_i64(target, 24, WRITE_ALL)
+	set_field_i32(target, ColorTargetField.Format as int, format)
+	set_field_i64(target, ColorTargetField.WriteMask as int, WRITE_ALL)
 	# a quad's color over the ones drawn before it: source alpha, as `vec4f(color, alpha)` says
 	if blended {
 		over = struct_of(BLEND_STATE)
-		for at in [0, 12] { set_field_i32(over, at, BLEND_ADD) }
-		set_field_i32(over, 4, BLEND_SRC_ALPHA)
-		set_field_i32(over, 8, BLEND_ONE_MINUS_SRC_ALPHA)
-		set_field_i32(over, 16, BLEND_ONE)
-		set_field_i32(over, 20, BLEND_ONE_MINUS_SRC_ALPHA)
-		set_field_pointer(target, 16, over)
+		for at in [BlendField.ColorOperation, BlendField.AlphaOperation] { set_field_i32(over, at as int, BLEND_ADD) }
+		set_field_i32(over, BlendField.ColorSource as int, BLEND_SRC_ALPHA)
+		set_field_i32(over, BlendField.ColorDestination as int, BLEND_ONE_MINUS_SRC_ALPHA)
+		set_field_i32(over, BlendField.AlphaSource as int, BLEND_ONE)
+		set_field_i32(over, BlendField.AlphaDestination as int, BLEND_ONE_MINUS_SRC_ALPHA)
+		set_field_pointer(target, ColorTargetField.Blend as int, over)
 	}
 	fragment = struct_of(FRAGMENT_STATE)
-	set_field_pointer(fragment, 8, compiled)
-	string_set(fragment, 16, FRAGMENT_ENTRY_POINT)
-	set_field_i64(fragment, 48, 1)
-	set_field_pointer(fragment, 56, target)
+	set_field_pointer(fragment, FragmentField.Module as int, compiled)
+	string_set(fragment, FragmentField.EntryPoint as int, FRAGMENT_ENTRY_POINT)
+	entries_set(fragment, FragmentField.Targets as int, 1, target)
 	descriptor = struct_of(RENDER_PIPELINE)
-	set_field_pointer(descriptor, 40, compiled)
-	string_set(descriptor, 48, if vertex != "" then vertex else VERTEX_ENTRY_POINT)
-	set_field_i32(descriptor, 104, if quads then TOPOLOGY_STRIP else TOPOLOGY_LIST)
-	set_field_i32(descriptor, 112, FRONT_CCW)
-	set_field_i32(descriptor, 116, CULL_NONE)
+	set_field_pointer(descriptor, RenderPipelineField.VertexModule as int, compiled)
+	string_set(descriptor, RenderPipelineField.VertexEntryPoint as int, if vertex != "" then vertex else VERTEX_ENTRY_POINT)
+	set_field_i32(descriptor, RenderPipelineField.Topology as int, if quads then TOPOLOGY_STRIP else TOPOLOGY_LIST)
+	set_field_i32(descriptor, RenderPipelineField.FrontFace as int, FRONT_CCW)
+	set_field_i32(descriptor, RenderPipelineField.CullMode as int, CULL_NONE)
 	depth_kept = 0
 	if depth {
 		depth_kept = depth_state()
-		set_field_pointer(descriptor, DEPTH_STATE_AT, depth_kept)
+		set_field_pointer(descriptor, RenderPipelineField.DepthStencil as int, depth_kept)
 	}
-	set_field_i32(descriptor, 144, 1)
-	set_field_i32(descriptor, 148, -1)
-	set_field_pointer(descriptor, 160, fragment)
+	set_field_i32(descriptor, RenderPipelineField.SampleCount as int, 1)
+	set_field_i32(descriptor, RenderPipelineField.SampleMask as int, -1)
+	set_field_pointer(descriptor, RenderPipelineField.Fragment as int, fragment)
 	pipeline = wgpuDeviceCreateRenderPipeline(gpu.device, descriptor)
 	if depth_kept != 0 { free(depth_kept) }
 	wgpuShaderModuleRelease(compiled)
@@ -772,8 +811,8 @@ pipeline_of(code: text, format: int, depth: bool, indexed: bool): int := {
 }
 buffer_of(size: int, usage: int): int := {
 	descriptor = struct_of(BUFFER_DESCRIPTOR)
-	set_field_i64(descriptor, 24, usage)
-	set_field_i64(descriptor, 32, size)
+	set_field_i64(descriptor, BufferDescriptorField.Usage as int, usage)
+	set_field_i64(descriptor, BufferDescriptorField.Size as int, size)
 	wgpuDeviceCreateBuffer(gpu.device, descriptor)
 }
 class StoredBuffer { buffer: int, bytes: int }
@@ -792,11 +831,11 @@ kept_buffer(name: text, bytes: int, usage: int): int := {
 vec4f_rounded(bytes: int): int := (bytes + VEC4F_BYTES - 1) /! VEC4F_BYTES * VEC4F_BYTES
 # a buffer of its own holding the cells (numbers as f32 bits or int32s), bound so: one of several in one command
 # encoder (gpu_pass)
-cells_buffer(cells: list<int>, usage: int): int := cells_written(buffer_of(#cells * 4, usage + BUFFER_COPY_DST), cells)
+cells_buffer(cells: list<int>, usage: int): int := cells_written(buffer_of(#cells * WORD_BYTES, usage + BUFFER_COPY_DST), cells)
 # the buffer kept for this name and use (kept_buffer), the cells written into it
-cells_kept(name: text, cells: list<int>, usage: int): int := cells_written(kept_buffer(name, #cells * 4, usage), cells)
+cells_kept(name: text, cells: list<int>, usage: int): int := cells_written(kept_buffer(name, #cells * WORD_BYTES, usage), cells)
 cells_written(buffer: int, cells: list<int>): int := {
-	size = #cells * 4
+	size = #cells * WORD_BYTES
 	staged = calloc(1, size)
 	set_field_bytes(staged, 0, [int32(cell) for cell in cells])
 	wgpuQueueWriteBuffer(gpu.queue, buffer, 0, staged, size)
@@ -811,6 +850,8 @@ ATLAS_VERSION := 1
 ATLAS_RGBA8 := 1
 ATLAS_HEAD := 44
 ATLAS_ENTRY := 28
+enum AtlasHeadField { Magic = 0, Version = 4, Entries = 8, Digest = 12 }
+enum AtlasEntryField { Id = 0, Format = 12, RawBytes = 16, PayloadBytes = 20, Offset = 24 }
 HEX_DIGITS := "0123456789abcdef"
 hex_byte(b: int): text := HEX_DIGITS[b /! 16] + HEX_DIGITS[b % 16]
 # the uncompressed pixels of a baked atlas, kept for the next frame; 0 and gpu.failure when it is not that file
@@ -822,11 +863,11 @@ atlas_pixels(spec: text): int := {
 	file = fopen(path, "rb")
 	if file == 0 { given_up("atlas: no " + path); return 0 }
 	head = calloc(1, 4096)
-	if fread(head, 1, ATLAS_HEAD, file) != ATLAS_HEAD or field_u32(head, 0) != ATLAS_MAGIC { return atlas_refused(file, head, path + " is not an EZAT atlas") }
-	if field_u32(head, 4) != ATLAS_VERSION { return atlas_refused(file, head, path + " is a different version") }
-	digest = (0 .. 32).map(i => hex_byte(field_u8(head, 12 + i))).join("")
+	if fread(head, 1, ATLAS_HEAD, file) != ATLAS_HEAD or field_u32(head, AtlasHeadField.Magic as int) != ATLAS_MAGIC { return atlas_refused(file, head, path + " is not an EZAT atlas") }
+	if field_u32(head, AtlasHeadField.Version as int) != ATLAS_VERSION { return atlas_refused(file, head, path + " is a different version") }
+	digest = (0 .. 32).map(i => hex_byte(field_u8(head, (AtlasHeadField.Digest as int) + i))).join("")
 	if digest != parts[2] { return atlas_refused(file, head, path + " does not match its source hash") }
-	entries = field_u32(head, 8)
+	entries = field_u32(head, AtlasHeadField.Entries as int)
 	room = entries * ATLAS_ENTRY
 	if entries < 1 or entries > 8 { return atlas_refused(file, head, path + " has no entries") }
 	if fread(head, 1, room, file) != room { return atlas_refused(file, head, path + " ends before its entries") }
@@ -836,12 +877,12 @@ atlas_pixels(spec: text): int := {
 	payload_bytes = 0
 	at = 0
 	for i in 0 .. entries {
-		base = i * ATLAS_ENTRY
-		if field_u32(head, base) == id {
-			found = field_u32(head, base + 12) == ATLAS_RGBA8
-			raw = field_u32(head, base + 16)
-			payload_bytes = field_u32(head, base + 20)
-			at = field_u32(head, base + 24)
+		entry = head + i * ATLAS_ENTRY
+		if field_u32(entry, AtlasEntryField.Id as int) == id {
+			found = field_u32(entry, AtlasEntryField.Format as int) == ATLAS_RGBA8
+			raw = field_u32(entry, AtlasEntryField.RawBytes as int)
+			payload_bytes = field_u32(entry, AtlasEntryField.PayloadBytes as int)
+			at = field_u32(entry, AtlasEntryField.Offset as int)
 		}
 	}
 	free(head)
@@ -855,7 +896,7 @@ atlas_pixels(spec: text): int := {
 		return 0
 	}
 	dest = calloc(1, raw)
-	inflated = calloc(1, 8)
+	inflated = calloc(1, POINTER_BYTES)
 	set_field_i64(inflated, 0, raw)
 	code = uncompress(dest, inflated, payload, payload_bytes)
 	free(payload)
@@ -893,7 +934,7 @@ stored_array(array: Named): StoredBuffer? := {
 		return StoredBuffer(buffer, bytes)
 	}
 	cells = f32_cells(value as list<float>)
-	StoredBuffer(cells_kept(name, cells, usage), #cells * 4)
+	StoredBuffer(cells_kept(name, cells, usage), #cells * WORD_BYTES)
 }
 # a bind group entry: a buffer and its size, a texture view or a sampler at a binding
 class Binding { binding: int, buffer: int = 0, size: int = 0, view: int = 0, sampler: int = 0 }
@@ -901,17 +942,16 @@ bindings_of(layout: int, entries: list<Binding>): int := {
 	array = calloc(#entries, BIND_ENTRY)
 	for i in 0 .. #entries {
 		entry = entries[i]
-		at = i * BIND_ENTRY
-		set_field_i32(array, at + 8, entry.binding)
-		set_field_pointer(array, at + 16, entry.buffer)
-		set_field_i64(array, at + 32, entry.size)
-		set_field_pointer(array, at + 40, entry.sampler)
-		set_field_pointer(array, at + 48, entry.view)
+		slot = array + i * BIND_ENTRY
+		set_field_i32(slot, BindEntryField.Binding as int, entry.binding)
+		set_field_pointer(slot, BindEntryField.Buffer as int, entry.buffer)
+		set_field_i64(slot, BindEntryField.Size as int, entry.size)
+		set_field_pointer(slot, BindEntryField.Sampler as int, entry.sampler)
+		set_field_pointer(slot, BindEntryField.View as int, entry.view)
 	}
 	descriptor = struct_of(BIND_GROUP)
-	set_field_pointer(descriptor, 24, layout)
-	set_field_i64(descriptor, 32, #entries)
-	set_field_pointer(descriptor, 40, array)
+	set_field_pointer(descriptor, BindGroupField.Layout as int, layout)
+	entries_set(descriptor, BindGroupField.Entries as int, #entries, array)
 	bindings = wgpuDeviceCreateBindGroup(gpu.device, descriptor)
 	wgpuBindGroupLayoutRelease(layout)
 	free(array)
@@ -920,14 +960,14 @@ bindings_of(layout: int, entries: list<Binding>): int := {
 }
 texture_made(width: int, height: int, usage: int, format: int): int := {
 	descriptor = struct_of(TEXTURE_DESCRIPTOR)
-	set_field_i64(descriptor, 24, usage)
-	set_field_i32(descriptor, 32, TEXTURE_2D)
-	set_field_i32(descriptor, 36, width)
-	set_field_i32(descriptor, 40, height)
-	set_field_i32(descriptor, 44, 1)
-	set_field_i32(descriptor, 48, format)
-	set_field_i32(descriptor, 52, 1)
-	set_field_i32(descriptor, 56, 1)
+	set_field_i64(descriptor, TextureDescriptorField.Usage as int, usage)
+	set_field_i32(descriptor, TextureDescriptorField.Dimension as int, TEXTURE_2D)
+	set_field_i32(descriptor, TextureDescriptorField.Width as int, width)
+	set_field_i32(descriptor, TextureDescriptorField.Height as int, height)
+	set_field_i32(descriptor, TextureDescriptorField.Layers as int, 1)
+	set_field_i32(descriptor, TextureDescriptorField.Format as int, format)
+	set_field_i32(descriptor, TextureDescriptorField.MipLevels as int, 1)
+	set_field_i32(descriptor, TextureDescriptorField.Samples as int, 1)
 	texture = wgpuDeviceCreateTexture(gpu.device, descriptor)
 	free(descriptor)
 	texture
@@ -1034,7 +1074,7 @@ drawing_made(written: text, values: map<text, any>, width: int, height: int): Dr
 	entries = []
 	if #layout.declarations > 0 {
 		uniform = cells_kept(VALUES_NAME, f32_cells(layout.floats), BUFFER_UNIFORM)
-		entries.add(Binding(VALUES_BINDING, uniform, #layout.floats * 4))
+		entries.add(Binding(VALUES_BINDING, uniform, #layout.floats * WORD_BYTES))
 	}
 	if drawing.reads_previous {
 		drawing.previous = wgpuTextureCreateView(previous_frame(code, width, height), 0)
@@ -1097,9 +1137,9 @@ drawing_released(drawing: Drawing) := {
 # the pipeline of one entry point, laid out as `layout` says (0: as the shader's bindings say, gpu_compute's `main`)
 compute_pipeline_made(compiled: int, layout: int, entry_point: text): int := {
 	descriptor = struct_of(COMPUTE_PIPELINE)
-	set_field_pointer(descriptor, 24, layout)
-	set_field_pointer(descriptor, 40, compiled)
-	string_set(descriptor, 48, entry_point)
+	set_field_pointer(descriptor, ComputePipelineField.Layout as int, layout)
+	set_field_pointer(descriptor, ComputePipelineField.Module as int, compiled)
+	string_set(descriptor, ComputePipelineField.EntryPoint as int, entry_point)
 	wgpuDeviceCreateComputePipeline(gpu.device, descriptor)
 }
 # gpu_compute's one pipeline, its entry point `main`
@@ -1113,25 +1153,23 @@ compute_entry_points(shader: text): list<text> := {
 compute_group_layout(declared: list<StorageArray>): int := {
 	entries = calloc(#declared, LAYOUT_ENTRY)
 	for i in 0 .. #declared {
-		at = i * LAYOUT_ENTRY
-		set_field_i32(entries, at + 8, declared[i].binding)
-		set_field_i64(entries, at + 16, STAGE_COMPUTE)
-		set_field_i32(entries, at + 40, if declared[i].writes then BUFFER_BINDING_STORAGE else BUFFER_BINDING_READ_ONLY)
+		slot = entries + i * LAYOUT_ENTRY
+		set_field_i32(slot, LayoutEntryField.Binding as int, declared[i].binding)
+		set_field_i64(slot, LayoutEntryField.Visibility as int, STAGE_COMPUTE)
+		set_field_i32(slot, LayoutEntryField.BufferType as int, if declared[i].writes then BUFFER_BINDING_STORAGE else BUFFER_BINDING_READ_ONLY)
 	}
 	descriptor = struct_of(BIND_GROUP_LAYOUT)
-	set_field_i64(descriptor, 24, #declared)
-	set_field_pointer(descriptor, 32, entries)
+	entries_set(descriptor, BindGroupLayoutField.Entries as int, #declared, entries)
 	layout = wgpuDeviceCreateBindGroupLayout(gpu.device, descriptor)
 	free(entries)
 	free(descriptor)
 	layout
 }
 pipeline_layout_of(group: int): int := {
-	groups = calloc(1, 8)
+	groups = calloc(1, POINTER_BYTES)
 	set_field_pointer(groups, 0, group)
 	descriptor = struct_of(PIPELINE_LAYOUT)
-	set_field_i64(descriptor, 24, 1)
-	set_field_pointer(descriptor, 32, groups)
+	entries_set(descriptor, PipelineLayoutField.Groups as int, 1, groups)
 	layout = wgpuDeviceCreatePipelineLayout(gpu.device, descriptor)
 	free(groups)
 	free(descriptor)
@@ -1280,27 +1318,26 @@ pyramid_reduced(encoder: int, depth_view: int, width: int, height: int): bool :=
 # the depth attachment: clear to the far plane, keep the result. Its view is released by the caller.
 depth_attachment(view: int): int := {
 	attachment = struct_of(DEPTH_ATTACHMENT)
-	set_field_pointer(attachment, 8, view)
-	set_field_i32(attachment, 16, LOAD_CLEAR)
-	set_field_i32(attachment, 20, STORE_STORE)
-	set_field_i32(attachment, 24, f32_bits(1.0))
+	set_field_pointer(attachment, DepthAttachmentField.View as int, view)
+	set_field_i32(attachment, DepthAttachmentField.DepthLoad as int, LOAD_CLEAR)
+	set_field_i32(attachment, DepthAttachmentField.DepthStore as int, STORE_STORE)
+	set_field_i32(attachment, DepthAttachmentField.DepthClear as int, f32_bits(1.0))
 	attachment
 }
 # a render pass drawing into the view, cleared first (pass_freed lets it go)
 render_pass(view: int): int := {
 	attachment = struct_of(COLOR_ATTACHMENT)
-	set_field_pointer(attachment, 8, view)
-	set_field_i32(attachment, 16, DEPTH_SLICE_UNDEFINED)
-	set_field_i32(attachment, 32, LOAD_CLEAR)
-	set_field_i32(attachment, 36, STORE_STORE)
+	set_field_pointer(attachment, ColorAttachmentField.View as int, view)
+	set_field_i32(attachment, ColorAttachmentField.DepthSlice as int, DEPTH_SLICE_UNDEFINED)
+	set_field_i32(attachment, ColorAttachmentField.Load as int, LOAD_CLEAR)
+	set_field_i32(attachment, ColorAttachmentField.Store as int, STORE_STORE)
 	descriptor = struct_of(RENDER_PASS)
-	set_field_i64(descriptor, 24, 1)
-	set_field_pointer(descriptor, 32, attachment)
+	entries_set(descriptor, RenderPassField.ColorAttachments as int, 1, attachment)
 	descriptor
 }
 # a render pass and its color attachment let go
 pass_freed(descriptor: int) := {
-	free(field_pointer(descriptor, 32))
+	free(entries_of(descriptor, RenderPassField.ColorAttachments as int))
 	free(descriptor)
 }
 drawn_into(encoder: int, view: int, drawing: Drawing, viewport: list<float>): bool := {
@@ -1311,7 +1348,7 @@ drawn_into(encoder: int, view: int, drawing: Drawing, viewport: list<float>): bo
 	if drawing.depth {
 		depth_view = wgpuTextureCreateView(depth_target(drawing.width, drawing.height), 0)
 		depth_words = depth_attachment(depth_view)
-		set_field_pointer(descriptor, DEPTH_ATTACHMENT_AT, depth_words)
+		set_field_pointer(descriptor, RenderPassField.DepthStencilAttachment as int, depth_words)
 	}
 	pass = wgpuCommandEncoderBeginRenderPass(encoder, descriptor)
 	wgpuRenderPassEncoderSetPipeline(pass, drawing.pipeline)
@@ -1334,7 +1371,7 @@ drawn_into(encoder: int, view: int, drawing: Drawing, viewport: list<float>): bo
 }
 submitted(encoder: int) := {
 	commands = wgpuCommandEncoderFinish(encoder, 0)
-	submitted_commands = struct_of(8)
+	submitted_commands = struct_of(POINTER_BYTES)
 	set_field_pointer(submitted_commands, 0, commands)
 	wgpuQueueSubmit(gpu.queue, 1, submitted_commands)
 	free(submitted_commands)
@@ -1361,9 +1398,9 @@ drawing_of(shader: text, values: any, width: int, height: int, scale: float = 1.
 image_done(drawing: Drawing, image: int) := if drawing.reads_previous then previous_kept(image) else wgpuTextureRelease(image)
 extent_of(width: int, height: int): int := {
 	extent = struct_of(EXTENT)
-	set_field_i32(extent, 0, width)
-	set_field_i32(extent, 4, height)
-	set_field_i32(extent, 8, 1)
+	set_field_i32(extent, ExtentField.Width as int, width)
+	set_field_i32(extent, ExtentField.Height as int, height)
+	set_field_i32(extent, ExtentField.Layers as int, 1)
 	extent
 }
 # the buffer's first `size` bytes mapped for reading: their address, 0 and gpu.failure where it fails
@@ -1410,9 +1447,8 @@ pixels_mapped(encoder: int, image: int, width: int, height: int): Readback := {
 	readback = kept_buffer(READBACK_NAME, stride * height, BUFFER_MAP_READ)
 	source = texture_copy(image)
 	target = struct_of(COPY_BUFFER)
-	set_field_i32(target, 8, stride)
-	set_field_i32(target, 12, height)
-	set_field_pointer(target, 16, readback)
+	rows_laid(target, stride, height)
+	set_field_pointer(target, CopyBufferField.Buffer as int, readback)
 	wgpuCommandEncoderCopyTextureToBuffer(encoder, source, target, extent_of(width, height))
 	free(source)
 	free(target)
@@ -1460,10 +1496,10 @@ source_type(system: WindowSystem): int := match system {
 }
 window_source(layer: int): int := {
 	source = struct_of(SURFACE_SOURCE)
-	set_field_i32(source, 8, source_type(window_system()))
+	set_field_i32(source, SurfaceSourceField.Type as int, source_type(window_system()))
 	addresses = window_addresses(layer)
-	set_field_i64(source, 16, addresses[0])
-	set_field_i64(source, 24, addresses[1])
+	set_field_i64(source, SurfaceSourceField.Display as int, addresses[0])
+	set_field_i64(source, SurfaceSourceField.Window as int, addresses[1])
 	source
 }
 # --- the window's surface (window.wap's Metal layer): what is shown there stays on the GPU. As big as the window's
@@ -1477,10 +1513,7 @@ surface_ready(layer: int): bool := {
 		gpu.surface = 0
 	}
 	if gpu.surface == 0 {
-		source = window_source(layer)
-		descriptor = struct_of(SURFACE_DESCRIPTOR)
-		set_field_pointer(descriptor, 0, source)
-		gpu.surface = wgpuInstanceCreateSurface(gpu.instance, descriptor)
+		gpu.surface = wgpuInstanceCreateSurface(gpu.instance, chained(SURFACE_DESCRIPTOR, window_source(layer)))
 		if gpu.surface == 0 { return given_up("the window offers no surface to show on") }
 		gpu.surface_layer = layer
 		gpu.surface_width = 0
@@ -1490,12 +1523,12 @@ surface_ready(layer: int): bool := {
 		gpu.surface_width = sides[0]
 		gpu.surface_height = sides[1]
 		configuration = struct_of(SURFACE_CONFIGURATION)
-		set_field_pointer(configuration, 8, gpu.device)
-		set_field_i32(configuration, 16, FORMAT_BGRA8)
-		set_field_i64(configuration, 24, TEXTURE_RENDER_ATTACHMENT)
-		set_field_i32(configuration, 32, gpu.surface_width)
-		set_field_i32(configuration, 36, gpu.surface_height)
-		set_field_i32(configuration, 60, PRESENT_FIFO)
+		set_field_pointer(configuration, SurfaceConfigurationField.Device as int, gpu.device)
+		set_field_i32(configuration, SurfaceConfigurationField.Format as int, FORMAT_BGRA8)
+		set_field_i64(configuration, SurfaceConfigurationField.Usage as int, TEXTURE_RENDER_ATTACHMENT)
+		set_field_i32(configuration, SurfaceConfigurationField.Width as int, gpu.surface_width)
+		set_field_i32(configuration, SurfaceConfigurationField.Height as int, gpu.surface_height)
+		set_field_i32(configuration, SurfaceConfigurationField.PresentMode as int, PRESENT_FIFO)
 		wgpuSurfaceConfigure(gpu.surface, configuration)
 		free(configuration)
 	}
@@ -1506,7 +1539,7 @@ surface_ready(layer: int): bool := {
 presented(encoder: int, drawing: Drawing, viewport: list<float>): bool := {
 	current = struct_of(SURFACE_TEXTURE)
 	wgpuSurfaceGetCurrentTexture(gpu.surface, current)
-	status = field_i32(current, 16)
+	status = field_i32(current, SurfaceTextureField.Status as int)
 	if status == SURFACE_OCCLUDED {
 		submitted(encoder)
 		return yes
@@ -1516,7 +1549,7 @@ presented(encoder: int, drawing: Drawing, viewport: list<float>): bool := {
 		submitted(encoder)
 		return given_up("the window's surface gave no image to draw (status " + status + ")")
 	}
-	texture = field_pointer(current, 8)
+	texture = field_pointer(current, SurfaceTextureField.Texture as int)
 	texture_view = wgpuTextureCreateView(texture, 0)
 	drew = drawn_into(encoder, texture_view, drawing, viewport)
 	submitted(encoder)
@@ -1775,11 +1808,11 @@ sampler_made(kind: Sampler): int := {
 	made = gpu.samplers_made.get(kind.name)
 	if made != ø { return made }
 	descriptor = struct_of(SAMPLER_DESCRIPTOR)
-	for at in [24, 28, 32] { set_field_i32(descriptor, at, kind.address) }
-	set_field_i32(descriptor, 36, kind.filter)
-	set_field_i32(descriptor, 40, kind.filter)
-	set_field_i32(descriptor, 44, FILTER_NEAREST)
-	set_field_i32(descriptor, 60, 1)
+	for at in [SamplerField.AddressU, SamplerField.AddressV, SamplerField.AddressW] { set_field_i32(descriptor, at as int, kind.address) }
+	set_field_i32(descriptor, SamplerField.Magnify as int, kind.filter)
+	set_field_i32(descriptor, SamplerField.Minify as int, kind.filter)
+	set_field_i32(descriptor, SamplerField.Mipmap as int, FILTER_NEAREST)
+	set_field_i32(descriptor, SamplerField.Anisotropy as int, 1)
 	sampler = wgpuDeviceCreateSampler(gpu.device, descriptor)
 	free(descriptor)
 	gpu.samplers_made[kind.name] = sampler
