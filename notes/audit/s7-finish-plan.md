@@ -290,6 +290,20 @@ value), one is C's (theory_elaborate "recursion on a list's rest's rest"). D is 
 | theory_subtypes:67 | a subtype of a subtype passed where the middle one is wanted: Proved, but rests on text |
 | theory_subtypes_wanted:29, :34 | a function value over a subtype; a narrowed value a return gives |
 
+### The walk deletion: lines red without the walk that main passes
+
+The deletion (wip-s7-walk-delete, worker-5) beside its base, both run as the whole suite in the cloud, turns 20 lines red that its base
+passes, and none the other way. Every line but C's has an owner:
+
+| lines | what stays without a term | owner |
+|---|---|---|
+| theory_statements: a let computes, a choice without an else, a choice's parts join, choices in a row; theory_verify:125 a match on a nat whose arms each give a nat; theory_subtypes:45 a place past a list's end; theory_effects_wanted:18 a while over nat locals; theory_elaborate:105 an optional value holding a value of its type; theory_verify_wanted:26 a case whose field is a value | a narrowing call's value (`projection(·Subset, 1, f(0))`) holds no term | **t4e-port** (#255b) |
+| theory_subtypes:74, :79, :80, :81, :82 | an arm entering a subtype: its condition's proof | **wap-worker** |
+| theory_subtypes:70, theory_elaborate:178 | a parameter's condition reading the one before | **t4e-port** |
+| theory_subtypes:67 | a subtype of a subtype where the middle one is wanted | **wap-worker** |
+| theory_subtypes_wanted:29, :34 | a function value over a subtype; a narrowed value a return gives | **worker-4** |
+| theory_elaborate "recursion on a list's rest's rest" | a generic constructor's value in a family argument, `Stack.item(nat.zero, Stack.empty)`: `Stack.empty` waits for its T, and the call around it reads to none instead of waiting too | **worker-5** |
+
 ## 6. Open questions
 
 1. Where `termed` is called: hooked into `with_type_of` (74 builder sites, no per-site calls), or a wrap at
