@@ -506,8 +506,20 @@ denoted_term(n: Node, x: Entering) as Term? := {
 	if is_word(kernel_type(type)) then entered_type(type, kernel_type, x.c, x.s) else ø
 }
 /* A typed node's term is ø if the node is not pure; one typing wrote (types.wap with_term_of, termed) is put into
-   the subtype typing gave it, `2` of a nat; one typing found has none, has none; a node without that fact is walked, and counted; one whose term held_term turns down is counted as rejected */
-term_of(n: Node, x: Entering) as Term? := { fact = fact_of(n, TERM); if fact == ø { stage_costs.walked += 1 }; held_term(n, x) ?? (if fact is Empty or fact is Error then ø else { if fact != ø { stage_costs.rejected += 1 }; form_term(n, x) }) }
+   the subtype typing gave it, `2` of a nat; one typing found has none, has none; a node without that fact is walked, and counted; one whose term held_term turns down is counted as rejected; one holding a part that waited and read to none has none, an empty root, counted; one calling a function that changes a value in place has none by effect, counted */
+term_of(n: Node, x: Entering) as Term? := { fact = fact_of(n, TERM); if fact == ø { stage_costs.walked += 1 }; held_term(n, x) ?? (if fact is Empty or fact is Error or empty_root(fact, x) or by_effect(fact, x) then ø else { if fact != ø { stage_costs.rejected += 1 }; form_term(n, x) }) }
+# a term holding a waiting part's local that read to none (pending_resumed), counted
+empty_root(fact: Node?, x: Entering) as bool := {
+	rooted = free_variables(resumed_in(fact_type(fact) ?? return no, x.s)).any(id => x.s.resumed.get(id) == Empty)
+	if rooted { stage_costs.empty_roots += 1 }
+	rooted
+}
+# a term calling a function that changes a value in place (instance_entered), counted
+by_effect(fact: Node?, x: Entering) as bool := {
+	acting = constants_in(fact_type(fact) ?? return no).filter(callee => function_value_key(callee) == ø).any(callee => changes_in_place(constant_name(callee), effects_joined(x.s)))
+	if acting { stage_costs.by_effect += 1 }
+	acting
+}
 # a node's term as typing reads it from the node's form, counted
 typing_formed(n: Node, x: Entering) as Term? := { stage_costs.formed += 1; form_term(n, x) }
 # a node's term read from its form and parts, as typing writes it (types.wap with_closed_term)
@@ -638,7 +650,8 @@ with_term_of(n: Node) as Node := {
    they are bound (held_term); typing enters and proves nothing for it. A node of none holds Empty, so no
    reading walks it again: one of a function outside the kernel's fragment, whose function keeps why (unopened), or
    one R_form reads to ø; one R_form refuses holds that refusal, raised where the kernel reads it; one calling a
-   function not typed yet holds none, read once that function is. */
+   function not typed yet holds none, read once that function is. One undecided waits: a part's letters unknown, or a
+   part waiting in its term, so a binder around it is formed once the part is read. */
 termed(n: Node, s: TypingState, f: TypeFrame?) as Node := {
 	if f == ø or fact_of(n, TERM) != ø { return n }
 	if f!.gamma == ø { return if f!.typed_function != ø and f!.typed_function!.unopened != "" then with_fact(n, TERM, Empty) else n }
@@ -649,14 +662,14 @@ termed(n: Node, s: TypingState, f: TypeFrame?) as Node := {
 	s.waiting = no
 	refusal: Node = Empty
 	term = try body_formed(n, x, s, f!) catch (e: text) { stage_costs.rejected += 1; if stage_costs.on { eprint("refused while typing: ${e.message}") }; refusal = error(e.message); ø }
-	held = if term != ø then with_fact(n, TERM, type_fact(term!)) else if s.waiting or unsettled(n, s.el) then postponed(n, x, s, f) else with_fact(n, TERM, refusal)
+	held = if term != ø and not free_variables(term!).any(id => pending_open(id, s)) then with_fact(n, TERM, type_fact(term!)) else if s.waiting or unsettled(n, s.el) or term != ø then postponed(n, x, s, f) else with_fact(n, TERM, refusal)
 	s.waiting = waited
 	held
 }
 # its function's body is read as a body, a return in it giving the function's value (statements.wap body_term)
 body_formed(n: Node, x: Entering, s: TypingState, f: TypeFrame) as Term? := if n is Block and f.typed_function != ø and same_place(n, body_of(f.typed_function!)) then body_term(n, x, kernel_result(f.typed_function!, x.by_key, s) ?? return ø) else typing_formed(n, x)
-# one whose letters are not found yet, read once they are
-unsettled(n: Node, el: Elaboration) as bool := has_unknowns(fact_type(fact_of(n, TYPE)) ?? return no, el)
+# one whose letters, its own or a part's, are not found yet, read once they are
+unsettled(n: Node, el: Elaboration) as bool := nodes_in(n).any(part => has_unknowns(fact_type(fact_of(part, TYPE)), el))
 # each part holds a closed term, one a reading under no binders reads: a term of a local is read where Γ binds it (termed)
 terms_held(parts: list) as bool := parts.all(part => free_variables(term_written(part) ?? return no) is empty)
 /* a let's or loop's name holds its local as its TERM, made once on its function's checker, at its value's type, and
@@ -691,8 +704,9 @@ term_written(n: Node) as Term? := fact_type(fact_of(n, TERM))
 term_kept(rebuilt: Node, original: Node) as Node := with_fact(rebuilt, TERM, fact_of(original, TERM) ?? return rebuilt)
 /* the one rule a term crosses a conversion by: where the kernel finds the type wanted equal to the node's own, the
    term typing wrote is a term of both and is kept, a family member at equal indices (fits.wap converted) as a value
-   of the same type (repacked's Same); any other retype drops it, and one of no term, Empty, is read anew */
-term_converted(retyped: Node, original: Node) as Node := if term_written(original) == ø then retyped else term_kept(retyped, original)
+   of the same type (repacked's Same); any other retype drops it. A node decided to hold none, Empty, stays decided:
+   what typing does not know yet waits instead (termed) */
+term_converted(retyped: Node, original: Node) as Node := if fact_of(original, TERM) == ø then retyped else term_kept(retyped, original)
 /* a node calling a function not typed yet holds a fresh local of its type, which the terms around it read as any
    local; its function's close reads the node once more under this Γ and the local stands for that term (M6) */
 class Pending { node: Node; local: Local; gamma: Entering }
