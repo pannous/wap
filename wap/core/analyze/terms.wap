@@ -123,6 +123,7 @@ instance_entered(typed: TypedFunction, by_key: map<text, TypedFunction>, s: Typi
 		try declared(TYPES.environment, Declaration(name, term_levels(signature!), signature!, kind)) catch (e: text) {
 			return entering_refused(name, if value == ø then e.message else warning_of(written_name(typed.define), "the kernel refuses what typing made of this function: ${e.message}"))
 		}
+		value_type_filled(typed, s)
 	} else { axiom_added(TYPES.environment, name, type) }
 	if value != ø and signature != ø {
 		TYPES.defined += 1
@@ -542,8 +543,10 @@ lambda_term(n: Node, x: Entering) as Term? := {
 	# its parameters past the closure as its own function entered them, where this reading's checker holds those
 	own = parameters_locals(read.typed, x.s, x.by_key).drop(1)
 	locals = (1 to #read.names).list().map(at => local_entered(x, text(read.names#at), entered_type(read.typed.arguments#(at + 1), kernel_type, x.c, x.s), own#at.variable))
-	# its body read as a function's, a return in it giving the lambda's value
-	lambdas(locals, body_term(read.body, x.under(locals, read.names.map(place_key)), entered_type(read.typed.result ?? return ø, kernel_type, x.c, x.s)) ?? return ø)
+	# its body read as a function's, a return in it giving the lambda's value, which settles the value's own type
+	result = read.typed.result ?? return ø
+	value_type_filled(read.typed, x.s)
+	lambdas(locals, body_term(read.body, x.under(locals, read.names.map(place_key)), entered_type(result, kernel_type, x.c, x.s)) ?? return ø)
 }
 # a function value as typing made it: its typed function, its parameters past the closure's, and its body
 class LambdaRead { typed: TypedFunction; names: list<Node>; body: Node }
@@ -596,8 +599,8 @@ held_term(n: Node, x: Entering) as Term? := {
 }
 /* each function a term names that the kernel holds only as typing's promise, entered, each one even past one that is
    not, so a body calling itself still computes by the others; no for one not entered yet, the function itself while its own body is read: a definition through its own promise
-   would make a recursion that may not end a value */
-callees_kept(term: Term, x: Entering) as bool := constants_in(term).map(constant_name).filter(name => promise_of(TYPES.environment, name) != ø).map(name => instance_entered(x.by_key.get(name) ?? one_typed([name], x) ?? return no, x.by_key, x.s) != ø).all(kept => kept)
+   would make a recursion that may not end a value; a function value's type word is no callee, opaque till its function fills it */
+callees_kept(term: Term, x: Entering) as bool := constants_in(term).filter(callee => function_value_key(callee) == ø).map(constant_name).filter(name => promise_of(TYPES.environment, name) != ø).map(name => instance_entered(x.by_key.get(name) ?? one_typed([name], x) ?? return no, x.by_key, x.s) != ø).all(kept => kept)
 # a literal typed holds its kernel term beside its type, the one term_of reads; one of no term, a float, holds none
 with_term_of(n: Node) as Node := {
 	term = literal_term(n)
@@ -1415,6 +1418,19 @@ conditions_entered(conditions: list<Condition>, by_key: map<text, TypedFunction>
 condition_entered(type: Term, s: TypingState, by_key: map<text, TypedFunction>? = ø) := {
 	if subset_condition(type) == ø or assumed_id(TYPES.environment, condition_name(TYPES.environment, type)!) == ø { return }
 	instance_entered((condition_typed(subtype_of(type) ?? return, s) ?? return).typed, by_key ?? instances_keyed(s.functions), s)
+}
+/* a function's own value type, the word typing promised it (type_notation.wap function_value_type), is its signature: a
+   λ's past its first parameter, the value itself, over the types of what it captures, that value type's parts */
+value_type_filled(typed: TypedFunction, s: TypingState) := {
+	word = FUNCTION_VALUE_KEY + typed.function.key
+	if promise_of(TYPES.environment, word) == ø { return }
+	closure = if typed.arguments is empty then ø else typed.arguments#1
+	own = function_value_key(closure) == typed.function.key
+	captures = if own then (type_parts(closure) ?? []).drop(1) else []
+	c = holes_after(s)
+	locals = captures.map(capture => entered(c, "·capture", DATA_TERM))
+	signature = parts_as(function_type_of(typed.arguments.drop(if own then 1 else 0), typed.result ?? return), part => locals#((1 to #captures).list().find(at => same(captures#at, part)) ?? return ø).variable)
+	declared(TYPES.environment, Declaration(word, [], (declaration(TYPES.environment, word)!).type, Defined(lambdas(locals, kernel_headed(signature, c, s)))))
 }
 /* a subtype's condition function, once the kernel defines it, keeps the promise of the holds its subtype was given
    (core/type_notation.wap subset_assumed): the kernel checks the function at the holds' own type */
