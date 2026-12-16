@@ -627,17 +627,19 @@ kept_refusal_raised(fact: Node?, x: Entering) := if not x.typing { match fact { 
 held_term(n: Node, x: Entering) as Term? := {
 	kept_refusal_raised(fact_of(n, TERM), x)
 	written = entry_resumed(term_written(n) ?? return ø, x)
-	bound = free_variables(written).all(id => {
-		# the innermost binder entered as it: a name a loop or a choice binds again stands for the same local
-		from_end = x.entered.reverse.index_where(variable => variable_id(variable) == id)
-		at = #x.entered + 1 - from_end
-		# or an empty list's item type, α1, a hole the checker holds below every binder, read as the same hole there
-		from_end > 0 and binder_place(x, x.binders#at) == at or x.typing and waits_on(id, x.s) or x.s.unknowns.has(id) and id <= #x.c.hypotheses
-	})
+	bound = bound_in(written, x)
 	valued_at = (1 to #x.entered).list().filter(at => x.variables#at != x.entered#at)
 	term = valued_at.reverse.fold(written, (t, at) => replaced_by(t, variable_id(x.entered#at), x.variables#at))
 	if bound and (x.typing or callees_kept(term, x)) then headed_read(term, n, x) else ø
 }
+# whether each local a term reads is bound in Γ
+bound_in(term: Term, x: Entering) as bool := free_variables(term).all(id => {
+	# the innermost binder entered as it: a name a loop or a choice binds again stands for the same local
+	from_end = x.entered.reverse.index_where(variable => variable_id(variable) == id)
+	at = #x.entered + 1 - from_end
+	# or an empty list's item type, α1, a hole the checker holds below every binder, read as the same hole there
+	from_end > 0 and binder_place(x, x.binders#at) == at or x.typing and waits_on(id, x.s) or x.s.unknowns.has(id) and id <= #x.c.hypotheses
+})
 /* each function a term names that the kernel holds only as typing's promise, entered, each one even past one that is
    not, so a body calling itself still computes by the others; no for one not entered yet, the function itself while its own body is read: a definition through its own promise
    would make a recursion that may not end a value; a function value's type word is no callee, opaque till its function fills it */
@@ -664,7 +666,9 @@ termed(n: Node, s: TypingState, f: TypeFrame?) as Node := {
 	s.waiting = no
 	refusal: Node = Empty
 	term = try body_formed(n, x, s, f!) catch (e: text) { stage_costs.rejected += 1; if stage_costs.on { eprint("refused while typing: ${e.message}") }; refusal = error(e.message); ø }
-	held = if term != ø and not waits_open(term, s) then with_fact(n, TERM, type_fact(term!)) else if s.waiting or unsettled(n, s.el) or term != ø then postponed(n, x, s, f) else with_fact(n, TERM, refusal)
+	# a narrowing in a function that typing cannot decide yet waits for the kernel's entry, which decides it
+	narrowing_waits = s.waiting and settling_lines(n) != ø and f!.typed_function != ø
+	held = if term != ø and not narrowing_waits and not waits_open(term, s) then (if bound_in(term!, x) then with_fact(n, TERM, type_fact(term!)) else n) else if s.waiting or unsettled(n, s.el) or term != ø then postponed(n, x, s, f) else with_fact(n, TERM, refusal)
 	s.waiting = waited
 	held
 }
@@ -785,22 +789,23 @@ closed_term(typed: TypedFunction, x: Entering) as Term? := {
    provers answer, each standing for that term, or its refusal raised there; one they find no proof for stays free, an
    open proof */
 entry_resumed(term: Term, x: Entering) as Term := {
-	for id in free_variables(term).filter(id => not x.typing and x.s.at_entry.has(id)) {
+	opened = resumed_in(term, x.s)
+	for id in free_variables(opened).filter(id => not x.typing and x.s.at_entry.has(id)) {
 		p = x.s.at_entry[id]
 		x.s.at_entry.remove(id)
 		read = try answered_read(p.node, proving_reading(p.gamma, x.by_key), x.s) catch (e: text) { x.s.resumed[id] = error(e.message); ø }
 		if read != ø { x.s.resumed[id] = pending_filled(p, entry_resumed(read!, x)) }
 	}
-	for id in free_variables(term) { kept_refusal_raised(x.s.resumed.get(id), x) }
-	resumed_in(term, x.s)
+	for id in free_variables(opened) { kept_refusal_raised(x.s.resumed.get(id), x) }
+	resumed_in(opened, x.s)
 }
 # a waiting node no reading settles: its local stands for the Error saying so, counted where typing ends (M6)
 never_settled(p: Pending) as Node := {
 	stage_costs.unsettled += 1
 	error(warning_of(p.node, "typing never settles this"))
 }
-# a term whose pending locals stand for the terms their functions' closes read
-resumed_in(term: Term, s: TypingState) as Term := free_variables(term).filter(id => fact_type(s.resumed.get(id)) != ø).fold(term, (t, id) => replaced_by(t, id, fact_type(s.resumed[id])!))
+# a term whose pending locals stand for the terms their functions' closes read, a fill holding locals read before them resumed too
+resumed_in(term: Term, s: TypingState) as Term := free_variables(term).filter(id => fact_type(s.resumed.get(id)) != ø).fold(term, (t, id) => replaced_by(t, id, resumed_in(fact_type(s.resumed[id])!, s)))
 # a local still waiting: at the kernel's entry, or for its function's close or the late unknowns
 waits_on(id: int, s: TypingState) as bool := s.at_entry.has(id) or pending_open(id, s)
 # a term holding a pending local whose function is not closed yet
@@ -1605,10 +1610,10 @@ globals_read(read: list<Node>) as list<Node> := {
 	}
 	globals
 }
-# a reading that knows a decision's statement as a premise; a test known yes, an arm's condition, states that it is yes
-premised(x: Entering, proof: Node) as Entering := {
+# a reading that knows a decision's statement as a premise; a test known, an arm's condition, states that it is the case (yes unless said)
+premised(x: Entering, proof: Node, case: Term? = ø) as Entering := {
 	stated = value_headed(proof, x) ?? return x
-	premise = if stated == BOOL_TERM then truth_stated(TYPES.environment, term_of(proof, x) ?? return x) else stated
+	premise = if stated == BOOL_TERM then truths_equal(TYPES.environment, term_of(proof, x) ?? return x, case ?? (TYPES.environment.literals!).yes_case) else stated
 	x.under([entered(x.c, NO_BINDER, premise)], [NO_BINDER])
 }
 # obligations decided yes leave the list for the run, their lines settled
