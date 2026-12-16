@@ -1171,7 +1171,7 @@ match_term(n: Node, subject: Node, arms: list, x: Entering) as Term? := {
 	if domain == INT_TERM and alike and arms.any(arm => fact_of(arm_pattern(arm), INVERSE) != ø) {
 		return inverses_term(arms, major, type, x)
 	}
-	if domain == INT_TERM { return if alike then literals_term(subject, arms, type, x) else ø }
+	if domain == INT_TERM { return if alike then rows_read(rows_of(arms), [major], [domain], type, x) else ø }
 	cases_read(rows_of(arms), major, domain, motive, value => ø, x)
 }
 /* a match on a value of a case's shape, `c.radius` of `c: Circle` (shapes.wap pattern_part): its enum's value read out
@@ -1243,7 +1243,7 @@ case_read(id: int, rows: list<MatchRow>, r: Recursed, riding: (Term) -> Term?, x
 	if taken is empty { return ø }
 	first = taken#1.patterns#1
 	fields = case_fields(first)
-	named = if pattern_constructor(first) == id and fields.all(field => pattern_constructor(field) == ø) then fields else ø
+	named = if pattern_constructor(first) == id and fields.all(field => field is symbol and pattern_constructor(field) == ø) then fields else ø
 	minor_of(id, named, r, riding, x, (inside, value, types) => rows_read(taken.map(row => opened(row, id, value, r.types#1, #types)), case_fields(value, #types) + after, types + after_types, body_under(motive_at(r.motives#1, value, r.blocks#1, inside.c), if riding(value) == ø then 0 else 1), if subject == ø then inside else valued(inside, subject!, value)))
 }
 /* a row past its first value, a case: the case's fields in its place, or as many `_` where a name fits any, the name
@@ -1255,17 +1255,25 @@ opened(row: MatchRow, id: int, value: Term, domain: Term, count: int) as MatchRo
 }
 /* the rows read on the values left, each giving the type expected, the motive at the case taken apart: the first row's
    result where none is left; a value every row fits with a name or `_` bound and dropped; else the recursor on it, its
-   motive the expected type over that value. A literal inside a case gives no term */
+   motive the expected type over that value; a literal first, a choice on the value's equality with it */
 rows_read(rows: list<MatchRow>, values: list<Term>, types: list<Term>, expected: Term, x: Entering) as Term? := {
 	if rows is empty { return ø }
-	if rows.any(row => row.patterns.any(pattern => not pattern is symbol and pattern_constructor(pattern) == ø)) {
-		return ø
-	}
 	if values is empty { return lets_read(rows#1, 1, expected, x) }
+	literal = rows.map(row => row.patterns#1).find(pattern => not pattern is symbol and pattern_constructor(pattern) == ø)
+	if literal != ø { return literal_read(rows, term_of(literal!, x) ?? return ø, values, types, expected, x) }
 	if rows.all(row => pattern_constructor(row.patterns#1) == ø) {
 		return rows_read(rows.map(row => named_row(repatterned(row, row.patterns.drop(1)), row.patterns#1, values#1, types#1)), values.drop(1), types.drop(1), expected, x)
 	}
 	cases_read(rows, values#1, types#1, lambda("_", types#1, abstracted(expected, variable_id(values#1))), value => ø, x, values.drop(1), types.drop(1))
+}
+/* the rows on a value tested against a literal: where it equals it, the rows whose pattern there is that literal or a
+   name; where it does not, the rows whose pattern is not that literal. A column mixing literals and cases gives none */
+literal_read(rows: list<MatchRow>, literal: Term, values: list<Term>, types: list<Term>, expected: Term, x: Entering) as Term? := {
+	if rows.any(row => pattern_constructor(row.patterns#1) != ø) { return ø }
+	same = (row: MatchRow) => not row.patterns#1 is symbol and term_of(row.patterns#1, x) == literal
+	equal = rows.filter(row => row.patterns#1 is symbol or same(row)).map(row => if same(row) then repatterned(row, [symbol(WILDCARD)] + row.patterns.drop(1)) else row)
+	differ = rows.filter(row => not same(row))
+	recursor_applied(BOOL_TERM, lambda("_", BOOL_TERM, expected), [rows_read(differ, values, types, expected, x) ?? return ø, rows_read(equal, values, types, expected, x) ?? return ø, equality_at(types#1, values#1, literal, x) ?? return ø], x.c)
 }
 # a row with other patterns left, the names it bound kept
 repatterned(row: MatchRow, patterns: list<Node>) as MatchRow := MatchRow(patterns, row.result, row.names, row.values, row.types)
@@ -1309,16 +1317,6 @@ case_of(id: int, type: Term, facts: InductiveFacts) as TakenCase := {
 	levels = constant_levels(head(type))
 	given = parameters_given(type, facts)
 	TakenCase(apply_all(constant(id, constructor.name, levels), given), domains_of(after_arguments(with_levels(constructor.type, constructor.levels, levels), given)))
-}
-# whole-number arms, `0 => a; 1 => b; _ => c`, as chained choices on their equality, the last arm fitting any value
-literals_term(subject: Node, arms: list, type: Term, x: Entering) as Term? := {
-	pattern = arm_pattern(arms#1)
-	result = part_term(arm_result(arms#1), type, x) ?? return ø
-	if #arms == 1 { return if pattern == symbol(WILDCARD) then result else ø }
-	literal = term_of(pattern, x) ?? return ø
-	rest = literals_term(subject, arms.drop(1), type, x) ?? return ø
-	given = term_of(subject, x) ?? return ø
-	recursor_applied(BOOL_TERM, lambda("_", BOOL_TERM, type), [rest, result, apply_all(row_constant(EQUAL_ROW, INTS_COMPARED, INTS_COMPARED), [given, literal])], x.c)
 }
 /* Arms by inverse, `zero => a; successor(k) => b` on a nat: a choice on each inverse's condition at the subject, the
    arm's field the inverse's value there. An arm whose condition the provers prove where it stands is taken without a
