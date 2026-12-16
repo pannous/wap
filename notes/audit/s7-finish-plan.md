@@ -298,7 +298,7 @@ passes, and none the other way; each has an owner:
 | lines | what stays without a term | owner |
 |---|---|---|
 | theory_statements: a let computes, a choice without an else, a choice's parts join, choices in a row; theory_verify:125 a match on a nat whose arms each give a nat; theory_subtypes:45 a place past a list's end; theory_effects_wanted:18 a while over nat locals; theory_elaborate:105 an optional value holding a value of its type; theory_verify_wanted:26 a case whose field is a value | a narrowing call's value (`projection(·Subset, 1, f(0))`) holds no term | **t4e-port** (#255b) |
-| theory_subtypes:74 | an arm entering a subtype: its condition's proof, the pending local keeping the kernel reading's Γ | **wap-memory** |
+| theory_subtypes:74 | an arm entering a subtype: its condition's proof, covered by #273 with core-trusted | **t4e-port** |
 | theory_subtypes:79, :80, :81, :82 | an arm entering a subtype: its condition's proof (s7-arm-narrowed) | **wap-worker** |
 | theory_subtypes:70, theory_elaborate:178 | a parameter's condition reading the one before | **t4e-port** |
 | theory_subtypes:67 | a subtype of a subtype where the middle one is wanted | **wap-worker** |
