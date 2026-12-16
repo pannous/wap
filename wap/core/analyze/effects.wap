@@ -16,6 +16,7 @@ use kernel.forms
 use kernel.primitives
 use kernel.environment
 use types.effects
+use types.questions
 
 # The effect names follow their defined order.
 EFFECT_NAMES = EFFECT_ORDER.map(effect => text(effect))
@@ -89,7 +90,10 @@ class Joining {
 /* Each typed function's effects are checked against its claim, written on its Define, and counted (TYPES.effects);
    the program's statements are read as one more body, for the lists they share */
 effects_written(s: TypingState, statements: list) := {
+	# joined anew: one joined while a function entered the kernel read it as not yet defined
+	s.joined = ø
 	joining = effects_joined(s)
+	s.final = joining
 	claims_checked(s, joining)
 	program = Own()
 	effects_in(Block(statements), no, program, joining)
@@ -495,18 +499,16 @@ callee_key(named: Node, x: Joining) as text := if x.by_key.has(place_key(named))
 # the typed functions a name means: the one a call chose, or every one of a function named as a value
 instances_named(key: text, x: Joining) as list<text> := if x.by_key.has(key) then [key] else instances_of(key, x.s).filter(typed => is_joinable(typed, x.s)).map(typed => instance_key(typed))
 
-# `effects of f`: the effects of f's typed functions joined, as text; one nothing calls is typed for its written types
+# `effects of f`: text asking f's typed functions, answered once typing is done (effects_answered); one nothing calls is typed for its written types
 effects_of_typed(n: Node, of: Node, s: TypingState, f: TypeFrame) as Node := {
 	# the definitions the name means where it is written, as a call of it would: a program's own shadows the library's
 	definitions = if names_definitions(of) then scoped_definitions(of, s)#1 else []
 	if definitions is empty { refused(of, "effects of ${of}: ${of} names no function") }
 	asked = definitions.flat_map(definition => instances_asked(definition, of, s))
-	# the fits the provers settle are no checks, as they are once typing is done; a recursion ends where the kernel
-	# accepts it as a course, each group asking it (may_not_end)
-	obligations_entered(instances_keyed(s.functions), s)
-	joining = effects_joined(s)
-	with_type_of(placed_like(Text(effects_text(asked.flat_map(typed => shown_of(instance_key(typed), joining)))), n), TEXT_TERM)
+	with_type_of(with_fact(refitted(symbol(EFFECTS_OF_WORD), n), ASKED, data_list(asked.map(typed => Text(instance_key(typed))))), TEXT_TERM)
 }
+# The answer is the text of what the asked instances may do, read from the joining the effects were written from.
+effects_answered(n: Node, s: TypingState) as Node? := if has_fact(n, ASKED) then refitted(Text(effects_text(fact_items(n, ASKED).flat_map(key => shown_of(text(key), s.final!)))), without_attribute(n, ASKED)) else ø
 instances_asked(definition: Signature, at: Node, s: TypingState) as list<TypedFunction> := {
 	typed = instances_of(definition.key, s)
 	if typed is not empty { return typed }
