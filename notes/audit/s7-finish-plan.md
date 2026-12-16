@@ -292,16 +292,18 @@ value), one is C's (theory_elaborate "recursion on a list's rest's rest"). D is 
 
 ### The walk deletion: lines red without the walk that main passes
 
-The deletion (wip-s7-walk-delete, worker-5) beside its base, both run as the whole suite in the cloud, turns 19 lines red that its base
+The deletion (wip-s7-walk-delete, worker-5) beside its base, both run as the whole suite in the cloud and again on main 063403638, turns 19 lines red that its base
 passes, and none the other way; each has an owner:
 
 | lines | what stays without a term | owner |
 |---|---|---|
 | theory_statements: a let computes, a choice without an else, a choice's parts join, choices in a row; theory_verify:125 a match on a nat whose arms each give a nat; theory_subtypes:45 a place past a list's end; theory_effects_wanted:18 a while over nat locals; theory_elaborate:105 an optional value holding a value of its type; theory_verify_wanted:26 a case whose field is a value | a narrowing call's value (`projection(·Subset, 1, f(0))`) holds no term | **t4e-port** (#255b) |
-| theory_subtypes:74, :79, :80, :81, :82 | an arm entering a subtype: its condition's proof | **wap-worker** |
+| theory_subtypes:74 | an arm entering a subtype: its condition's proof, the pending local keeping the kernel reading's Γ | **wap-memory** |
+| theory_subtypes:79, :80, :81, :82 | an arm entering a subtype: its condition's proof (s7-arm-narrowed) | **wap-worker** |
 | theory_subtypes:70, theory_elaborate:178 | a parameter's condition reading the one before | **t4e-port** |
 | theory_subtypes:67 | a subtype of a subtype where the middle one is wanted | **wap-worker** |
-| theory_subtypes_wanted:29, :34 | a function value over a subtype; a narrowed value a return gives | **worker-4** |
+| theory_subtypes_wanted:29 | a function value over a subtype (green with the walk on main c8a336bc3 and 063403638's base) | **worker-4** |
+| theory_subtypes_wanted:34 | a narrowed value a return gives | **t4e-port** |
 
 ## 6. Open questions
 
