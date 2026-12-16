@@ -10,6 +10,7 @@ use core.bindings
 use core.stage
 use types.questions
 use core.rules.stages
+use types.effects
 use core.parse.cascade
 use core.parse.operator_table
 use core.analyze.declarations
@@ -55,6 +56,10 @@ TRIALS_MODULE := "laws"
 TRIALS_USE := "use ${TRIALS_MODULE}"
 # A law's refusal names the function the kernel only assumes.
 ASSUMED_NAMED := "assumed function"
+# This follows a law's verdict or refusal when the kernel only assumes a function the law calls.
+ASSUMED_CALLED := ", the kernel only assumes "
+# This follows the assumed function in a refusal: the proof's computation stops there.
+COMPUTES_NOT := ", so a proof cannot compute it"
 # the question a program asks at its top of a name, `axioms of hard` (wiki/proof.md "What a proof rests on")
 AXIOMS_OF_WORD := "axioms_of"
 # A proof is refused when verify does not recognize its form.
@@ -151,7 +156,11 @@ laws_typed(wap_folder: text, program: text, tried: bool = no) as LawsTyped := {
 	refusals = front.refusals
 	defines = statements_in(front.typed).filter(statement => statement is Define)
 	keys: map<text, text> = {}
-	for statement in defines { keys[text(defined_name(statement))] = function_key(statement) }
+	bodies: map<text, Node> = {}
+	for statement in defines {
+		keys[text(defined_name(statement))] = function_key(statement)
+		bodies[definition_key(defined_name(statement))] = statement
+	}
 	effects: map<text, text> = {}
 	for statement in defines.filter(statement => fact_of(statement, EFFECTS) != ø) {
 		effects[function_key(statement)] = text_of(fact_of(statement, EFFECTS))!
@@ -186,8 +195,9 @@ laws_typed(wap_folder: text, program: text, tried: bool = no) as LawsTyped := {
 		id = (each: text) => if keys.has(each) then named_id(TYPES.environment, keys[each]) else ø
 		premised = premises(given, id)
 		why = parts.map(part => if keys.has(part) then rested_why(keys[part], refusals, said) else "typing left ${part} out").find(reason => reason != ø) ?? (if premised == ø then "its hypothesis ${given.find(each => id(each.function) == ø)!.binder} is no statement the kernel holds" else ø)
-		if why != ø { laws += [TypedLaw(name, key, ø, refused: why!)]; continue }
-		laws += [TypedLaw(name, key, named_id(TYPES.environment, key), premised!, proof, split.binders.get(function) ?? [], assumed: assumed_callee(TYPES.environment, statement, effects))]
+		assumed = assumed_callee(TYPES.environment, statement, effects, bodies)
+		if why != ø { laws += [TypedLaw(name, key, ø, refused: why! + (if assumed == ø then "" else ASSUMED_CALLED + assumed! + COMPUTES_NOT))]; continue }
+		laws += [TypedLaw(name, key, named_id(TYPES.environment, key), premised!, proof, split.binders.get(function) ?? [], assumed: assumed)]
 	}
 	/* each `@axiom` definition is a verdict of its own, Axiom, or refused where the kernel holds none of it
 	   each `@axiom` definition is a verdict of its own, Axiom, or refused where the kernel holds none of it */
@@ -204,18 +214,21 @@ laws_typed(wap_folder: text, program: text, tried: bool = no) as LawsTyped := {
 	LawsTyped(ordered, statements_in(front.typed).map(answer_in).filter(answer => has_fact(answer, ANSWERED)).map(answer => text(answer)), split.asked, front)
 }
 /* the first function a typed body calls whose instance the kernel only assumes, by its written name and its effects,
-   `pure_looking (State)`: why the kernel leaves a law over it to the run */
-assumed_callee(e: Environment, body: Node, effects: map<text, text>) as text? := {
+   `pure_looking (State)`: why the kernel leaves a law over it to the run; a pure one is assumed for what it calls,
+   which is named instead */
+assumed_callee(e: Environment, body: Node, effects: map<text, text>, bodies: map<text, Node>, seen: list<text> = []) as text? := {
 	for n in nodes_in(body) {
-		found = callee_assumed(e, n, effects)
+		found = callee_assumed(e, n, effects, bodies, seen)
 		if found != ø { return found }
 	}
 	ø
 }
-callee_assumed(e: Environment, call: Node, effects: map<text, text>) as text? := match call {
+callee_assumed(e: Environment, call: Node, effects: map<text, text>, bodies: map<text, Node>, seen: list<text>) as text? := match call {
 	Call(called, arguments) => {
-		key = place_key(fact_of(called, DEFINED_AT) ?? return ø)
-		if assumed_id(e, key) == ø then ø else "${called} (${effects.get(key) ?? "effects unknown"})"
+		definer = fact_of(called, DEFINED_AT) ?? return ø
+		body = bodies.get(definition_key(definer))
+		key = if body == ø then place_key(definer) else function_key(body!)
+		if assumed_id(e, key) == ø then ø else (if effects.get(key) == PURE_WORD and body != ø and not seen.contains(key) then assumed_callee(e, body!, effects, bodies, seen + [key]) else ø) ?? "${called} (${effects.get(key) ?? "effects unknown"})"
 	}
 	_ => ø
 }
