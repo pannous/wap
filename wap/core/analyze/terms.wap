@@ -1183,11 +1183,13 @@ shape_match_term(rows: list<MatchRow>, major: Term, type: Term, parts: list<Term
 	taken = taken_apart_into(parts#1, lambdas([held], pi("_", stated(held.variable), type)), (id, r) => if id == case then case_read(id, rows, r, stated, x) else minor_of(id, ø, r, stated, x, refuted), projection(subset_structure(), 1, major), x) ?? return ø
 	apply(taken, projection(subset_structure(), 2, major))
 }
-# the recursor on a value of a defined enum, a minor premise for each of its cases from the rows that reach it, the values of the rows' columns after it read on in each
+# the recursor on a value of a defined enum or a core container, a minor premise for each of its cases from the rows that reach it, the values of the rows' columns after it read on in each
 cases_read(rows: list<MatchRow>, major: Term, domain: Term, motive: Term, riding: (Term) -> Term?, x: Entering, after: list<Term> = [], after_types: list<Term> = []) as Term? := {
-	if TYPES.enums.get(word_id(head(domain))) != ENUM_DEFINED { return ø }
+	if TYPES.enums.get(word_id(head(domain))) != ENUM_DEFINED and not is_core_container(word_id(head(domain))) { return ø }
 	taken_apart_into(domain, motive, (id, r) => case_read(id, rows, r, riding, x, if variable_id(major) == 0 then ø else major, after, after_types), major, x)
 }
+# a core container's cases: list, optional, map (blocks over a type); bool's split is choice_term's
+is_core_container(id: int) as bool := CORE_WORDS.any(core => core.parts > 0 and core.cases is not empty and TYPES.environment.core.get(core.word) == id)
 /* The types a recursor takes motives for, their blocks' facts and the motives: the type taken apart, then each
    container it nests in (kernel/nested.wap), list(Node) for Node's list<Node> */
 class Recursed { types: list<Term>; blocks: list<InductiveFacts>; motives: list<Term> }
@@ -1207,8 +1209,14 @@ taken_apart_into(domain: Term, motive: Term, minor_for: (int, Recursed) -> Term?
 	minors = facts.block.types#1.cases.map(case => minor_for(named_id(TYPES.environment, case.name)!, r)) + again
 	if minors.any(minor => minor == ø) then ø else recursor_through(member, facts, r.motives#1, r.motives.drop(1) + minors.map(minor => minor!) + indices_given(member, facts) + [major], x.c)
 }
-# A pattern names this constructor, or ø for a name or `_`.
-pattern_constructor(pattern: Node) as int? := block_case(TYPES.constructors.get(place_key(fact_of(case_name(pattern), DEFINED_AT) ?? return ø)) ?? return ø)
+# A pattern names this constructor, or ø for a name or `_`; a list pattern the list case it spells, `[]` or `[a, …]`.
+pattern_constructor(pattern: Node) as int? := if list_pattern_items(pattern) != ø then list_case(list_pattern_items(pattern)!) else block_case(TYPES.constructors.get(place_key(fact_of(case_name(pattern), DEFINED_AT) ?? return ø)) ?? return ø)
+list_case(items: list) as int? := if items is not empty and rest_named(items#1) != ø then ø else block_of(TYPES.environment, word_term(LIST_TYPE), MATCH_RULE).cases#1#(if items is empty then 1 else 2)
+# A pattern's fields at its case: a list pattern's first item and the list of the others, or the rest naming them.
+pattern_fields(pattern: Node) as list<Node> := match pattern {
+	List(items, Square, separator) => if items is empty then [] else [items#1, (if #items == 2 then rest_named(items#2) else ø) ?? data_list(items.drop(1))]
+	_ => case_fields(pattern)
+}
 # a case's constructor through the definition naming it: the kernel's refl of a program's enum of equality's shape
 block_case(id: int) as int := match declared_constructor(id).kind { Defined(value) => word_id(head(value)); _ => id }
 # a type unfolded to a member of its block, the kernel's Equal(int, a, b) of a program's `Equal(int, a, b)`; ø for a type of no block
@@ -1242,7 +1250,7 @@ case_read(id: int, rows: list<MatchRow>, r: Recursed, riding: (Term) -> Term?, x
 	taken = rows.filter(row => [id, ø].contains(pattern_constructor(row.patterns#1)))
 	if taken is empty { return ø }
 	first = taken#1.patterns#1
-	fields = case_fields(first)
+	fields = pattern_fields(first)
 	named = if pattern_constructor(first) == id and fields.all(field => field is symbol and pattern_constructor(field) == ø) then fields else ø
 	minor_of(id, named, r, riding, x, (inside, value, types) => rows_read(taken.map(row => opened(row, id, value, r.types#1, #types)), case_fields(value, #types) + after, types + after_types, body_under(motive_at(r.motives#1, value, r.blocks#1, inside.c), if riding(value) == ø then 0 else 1), if subject == ø then inside else valued(inside, subject!, value)))
 }
@@ -1250,7 +1258,7 @@ case_read(id: int, rows: list<MatchRow>, r: Recursed, riding: (Term) -> Term?, x
    bound to the case's value */
 opened(row: MatchRow, id: int, value: Term, domain: Term, count: int) as MatchRow := {
 	pattern = row.patterns#1
-	if pattern_constructor(pattern) == id { return repatterned(row, case_fields(pattern) + row.patterns.drop(1)) }
+	if pattern_constructor(pattern) == id { return repatterned(row, pattern_fields(pattern) + row.patterns.drop(1)) }
 	named_row(repatterned(row, (1 to count).list().map(at => symbol(WILDCARD)) + row.patterns.drop(1)), pattern, value, domain)
 }
 /* the rows read on the values left, each giving the type expected, the motive at the case taken apart: the first row's
