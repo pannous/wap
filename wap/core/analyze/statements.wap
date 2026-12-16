@@ -53,11 +53,12 @@ class Invariant { meets: Obligation; at: int; dropped: bool = no }
    result's type: a body narrowed into a subtype result is read as the value narrowed, entering the subtype where each
    path ends, with the proof made there; meets are the conditions its loops keep */
 body_term(body: Node, x: Entering, result: Term, meets: list<Obligation> = []) as Term? := {
-	whole = settled_node(body) ?? body
-	match unwrapped(whole) {
-		Block(statements) => block_term(statements, x, Flow(result, yes, ø, ø, meets), ø)
-		_ => valued(whole, x, Flow(result, yes))
-	}
+	ended_with(settled_node(body) ?? body, x, Flow(result, yes, ø, ø, meets))
+}
+# the value a path ends with: a block's statements read in order, `return { held = a ?? return 0; twice(held) }` too
+ended_with(value: Node, x: Entering, flow: Flow) as Term? := match unwrapped(value) {
+	Block(statements) => block_term(statements, x, flow, ø)
+	_ => valued(value, x, flow)
 }
 /* A block's statements are read in order, each under the bindings left by the preceding statements. The block calls
    `ending` with its remaining bindings; if there is no `ending`, the last statement gives the block's value. */
@@ -73,13 +74,13 @@ block_term(statements: list, x: Entering, flow: Flow, ending: ((Entering) -> Ter
 	}
 	match statement {
 		Empty => block_term(rest, x, flow, ending)
-		Return(value) => if flow.returns then valued(value, x, flow) else ø
+		Return(value) => if flow.returns then ended_with(value, x, flow) else ø
 		Break() => ended(flow.exit, x)
 		Continue() => ended(flow.next, x)
 		Block(inner) => block_term(inner + rest, x, flow, ending)
 		Set(place, value) => {
 			# a value that may return is read as the statements it is, `x = (f() ?? return ø)` its tails each giving x or exiting
-			if flow.returns and at_tails(value, tail => tail) != ø and nodes_in(value).any(part => unwrapped(part) is Return) { return block_term([exit_spliced(written, place, value)] + rest, x, flow, ending) }
+			if flow.returns and at_tails(value, tail => tail) != ø and holds_return(value) { return block_term([exit_spliced(written, place, value)] + rest, x, flow, ending) }
 			type = (if assignable(place, x) then value_headed(value, x) else ø) ?? return ø
 			given = term_of(value, x)
 			if given == ø and flow.names_only {
@@ -88,7 +89,7 @@ block_term(statements: list, x: Entering, flow: Flow, ending: ((Entering) -> Ter
 			let_read(x, place, type, given ?? return ø, inside => block_term(rest, inside, flow, ending))
 		}
 		# the rest after a part that never finishes is the other part's: `if c { return 0 }; rest` is `if c { return 0 } else { rest }`; after a choice binding a name anew, each part's
-		If(condition, then_part, else_part) => if rest is not empty and (jumps(then_part) or jumps(else_part) or names_new(statement, rest, x)) then chosen(condition, followed_by(then_part, rest), followed_by(else_part, rest), x, flow, ending) else (if rest is empty and ending == ø then valued(written, x, flow) else ø) ?? joined(statement, rest, x, flow, ending, (inside, after) => chosen(condition, then_part, else_part, inside, flow, after))
+		If(condition, then_part, else_part) => if rest is not empty and (jumps(then_part) or jumps(else_part) or names_new(statement, rest, x)) or rest is empty and flow.returns and holds_return(statement) then chosen(condition, followed_by(then_part, rest), followed_by(else_part, rest), x, flow, ending) else (if rest is empty and ending == ø then valued(written, x, flow) else ø) ?? joined(statement, rest, x, flow, ending, (inside, after) => chosen(condition, then_part, else_part, inside, flow, after))
 		# a choice on a truth, `held ?? return ø` lowered, is the if it is
 		Case(subject, arms) => if truth_arm(arms, yes) != ø and truth_arm(arms, no) != ø then block_term([refitted(If(subject, truth_arm(arms, yes)!, truth_arm(arms, no)!), written)] + rest, x, flow, ending) else statement_read(written, rest, x, flow, ending)
 		For(place, count, body) => looped(statement, rest, x, flow, ending)
@@ -100,8 +101,10 @@ block_term(statements: list, x: Entering, flow: Flow, ending: ((Entering) -> Ter
 statement_read(written: Node, rest: list, x: Entering, flow: Flow, ending: ((Entering) -> Term?)?) as Term? := if rest is empty and ending == ø then valued(written, x, flow) else proof_known(written, rest, x, flow, ending)
 # whether a statement binds a name no binding before it holds and the rest reads, `s = a ?? return 1` spliced into a choice
 names_new(statement: Node, rest: list, x: Entering) as bool := nodes_in(statement).map(set_place).any(place => place != ø and unwrapped(place!) is Symbol and fact_of(place!, REBOUND) == ø and binder_place(x, binding_key(place!)) == 0 and rest.flat_map(nodes_in).any(read => definer_of(read) != ø and same_place(definer_of(read)!, definer_of(place!) ?? place!)))
+# whether a part of code returns from its function
+holds_return(n: Node) as bool := nodes_in(n).any(part => unwrapped(part) is Return)
 # a part the rest follows, unless it never finishes
-followed_by(part: Node, rest: list) as Node := if jumps(part) then part else refitted(Block([part] + rest), part)
+followed_by(part: Node, rest: list) as Node := if jumps(part) or rest is empty then part else refitted(Block([part] + rest), part)
 # a let's statement with its value's tails each setting the place, one that never finishes left as it is
 exit_spliced(set: Node, place: Node, value: Node) as Node := at_tails(value, tail => exit_spliced(set, place, tail)) ?? (if jumps(value) then value else refitted(Set(place, value), set))
 /* a statement whose value is a proof, `assert(n > 0)`: the rest is read knowing its statement, the proof bound
