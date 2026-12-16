@@ -1,14 +1,15 @@
-# The standard module reals (wiki/Footguns.md "Exact real numbers"): `use reals`. A Real is a number kept exact beyond
-# the fractions: a sum of terms c·√r·πᵖ, each a rational c of lib/exact.wap, a whole radicand r without square factors
-# and a power p of π in halves. exact_pi and exact_tau are π and τ, real(n) and real(x) make one of an int or an Exact,
-# √ takes the root of one. + - * and whole powers ^ stay exact, / by a single term too; √3 * √3 is 3, π/2 stays π/2,
-# √2 + √3 stays √2 + √3, (√2 + √3)² is 5 + 2√6. text(x) writes it as read: 2π, 3√2, √π, 3/π, √2/π, 2 + 2π.
-# float(x) is the nearest float, digits(x, count) its first count significant digits, exact; == compares the terms,
-# < and > their floats, refusing where those cannot tell two different values apart.
-# `√x` of a perfect square is whole, any other root is kept: √real(8) is 2√2, √exact_pi is √π; a root of a sum is
-# refused. `(√real(2) + √real(3)) ^ 2` is 5 + 2√6, `3 / exact_pi` is 3/π; dividing by a sum is refused. text(x) also
-# writes 3π/4. digits(exact_pi, 30) is 3.14159265358979323846264338328. sin(x) and cos(x) of a whole number of π/2 are
-# exact: cos(exact_pi) is -1; of any other real they are refused.
+# The standard module reals: `use reals`, exact reals as a field (Lean twin: Hyper/PiERadicalField.lean). A Real
+# is a number of ℚ(√π, ℯ) with square roots of whole numbers: a fraction of two sums of terms c·√r·π^(p/2)·ℯ^q, each c a
+# rational of lib/exact.wap, r a whole radicand without square factors, p and q whole powers, negative ones below the
+# line. As π and ℯ are algebraically independent, two fractions are equal exactly where their sums cross-multiplied are:
+# == is decided, never guessed. exact_pi, exact_tau and exact_e are π, τ and ℯ, real(n) and real(x) make one of an int
+# or an Exact, √ takes the root of one. + - * / and whole powers ^ stay exact: √3 * √3 is 3, π/2 stays π/2, √2 + √3
+# stays √2 + √3, (√2 + √3)² is 5 + 2√6, 1 / (1 + π) stays 1/(1 + π) and times (1 + π) is 1 again. text(x) writes it as
+# read: 2π, 3√2, √π, 3/π, √2/π, 2 + 2π, ℯ², 3π/4. float(x) is the nearest float, digits(x, count) its first count
+# significant digits, exact; < and > compare floats, refusing where those cannot tell two different values apart.
+# `√x` of a perfect square is whole, any other root is kept: √8 is 2√2, √exact_pi is √π; a root of a sum or of an odd
+# power of ℯ is refused (notes/exact-reals-proof.md). sin(x) and cos(x) of a whole number of π/2 are exact. The number
+# sets ℕ ℤ ℚ ℝ hold what they hold: √2 ∈ ℚ is no, 2/3 ∈ ℚ yes.
 use exact
 use math
 
@@ -21,36 +22,36 @@ LARGEST_SQUARE_FACTOR := 100
 # digits' working precision beyond the digits shown
 GUARD_DIGITS := 20
 SUPERSCRIPT_DIGITS := "⁰¹²³⁴⁵⁶⁷⁸⁹"
+EULER_FLOAT := 2.718281828459045
 
-# coefficient · √radicand · π^(pi_halves / 2); the radicand has no square factor
-class Term { coefficient: Exact, pi_halves: int, radicand: int }
-# the sum of its terms: no two alike, none zero, the rational one first; zero has none
-class Real { terms: list<Term> }
+# coefficient · √radicand · π^(pi_halves / 2) · ℯ^e_power; the radicand has no square factor
+class Term { coefficient: Exact, pi_halves: int, e_power: int, radicand: int }
+# the sum of its terms over the sum below them: in each no two alike, none zero, the rational one first; a whole sum
+# has 1 below, zero no terms
+class Real { terms: list<Term>, below: list<Term> }
 
-# --- making reals
+# --- sums of terms
 
-real(x: Exact): Real := summed([Term(x, 0, 1)])
-real(n: int): Real := real(exact(n))
-exact_pi := Real([Term(exact(1), 2, 1)])
-exact_tau := Real([Term(exact(2), 2, 1)])
-
+ONE_TERM := Term(exact(1), 0, 0, 1)
 # whether two terms differ only in their coefficient
-alike(a: Term, b: Term): bool := a.pi_halves == b.pi_halves and a.radicand == b.radicand
-is_rational(t: Term): bool := t.pi_halves == 0 and t.radicand == 1
+alike(a: Term, b: Term): bool := a.pi_halves == b.pi_halves and a.e_power == b.e_power and a.radicand == b.radicand
+is_rational(t: Term): bool := t.pi_halves == 0 and t.e_power == 0 and t.radicand == 1
+scaled(t: Term, by: Exact): Term := Term(t.coefficient * by, t.pi_halves, t.e_power, t.radicand)
 # the terms added up: alike ones merged, zeros dropped, the rational one first, the others in their order
-summed(terms: list<Term>): Real := {
+summed(terms: list<Term>): list<Term> := {
 	kept: list<Term> = []
 	for term in terms {
 		at = kept.index_where(other => alike(other, term))
-		if at == 0 { kept.add(term) } else { kept[at - 1] = Term(kept#at.coefficient + term.coefficient, term.pi_halves, term.radicand) }
+		if at == 0 { kept.add(term) } else { kept[at - 1] = Term(kept#at.coefficient + term.coefficient, term.pi_halves, term.e_power, term.radicand) }
 	}
 	nonzero = kept.filter(term => not (term.coefficient == 0))
 	ordered = nonzero.filter(is_rational) + nonzero.filter(term => not is_rational(term))
 	if #ordered > LARGEST_EXACT_TERMS { raise "reals: a sum of ${#ordered} unlike terms is past ${LARGEST_EXACT_TERMS}: take float(x)" }
-	Real(ordered)
+	ordered
 }
-# c·√r·πᵖ with the square factors of r taken out
-term_of(coefficient: Exact, pi_halves: int, radicand: int): Term := {
+negated(terms: list<Term>): list<Term> := terms.map(term => scaled(term, exact(-1)))
+# c·√r·π^(p/2)·ℯ^q with the square factors of r taken out
+term_of(coefficient: Exact, pi_halves: int, e_power: int, radicand: int): Term := {
 	if radicand > LARGEST_EXACT_RADICAND { raise "reals: √${radicand} is past ${LARGEST_EXACT_RADICAND}: take float(x)" }
 	outside = 1
 	inside = radicand
@@ -63,36 +64,54 @@ term_of(coefficient: Exact, pi_halves: int, radicand: int): Term := {
 		factor += 1
 	}
 	whole = √float(inside)
-	if round(whole) * round(whole) == inside { return Term(coefficient * outside * round(whole), pi_halves, 1) }
-	Term(coefficient * outside, pi_halves, inside)
+	if round(whole) * round(whole) == inside { return Term(coefficient * outside * round(whole), pi_halves, e_power, 1) }
+	Term(coefficient * outside, pi_halves, e_power, inside)
+}
+# two roots without square factors share their common factor g: √(g·a)·√(g·b) is g·√(a·b)
+times(a: Term, b: Term): Term := {
+	common = gcd(a.radicand, b.radicand)
+	term_of(a.coefficient * b.coefficient * common, a.pi_halves + b.pi_halves, a.e_power + b.e_power, (a.radicand ÷ common) * (b.radicand ÷ common))
+}
+# 1 / (c·√r·π^(p/2)·ℯ^q) is √r / (c·r) · π^(-p/2) · ℯ^-q: the root rises above the fraction line
+inverse(t: Term): Term := Term(exact(1) / (t.coefficient * t.radicand), 0 - t.pi_halves, 0 - t.e_power, t.radicand)
+multiplied(a: list<Term>, b: list<Term>): list<Term> := summed(a.flat_map(left => b.map(right => times(left, right))))
+# a sum's terms each times one term
+each_times(terms: list<Term>, by: Term): list<Term> := summed(terms.map(term => times(term, by)))
+
+# --- making reals
+
+/* the fraction of two sums, as plain as it goes: a single term below divides each term above; a sum above that is a
+   term times the sum below is that term; else the sum below starts with coefficient 1 */
+fraction(above: list<Term>, below: list<Term>): Real := {
+	if below is empty { raise "division by zero" }
+	if above is empty { return Real([], [ONE_TERM]) }
+	if #below == 1 { return Real(each_times(above, inverse(below[0])), [ONE_TERM]) }
+	ratio = times(above[0], inverse(below[0]))
+	if summed(above + negated(each_times(below, ratio))) is empty { return Real([ratio], [ONE_TERM]) }
+	lead = Term(exact(1) / below[0].coefficient, 0, 0, 1)
+	Real(each_times(above, lead), each_times(below, lead))
+}
+real(x: Exact): Real := fraction([Term(x, 0, 0, 1)], [ONE_TERM])
+real(n: int): Real := real(exact(n))
+exact_pi := Real([Term(exact(1), 2, 0, 1)], [ONE_TERM])
+exact_tau := Real([Term(exact(2), 2, 0, 1)], [ONE_TERM])
+exact_e := Real([Term(exact(1), 0, 1, 1)], [ONE_TERM])
+# the rational a real is, ø for any other
+rational(x: Real): Exact? := {
+	if #x.below > 1 or #x.terms > 1 { return ø }
+	if x.terms is empty then exact(0) else if is_rational(x.terms[0]) then x.terms[0].coefficient else ø
 }
 
 # --- arithmetic
 
--(x: Real): Real := Real(x.terms.map(term => Term(-term.coefficient, term.pi_halves, term.radicand)))
-+(a: Real, b: Real): Real := summed(a.terms + b.terms)
+-(x: Real): Real := Real(negated(x.terms), x.below)
++(a: Real, b: Real): Real := fraction(summed(multiplied(a.terms, b.below) + multiplied(b.terms, a.below)), multiplied(a.below, b.below))
 -(a: Real, b: Real): Real := a + -b
-# two roots without square factors share their common factor g: √(g·a)·√(g·b) is g·√(a·b)
-times(a: Term, b: Term): Term := {
-	common = gcd(a.radicand, b.radicand)
-	term_of(a.coefficient * b.coefficient * common, a.pi_halves + b.pi_halves, (a.radicand ÷ common) * (b.radicand ÷ common))
-}
-*(a: Real, b: Real): Real := {
-	products: list<Term> = []
-	for left in a.terms { for right in b.terms { products.add(times(left, right)) } }
-	summed(products)
-}
-# 1 / (c·√r·πᵖ) is √r / (c·r) · π⁻ᵖ: the root rises above the fraction line
-reciprocal(x: Real): Real := {
-	if x.terms is empty { raise "division by zero" }
-	if #x.terms > 1 { raise "reals: dividing by the sum ${text(x)} has no exact result: take float(x)" }
-	t = x.terms[0]
-	Real([Term(exact(1) / (t.coefficient * t.radicand), 0 - t.pi_halves, t.radicand)])
-}
-/(a: Real, b: Real): Real := a * reciprocal(b)
+*(a: Real, b: Real): Real := fraction(multiplied(a.terms, b.terms), multiplied(a.below, b.below))
+/(a: Real, b: Real): Real := fraction(multiplied(a.terms, b.below), multiplied(a.below, b.terms))
 # a whole power by squaring: √3² is 3, π² is π², (√2 + √3)² is 5 + 2√6; a negative one the reciprocal's
 ^(x: Real, k: int): Real := {
-	if k < 0 { return reciprocal(x ^ (0 - k)) }
+	if k < 0 { return real(1) / x ^ (0 - k) }
 	result = real(1)
 	square = x
 	rest = k
@@ -103,18 +122,18 @@ reciprocal(x: Real): Real := {
 	}
 	result
 }
-# √(n/d · πᵖ) is √(n·d)/d · π^(p/2): a perfect square's root whole, any other kept; refused for a sum, a root under a
-# root, an odd power of √π and a negative number
+# √(n/d · π^p · ℯ^2q) is √(n·d)/d · π^(p/2) · ℯ^q: a perfect square's root whole, any other kept; refused for a sum, a
+# root under a root, an odd power of √π or of ℯ and a negative number
 √(x: Real): Real := {
 	if x.terms is empty { return x }
 	t = x.terms[0]
-	if #x.terms > 1 or t.radicand != 1 or t.pi_halves % 2 != 0 or t.coefficient < exact(0) {
+	if #x.below > 1 or #x.terms > 1 or t.radicand != 1 or t.pi_halves % 2 != 0 or t.e_power % 2 != 0 or t.coefficient < exact(0) {
 		raise "reals: √(${text(x)}) has no exact value: take √float(x)"
 	}
 	n = numerator(t.coefficient)
 	d = denominator(t.coefficient)
 	if n * d > exact(LARGEST_EXACT_RADICAND) { raise "reals: √(${text(x)}) is past ${LARGEST_EXACT_RADICAND}: take √float(x)" }
-	Real([term_of(exact(1) / d, t.pi_halves ÷ 2, int(n * d))])
+	Real([term_of(exact(1) / d, t.pi_halves ÷ 2, t.e_power ÷ 2, int(n * d))], [ONE_TERM])
 }
 # a whole number's root: √16 is 4, √8 is 2√2, √2 stays √2, so √2 * √2 is 2
 √(n: int): Real := √real(n)
@@ -123,9 +142,9 @@ reciprocal(x: Real): Real := {
 
 enum NumberSet { ℕ, ℤ, ℚ, ℝ }
 in(x: Real, set: NumberSet): bool := {
-	rational = x.terms is empty or (#x.terms == 1 and is_rational(x.terms[0]))
-	whole = x.terms is empty or (rational and is_whole(x.terms[0].coefficient))
-	if set == ℝ then yes else if set == ℚ then rational else if set == ℤ then whole else whole and order(x, real(0)) >= 0
+	value = rational(x)
+	whole = value != ø and is_whole(value!)
+	if set == ℝ then yes else if set == ℚ then value != ø else if set == ℤ then whole else whole and not (value! < exact(0))
 }
 in(x: Exact, set: NumberSet): bool := real(x) in set
 in(n: int, set: NumberSet): bool := real(n) in set
@@ -145,15 +164,15 @@ in(n: int, set: NumberSet): bool := real(n) in set
 
 # --- comparing
 
-==(a: Real, b: Real): bool := (a - b).terms is empty
+# equal where the sums cross-multiplied are: π and ℯ satisfy no polynomial equation, so no other terms cancel
+==(a: Real, b: Real): bool := summed(multiplied(a.terms, b.below) + negated(multiplied(b.terms, a.below))) is empty
 !=(a: Real, b: Real): bool := not (a == b)
 ==(a: Real, b: int): bool := a == real(b)
 ==(a: Real, b: Exact): bool := a == real(b)
-# -1, 0 or 1: equal terms are equal, others by their difference's float, refused where it is too small to tell
+# -1, 0 or 1: equal reals are equal, others by their difference's float, refused where it is too small to tell
 order(a: Real, b: Real): int := {
-	difference = a - b
-	if difference.terms is empty { return 0 }
-	gap = float(difference)
+	if a == b { return 0 }
+	gap = float(a - b)
 	if gap == 0.0 { raise "reals: ${text(a)} and ${text(b)} are too close to order by their floats" }
 	if gap < 0.0 then -1 else 1
 }
@@ -161,23 +180,27 @@ order(a: Real, b: Real): int := {
 
 # --- floats and digits
 
-float(t: Term): float := float(t.coefficient) * sqrt(float(t.radicand)) * π ^ (t.pi_halves ÷ 2) * (if t.pi_halves % 2 == 1 then sqrt(π) else 1.0)
-float(x: Real): float := x.terms.map(term => float(term)).sum
+float(t: Term): float := float(t.coefficient) * sqrt(float(t.radicand)) * π ^ (t.pi_halves ÷ 2) * (if t.pi_halves % 2 == 1 then sqrt(π) else 1.0) * EULER_FLOAT ^ t.e_power
+float(terms: list<Term>): float := terms.map(term => float(term)).sum
+float(x: Real): float := float(x.terms) / float(x.below)
 
-# the first count significant digits, rounded: each term in whole numbers at a scale of GUARD_DIGITS beyond them, π by
-# Machin's formula, π = 16·atan(1/5) - 4·atan(1/239). digits(exact_pi, 30) is 3.14159265358979323846264338328
+# the first count significant digits, rounded: each sum in whole numbers at a scale of GUARD_DIGITS beyond them, π by
+# Machin's formula, π = 16·atan(1/5) - 4·atan(1/239), ℯ by its series Σ 1/k!. digits(exact_pi, 30) is
+# 3.14159265358979323846264338328
 digits(x: Real, count: int): text := {
 	approximate = float(x)
 	if approximate == 0.0 { return "0" }
 	leading = decimal_magnitude(abs(approximate))
 	scale_digits = max(count - leading, 0) + GUARD_DIGITS
 	scale = exact(10) ^ scale_digits
-	pi_scaled = exact(16) * atan_scaled(5, scale) - exact(4) * atan_scaled(239, scale)
-	total = x.terms.fold(exact(0), (sum, term) => sum + term_scaled(term, scale, pi_scaled))
+	constants = Constants(exact(16) * atan_scaled(5, scale) - exact(4) * atan_scaled(239, scale), e_scaled(scale), scale)
+	total = sum_scaled(x.terms, constants) * scale ÷ sum_scaled(x.below, constants)
 	decimals = count - 1 - leading
 	shown = rounded_shifted(abs(total), scale_digits - decimals)
 	(if total < exact(0) then "-" else "") + (if decimals > 0 then point_placed(shown, decimals) else text(shown * exact(10) ^ (0 - decimals)))
 }
+# π and ℯ times the scale, whole
+class Constants { pi: Exact, e: Exact, scale: Exact }
 # the power of ten of a positive float's leading digit: 8.28 is 0, 0.05 is -2, 314.1 is 2
 decimal_magnitude(f: float): int := {
 	power = 0
@@ -199,15 +222,33 @@ atan_scaled(inverse: int, scale: Exact): Exact := {
 	}
 	total
 }
-# a term times the scale, whole: its coefficient, root and power of π each at that scale
-term_scaled(t: Term, scale: Exact, pi_scaled: Exact): Exact := {
-	root = whole_root(scale * scale * t.radicand)
-	whole_power = t.pi_halves ÷ 2
-	powered = scale
-	for i in 0 upto abs(whole_power) { powered = if whole_power > 0 then powered * pi_scaled ÷ scale else powered * scale ÷ pi_scaled }
-	if t.pi_halves % 2 == 1 { powered = powered * whole_root(pi_scaled * scale) ÷ scale }
-	numerator(t.coefficient) * (root * powered ÷ scale) ÷ denominator(t.coefficient)
+# ℯ times the scale, whole: the series 1 + 1/1! + 1/2! + …
+e_scaled(scale: Exact): Exact := {
+	step = scale
+	total = scale
+	k = 1
+	while not (step == 0) {
+		step = step ÷ exact(k)
+		total = total + step
+		k += 1
+	}
+	total
 }
+# a value at the scale times a constant at the scale a whole power of times, the constant below for a negative one
+power_scaled(value: Exact, constant: Exact, power: int, scale: Exact): Exact := {
+	result = value
+	for i in 0 upto abs(power) { result = if power > 0 then result * constant ÷ scale else result * scale ÷ constant }
+	result
+}
+# a term times the scale, whole: its coefficient, root and powers of π and ℯ each at that scale
+term_scaled(t: Term, c: Constants): Exact := {
+	root = whole_root(c.scale * c.scale * t.radicand)
+	powered_pi = power_scaled(c.scale, c.pi, t.pi_halves ÷ 2, c.scale)
+	halved = if t.pi_halves % 2 == 1 then powered_pi * whole_root(c.pi * c.scale) ÷ c.scale else powered_pi
+	both = power_scaled(halved, c.e, t.e_power, c.scale)
+	numerator(t.coefficient) * (root * both ÷ c.scale) ÷ denominator(t.coefficient)
+}
+sum_scaled(terms: list<Term>, c: Constants): Exact := terms.fold(exact(0), (sum, term) => sum + term_scaled(term, c))
 # ⌊√n⌋ of a whole number, by Newton's steps from above
 whole_root(n: Exact): Exact := {
 	if n < exact(2) { return n }
@@ -230,29 +271,41 @@ point_placed(n: Exact, decimals: int): text := {
 
 # --- text
 
-# 2 + 2π, √2 - π/2: a negative term after the first written with a minus
+# 2 + 2π, √2 - π/2: a negative term after the first written with a minus; a sum below the line in parentheses,
+# 1/(1 + π)
 text(x: Real): text := {
-	if x.terms is empty { return "0" }
-	shown = term_text(x.terms[0])
-	for t in x.terms.drop(1) {
-		shown += if t.coefficient < exact(0) then " - " + term_text(Term(-t.coefficient, t.pi_halves, t.radicand)) else " + " + term_text(t)
+	above = sum_text(x.terms)
+	if #x.below == 1 { return above }
+	(if #x.terms > 1 then "(" + above + ")" else above) + "/(" + sum_text(x.below) + ")"
+}
+sum_text(terms: list<Term>): text := {
+	if terms is empty { return "0" }
+	shown = term_text(terms[0])
+	for t in terms.drop(1) {
+		shown += if t.coefficient < exact(0) then " - " + term_text(scaled(t, exact(-1))) else " + " + term_text(t)
 	}
 	shown
 }
-# 2π, 3√2, √π, √(2π), 3/π, √2/π, 3π/4: a negative power of π below the fraction line
+# π², ℯ: the positive powers of π and ℯ as written, or with `downward` the negative ones
+powers_text(t: Term, downward: bool): text := {
+	sign = if downward then -1 else 1
+	whole = sign * (t.pi_halves ÷ 2)
+	e = sign * t.e_power
+	(if whole > 0 then power_text("π", whole) else "") + (if e > 0 then power_text("ℯ", e) else "")
+}
+# 2π, 3√2, √π, √(2π), 3/π, √2/π, 3π/4, ℯ²/π: negative powers of π and ℯ below the fraction line
 term_text(t: Term): text := {
 	half = t.pi_halves % 2 == 1
-	whole = t.pi_halves ÷ 2
 	inside = (if t.radicand == 1 then "" else "${t.radicand}") + (if half then "π" else "")
 	radical = if inside == "" then "" else if t.radicand != 1 and half then "√(" + inside + ")" else "√" + inside
 	n = numerator(t.coefficient)
 	d = denominator(t.coefficient)
-	if whole < 0 {
-		below = power_text("π", 0 - whole)
-		above = if radical == "" then text(n) else if n == 1 then radical else if n == -1 then "-" + radical else text(n) + radical
+	power = powers_text(t, no) + radical
+	below = powers_text(t, yes)
+	if below != "" {
+		above = if power == "" then text(n) else if n == 1 then power else if n == -1 then "-" + power else text(n) + power
 		return above + "/" + (if d == 1 then below else "(" + text(d) + below + ")")
 	}
-	power = (if whole == 0 then "" else power_text("π", whole)) + radical
 	over = if d == 1 then "" else "/" + text(d)
 	if power == "" then text(t.coefficient)
 	else if n == 1 then power + over
@@ -270,11 +323,9 @@ sin(x: Real): Real := real(half_turn_sine(quarter_turns(x)))
 cos(x: Real): Real := real(half_turn_sine(quarter_turns(x) + 1))
 # x as a whole number of π/2
 quarter_turns(x: Real): int := {
-	turns = x / exact_pi * 2
-	if not (turns.terms is empty) and (#turns.terms > 1 or not is_rational(turns.terms[0]) or not is_whole(turns.terms[0].coefficient)) {
-		raise "reals: sin and cos of ${text(x)} have no exact value: take sin(float(x))"
-	}
-	if turns.terms is empty then 0 else int(turns.terms[0].coefficient)
+	turns = rational(x / exact_pi * 2)
+	if turns == ø or not is_whole(turns!) { raise "reals: sin and cos of ${text(x)} have no exact value: take sin(float(x))" }
+	int(turns!)
 }
 # sin(n·π/2): 0, 1, 0, -1 around the circle
 half_turn_sine(n: int): int := [0, 1, 0, -1][((n % 4) + 4) % 4]

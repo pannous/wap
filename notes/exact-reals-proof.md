@@ -1,6 +1,6 @@
 # Why wap's exact reals are right
 
-lib/exact.wap and lib/radical_field.wap compute in ℚ(√π, ℯ)′: fractions of sums of terms c·√r·π^(p/2)·ℯ^q, with c rational
+lib/exact.wap and lib/reals.wap compute in ℚ(√π, ℯ)′: fractions of sums of terms c·√r·π^(p/2)·ℯ^q, with c rational
 and r a squarefree whole number. This note gives the proof that `==` decides real equality and that + − × ÷ give the
 real results. The Lean twin is ~/dev/script/lean4/hyper (Hyper/ExactFraction.lean, ComputableFractionAttempt.lean,
 PiEFieldIndependence.lean, PiERadicalField.lean). wap's `lean(x)` writes a Real as that project's `Fraction` source, so
