@@ -57,6 +57,8 @@ LEVELS_UNSETTLED := "its type is still at a family's level parameters, which its
 # the rule a domain's block is asked for by, which its refusal names: a match
 MATCH_RULE := "match"
 EQUAL_ROW := "i64.eq"
+# the name of a passing function's constant giving the parameters it changes, after its own
+CHANGED_MARK := "·changed"
 # the name of an enum's derived test after its own
 DERIVED_EQUALITY := "·equals"
 /* the host operations a term reads its own way, the others by their rows: a value found of its subtype, an enum's
@@ -87,9 +89,9 @@ instance_entered(typed: TypedFunction, by_key: map<text, TypedFunction>, s: Typi
 	# one whose body is still being typed has no definition yet, nor has any entry asking for it
 	if not typed.done and not s.typed_all { return waiting(s) }
 	s.entering[name] = yes
-	# one changing a value in place is no constant at all, so a type reading it refuses it as acting; nor is a decision
+	# one acting past what a proof passes is no constant at all, so a type reading it refuses it as acting; nor is a decision
 	joined = effects_joined(s)
-	if changes_in_place(name, joined) or decides(typed, name, joined) { return ø }
+	if acting(name, joined) or decides(typed, name, joined) { return ø }
 	/* one a compiled module carries as its kernel accepted it (extensions/wasm/modules.wap), made once its callees are;
 	   one whose callees this compile has not typed is entered as any other, assumed, and the note says so */
 	carried = if TYPES.carried.has(name) then try carried_entered(name, by_key, s) catch (e: text) {
@@ -180,6 +182,39 @@ kernel_signature(typed: TypedFunction, by_key: map<text, TypedFunction>, s: Typi
 	   a family written bare, `walked(g: Iterable): list`, is applied to any, as the kernel reads one (any_items) */
 	signature = any_items(pis(parameters_locals(typed, s, by_key), kernel_result(typed, by_key, s) ?? return ø))
 	if has_letters(signature) or signature.holds_free then ø else signature
+}
+# the places of the parameters a typed function passes back changed, once it is typed to its end; none for a function value
+passed_of(typed: TypedFunction, s: TypingState) as list<int> := if is_joinable(typed, s) then passed_places(instance_key(typed), effects_joined(s)) else []
+/* a passing function's parameters as they leave it, a constant of its own beside it: its body read to where each
+   path ends, giving those parameters' values there, nested; assumed where the body gives no term */
+changed_constant(typed: TypedFunction, by_key: map<text, TypedFunction>, s: TypingState) as Term? := {
+	name = instance_key(typed) + CHANGED_MARK
+	if named_id(TYPES.environment, name) != ø { return named_constant(name) }
+	places = passed_of(typed, s)
+	inside = parameters_reading(typed, by_key, s)
+	locals = parameters_locals(typed, s, by_key)
+	type = pis(locals, nested_type(places.map(at => locals#at.domain), parameters_checker(typed, s)))
+	passed = places.map(at => place_key(parameter_nodes(typed)#at))
+	value = if calls_itself(typed) then ø else body_term(body_of(typed), inside, EMPTY_TERM, [], passed)
+	try declared(TYPES.environment, Declaration(name, [], type, if value == ø then DeclarationKind.Axiom else Defined(lambdas(typed.locals, value!)))) catch (e: text) { return entering_refused(name, e.message) }
+	named_constant(name)
+}
+/* values held one after another in the products core declares (courses.wap), `(a, (b, c))`: the parameters a passing
+   function changed; one value alone is itself */
+nested_type(types: list<Term>, c: Checker) as Term := if #types == 1 then types#1 else {
+	rest = nested_type(types.drop(1), c)
+	apply_all(at_levels((TYPES.environment.products!).pair, [level_of(c, types#1), level_of(c, rest)]), [types#1, rest])
+}
+nested_value(values: list<Term>, c: Checker) as Term := if #values == 1 then values#1 else {
+	rest = nested_value(values.drop(1), c)
+	types = [type_of(c, values#1), type_of(c, rest)]
+	apply_all(at_levels((TYPES.environment.products!).intro, types.map(type => level_of(c, type))), types + [values#1, rest])
+}
+# the value at a place, from 1, of values nested so
+nested_part(whole: Term, at: int, count: int) as Term := {
+	pair = (TYPES.environment.products!).pair
+	inner = (2 to at).list().fold(whole, (path, step) => projection(pair, 2, path))
+	if at == count then inner else projection(pair, 1, inner)
 }
 /* a function's parameters as Locals, entered once on one checker: every term made of the function names the same Free variables
    (a hypothesis, a parameter written as a statement, is entered as its truth under the parameters before it, and
@@ -431,9 +466,12 @@ definition_of(typed: TypedFunction, by_key: map<text, TypedFunction>, s: TypingS
 		meets = if typed.result == ø or subset_condition(typed.result) == ø then [] else [Obligation("", body, typed.result!, typed)]
 		# a function closed after its typing holds its term fitted into its result (closed_define), taken as it is where its callees are entered
 		closed = closed_term(typed, inside) ?? EMPTY_TERM
-		if closed != EMPTY_TERM and callees_kept(closed, inside) and meets is empty { return closed }
+		# typing read each call as changing nothing, so a body holding a call that changes a name is read again (statements.wap changed_of)
+		changing = holds_change(body, inside)
+		if closed != EMPTY_TERM and callees_kept(closed, inside) and meets is empty and not changing { return closed }
 		# a body calling itself is no term of its own: the kernel has no constant of the function before its definition; one whose result has no condition is what its close holds
-		plain = if calls_itself(typed) or meets is empty then ø else body_term(body, inside, wanted, meets)
+		plain = if calls_itself(typed) or meets is empty and not changing then ø else body_term(body, inside, wanted, meets)
+		if plain == ø and changing { return ø }
 		value = lambdas(typed.locals, plain ?? fitted_into(found_within_budget(() => course_compiled(typed, inside)) ?? measured_compiled(typed, inside) ?? return ø, given, wanted, inside) ?? return ø)
 		if value.holds_free then ø else value
 	}
@@ -514,10 +552,10 @@ empty_root(fact: Node?, x: Entering) as bool := {
 	if rooted { stage_costs.empty_roots += 1 }
 	rooted
 }
-# a term calling a typed function that changes a value in place (instance_entered), counted; a type, a case or a global it names is no call
+# a term calling a typed function that acts past what a proof passes (instance_entered), counted; a type, a case or a global it names is no call
 by_effect(fact: Node?, x: Entering) as bool := {
 	joined = effects_joined(x.s)
-	acting = constants_in(fact_type(fact) ?? return no).filter(callee => function_value_key(callee) == ø).map(constant_name).any(key => joined.by_key.has(key) and changes_in_place(key, joined))
+	acting = constants_in(fact_type(fact) ?? return no).filter(callee => function_value_key(callee) == ø).map(constant_name).any(key => joined.by_key.has(key) and acting(key, joined))
 	if acting { stage_costs.by_effect += 1 }
 	acting
 }
@@ -927,15 +965,18 @@ dotted_text(n: Node) as text := (dotted_words(n) ?? [text(n)]).join(text(Op.Dot)
    own result */
 called_term(n: Node, called: Node, arguments: list, x: Entering, read: (Node) -> Term?) as Term? := {
 	definer = fact_of(called, DEFINED_AT) ?? return ø
-	key = place_key(definer_settled(definer, x.s))
-	# typing has no instances keyed yet: the typed version of its definition the call chose
 	# a call of what typing makes no function of, a case or a binder, waits for none
-	instances = if x.typing then instances_of(definition_key(definer), x.s) else []
-	typed = x.by_key.get(key) ?? instances.find(typed => typed.define is Define and instance_key(typed) == key) ?? return (if instances is empty then ø else unknown_yet(x))
+	typed = call_chosen(called, x) ?? return (if x.typing and instances_of(definition_key(definer), x.s) is not empty then unknown_yet(x) else ø)
 	if #arguments != #typed.arguments { return ø }
 	function = callee_constant(typed, x) ?? return ø
 	wanted = value_headed(n, x) ?? return ø
 	terms_read(function, arguments, x, read, (applied, type) => fitted_into(applied, type, wanted, x))
+}
+# the typed function a call chose; typing has no instances keyed yet, so there the typed version of its definition
+call_chosen(called: Node, x: Entering) as TypedFunction? := {
+	definer = fact_of(called, DEFINED_AT) ?? return ø
+	key = place_key(definer_settled(definer, x.s))
+	x.by_key.get(key) ?? (if x.typing then instances_of(definition_key(definer), x.s) else []).find(typed => typed.define is Define and instance_key(typed) == key)
 }
 /* an argument's type as the kernel reads it; a function value's the type of the function read, which typing names by
    its function or by the parameter's type it was typed into, one of no parameters its result's, and a value read out

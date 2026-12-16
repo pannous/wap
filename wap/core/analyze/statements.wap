@@ -4,9 +4,11 @@
    block reads the rest once, as the join, a function of the names bound before it that it assigns, and each path ends
    by calling it; a return gives the function's value instead. A `for` is the count's recursor walking down the rounds
    left, each round ending by calling the walk of the rounds after it with the names it gives, a continue there and
-   then, a break the join. A write into a part of a value, a capture's or a global's write, a while and a statement that
-   gives nothing the rest reads give no term, and so does a function that changes a value in place or calls one that
-   may (changes_in_place): the function is then no definition the kernel holds. */
+   then, a break the join. A call of a function that changes only the parameters it is given (passes) binds the names
+   given there anew to their values after it, `push(ys, 2)` a let of ys (wiki/proof.md). A write into a part of a
+   value, a capture's or a global's write, a while and a statement that gives nothing the rest reads give no term, and
+   so does a function that acts past that or calls one that may (acting): the function is then no definition the
+   kernel holds. */
 
 use folder
 use core.stage
@@ -18,6 +20,7 @@ use kernel.forms
 use kernel.terms
 use kernel.environment
 use kernel.typing
+use kernel.compute
 use kernel.counting
 use kernel.numbers
 use kernel.recursors
@@ -28,6 +31,8 @@ use kernel.logic
 JOIN_BINDER := "·join"
 ROUNDS_BINDER := "·rounds"
 WALK_BINDER := "·walk"
+# the host operations a proof reads as changing their first argument, each to the kernel word's value of its arguments
+CHANGING_OPERATIONS := {"list_add": LIST_ADD}
 
 /* where a block's paths go: the type of the value it gives, whether a return gives it (the function's own body), what
    a break and a continue call, ø outside a loop, and the obligations its value meets, each where a path ends with it;
@@ -41,6 +46,7 @@ class Flow {
 	next: ((Entering) -> Term?)? = ø
 	meets: list<Obligation> = []
 	names_only: bool = no
+	passed: list<text> = []
 }
 # the names a statement assigns that are bound before it, each its binding's key, its name and its type now
 class Given { keys: list<text>; names: list<text>; types: list<Term> }
@@ -51,14 +57,15 @@ class Invariant { meets: Obligation; at: int; dropped: bool = no }
 
 /* a function's body: a block whose return gives the function's value, any other body its term, each value of the
    result's type: a body narrowed into a subtype result is read as the value narrowed, entering the subtype where each
-   path ends, with the proof made there; meets are the conditions its loops keep */
-body_term(body: Node, x: Entering, result: Term, meets: list<Obligation> = []) as Term? := {
-	ended_with(settled_node(body) ?? body, x, Flow(result, yes, ø, ø, meets))
+   path ends, with the proof made there; meets are the conditions its loops keep; read for passed, the keys of the
+   parameters it gives back changed, it gives their values instead (terms.wap changed_constant) */
+body_term(body: Node, x: Entering, result: Term, meets: list<Obligation> = [], passed: list<text> = []) as Term? := {
+	ended_with(settled_node(body) ?? body, x, Flow(result, yes, ø, ø, meets, passed: passed))
 }
 # the value a path ends with: a block's statements read in order, `return { held = a ?? return 0; twice(held) }` too
 ended_with(value: Node, x: Entering, flow: Flow) as Term? := match unwrapped(value) {
 	Block(statements) => block_term(statements, x, flow, ø)
-	_ => valued(value, x, flow)
+	_ => changed_valued(value, x, flow)
 }
 /* A block's statements are read in order, each under the bindings left by the preceding statements. The block calls
    `ending` with its remaining bindings; if there is no `ending`, the last statement gives the block's value. */
@@ -70,7 +77,7 @@ block_term(statements: list, x: Entering, flow: Flow, ending: ((Entering) -> Ter
 	statement = unwrapped(written)
 	if flow.names_only {
 		if jumps(written) and not nodes_in(written).any(part => unwrapped(part) is Continue) { return ended(flow.exit, x) }
-		if not nodes_in(written).any(part => set_place(part) != ø or jumps(part)) { return block_term(rest, x, flow, ending) }
+		if not nodes_in(written).any(part => assigned_places(part, x) is not empty or jumps(part)) { return block_term(rest, x, flow, ending) }
 	}
 	match statement {
 		Empty => block_term(rest, x, flow, ending)
@@ -86,7 +93,8 @@ block_term(statements: list, x: Entering, flow: Flow, ending: ((Entering) -> Ter
 			if given == ø and flow.names_only {
 				return block_term(rest, x.under([binder_entered(x, text(place), type, place)], [binding_key(place)]), flow, ending)
 			}
-			let_read(x, place, type, given ?? return ø, inside => block_term(rest, inside, flow, ending))
+			changed = changed_of(value, x) ?? return ø
+			let_read(x, place, type, given ?? return ø, inside => rebound(inside, changed, after => block_term(rest, after, flow, ending)))
 		}
 		# the rest after a part that never finishes is the other part's: `if c { return 0 }; rest` is `if c { return 0 } else { rest }`; after a choice binding a name anew, each part's
 		If(condition, then_part, else_part) => if rest is not empty and (jumps(then_part) or jumps(else_part) or names_new(statement, rest, x)) or rest is empty and flow.returns and holds_return(statement) then chosen(condition, followed_by(then_part, rest), followed_by(else_part, rest), x, flow, ending) else (if rest is empty and ending == ø then valued(written, x, flow) else ø) ?? joined(statement, rest, x, flow, ending, (inside, after) => chosen(condition, then_part, else_part, inside, flow, after))
@@ -97,8 +105,61 @@ block_term(statements: list, x: Entering, flow: Flow, ending: ((Entering) -> Ter
 		_ => statement_read(written, rest, x, flow, ending)
 	}
 }
-# a statement the rest follows, its value the block's where it ends one
-statement_read(written: Node, rest: list, x: Entering, flow: Flow, ending: ((Entering) -> Term?)?) as Term? := if rest is empty and ending == ø then valued(written, x, flow) else proof_known(written, rest, x, flow, ending)
+# a statement the rest follows, under the names its calls change, its value the block's where it ends one
+statement_read(written: Node, rest: list, x: Entering, flow: Flow, ending: ((Entering) -> Term?)?) as Term? := {
+	if rest is empty and ending == ø { return changed_valued(written, x, flow) }
+	changed = changed_of(written, x) ?? return ø
+	if changed is empty then proof_known(written, rest, x, flow, ending) else rebound(x, changed, after => block_term(rest, after, flow, ending))
+}
+/* a name a call changes, `ys` of `push(ys, 2)` where push passes its list back (passes), and its value after the call,
+   read before the statement */
+class Changed { place: Node; value: Term }
+# the names a statement's calls change; ø where a call acts past what a proof passes, or changes what is no name here
+changed_of(statement: Node, x: Entering) as list<Changed>? := {
+	changed: list<Changed> = []
+	for part in nodes_in(statement) { changed += changed_by(unwrapped(part), x) ?? return ø }
+	if changed.all(each => assignable(each.place, x)) then changed else ø
+}
+# the names one call changes, each to its part of the values the call changes; ø for a call acting past what a proof passes
+changed_by(part: Node, x: Entering) as list<Changed>? := {
+	places = changed_places(part, x)
+	if places is empty { return if acts(part, x) then ø else [] }
+	changes = changes_read(part, x) ?? return ø
+	(1 to #places).list().map(at => Changed(places#at, nested_part(changes, at, #places)))
+}
+/* the arguments a call changes: a passing function's at the parameters it passes back, a changing operation's first;
+   none while typing, which reads each call as changing nothing */
+changed_places(part: Node, x: Entering) as list<Node> := if x.typing then [] else match part {
+	Call(called, arguments) => passed_of(call_chosen(called, x) ?? return [], x.s).map(at => arguments#at)
+	Prim(operation, arguments) => if CHANGING_OPERATIONS.has(text(operation)) then [arguments#1] else []
+	_ => []
+}
+# the values a call changes, read before it, nested: the passing function's constant of them applied, or the changing operation's kernel word
+changes_read(part: Node, x: Entering) as Term? := match part {
+	Call(called, arguments) => terms_read(changed_constant(call_chosen(called, x)!, x.by_key, x.s) ?? return ø, arguments, x, argument => term_of(argument, x))
+	Prim(operation, arguments) => {
+		items = term_of(arguments#1, x) ?? return ø
+		item = term_of(arguments#2, x) ?? return ø
+		apply_all(named_constant(CHANGING_OPERATIONS[text(operation)]), [items_type(items, x.c), items, item])
+	}
+	_ => ø
+}
+# whether a call acts past what a proof passes: an acting function's, or a host operation's changing in place
+acts(part: Node, x: Entering) as bool := not x.typing and match part {
+	Call(called, arguments) => call_chosen(called, x) != ø and acting(instance_key(call_chosen(called, x)!), effects_joined(x.s))
+	Prim(operation, arguments) => STATE_OPERATIONS.contains(text(operation))
+	_ => no
+}
+# whether code holds a call that changes a name it is given
+holds_change(code: Node, x: Entering) as bool := nodes_in(code).any(part => changed_places(unwrapped(part), x) is not empty)
+# the type of a list's items, T of a list<T>
+items_type(items: Term, c: Checker) as Term := last(arguments(computed(c, type_of(c, items))))
+# the reading with each name changed bound anew to its value after the call
+rebound(x: Entering, changed: list<Changed>, then: (Entering) -> Term?) as Term? := if changed is empty then then(x) else let_read(x, changed#1.place, type_of(x.c, changed#1.value), changed#1.value, inside => rebound(inside, changed.drop(1), then))
+# the names a part of code assigns: an assignment's place, or the names a passing call changes
+assigned_places(part: Node, x: Entering) as list<Node> := if set_place(part) != ø then [set_place(part)!] else changed_places(unwrapped(part), x)
+# a value a path ends with, the names its calls change bound anew for what the path gives back
+changed_valued(n: Node, x: Entering, flow: Flow) as Term? := rebound(x, changed_of(n, x) ?? return ø, after => valued(n, x, flow, after))
 # whether a statement binds a name no binding before it holds and the rest reads, `s = a ?? return 1` spliced into a choice
 names_new(statement: Node, rest: list, x: Entering) as bool := nodes_in(statement).map(set_place).any(place => place != ø and unwrapped(place!) is Symbol and fact_of(place!, REBOUND) == ø and binder_place(x, binding_key(place!)) == 0 and rest.flat_map(nodes_in).any(read => definer_of(read) != ø and same_place(definer_of(read)!, definer_of(place!) ?? place!)))
 # whether a part of code returns from its function
@@ -116,11 +177,13 @@ proof_known(statement: Node, rest: list, x: Entering, flow: Flow, ending: ((Ente
 }
 /* a value a path ends with: a function's fitted into its result, the value narrowed into it read itself; a block's
    fitted into the block's type where it meets each obligation the block's value meets */
-valued(n: Node, x: Entering, flow: Flow) as Term? := {
+valued(n: Node, x: Entering, flow: Flow, after: Entering? = ø) as Term? := {
 	if not flow.returns {
 		return if flow.meets.all(meets => obligation_entered(Obligation(meets.line, n, meets.type, meets.within, ø, ø, meets.before), x.by_key, x.s, x)) then fitted_to(term_of(n, x) ?? return ø, flow.result, x) else ø
 	}
 	whole = settled_node(n) ?? n
+	# a passing function's body read for the parameters it changes gives their values where the path ends
+	if flow.passed is not empty { return nested_value(flow.passed.map(key => (after ?? x).variables#binder_place(after ?? x, key)), x.c) }
 	fitted_into(settled_term(n, x) ?? term_of(whole, x) ?? return ø, value_headed(whole, x) ?? return ø, flow.result, x)
 }
 /* an obligation on a block's value met where the block gives it: at each value a path ends with, under what the path
@@ -157,17 +220,14 @@ joined(statement: Node, rest: list, x: Entering, flow: Flow, ending: ((Entering)
    a name a binding of another type (flow.wap REBOUND), or a name that is no new binding */
 given_of(statement: Node, x: Entering) as Given? := {
 	given = Given([], [], [])
-	for part in nodes_in(statement) {
-		place = set_place(part)
-		if place != ø {
-			if not unwrapped(place!) is Symbol or fact_of(place!, REBOUND) != ø or not assignable(place!, x) { return ø }
-			key = binding_key(place!)
-			at = binder_place(x, key)
-			if at > 0 and not given.keys.contains(key) {
-				given.keys += [key]
-				given.names += [text(place!)]
-				given.types += [type_of(x.c, x.variables#at)]
-			}
+	for place in nodes_in(statement).flat_map(part => assigned_places(part, x)) {
+		if not unwrapped(place) is Symbol or fact_of(place, REBOUND) != ø or not assignable(place, x) { return ø }
+		key = binding_key(place)
+		at = binder_place(x, key)
+		if at > 0 and not given.keys.contains(key) {
+			given.keys += [key]
+			given.names += [text(place)]
+			given.types += [type_of(x.c, x.variables#at)]
 		}
 	}
 	given
@@ -311,6 +371,13 @@ changes_in_place(key: text, x: Joining) as bool := {
 	own = own_of(key, x)
 	own.written is not empty or own.captured is not empty or reaches(key, x, {}, each => state_itself(each, x))
 }
+/* whether a function changes only parameters it is given, which a proof passes in and back (wiki/proof.md): it writes
+   no capture and has no State of its own or through its callees, a global's */
+passes(key: text, x: Joining) as bool := x.by_key.has(key) and own_of(key, x).written is not empty and own_of(key, x).captured is empty and not reaches(key, x, {}, each => state_itself(each, x))
+# the places of the parameters a function passes back changed, in order; none where it passes none
+passed_places(key: text, x: Joining) as list<int> := if passes(key, x) then (1 to #own_of(key, x).parameters).list().filter(at => own_of(key, x).written.contains(at)) else []
+# whether a function acts past what a proof passes, so the kernel holds no definition of it
+acting(key: text, x: Joining) as bool := changes_in_place(key, x) and (not x.by_key.has(key) or passed_of(x.by_key[key], x.s) is empty)
 /* A function has State itself or through a global another function sees. The joined group supplies this fact when
    available; otherwise its own part supplies it, so a group being joined is walked round. */
 state_itself(key: text, x: Joining) as bool := if x.found.has(key) then x.found[key].contains(Effect.State) else own_of(key, x).effects.contains(Effect.State) or shares_globals(own_of(key, x), x)
