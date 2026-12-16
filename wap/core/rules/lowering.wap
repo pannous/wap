@@ -45,6 +45,11 @@ use core.rules.heads
 use core.language
 use core.paths
 
+FRESH_MARK := "·"
+# the name a value is held under before the call that wants it, as `a ?? b` holds a (sugar/conditions.wap)
+HELD := "held"
+fresh_count = [0]
+
 # The program becomes one Block containing its statements.
 lowered_program(language: Language, program: Node) as Block := costed(Stage.Lower, () => {
 	block = lowered_block(language, statements_of(program))
@@ -65,7 +70,28 @@ variable_named(statement: Node) as Node := match statement {
 }
 
 # Code becomes a kernel form placed where the code was written (core/stage.wap).
-lowered(language: Language, n: Node) as Node := replaced(n, lowered_form(language, n))
+lowered(language: Language, n: Node) as Node := replaced(n, exits_held(lowered_form(language, n)))
+/* a call whose argument gives a value but may return runs that argument first, held under a fresh name, and before it each argument
+   before that may act, so they run in their order and the return leaves the function, not the call:
+   `twice(a ?? return 0)` is `{ held·1 = a ?? return 0; twice(held·1) }` (wiki/optional.md); a name, a literal or a bare return stays */
+exits_held(n: Node) as Node := match n {
+	Call(called, arguments) => {
+		returning = (1 to #arguments).filter(at => may_return(arguments#at) and unwrapped(arguments#at) is not Return)
+		if returning is empty { return n }
+		# the last argument that may return is held, and each one before it that can act
+		holds = (at: int) => at == returning.last or at < returning.last and direct_parts(unwrapped(arguments#at)) is not empty
+		held = (1 to #arguments).list().map(at => if holds(at) then fresh_symbol(HELD) else arguments#at)
+		Block((1 to #arguments).filter(at => not same_object(held#at, arguments#at)).map(at => placed_like(Set(held#at, arguments#at), arguments#at)) + [Call(called, held)])
+	}
+	_ => n
+}
+# whether code may leave its function, a return in it outside a function value of its own
+may_return(n: Node) as bool := match unwrapped(n) { Return(value) => yes; Fn(parameters, body) => no; _ => direct_parts(unwrapped(n)).any(may_return) }
+# a name no program writes, `held·3`, the next a rewrite makes
+fresh_symbol(name: text) as Node := {
+	fresh_count[0] = fresh_count[0] + 1
+	with_fact(symbol(name + FRESH_MARK + fresh_count[0]), FRESH, symbol(name))
+}
 all_lowered(language: Language, items: list) as list<Node> := items.map(item => lowered(language, item))
 lowered_form(language: Language, n: Node) as Node := match n {
 	Text(value) => n
