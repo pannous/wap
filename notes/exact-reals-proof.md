@@ -31,7 +31,8 @@ Lean can check wap's results.
      keeps transcendence degree. So the π^(p/2)·ℯ^q are linearly independent over ℚ̄.
    - Besicovitch (1940): the √r of distinct squarefree r are linearly independent over ℚ.
 
-   Given Σ c·√r·π^(p/2)·ℯ^q = 0, group the sum by (p, q). Each group's coefficient Σ c·√r lies in ℚ̄, so by the first
+   Lean states the conclusion as its one axiom, `radical_monomials_linearIndependent` (Hyper/PiERadicalField.lean):
+   Mathlib has no Besicovitch yet. Given Σ c·√r·π^(p/2)·ℯ^q = 0, group the sum by (p, q). Each group's coefficient Σ c·√r lies in ℚ̄, so by the first
    fact each group sums to 0. By Besicovitch, each c is then 0.
 
 5. **So `==` is decided.** By step 4 a formal sum is 0 exactly when its real value is 0, and step 3 makes `==` exact
