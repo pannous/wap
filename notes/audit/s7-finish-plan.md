@@ -292,8 +292,8 @@ value), one is C's (theory_elaborate "recursion on a list's rest's rest"). D is 
 
 ### The walk deletion: lines red without the walk that main passes
 
-The deletion (wip-s7-walk-delete, worker-5) beside its base, both run as the whole suite in the cloud, turns 20 lines red that its base
-passes, and none the other way. Every line but C's has an owner:
+The deletion (wip-s7-walk-delete, worker-5) beside its base, both run as the whole suite in the cloud, turns 19 lines red that its base
+passes, and none the other way; each has an owner:
 
 | lines | what stays without a term | owner |
 |---|---|---|
@@ -302,7 +302,6 @@ passes, and none the other way. Every line but C's has an owner:
 | theory_subtypes:70, theory_elaborate:178 | a parameter's condition reading the one before | **t4e-port** |
 | theory_subtypes:67 | a subtype of a subtype where the middle one is wanted | **wap-worker** |
 | theory_subtypes_wanted:29, :34 | a function value over a subtype; a narrowed value a return gives | **worker-4** |
-| theory_elaborate "recursion on a list's rest's rest" | a generic constructor's value in a family argument, `Stack.item(nat.zero, Stack.empty)`: `Stack.empty` waits for its T, and the call around it reads to none instead of waiting too | **worker-5** |
 
 ## 6. Open questions
 
