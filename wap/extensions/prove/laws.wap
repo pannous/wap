@@ -11,6 +11,7 @@ use core.stage
 use types.questions
 use core.rules.stages
 use types.effects
+use core.analyze.effects
 use core.parse.cascade
 use core.parse.operator_table
 use core.analyze.declarations
@@ -60,6 +61,8 @@ ASSUMED_NAMED := "assumed function"
 ASSUMED_CALLED := ", the kernel only assumes "
 # This follows the assumed function in a refusal: the proof's computation stops there.
 COMPUTES_NOT := ", so a proof cannot compute it"
+# A law typing gave no term, with no refusal of its own to say why.
+UNENTERED := "typing gave the kernel no term of it"
 # the question a program asks at its top of a name, `axioms of hard` (wiki/proof.md "What a proof rests on")
 AXIOMS_OF_WORD := "axioms_of"
 # A proof is refused when verify does not recognize its form.
@@ -160,6 +163,7 @@ laws_typed(wap_folder: text, program: text, tried: bool = no) as LawsTyped := {
 	for statement in defines {
 		keys[text(defined_name(statement))] = function_key(statement)
 		bodies[definition_key(defined_name(statement))] = statement
+		bodies[text(defined_name(statement))] = statement
 	}
 	effects: map<text, text> = {}
 	for statement in defines.filter(statement => fact_of(statement, EFFECTS) != ø) {
@@ -194,10 +198,10 @@ laws_typed(wap_folder: text, program: text, tried: bool = no) as LawsTyped := {
 		key = keys[function]
 		id = (each: text) => if keys.has(each) then named_id(TYPES.environment, keys[each]) else ø
 		premised = premises(given, id)
-		why = parts.map(part => if keys.has(part) then rested_why(keys[part], refusals, said) else "typing left ${part} out").find(reason => reason != ø) ?? (if premised == ø then "its hypothesis ${given.find(each => id(each.function) == ø)!.binder} is no statement the kernel holds" else ø)
+		why = parts.map(part => if keys.has(part) then rested_why(keys[part], refusals, said) else "typing left ${part} out").find(reason => reason != ø) ?? (if premised == ø then "its hypothesis ${given.find(each => id(each.function) == ø)!.binder} is no statement the kernel holds" else ø) ?? (if id(function) == ø then UNENTERED else ø)
 		assumed = assumed_callee(TYPES.environment, statement, effects, bodies)
-		if why != ø { laws += [TypedLaw(name, key, ø, refused: why! + (if assumed == ø then "" else ASSUMED_CALLED + assumed! + COMPUTES_NOT))]; continue }
-		laws += [TypedLaw(name, key, named_id(TYPES.environment, key), premised!, proof, split.binders.get(function) ?? [], assumed: assumed)]
+		if why != ø { laws += [TypedLaw(name, key, ø, refused: refused_over(why!, assumed))]; continue }
+		laws += [TypedLaw(name, key, id(function), premised!, proof, split.binders.get(function) ?? [], assumed: assumed)]
 	}
 	/* each `@axiom` definition is a verdict of its own, Axiom, or refused where the kernel holds none of it
 	   each `@axiom` definition is a verdict of its own, Axiom, or refused where the kernel holds none of it */
@@ -205,7 +209,7 @@ laws_typed(wap_folder: text, program: text, tried: bool = no) as LawsTyped := {
 	laws += split.laws.filter(function => not keys.has(function) and not left_names.contains(function)).map(function => TypedLaw(shown_law_name(function), function, ø, refused: "typing left ${function} out"))
 	# A law refused on its own or through a hypothesis gets one verdict under its own name, with its own refusal first.
 	firsts = left.sorted(by: key => if key_word(key) == law_of(key) then 0 else 1)
-	laws += firsts.filter(key => firsts.find(other => law_of(other) == law_of(key)) == key).map(key => TypedLaw(shown_law_name(law_of(key)), key, ø, refused: refusals[key]))
+	laws += firsts.filter(key => firsts.find(other => law_of(other) == law_of(key)) == key).map(key => TypedLaw(shown_law_name(law_of(key)), key, ø, refused: refused_over(refusals[key], assumed_callee(TYPES.environment, top_level_statements(split.code).find(statement => defined_word(statement) == law_of(key)) ?? symbol(key), effects, bodies, written: yes))))
 	# a law resting on a statement whose proof the compile refused has no proof itself: the refused one's name
 	refused = laws.filter(law => law.refused != ø).map(kernel_name) + refusals.keys
 	for law in laws { law.unproved = resting_on(kernel_name(law)).find(axiom => refused.contains(axiom)) }
@@ -213,25 +217,30 @@ laws_typed(wap_folder: text, program: text, tried: bool = no) as LawsTyped := {
 	ordered = laws.sorted(by: law => if order.contains(law.key) then order.index_of(law.key) else #order + 1)
 	LawsTyped(ordered, statements_in(front.typed).map(answer_in).filter(answer => has_fact(answer, ANSWERED)).map(answer => text(answer)), split.asked, front)
 }
-/* the first function a typed body calls whose instance the kernel only assumes, by its written name and its effects,
-   `pure_looking (State)`: why the kernel leaves a law over it to the run; a pure one is assumed for what it calls,
+# A law's refusal, the function it calls that the kernel only assumes named after it: why a proof cannot compute it.
+refused_over(why: text, assumed: text?) as text := why + (if assumed == ø then "" else ASSUMED_CALLED + assumed! + COMPUTES_NOT)
+/* the first function a body calls, typed or as written where typing refused it (found by its name), whose instance
+   the kernel only assumes, by its written name and its effects, `pure_looking (State)`: why the kernel leaves a law over it to the run; a pure one is assumed for what it calls,
    which is named instead */
-assumed_callee(e: Environment, body: Node, effects: map<text, text>, bodies: map<text, Node>, seen: list<text> = []) as text? := {
+assumed_callee(e: Environment, body: Node, effects: map<text, text>, bodies: map<text, Node>, seen: list<text> = [], written: bool = no) as text? := {
 	for n in nodes_in(body) {
-		found = callee_assumed(e, n, effects, bodies, seen)
+		found = callee_assumed(e, n, effects, bodies, seen, written)
 		if found != ø { return found }
 	}
 	ø
 }
-callee_assumed(e: Environment, call: Node, effects: map<text, text>, bodies: map<text, Node>, seen: list<text>) as text? := match call {
-	Call(called, arguments) => {
-		definer = fact_of(called, DEFINED_AT) ?? return ø
-		body = bodies.get(definition_key(definer))
-		key = if body == ø then place_key(definer) else function_key(body!)
-		if assumed_id(e, key) == ø then ø else (if effects.get(key) == PURE_WORD and body != ø and not seen.contains(key) then assumed_callee(e, body!, effects, bodies, seen + [key]) else ø) ?? "${called} (${effects.get(key) ?? "effects unknown"})"
-	}
-	_ => ø
+callee_assumed(e: Environment, n: Node, effects: map<text, text>, bodies: map<text, Node>, seen: list<text>, written: bool) as text? := {
+	# a call's function, or in a statement as written, before typing (one typing refused), a word naming a function
+	called = match n { Call(called, arguments) => called; _ => if written and unwrapped(n) is Symbol then n else return ø }
+	definer = fact_of(called, DEFINED_AT)
+	body = bodies.get(if definer == ø then text(called) else definition_key(definer!))
+	key = if body != ø then function_key(body!) else place_key(definer ?? return ø)
+	# a written word may name a type too: it counts where its function acts, or computes through one that does
+	if written and effects.get(key) != PURE_WORD and not acts(effects.get(key) ?? PURE_WORD) { return ø }
+	if assumed_id(e, key) == ø then ø else (if effects.get(key) == PURE_WORD and body != ø and not seen.contains(key) then assumed_callee(e, body!, effects, bodies, seen + [key]) else ø) ?? "${called} (${effects.get(key) ?? "effects unknown"})"
 }
+# whether effects, as `effects of` writes them, `(State Div)`, act beyond computing
+acts(effects: text) as bool := effects_named(effects.replace("(", "").replace(")", "").split(" ")).any(effect => not COMPUTING_EFFECTS.contains(effect))
 /* why a law's part is refused, ø where it is not: its own reason, where typing or the kernel refused it for one; else
    it rests on another function refused for a reason of its own (TYPES.rests), which is said once a run on standard
    error with that reason and the module that declares it */
