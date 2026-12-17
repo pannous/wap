@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# wap verify's proof certificates (wap/extensions/prove/certificates.wap): a proof certified once is taken in a later
+# wap verify's proof certificates (wap/prove/certificates.wap): a proof certified once is taken in a later
 # run without its search, and the verdicts stay the ones a search gives.
 # Run it with bash test/wap/test_certificates.sh; its modules run on the native wap on PATH
 source "$(dirname "$0")/compile.sh"
@@ -83,7 +83,7 @@ exit 2"
 # whose warm state was written while the kernel had one more comment line
 other="$folder/other"
 cloned "$tree/wap" "$other" && echo "# a comment" >>"$other/kernel/forms.wap" && cp "$compiler" "$other/wap.wasm"
-"$wap" "$other/wap.wasm" --sources warm "$other/warm.packed" >/dev/null 2>&1 && "$wap" "$compiler" "$other/extensions/prove/verify.wap" "$folder/other.wasm" >/dev/null 2>&1
+"$wap" "$other/wap.wasm" --sources warm "$other/warm.packed" >/dev/null 2>&1 && "$wap" "$compiler" "$other/prove/verify.wap" "$folder/other.wasm" >/dev/null 2>&1
 signed() {
 	local said
 	said=$("$wap" "$1" --seed "$seed" --certificates --certify "$folder/built.certs" "$folder/let_result.wap" 2>&1)

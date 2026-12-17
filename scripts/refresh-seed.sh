@@ -109,7 +109,7 @@ source_commit=$(git -C "$tree" rev-parse HEAD)
 folder=$(dirname "$seed")
 native=$(dirname "$folder")
 staged=$scratch/staged
-# the tools are built from the tree and embed its warm state (wap/extensions/prove/laws.wap), so the new seed writes it first
+# the tools are built from the tree and embed its warm state (wap/prove/laws.wap), so the new seed writes it first
 prepared "$chosen" && cp "$scratch/${WAP_WARM##*/}" "$tree/$WAP_WARM.$$" && mv -f "$tree/$WAP_WARM.$$" "$tree/$WAP_WARM" || exit 1
 mkdir -p "$staged/lib" && cp -p "$native/lib/libwarp_wasmtime".* "$staged/lib/" && mkdir "$staged/wap-seed" &&
 	cp "$chosen" "$staged/wap-seed/wap.wasm" && stamped "$staged/wap-seed/wap.wasm" "$source_commit" &&

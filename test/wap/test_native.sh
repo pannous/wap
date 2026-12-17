@@ -311,13 +311,13 @@ printf '%s\n' 'twice(x: int) as int := x * 2' >"$stage/helper.wap"
 check "code given uses a file of the current folder" "$(cd "$stage" && "$native_wap" 'use "helper.wap"; twice(21)' 2>&1)" "42"
 check "wap - runs the program standard input gives" "$(printf '%s\n' 'print 1 + 1' | "$native_wap" - 2>&1)" "2"
 # hello compiled by a compiler run from source with no warm state yet, in a folder named <name> holding copies of the
-# folders given (wap's own, and lib where it sits beside it as in wap's tree) but the provers (wap/extensions/prove),
+# folders given (wap's own, and lib where it sits beside it as in wap's tree) but the provers (wap/prove),
 # which are no part of the compiler, and run; each copy of wap's compiler compiles itself from cold (about 50 s), so
 # the checks after share the copies
 cold_hello() {
 	local folder="$stage/$1"
 	shift
-	rm -rf "$folder" && mkdir -p "$folder" && cp -R "$@" "$folder/" && : >"$folder/wap/warm.packed" && : >"$folder/wap/types.wasm" && rm -rf "$folder/wap/extensions/prove" && printf '%s\n' 'print "Hello"' >"$folder/hello.wap" && cd "$folder" && "$native_wap" "$folder/wap/compiler.wap" hello.wap hello.wasm 2>&1 && "$native_wap" hello.wasm 2>&1
+	rm -rf "$folder" && mkdir -p "$folder" && cp -R "$@" "$folder/" && : >"$folder/wap/warm.packed" && : >"$folder/wap/types.wasm" && rm -rf "$folder/wap/prove" && printf '%s\n' 'print "Hello"' >"$folder/hello.wap" && cd "$folder" && "$native_wap" "$folder/wap/compiler.wap" hello.wap hello.wasm 2>&1 && "$native_wap" hello.wasm 2>&1
 }
 check "a compiler with no library beside it compiles hello" "$(cold_hello bare "$tree/wap")" "Hello"
 # a compiler with no lib beside it nor one folder above it refuses a program that uses the library, saying so

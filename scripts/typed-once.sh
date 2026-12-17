@@ -20,7 +20,7 @@ law twice_two: Equal(nat, twice(2), 4) := Equal.refl(nat, 4)
 law twice_sum(n: nat): Equal(nat, twice(n), n + n)'
 TYPING_FILE=wap/core/analyze/types.wap
 READING_FILE=wap/core/analyze/terms.wap
-VERIFY_DOOR=wap/extensions/prove/verify.wap
+VERIFY_DOOR=wap/prove/verify.wap
 
 at=HEAD
 sites=no

@@ -1,6 +1,6 @@
 #!/bin/bash
 # certify.sh [--install] [<program.wap|folder>…]: the types module's certificates written and signed
-# (wap/extensions/prove/certificates.wap) into the tree's built wap's seed folder, with --install also into the installed
+# (wap/prove/certificates.wap) into the tree's built wap's seed folder, with --install also into the installed
 # seed's, which publishes them (scripts/refresh-seed.sh); then each library module's own, lib/<module>.certs, signed
 # together by lib/library.certs.sig. Each program is verified once by the tree's verify tool, given the certificates so
 # far and adding one for each question its provers answer, so a question the types module asks of any of the programs

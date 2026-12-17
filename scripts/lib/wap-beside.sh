@@ -27,7 +27,7 @@ WAP_KEY_DIGITS=16
 # the library's proof vocabulary, read by `wap verify` only: a build does not compile `axiom`, `Prop` or `not p` as a
 # type, so wap_library_compiled names these skipped rather than compiling them
 WAP_LIBRARY_VERIFIED=(classical.wap logic.wap)
-# the library modules the proofs read: `wap verify`'s trials `use laws` (extensions/prove/laws.wap TRIALS_USE) and the
+# the library modules the proofs read: `wap verify`'s trials `use laws` (prove/laws.wap TRIALS_USE) and the
 # proof vocabulary; a red check of one that test/reds.txt does not know refuses the seed, any other library red is a
 # check line only
 WAP_LIBRARY_PROVEN=(laws.wap "${WAP_LIBRARY_VERIFIED[@]}")
@@ -35,7 +35,7 @@ WAP_LIBRARY_PROVEN=(laws.wap "${WAP_LIBRARY_VERIFIED[@]}")
 WAP_LIBRARY_TEST=wap/test_library.sh
 # the tools the native wap runs beside its compiler, each a program of wap/ compiled once wherever a seed folder is made:
 # its module's name there, then its source (`wap verify`, wap/extensions/native/driver.wap)
-WAP_TOOLS=(verify.wasm:wap/extensions/prove/verify.wap check.wasm:wap/extensions/prove/check.wap usage.wasm:wap/extensions/usage/usage.wap fix.wasm:wap/extensions/usage/fix.wap)
+WAP_TOOLS=(verify.wasm:wap/prove/verify.wap check.wasm:wap/prove/check.wap usage.wasm:wap/extensions/usage/usage.wap fix.wasm:wap/extensions/usage/fix.wap)
 # the lock file beside a compiler that its tools build under, so runs at once wait for one build, never each make their own
 WAP_TOOLS_LOCK=.tools.lock
 # the library module a compiler writes beside itself, named by its hash, which the tools link (extensions/wasm/library.wap)
