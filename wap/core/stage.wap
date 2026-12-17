@@ -570,12 +570,14 @@ class Records {
 	names: NameIndex = NameIndex()
 	extending: list<text> = []
 	reads: list<Read> = []
+	# each record found by its own word's id (type_notation.wap declared_word), the first time it is asked for
+	by_word: map<int, Node> = {}
 }
 added_records(records: Records, added: list<Node>) as Records := {
 	# a record or a read held already, its block added again, is kept once
 	kept = added.filter(statement => statement is Record and not records.items.any(held => same_declaration(record_declared(held), record_declared(statement))))
 	reads = added.filter(statement => annotation(statement, Annotation.Reading) != ø).map(read_declared).filter(read => not records.reads.any(held => held.key == read.key))
-	grown = Records(records.items + kept, records.names, records.extending + kept.filter(record => class_extended(record) != ø).map(record_name), records.reads + reads)
+	grown = Records(records.items + kept, records.names, records.extending + kept.filter(record => class_extended(record) != ø).map(record_name), records.reads + reads, records.by_word)
 	# Mark each read again because a record it reads from may come after it.
 	for read in grown.reads { read.passes = declared_below(read, grown) }
 	grown
@@ -599,12 +601,16 @@ read_declared(statement: Node) as Read := match statement {
    each a typed name `x: int` (declared_name, declared_type) */
 record_named(records: Records, type: Term?) as Node? := {
 	if word_of(type) == ø { return ø }
+	id = word_id(head(type!))
+	if records.by_word.has(id) { return records.by_word[id] }
 	named = items_named(records.names, records.items, word_of(type)!, record => record_name(record))
 	/* the one its code sees, else the one declared last: a program's own class, or a used module's, shadows the types
 	   module's */
 	declared = declared_by(type)
 	if declared == ø { return if named is empty then ø else named.last }
-	named.find(record => same_declaration(record_declared(record), declared!)) ?? refused(declared!, "this type names a record its scope declared at ${declaration_place(declared!)}, but the program's records hold no record from that place")
+	found = named.find(record => same_declaration(record_declared(record), declared!)) ?? refused(declared!, "this type names a record its scope declared at ${declaration_place(declared!)}, but the program's records hold no record from that place")
+	records.by_word[id] = found
+	found
 }
 record_name(record: Record) as text := text(record_declared(record))
 record_declared(record: Record) as Node := match record { Record(name, fields, variants) => name }
