@@ -28,7 +28,7 @@ all of them keep. The plan says what the rules are; this note says where they li
 | `logic.wap` | the proposition with no proof and the one with one, and the first laws of the truths | T5 |  
 | `counting.wap` | the count int's cases carry, its functions and shortcuts; int, its meanings and the bridge between its two equalities | T5 |  
 | `prove/integer_laws.wap` | the entry declaring int's laws before the first goal, the laws one file per representation in `integers/`: proofs, monoid, counts, lean_int, bridges, difference, machine_int | T5 |  
-| `core/analyze/courses.wap` | core's products, Pair and Unit, and each enum's below and course | 8, T5c |  
+| `core/type_notation.wap`, `prove/courses.wap` | core's products, Pair and Unit; each enum's below and course | 8, T5c |  
 | `core/analyze/holes.wap`, `unify.wap` | holes and unification, which are not trusted: notes/elaborate.md | 8 |  
 | `prove/` | the door: a program's laws judged by the kernel (below), and the provers, whose proofs the kernel checks | P1, P2 |  
 | `extensions/theory/export.wap` | what the environment accepted written as an export, one record a line | K7 |  
@@ -230,7 +230,7 @@ Computing (6.4), the last argument computed first: `quotient.lift[u, v](T, r, B,
 an axiom the program that needs it declares, written like any other: `axiom quotient_sound(T: Sort(u), r: T -> T -> Prop, a: T, b: T):  
 r(a, b) -> Equal[u](quotient[u](T, r), quotient.of[u](T, r, a), quotient.of[u](T, r, b))`.  
 
-**The products** (core/analyze/courses.wap `products_declared(e)`). Core declares two blocks into every compile's  
+**The products** (core/type_notation.wap `products_declared(e)`). Core declares two blocks into every compile's  
 environment, `enum Pair(A: Sort(u), B: Sort(v)): Sort(max(1, max(u, v))) { intro(first: A, second: B) }` and  
 `enum Unit: Sort(u) { unit }`. From then on an enum of one type that  
 eliminates into any sort, with no field a function into it, gets two definitions the first time a recursion asks:  

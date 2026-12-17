@@ -60,7 +60,7 @@ class TypingState {
 	typed_all: bool = no
 	# whether an entry asked for a callee not typed yet, so it waits to be entered as its definition (terms.wap waiting)
 	waiting: bool = no
-	# whether a wait is for an unknown, not for a proof, which typing leaves to the kernel's entry (pending_resumed)
+	# whether a wait is for an unknown, not for a proof, which typing leaves to the kernel's entry (prove/waits.wap pending_resumed)
 	waits_for_unknown: bool = no
 	# whether a reading names only what the kernel holds already, entering nothing (terms.wap entered_only)
 	holds_only: bool = no
@@ -121,15 +121,15 @@ class TypingState {
 	lambdas_at: map<text, list<text>> = {}
 	/* Γ where each function value is written, by its function's key: its checker and binders, which its body reads under;
 	   and where each while is, by its function's instance and its place, which the proof that it ends reads under
-	   (loops.wap loop_reading) */
+	   (prove/loops.wap loop_reading) */
 	gamma_at: map<text, Entering> = {}
-	# the nodes still waiting past their function's close, read once more where every unknown settles (terms.wap pending_resumed)
+	# the nodes still waiting past their function's close, read once more where every unknown settles (prove/waits.wap pending_resumed)
 	late: list<Pending> = []
 	# the pending nodes' locals not read once more yet, or kept for the late settle, by id (terms.wap pending_open)
 	open: map<int, bool> = {}
-	# the pending nodes still waiting once typing is done, a proof's, by their local's id, read where the kernel enters what names them (terms.wap entry_resumed)
+	# the pending nodes still waiting once typing is done, a proof's, by their local's id, read where the kernel enters what names them (prove/waits.wap entry_resumed)
 	at_entry: map<int, Pending> = {}
-	# the term each pending node's local stands for, or the Error it is refused with, by the local's id, once its function closed (terms.wap pending_resumed)
+	# the term each pending node's local stands for, or the Error it is refused with, by the local's id, once its function closed (prove/waits.wap pending_resumed)
 	resumed: map<int, Node> = {}
 	# the empty lists' item types a use has to settle, α1, α2 …, holes of the elaboration that answers them, by id
 	unknowns: map<int, Term> = {}
@@ -180,6 +180,8 @@ instance_added(typed: TypedFunction, s: TypingState) := {
 	s.functions += [typed]
 	s.instances[typed.function.key] = instances_of(typed.function.key, s) + [typed]
 }
+# a while's key among the places Γ is kept at (gamma_at): its function's instance key and its place in the source
+loop_place(key: text, loop: Node) as text := "${key} ${declaration_place(loop)}"
 /* A name typing writes for a definer, with that definer's id: a λ its Fn's, a dispatcher its first candidate's, a
    dispatcher's parameters its own; the name tells it from the definer and its siblings */
 name_for(word: text, definer: Node, at: Node? = ø) as Node := with_fact(placed_like(symbol(word), at ?? definer), DEFINER, fact_of(definer, DEFINER) ?? refused(definer, VALUE_NAMED))
@@ -235,23 +237,30 @@ class TypedFunction {
 	unopened: text = ""
 	# Γ where its body starts (gamma_opened), opened at each typing of the body
 	gamma: Entering? = ø
-	# the nodes of its body whose terms wait, each read once more where it closes (terms.wap postponed)
+	# the nodes of its body whose terms wait, each read once more where it closes (prove/waits.wap postponed)
 	pending: list<Pending> = []
 }
-/* what makes the kernel's terms of a program's bodies, the prover's (wap/prove), each part ø where none is loaded.
-   Loaded, each node typed under Γ holds its term (terms.wap termed): `forms` the term of a form only a body or a proof
-   has, `whole` a function's whole body; `enters` a function's constant with its definition; `closes` a function's
-   Define once its body is typed; `judges` what the kernel judges once every function is typed. With none, a term is
-   formed where typing reads one (term_of) */
+/* what makes the kernel's terms of a program's bodies, the prover's (wap/prove/bodies.wap), each part ø where none is
+   loaded. Loaded, `writes` the term a node typed under Γ holds (terms.wap termed) and `reads` it where the kernel
+   enters it (term_of); `forms` the term of a form only a body or a proof has, `whole` a function's whole body;
+   `defines` a function's value from its body (definition_of); `closes` a function's Define once its body is typed;
+   `judges` what the kernel judges once every function is typed; `proves` a statement open in its parameters
+   (condition_proved); `meets` whether an obligation open in them is met (obligation_entered); `ends` whether a loop is
+   proved to end (effects.wap loop_ended). With none, a term is formed where typing reads one, a function is defined by
+   the one value it is (value_closed) and nothing is proved */
 class TermMaker {
+	writes: ((Node, TypingState, TypeFrame) -> Node)? = ø
+	reads: ((Node, Entering) -> Term?)? = ø
 	forms: ((Node, Entering, bool) -> Term?)? = ø
-	enters: ((TypedFunction, map<text, TypedFunction>, TypingState) -> Term?)? = ø
+	defines: ((TypedFunction, Node, Term, Term, Entering) -> Term?)? = ø
 	closes: ((TypedFunction, TypingState) -> Node)? = ø
 	judges: ((list<Condition>, list<TypedFunction>, TypingState) -> ø)? = ø
+	proves: ((Term, Entering) -> Term?)? = ø
+	meets: ((Obligation, Term, Entering) -> bool)? = ø
+	ends: ((Node, Joining, text) -> bool)? = ø
 }
 TERMS: TermMaker = TermMaker()
 body_form(n: Node, x: Entering, whole: bool) as Term? := (TERMS.forms ?? return ø)(n, x, whole)
-instance_entered(typed: TypedFunction, by_key: map<text, TypedFunction>, s: TypingState) as Term? := (TERMS.enters ?? return function_entered(typed, by_key, s))(typed, by_key, s)
 function_closed(typed: TypedFunction, s: TypingState) as Node := (TERMS.closes ?? return typed.define)(typed, s)
 # with no term maker the obligations alone are judged: a check the kernel computes yes leaves the program
 typing_judged(conditions: list<Condition>, own: list<TypedFunction>, s: TypingState) := (TERMS.judges ?? return obligations_entered(instances_keyed(s.functions), s))(conditions, own, s)

@@ -1,43 +1,57 @@
-# Detaching the prover from core
+# The prover beside core  
 
-Core grew from 9,969 lines (c56c2d19c) to 20,120, and the kernel from 2,663 to 4,213. Most of the growth is the
-kernel-term builder, which sits inside core. The type stage calls it on every node, even in a plain build with no law
-or proof.
+Core types a program and forms only the kernel terms a type reads. The terms of function bodies and everything that  
+proves are the prover's, wap/prove, which core reaches through one seam, the term maker  
+(core/analyze/types.wap TermMaker). A build loads none and pays for none.  
 
-## Where the lines are
+## The seam  
 
-| class | lines | what |
-| --- | --- | --- |
-| plain build | ~13k | parse, rules, emit, scope, flow, dispatch, most of calls and types |
-| proving only | ~4.0k | terms, recursion, inductives, statements, courses, loops, erasure (~3.1k whole files); ~0.9k in type_notation, types, calls, fits, dispatch, letters, holes |
-| mixed | ~3k | type_notation (types are kernel terms), effects (a language feature whose Div and in-place checks feed the kernel), holes and unify |
+Each part is ø until the prover loads them all (prove/bodies.wap terms_made).  
 
-A plain build pays for the following on every function:
-- `typed_form` (types.wap:415) wraps each node in `termed`, which builds a term whenever the function has a Γ.
-- `gamma_opened` opens a Γ for every function whose parameters fit the kernel.
-- After typing, types.wap:344 runs `instance_entered` for each of the program's own instances (`definition_of`, the kernel's `declared`).
-- `word_of` and `kernel_named` (recursion.wap:342) scan all functions on each miss.
+| part | core asks it at | the prover's | with none |  
+| --- | --- | --- | --- |  
+| writes | terms.wap termed, each node typed under Γ | body_termed | the node holds no term |  
+| reads | terms.wap term_of | written_read, which counts the meters | the term typing wrote, else one formed from the node (form_term) |  
+| forms | types.wap body_form, a form only a body or a proof has | body_read | no term |  
+| defines | terms.wap definition_of | body_defined: statements, matches, recursion | the one value the function is (value_closed) |  
+| closes | types.wap function_closed | define_closed | the Define as typed |  
+| judges | types.wap typing_judged | typing_settled: theorems, conditions, obligations, the program's own functions | the obligations alone |  
+| proves | terms.wap condition_proved | obligation_proof | no proof |  
+| meets | terms.wap obligation_entered | open_met | not met: the check stays for the run |  
+| ends | effects.wap loop_ended | loop_ends | not proved: the loop may run forever |  
 
-## The detach, within "typed once"
+A part is a field holding a function, never a function handed along as an argument: a function of the prover's own  
+call cycle cannot be given as a value from inside that cycle, where its instance is not typed to its end.  
 
-1. Core declares a `TermWriter` on TYPES, like `TYPES.prove`. It has about 6 hooks: `opened` (Γ of a function),
-   `formed` (one node's term), `bound` (a let, loop or premise entering Γ), `entered` (a function pulled into the kernel),
-   `obligation` and `theorem`. That is ~40 lines in core, and every hook does nothing when the prover isn't loaded.
-2. wap/prove, its own layer beside core and kernel, implements the hooks. Typing still forms each term once, as the node is typed, so there is no
-   second reading.
-3. The kernel is pulled on demand, only for what a law, proof, `effects of`, `verify` or a module export reaches (R2).
-4. terms, recursion, inductives, statements, courses and loops (~3.0k), plus ~0.6k of scattered hooks, move to
-   wap/prove. The kernel's counting, equality and logic files (~760 lines) follow. Core ends at ~16.5k.
+## Three ways to run  
 
-## Risks
+- A build loads no term maker: a term is formed only where typing reads one, a closed obligation is computed, nothing  
+  is proved.  
+- The census loads it without proving (TYPES.judged_all): every node of wap's source holds its term, so the meters  
+  read 0 (test/wap/ratchet_census.sh).  
+- `wap verify` loads it and proves (prove/laws.wap program_typed).  
 
-- Soundness: the effects refusals (in place, Div, Noncomputable) must still run in a plain build. With the prover
-  loaded, every function a proof or a type reads gets its term. A missing term is refused loudly, never assumed.
-- Census and module carriage: modules carry kernel entries only in verify builds, so the census's defined and assumed
-  counts change meaning.
-- Seed rule: wap/types/words.wap, sugar/laws.wap and sugar/definitions.wap use core.analyze.terms, so a seed refresh
-  goes between the interface step and the file move.
-- Ordering: `termed` runs inside typing's waiting and postponed machinery, and `held_term`, `settled_term` and
-  `kernel_called` (calls, fits, dispatch) become optional.
+## What core keeps  
 
-The laws split (lib/x.wap, laws/x.wap, proofs/x.wap) goes with this: a plain build then reads no law and pulls no term.
+- The term former for values inside types: form_term's value arms, held_term and the fits into and out of subtypes  
+  (terms.wap).  
+- Enums and classes as the kernel's blocks (inductives.wap): a build computes closed obligations, checks that a match  
+  covers its cases and reads families as types, all on the blocks.  
+- The products' declarations (type_notation.wap products_declared), which the environment holds before any course.  
+- The kernel's counting, equality and logic files: the environment declares them and the value former names them.  
+- The effects' refusals, in place, Div and Noncomputable, which run in every build (effects.wap).  
+- The doors: `TYPES.prove` for a proof hole (terms.wap proof_by, hole_proved), the laws a proving compile tries  
+  (types.wap law_tried) and Γ kept at every loop and lambda (gamma_at).  
+
+## What the prover holds  
+
+prove/bodies.wap makes the parts; waits.wap holds the nodes whose terms wait; statements.wap, matches.wap,  
+recursion.wap, courses.wap and loops.wap read a body's term; beside them the provers (prove.wap and the ways to prove).  
+
+## Open  
+
+- A function of several statements giving a subtype is assumed in a build and defined only under `wap verify`; a fit  
+  in a build that needs such a function's value has no fix-it naming `wap verify`.  
+- The census walks wap's source without wap/prove (test/wap/compile.sh compiler_sources), so the meters say nothing of  
+  the prover's own files.  
+- The laws split (lib/x.wap, laws/x.wap, proofs/x.wap): a build then reads no law.  

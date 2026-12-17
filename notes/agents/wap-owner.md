@@ -207,6 +207,9 @@ wap/
                               tried in order (notes/coc-plan.md 3.5 and 8)
       goals.wap, prove.wap    the goal and the order the provers run in
       facts, computing, rewriting, introduction, induction, linear, apart   the ways to prove (wiki/proof.md)
+      bodies.wap              the term maker core's typing calls through its hooks (core/analyze/types.wap TermMaker): a
+                              body's kernel term, from statements.wap, matches.wap, recursion.wap, courses.wap, loops.wap;
+                              waits.wap the nodes whose terms wait for a function not typed yet
     wasm/                     a compiled wap module used as its source
       library.wap             the library compiled once, types.wasm: read in place of its source when its stamp fits
       modules.wap             use "m.wasm": its functions declared from their export names, the rest (rules, enums,

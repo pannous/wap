@@ -2,7 +2,7 @@
    the functions it names. A host operation brings its row's effect (types/effects.wap IO_OPERATIONS, FAILING_OPERATIONS), a
    `while` Div, a variable declared `global` read or given a value State, and each call its callee's effects; a call
    inside a `try` brings no Fail; an axiom, which has no computation, Noncomputable. Functions that call each other
-   round, a recursion, may not end: Div, unless the kernel took them as courses, which end (analyze/recursion.wap). A foreign function's body cannot be read: its claim is its
+   round, a recursion, may not end: Div, unless the kernel took them as courses, which end (prove/recursion.wap). A foreign function's body cannot be read: its claim is its
    effects, else IO for the host's (WASI) and FFI for any other module's. `effects of f` names them; `! IO` beside the
    result type claims them, and a function past its claim is refused. Each typed function carries its effects as the fact EFFECTS, which a compiled module writes as the
    claim of its export (extensions/wasm/modules.wap). */
@@ -29,6 +29,8 @@ OPERATION_EFFECT = operation_effects()
 /* what a subtype's condition may do: compute its value, so a type depends on no value read from the world
    (wiki/type.md): building a value is pure, a failure is a value, and a recursion is Div until its ending is known */
 COMPUTING_EFFECTS := [Effect.Allocation, Effect.Div, Effect.Fail]
+# The top level's code is keyed as the instance of no function.
+PROGRAM_KEY := ""
 
 operation_effects() as map<text, Effect> := {
 	effects: map<text, Effect> = {}
@@ -63,7 +65,7 @@ class Own {
 	whole: list<text> = []
 	# whether the function is the library's, whose loops a build takes as ending and wap verify checks (wiki/effect.md)
 	library: bool = no
-	# the function's instance key, its loops read where typing read them (loops.wap loop_reading)
+	# the function's instance key, its loops read where typing read them (prove/loops.wap loop_reading)
 	key: text = PROGRAM_KEY
 	sources: map<text, Node> = {}
 	holds: Root? = ø
@@ -81,7 +83,7 @@ class Joining {
 	typed: int = 0
 	own: map<text, Own> = {}
 	found: map<text, list<Effect>> = {}
-	# Each entry says whether a function or its callee sets a captured variable or a global (loops.wap).
+	# Each entry says whether a function or its callee sets a captured variable or a global (prove/loops.wap).
 	sets: map<text, bool> = {}
 	# Each global is mapped to the functions that read or write it.
 	users: map<text, list<text>> = {}
@@ -144,6 +146,22 @@ reaches(key: text, x: Joining, memo: map<text, bool>, test: (text) -> bool) as b
 	memo[key] = no
 	no
 }
+/* A function that may fail and gives a proof is a decision, `assert(c)`: its proof comes of running it, so it is no
+   fact a proof may use (wiki/decidability.md "Data from a proof"). */
+decides(typed: TypedFunction, key: text, x: Joining) as bool := in_prop(typed.result) and (x.found.get(key) ?? own_of(key, x).effects).contains(Effect.Fail)
+/* whether a function changes a value in place, a parameter's or a capture's, or has State, itself or by what it calls:
+   a name let-bound to a value would then be read as unchanged where the run changes it, `k = grown(xs); #xs`, `k =
+   g(xs); #xs`. Its own part holds what a callee writes of what it is given, so a value it made itself, map's `out`
+   given to add, no caller sees; a function value it calls is asked where it is given (prove/bodies.wap lambda_term).
+   One not typed is not known to change nothing */
+changes_in_place(key: text, x: Joining) as bool := {
+	if not x.by_key.has(key) { return yes }
+	own = own_of(key, x)
+	own.written is not empty or own.captured is not empty or reaches(key, x, {}, each => state_itself(each, x))
+}
+/* A function has State itself or through a global another function sees. The joined group supplies this fact when
+   available; otherwise its own part supplies it, so a group being joined is walked round. */
+state_itself(key: text, x: Joining) as bool := if x.found.has(key) then x.found[key].contains(Effect.State) else own_of(key, x).effects.contains(Effect.State) or shares_globals(own_of(key, x), x)
 /* a group of functions that call each other round, each with the group's own effects and its calls' outside it: every
    group it calls is joined before it */
 effects_of_group(group: list<text>, x: Joining) := {
@@ -255,6 +273,8 @@ fails_by(claim: Node) as list<text> := match claim {
 	Call(called, arguments) => if text(called) == text(Effect.Fail) and not arguments.any(word => EFFECT_NAMES.contains(text(word))) then arguments.map(word => text(word)) else arguments.flat_map(word => fails_by(word))
 	_ => []
 }
+# whether a loop is proved to end, the term maker's to prove (types.wap TermMaker ends): with none, no loop is
+loop_ended(loop: Node, x: Joining, key: text) as bool := (TERMS.ends ?? return no)(loop, x, key)
 /* what a typed body does itself, and the typed functions it names, called or given as values; a function value written
    in it brings its function's, as what it is given may call it; a definition in it is its own function. The effects a
    node brings itself: its operation's, a loop's, a global variable's, a block's sharing the program's variables,
@@ -311,7 +331,7 @@ effects_in(n: Node, caught: bool, own: Own, x: Joining) := match n {
 	}
 	_ => {
 		# a build proves no loop's ending: there every `while` of the program is Div (wiki/effect.md)
-		if n is While and not (if TYPES.proving then loop_ends(n, x, own.key) else own.library) { effect_added(Effect.Div, caught, own) }
+		if n is While and not (if TYPES.proving then loop_ended(n, x, own.key) else own.library) { effect_added(Effect.Div, caught, own) }
 		if n is Block { for global in globals_named(n) { added_once(own.globals, global) } }
 		match unwrapped(n) { Set(place, value) => {
 			own.assigned += [parameter_at(place, own)]
