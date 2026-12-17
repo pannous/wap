@@ -109,8 +109,10 @@ source_commit=$(git -C "$tree" rev-parse HEAD)
 folder=$(dirname "$seed")
 native=$(dirname "$folder")
 staged=$scratch/staged
-# the tools are built from the tree and embed its warm state (wap/prove/laws.wap), so the new seed writes it first
-prepared "$chosen" && cp "$scratch/${WAP_WARM##*/}" "$tree/$WAP_WARM.$$" && mv -f "$tree/$WAP_WARM.$$" "$tree/$WAP_WARM" || exit 1
+# the tools are built from the tree and embed its library module and warm state (wap/prove/laws.wap), so the new seed
+# writes both first
+prepared "$chosen" || exit 1
+for held in "$WAP_LIBRARY_MODULE" "$WAP_WARM"; do cp "$scratch/${held##*/}" "$tree/$held.$$" && mv -f "$tree/$held.$$" "$tree/$held" || exit 1; done
 mkdir -p "$staged/lib" && cp -p "$native/lib/libwarp_wasmtime".* "$staged/lib/" && mkdir "$staged/wap-seed" &&
 	cp "$chosen" "$staged/wap-seed/wap.wasm" && stamped "$staged/wap-seed/wap.wasm" "$source_commit" &&
 	wap_beside_mirrored "$tree" "$staged/wap-seed" && wap_tools_built "$tree" "$staged/wap-seed/wap.wasm" || { echo "refresh-seed: the seed was not staged; the seed stays" >&2; exit 1; }
