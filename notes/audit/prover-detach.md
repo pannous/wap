@@ -23,11 +23,11 @@ A plain build pays for the following on every function:
 1. Core declares a `TermWriter` on TYPES, like `TYPES.prove`. It has about 6 hooks: `opened` (Γ of a function),
    `formed` (one node's term), `bound` (a let, loop or premise entering Γ), `entered` (a function pulled into the kernel),
    `obligation` and `theorem`. That is ~40 lines in core, and every hook does nothing when the prover isn't loaded.
-2. The prove extension implements the hooks. Typing still forms each term once, as the node is typed, so there is no
+2. wap/prove, its own layer beside core and kernel, implements the hooks. Typing still forms each term once, as the node is typed, so there is no
    second reading.
 3. The kernel is pulled on demand, only for what a law, proof, `effects of`, `verify` or a module export reaches (R2).
 4. terms, recursion, inductives, statements, courses and loops (~3.0k), plus ~0.6k of scattered hooks, move to
-   wap/extensions/prove. The kernel's counting, equality and logic files (~760 lines) follow. Core ends at ~16.5k.
+   wap/prove. The kernel's counting, equality and logic files (~760 lines) follow. Core ends at ~16.5k.
 
 ## Risks
 
