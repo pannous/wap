@@ -4,7 +4,7 @@
 # builds it (test/wap/compile.sh) from the seed its wap-seed.lock names, and wap1 compiling the tree's own compiler is
 # run under the wasmtime CLI with a perf map and sampled by /usr/bin/sample (Homebrew's `sample` shadows it), in a job
 # slot. Leaves sample.txt, perf.map and self.txt per commit in data/profile/prof-<sha>, and the self time deltas
-# (scripts/profile_self.py --compare) in data/profile/pair-<before>-<after>.txt. Functions named after the shas get
+# (scripts/profile_self.py --compare, as shares); a commit sampled before is not sampled again in data/profile/pair-<before>-<after>.txt. Functions named after the shas get
 # their inclusive share printed per run.
 set -o pipefail
 HEAP=3221225472
@@ -61,6 +61,8 @@ seed_path() {
 profiled() {
 	local sha=$1 tree=$profiles/p-$1 out=$profiles/prof-$1 wap1
 	shift
+	# a commit sampled before keeps its sample: the same tree samples the same compile
+	[ -s "$out/sample.txt" ] && [ -s "$out/perf.map" ] && { echo "$out: sampled before"; return; }
 	[ -d "$tree/wap" ] || { mkdir -p "$tree" && git -C "$repo" archive "$sha" | tar -x -C "$tree"; } || return 1
 	mkdir -p "$out" || return 1
 	# in a subshell: compile.sh's build folder lives as long as the shell that sourced it
