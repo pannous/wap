@@ -2,10 +2,13 @@
 Reads the call graph of the thread that ran the guest (the one with wasm frames), takes each frame's self count (its count
 less its children's), names a JIT address by the perf map's range, and prints `share% count name`, the runtime's own
 frames (the GC above all) grouped as `wasmtime: <function>`. Idle threads are skipped. Names after the two files are
-looked for, each printed as `inclusive` with the share of the samples whose stack holds it (an outer match counts once)."""
+looked for, each printed as `inclusive` with the share of the samples whose stack holds it (an outer match counts once).
+`profile_self.py --compare <before folder> <after folder>`: every function's self samples added between two
+runs, then the inclusive samples added, the most first."""
 import bisect, re, sys
 
 TOP = 40
+INCLUSIVE_TOP = 300
 FRAME = re.compile(r"^([ +!:|]*?)(\d+) (.*)$")
 ADDRESS = re.compile(r"\[(0x[0-9a-f]+)\]\s*$")
 
@@ -60,8 +63,8 @@ def inclusive(frames, starts, entries, wanted, total):
                 outer = depth
         print(f"inclusive {100 * count / total:5.1f}% {count:6d} {word}")
 
-def inclusive_table(frames, starts, entries, total):
-    """every function's inclusive share, a function recursing into itself counted once per stack"""
+def inclusive_counts(frames, starts, entries):
+    """every function's inclusive samples, a function recursing into itself counted once per stack"""
     counts, stack = {}, []
     for depth, samples, frame in frames:
         while stack and stack[-1][0] >= depth:
@@ -70,26 +73,46 @@ def inclusive_table(frames, starts, entries, total):
         if all(name != above for _, above in stack):
             counts[name] = counts.get(name, 0) + samples
         stack.append((depth, name))
+    return counts
+
+def inclusive_table(frames, starts, entries, total):
+    counts = inclusive_counts(frames, starts, entries)
     for name, count in sorted(counts.items(), key=lambda item: -item[1])[:TOP]:
         print(f"inclusive {100 * count / total:5.1f}% {count:6d} {name}")
 
-def main(sample, perf, wanted):
+def guest_inclusive(folder):
+    """the inclusive samples of the thread that ran the guest"""
+    starts, entries = perf_map(f"{folder}/perf.map")
+    for header, frames in threads(open(f"{folder}/sample.txt", encoding="utf-8", errors="replace").read().splitlines()):
+        if any("unknown binary" in frame for _, _, frame in frames):
+            return inclusive_counts(frames, starts, entries)
+    return {}
+
+def self_totals(sample, perf):
+    """each wasm function's (and runtime function's) self samples in the thread that ran the guest, and their total"""
     starts, entries = perf_map(perf)
     totals, total = {}, 0
     for header, frames in threads(open(sample, encoding="utf-8", errors="replace").read().splitlines()):
         if not any("unknown binary" in frame for _, _, frame in frames):
             continue
+        # each frame's self count: its count less its direct children's, a child subtracted as it is read
+        own, stack = [count for _, count, _ in frames], []
         for index, (depth, count, frame) in enumerate(frames):
-            children, scan = 0, index + 1
-            while scan < len(frames) and frames[scan][0] > depth:
-                if frames[scan][0] == depth + 2:
-                    children += frames[scan][1]
-                scan += 1
-            self_count = count - children
+            while stack and frames[stack[-1]][0] >= depth:
+                stack.pop()
+            if stack:
+                own[stack[-1]] -= count
+            stack.append(index)
+        for (depth, count, frame), self_count in zip(frames, own):
             if self_count > 0:
                 name = named(frame, starts, entries)
                 totals[name] = totals.get(name, 0) + self_count
                 total += self_count
+    return totals, total
+
+def main(sample, perf, wanted):
+    starts, entries = perf_map(perf)
+    totals, total = self_totals(sample, perf)
     for name, count in sorted(totals.items(), key=lambda item: -item[1])[:TOP]:
         print(f"{100 * count / total:5.1f}% {count:6d} {name}")
     print(f"total {total} samples")
@@ -98,4 +121,24 @@ def main(sample, perf, wanted):
             inclusive(frames, starts, entries, wanted, total)
             inclusive_table(frames, starts, entries, total)
 
-main(sys.argv[1], sys.argv[2], sys.argv[3:])
+def compare(before_folder, after_folder):
+    """the self samples each function added between two runs (sample.txt and perf.map in each folder), as a share of
+    the whole growth, the functions that grew most first; samples are taken at one rate, so they stand for time"""
+    before, before_total = self_totals(f"{before_folder}/sample.txt", f"{before_folder}/perf.map")
+    after, after_total = self_totals(f"{after_folder}/sample.txt", f"{after_folder}/perf.map")
+    growth = after_total - before_total
+    print(f"samples: before {before_total}, after {after_total}, growth {growth} ({100 * growth / before_total:+.1f}%)")
+    print(f"{'delta':>7} {'growth%':>7} {'before':>7} {'after':>7}  function")
+    for name in sorted(set(before) | set(after), key=lambda name: before.get(name, 0) - after.get(name, 0)):
+        delta = after.get(name, 0) - before.get(name, 0)
+        print(f"{delta:>7} {100 * delta / growth:6.1f}% {before.get(name, 0):>7} {after.get(name, 0):>7}  {name}")
+    before, after = guest_inclusive(before_folder), guest_inclusive(after_folder)
+    print("--- inclusive, the functions whose stacks grew most")
+    for name in sorted(set(before) | set(after), key=lambda name: before.get(name, 0) - after.get(name, 0))[:INCLUSIVE_TOP]:
+        delta = after.get(name, 0) - before.get(name, 0)
+        print(f"{delta:>7} {100 * delta / growth:6.1f}% {before.get(name, 0):>7} {after.get(name, 0):>7}  {name}")
+
+if sys.argv[1] == "--compare":
+    compare(sys.argv[2], sys.argv[3])
+else:
+    main(sys.argv[1], sys.argv[2], sys.argv[3:])
