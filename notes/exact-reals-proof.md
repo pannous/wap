@@ -1,50 +1,80 @@
 # Why wap's exact reals are right
 
-lib/exact.wap and lib/reals.wap compute in ℚ(√π, ℯ)′: fractions of sums of terms c·√r·π^(p/2)·ℯ^q, with c rational
-and r a squarefree whole number. This note gives the proof that `==` decides real equality and that + − × ÷ give the
-real results. The Lean twin is ~/dev/script/lean4/hyper (Hyper/ExactFraction.lean, ComputableFractionAttempt.lean,
-PiEFieldIndependence.lean, PiERadicalField.lean). wap's `lean(x)` writes a Real as that project's `Fraction` source, so
-Lean can check wap's results.
+lib/exact.wap, lib/polynomials.wap and lib/reals.wap compute in a field closed under + − × ÷, roots of any degree of
+any element, and ℯ to any real power. A Real is a fraction of two sums of terms c·√r·π^a·ℯ^x·α₁^k₁⋯. Here c is
+rational, r is a squarefree whole number, a is rational, and x is any Real. Each αᵢ is a root: a real root of a monic
+polynomial whose coefficients are Reals built before it, picked out as the one root between two rational bounds where
+the polynomial changes sign.
+
+`==` is exact. The one external theorem is Schanuel (proof cited below), plus Besicovitch. `<` and `digits` use
+rigorous rational bounds that are refined until they decide. The Lean twin lives in ~/dev/script/lean4/hyper:
+- Hyper/ExactFraction.lean, PiEFieldDomain.lean: the fraction field, no axioms.
+- Hyper/PiERadicalField.lean: the independence of terms.
+- Hyper/Schanuel.lean: the theorem.
+- Hyper/RealClosure.lean: the zero test of roots, proven, no axioms.
+
+`lean(x)` writes a Real without roots as that project's `Fraction` source, so Lean can check wap's results.
 
 ## The chain
 
 1. **Fractions of whole numbers** (lib/exact.wap). An Exact is n/d in lowest terms with d > 0. This normal form is
-   unique, so structural equality is equality in ℚ. Each operation reduces by gcd. That is the textbook ℚ, and Lean's
-   `Rat` is the same construction.
+   unique, so structural equality is equality in ℚ.
 
-2. **Sums of terms** (`summed`). A sum is a finite map from monomials (r, p, q) to nonzero rationals. `summed` merges
-   alike terms and drops zeros, so it computes the free ℚ-module on monomials. `times` multiplies monomials:
-   π and ℯ exponents add, and √a·√b = g·√(ab/g²) with g = gcd(a, b), which keeps radicands squarefree. Lean:
-   PiEFieldDomain.lean proves this for the π, ℯ part (`toAlg_simplify`, a ring hom into ℚ[ℚ×ℚ], no axioms).
+2. **Sums of terms** (`summed`). A sum is a finite map from keys (r, a, x, roots with powers) to nonzero rationals.
+   `summed` merges alike terms and drops zeros. `times` multiplies keys:
+   - the π and ℯ exponents add;
+   - √a·√b = g·√(ab/g²) with g = gcd(a, b), so radicands stay squarefree;
+   - root powers add, and `reduced` replaces αᵈ by the lower powers its monic polynomial gives.
 
-3. **The field of fractions** (`fraction`, `==`). A Real is above/below. a/b = c/d is decided as a·d = c·b on sums.
-   In any integral domain this is the fraction field: equal fractions cross-multiply to the same sum, and
-   cross-multiplication is an equivalence. Lean: ExactFraction.lean, `Rep.Equivalent` and `Field (Frac P)`, no axioms.
-   `fraction` only picks a nicer representative: a single term below is divided in, and a rational multiple of the sum
-   below becomes that rational. Neither step changes the class.
+   Lean: PiEFieldDomain.lean (`toAlg_simplify`, a ring hom into ℚ[ℚ×ℚ], no axioms).
 
-4. **The meaning in ℝ.** The map sending each monomial to √r·π^(p/2)·ℯ^q is a ring hom from the formal ring into ℝ.
-   It is injective exactly when the reals √r·π^(p/2)·ℯ^q of distinct monomials are linearly independent over ℚ. Two
-   facts give that:
-   - π and ℯ are algebraically independent over ℚ. Lean: the axiom `pi_e_algebraically_independent`, with the
-     external proof cited in its doc comment. Then √π and ℯ are too, and also over ℚ̄, because an algebraic extension
-     keeps transcendence degree. So the π^(p/2)·ℯ^q are linearly independent over ℚ̄.
-   - Besicovitch (1940): the √r of distinct squarefree r are linearly independent over ℚ.
+3. **The field of fractions** (`fraction`, `==`). a/b = c/d is decided as a·d − c·b = 0 on sums: the fraction field of
+   an integral domain. Lean: ExactFraction.lean, `Rep.Equivalent` and `Field (Frac P)`, no axioms.
 
-   Lean states the conclusion as its one axiom, `radical_monomials_linearIndependent` (Hyper/PiERadicalField.lean):
-   Mathlib has no Besicovitch yet. Given Σ c·√r·π^(p/2)·ℯ^q = 0, group the sum by (p, q). Each group's coefficient Σ c·√r lies in ℚ̄, so by the first
-   fact each group sums to 0. By Besicovitch, each c is then 0.
+4. **Sums without roots are zero exactly when every coefficient is.** Collect all exponents x that occur, together with
+   the exponents inside them, down the tower. Pick a ℚ-basis c₁…cₘ of them. The tower is well-founded: an exponent is
+   a strictly smaller expression than the term it sits in, so this collection, and `==` recursing into exponents,
+   ends.
+   - **Schanuel's theorem** (Hyper/Schanuel.lean, the axiom `schanuel`). It was proven December 2026 in OpenAI's
+     release "Arithmetic tensor geometry, periods and transcendence"
+     (https://github.com/openai/math/blob/0a7d702ba75db81ba09de7600adeefcd637588c1/lean/docs/382.md) and checked by
+     Andrew Sutherland (https://math.mit.edu/~drew/schanuel/). It stays an axiom in Lean only because Mathlib does not
+     have it formalized yet. Apply it to c₁…cₘ, iπ, which are ℚ-linearly independent:
+     trdeg ℚ(c, iπ, ℯ^c, −1) ≥ m + 1. Inductively down the tower, the cᵢ are algebraic over ℚ(π, ℯ^c of lower
+     exponents). So π, ℯ^c₁…ℯ^cₘ are algebraically independent, also over ℚ̄. Hence the monomials π^a·ℯ^x for distinct
+     (a, x) are linearly independent over ℚ̄. Lindemann–Weierstrass is the special case of algebraic exponents.
+   - **Besicovitch (1940).** The √r of distinct squarefree r are linearly independent over ℚ.
 
-5. **So `==` is decided.** By step 4 a formal sum is 0 exactly when its real value is 0, and step 3 makes `==` exact
-   for fractions. `in ℚ` asks whether the class holds a rational, and `rational(x)` finds every one: if
-   above = k·below with k rational, the leading terms give k.
+   Given Σ c·√r·π^a·ℯ^x = 0, group by (a, x). Each group's coefficient Σ c·√r is in ℚ̄, so it is 0 by Schanuel, and
+   then each c is 0 by Besicovitch. Lean states this as `radical_monomials_linearIndependent` (PiERadicalField.lean),
+   derived from π and ℯ's independence (`pi_e_algebraically_independent`, PiEFieldIndependence.lean, a case of
+   `schanuel`) and Besicovitch.
 
-6. **Order is not formal.** `<` compares floats after `==` has said the two values differ. A nonzero gap shows at
-   finite precision, but a float can still misread one that is too small. `digits` gives exact decimals, so `order`
-   could refine with `digits` instead of refusing. That is an open card.
+5. **Sums with roots** (`vanishes`). Take the deepest root α of the sum, with polynomial P over the field K of the
+   Reals below it. Read the sum as a polynomial Z in α over K, with degree below deg P after `reduced`.
+   - α is a root of Z exactly when it is one of g = gcd(P, Z). Lean: `RealClosure.aeval_eq_zero_iff_gcd`, from Bezout.
+     The gcd runs in lib/polynomials.wap over K, whose `==` is decided by induction on depth.
+   - g divides P, and P = Yᵏ − s is squarefree (`RealClosure.squarefree_X_pow_sub_C`), so g is squarefree too.
+     α is the only root of P in its bounds [l, h], and l < α < h. So g(α) = 0 exactly when g(l)·g(h) < 0.
+     Lean: `RealClosure.sign_change_iff`, from the intermediate value theorem. Both signs are signs of Reals in K: the
+     bounds are narrowed until neither g(l) nor g(h) is zero, and those signs are decided in the next step.
+
+   A constant gcd decides at once that the sum is not zero.
+
+6. **Order and digits** (`sign`, `bounds`, `digits`). A nonzero Real has a sign. The rational bounds of every part
+   are rigorous:
+   - π by Machin's series with its error bound;
+   - ℯ^r by a scaled series rounded outward;
+   - roots by bisection, or by Newton steps kept only when both sign checks still bracket the root.
+
+   The bounds close in as precision doubles, so once `==` has said nonzero, a precision exists where they exclude 0.
+   `<` and `digits` refine until then. No float decides anything.
 
 ## What stays outside
 
-- A root of a sum, √(1 + √2), or of an odd power of ℯ. That needs the algebraic closure of the field
-  (Q(π,e)′ in full). `√` refuses these.
+- Logarithms, and bases other than ℯ to irrational powers (2^√2): `^` refuses them with a fix-it.
+- sin and cos off whole multiples of π/2.
+- `∈ ℚ` for a Real with roots: it would take norms down the tower. `rational(x)` refuses.
+- The polynomial of a root is Yᵏ − s as built, not the minimal one. `==` does not need it minimal, but `text` shows
+  √(3 + 2√2) as written, not as 1 + √2.
 - ℝ itself: `x ∈ ℝ` is yes for every Real. ℝ is the theory's name for the reals, never computed.
