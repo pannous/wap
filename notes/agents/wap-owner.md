@@ -202,18 +202,19 @@ wap/
     theory/                   what stays of the dependent type theory beside the compiler (notes/theory.md "Files")
       below.wap               the statements that bind names, below and course
       export.wap, second/     what the kernel accepted written as lean4export records, and the second checker that reads them
-    prove/                    `wap verify`: the door reading programs with laws through analyze's terms (verify.wap, laws.wap,
-                              options.wap: `--tree <root>` or `--seed <folder>`), and the provers: a goal to a proof term,
-                              tried in order (notes/coc-plan.md 3.5 and 8)
-      goals.wap, prove.wap    the goal and the order the provers run in
-      facts, computing, rewriting, introduction, induction, linear, apart   the ways to prove (wiki/proof.md)
-      bodies.wap              the term maker core's typing calls through its hooks (core/analyze/types.wap TermMaker): a
-                              body's kernel term, from statements.wap, matches.wap, recursion.wap, courses.wap, loops.wap;
-                              waits.wap the nodes whose terms wait for a function not typed yet
     wasm/                     a compiled wap module used as its source
       library.wap             the library compiled once, types.wasm: read in place of its source when its stamp fits
       modules.wap             use "m.wasm": its functions declared from their export names, the rest (rules, enums,
                               classes, generic bodies) read from its wap section as source (Language.readers[".wasm"])
+  prove/                      the prover, a layer beside core and kernel (notes/audit/prover-detach.md). `wap verify`: the
+                              door reading programs with laws through analyze's terms (verify.wap, laws.wap,
+                              options.wap: `--tree <root>` or `--seed <folder>`), and the provers: a goal to a proof
+                              term, tried in order (notes/coc-plan.md 3.5 and 8)
+    goals.wap, prove.wap      the goal and the order the provers run in
+    facts, computing, rewriting, introduction, induction, linear, apart   the ways to prove (wiki/proof.md)
+    bodies.wap                the term maker core's typing calls through its parts (core/analyze/types.wap TermMaker): a
+                              body's kernel term, from statements.wap, matches.wap, recursion.wap, courses.wap, loops.wap;
+                              waits.wap the nodes whose terms wait for a function not typed yet
 
 lib/                          the library, warp's own, shared and used as it is
 test/wap/                     wap's outcome tests: a program compiled by wap, run, its output checked
