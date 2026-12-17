@@ -4,6 +4,10 @@
 
 # A map with more keys than this finds them by hash. A smaller map searches them in order.
 INDEXED_FROM := 8
+# an odd multiplier (2³² over the golden ratio) and the shift folding its high bits down, so ids given out in order
+# spread over a map's slots instead of filling one run of them
+SLOT_SPREAD := 2654435769
+SLOT_FOLD := 16
 
 /* held_keys, held_values and held_slots of list_items.wap, the list file a build may swap, give a map's keys,
    values and slots without copying them. Each entry has the same place in the keys and values.
@@ -14,11 +18,11 @@ key_place(m: map<K, V>, key: K) as int := {
 	keys = held_keys(m)
 	slots = held_slots(m)
 	if slots is empty { return keys.index_of(key) }
-	at = hashed(key, #slots)
+	at = slot_of(key, #slots)
 	place = slots[at]
 	while place != 0 {
 		if keys#place == key { return place }
-		at = (at + 1) % #slots
+		at = (at + 1) & (#slots - 1)
 		place = slots[at]
 	}
 	0
@@ -38,6 +42,9 @@ hashed(t: text, size: int) as int := {
 hashed(n: int, size: int) as int := (n % size + size) % size
 hashed(xs: list<int>, size: int) as int := xs.fold(0, (hash, x) => hashed(hash * 31 + x, size))
 hashed(key: T, size: int) as int := hashed(text(key), size)
+# a key's slot in a map's power-of-two table: an int's spread, any other key's hash
+slot_of(n: int, size: int) as int := { spread = n * SLOT_SPREAD; xor(spread, spread >>> SLOT_FOLD) & (size - 1) }
+slot_of(key: T, size: int) as int := hashed(key, size)
 /* A map with this many keys holds no slots for a few keys, or a power of two at least twice the count, so that
    the slots follow from the keys alone. */
 slots_wanted(count: int) as int := {
@@ -61,8 +68,8 @@ reslotted(m: map<K, V>, added: bool) := {
 }
 # Write a key's place in the first empty slot from its hash onward.
 key_slotted(slots: list<int>, keys: list<K>, place: int) := {
-	at = hashed(keys#place, #slots)
-	while slots[at] != 0 { at = (at + 1) % #slots }
+	at = slot_of(keys#place, #slots)
+	while slots[at] != 0 { at = (at + 1) & (#slots - 1) }
 	slots[at] = place
 }
 # Show a map in wap notation, with entries in braces and each value shown by its own show: `show({a: "x"})` is {a: "x"}.
