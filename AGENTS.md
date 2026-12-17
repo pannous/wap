@@ -23,6 +23,7 @@ The compiler has four layers under wap/ :
 - **kernel**: basis of proof theory and forms lowering to wasm, forms.wap and primitives, the emitter's whole input.    
 - **types/**: the language every program gets, in plain wap: lists, texts, numbers, nodes, the operator table
 - **core**: just enough for wap to compile itself (parse/, rules/, analyze/, emit/), the walker (stage.wap) operators.wap and sugar/ rules 
+- **prove/**: the prover: kernel terms from typing on demand, proof search, verify; core calls it only through its hooks
 - **extensions**: every other language feature
 - **libraries**: modules programs import
 
