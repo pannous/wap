@@ -478,21 +478,14 @@ proving_reading(gamma: Entering, by_key: map<text, TypedFunction>) as Entering :
    read inside unfolds the name to its value */
 let_read(x: Entering, name: Node, type: Term, given: Term, body: (Entering) -> Term?) as Term? := let_keyed(x, text(name), binding_key(name), type, given, body, name)
 let_keyed(x: Entering, binder: text, key: text, type: Term, given: Term, body: (Entering) -> Term?, made: Node? = ø) as Term? := {
-	local = binder_entered(x, binder, type, made)
-	inside = x.under([local], [key])
+	local = entered(x.c, binder, type)
+	inside = x.under([local], [key], standing: [made_standing(local, made)])
 	inside.lets_unfolded = t => x.lets_unfolded(replaced_by(t, variable_id(local.variable), given))
 	read = body(inside) ?? return ø
 	let_in(binder, type, given, abstracted(read, variable_id(local.variable)))
 }
-/* a binder's local: the one typing made as its name's TERM (types.wap with_binder_made) where this reading's checker
-   holds it, at this type, and binds it nowhere yet, so the TERMs typing wrote with it are read here; else a fresh one */
-binder_entered(x: Entering, binder: text, type: Term, made: Node? = ø) as Local := local_entered(x, binder, type, term_written(made ?? return entered(x.c, binder, type)))
-# a local made before, a binder's or a function value's parameter's, where this reading's checker holds it so; else a fresh one
-local_entered(x: Entering, binder: text, type: Term, held: Term?) as Local := {
-	id = variable_id(held ?? return entered(x.c, binder, type))
-	known = id > 0 and id <= #x.c.hypotheses and hypothesis_of(x.c, id).binder == binder and equal(x.c, hypothesis_of(x.c, id).type, type)
-	if known and not x.variables.contains(held!) then Local(binder, type, held!) else entered(x.c, binder, type)
-}
+# the local typing made as a binder's name's TERM (with_binder_made), which a fresh local of the reading stands for, else that local
+made_standing(local: Local, made: Node?) as Term := term_written(made ?? return local.variable) ?? local.variable
 # the key of the binding a name holds where it stands: its definer's, an assignment's the name's it binds again
 binding_key(name: Node) as text := place_key(definer_of(name) ?? name)
 # the place of the innermost binder of a key, 0 for none: a name bound again is read as its latest binding
@@ -560,13 +553,13 @@ binder_called(called: Node, arguments: list, x: Entering, read: (Node) -> Term?)
 lambda_term(n: Node, x: Entering) as Term? := {
 	read = lambda_read(n, x) ?? return unknown_yet(x)
 	if not x.typing and changes_in_place(instance_key(read.typed), effects_joined(x.s)) { return ø }
-	# its parameters past the closure as its own function entered them, where this reading's checker holds those
+	# its parameters past the closure, each standing for the local its own function entered it as
 	own = parameters_locals(read.typed, x.s, x.by_key).drop(1)
-	locals = (1 to #read.names).list().map(at => local_entered(x, text(read.names#at), entered_type(read.typed.arguments#(at + 1), kernel_type, x.c, x.s), own#at.variable))
+	locals = (1 to #read.names).list().map(at => entered(x.c, text(read.names#at), entered_type(read.typed.arguments#(at + 1), kernel_type, x.c, x.s)))
 	# its body read as a function's, a return in it giving the lambda's value, which settles the value's own type
 	result = read.typed.result ?? return ø
 	value_type_filled(read.typed, x.s)
-	lambdas(locals, body_term(read.body, x.under(locals, read.names.map(place_key)), entered_type(result, kernel_type, x.c, x.s)) ?? return ø)
+	lambdas(locals, body_term(read.body, x.under(locals, read.names.map(place_key), standing: variables(own)), entered_type(result, kernel_type, x.c, x.s)) ?? return ø)
 }
 # a function value as typing made it: its typed function, its parameters past the closure's, and its body
 class LambdaRead { typed: TypedFunction; names: list<Node>; body: Node }
@@ -678,7 +671,7 @@ unsettled(n: Node, el: Elaboration) as bool := nodes_in(n).any(part => has_unkno
 # each part holds a closed term, one a reading under no binders reads: a term of a local is read where Γ binds it (termed)
 terms_held(parts: list) as bool := parts.all(part => free_variables(term_written(part) ?? return no) is empty)
 /* a let's or loop's name holds its local as its TERM, made once on its function's checker, at its value's type, and
-   bound in Γ to its scope's end; the reading enters that same local (binder_entered) */
+   bound in Γ to its scope's end; the reading's local stands for it (made_standing) */
 with_binder_made(place: Node, value: Node, s: TypingState, f: TypeFrame) as Node := {
 	x = f.gamma ?? return place
 	key = binding_key(declared_name(place))
@@ -1326,14 +1319,15 @@ minor_of(id: int, given_names: list<Node>?, r: Recursed, riding: (Term) -> Term?
 	if #names != #fields or names.any(name => not name is symbol or pattern_constructor(name) != ø) { return ø }
 	# a field of a type of the block, the kernel's sameness deciding, whichever names typing and the kernel give it
 	recursive = (1 to #fields).list().filter(at => place_held(fields#at, r.types, x) > 0)
-	field_locals = (1 to #fields).list().map(at => binder_entered(x, text(names#at), fields#at, names#at))
+	field_locals = (1 to #fields).list().map(at => entered(x.c, text(names#at), fields#at))
 	value = apply_all(case.value, variables(field_locals))
 	hypothesis_locals = recursive.map(at => entered(x.c, NO_BINDER, motive_at(r.motives#place_held(fields#at, r.types, x), field_locals#at.variable, r.blocks#place_held(fields#at, r.types, x), x.c)))
 	below = riding(value)
 	below_locals = if below == ø then [] else [entered(x.c, NO_BINDER, below!)]
 	locals = field_locals + hypothesis_locals + below_locals
 	keys = names.map(name => if fact_of(name, DEFINER) == ø then NO_BINDER else place_key(name)) + recursive.map(at => NO_BINDER) + (if below == ø then [] else [BELOW_BINDER])
-	result = body(x.under(locals, keys), value, fields) ?? return ø
+	standing = (1 to #fields).list().map(at => made_standing(field_locals#at, names#at)) + variables(hypothesis_locals + below_locals)
+	result = body(x.under(locals, keys, standing), value, fields) ?? return ø
 	lambdas(locals, result)
 }
 # The kernel's equality finds a type's place among the block's types, or 0 if there is none.
