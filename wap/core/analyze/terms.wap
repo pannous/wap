@@ -720,9 +720,11 @@ postponed(n: Node, x: Entering, s: TypingState, f: TypeFrame) as Node := {
 	over = x.entered.filter(variable => variable_id(variable) != 0 and variable_id(x.lets_unfolded(variable)) != variable_id(variable))
 	local = entered(x.c, PENDING_NAME, closed_over(x.c, value_headed(n, x) ?? return n, over, no))
 	typed.pending += [Pending(n, local, x, over)]
+	s.open[variable_id(local.variable)] = yes
 	with_fact(n, TERM, type_fact(apply_all(local.variable, over)))
 }
 # a waiting node's term as its local stands for it: a function of the variables of the binders it waited under
+pending_id(p: Pending) as int := variable_id(p.local.variable)
 pending_filled(p: Pending, term: Term) as Node := type_fact(closed_over(p.gamma.c, term, p.over, yes))
 /* a function closed after its last typing: its Define holds the lambda over its locals of the term its body gives
    under Γ, or none while its body has none (one-elaborator §0.5) */
@@ -755,7 +757,7 @@ pending_resumed(waits: list<Pending>, s: TypingState, late: bool = no) := {
 	waited = s.waiting
 	for p in waits {
 		s.waiting = no; s.waits_for_unknown = no
-		id = variable_id(p.local.variable)
+		id = pending_id(p)
 		# a refusal is kept in its term's place, an Error the kernel's entry raises (held_term)
 		term = try answered_read(p.node, p.gamma, s) catch (e: text) { s.resumed[id] = error(e.message); continue }
 		if term != ø and not s.waiting { s.resumed[id] = pending_filled(p, resumed_in(term!, s)) }
@@ -763,7 +765,10 @@ pending_resumed(waits: list<Pending>, s: TypingState, late: bool = no) := {
 		else if s.waiting and not s.waits_for_unknown { s.at_entry[id] = p }
 		else { s.resumed[id] = if s.waiting then never_settled(p) else Empty }
 	}
+	# the waits read stay open till all are, as the ones kept for the late settle do
+	for p in waits { s.open.remove(pending_id(p)) }
 	waits.clear()
+	for p in s.late { s.open[pending_id(p)] = yes }
 	s.waiting = waited
 }
 /* a waiting node read once more under the answers typing found since it waited: its parts' types and its Γ's locals'
@@ -804,7 +809,7 @@ waits_on(id: int, s: TypingState) as bool := s.at_entry.has(id) or pending_open(
 # a term holding a pending local whose function is not closed yet
 waits_open(term: Term?, s: TypingState) as bool := term != ø and free_variables(term!).any(id => pending_open(id, s))
 # a pending local whose function is not closed yet
-pending_open(id: int, s: TypingState) as bool := (s.late + s.functions.flat_map(typed => typed.pending)).any(p => variable_id(p.local.variable) == id)
+pending_open(id: int, s: TypingState) as bool := s.open.has(id)
 # an entry asked for a callee not typed yet, or a proof while typing: ø, and the entries asking wait for it (instance_entered)
 waiting(s: TypingState, proof: bool = no) as Term? := {
 	s.waiting = yes
