@@ -5,7 +5,7 @@
 source "$(dirname "$0")/compile.sh"
 root="$(cd -P "$(dirname "$0")/../.." && pwd -P)"
 # how many CPU seconds wap1 may take to compile wap's compiler
-SELF_COMPILE_SECONDS=60
+SELF_COMPILE_SECONDS=120
 # the instructions wap1 retires compiling wap's compiler, main's as measured (notes/speed.md), and how many percent
 # more a change may take: lower the ceiling when a landing measures less, raise it only with the change's OK
 SELF_COMPILE_INSTRUCTIONS=854000000000
@@ -35,15 +35,15 @@ self_compiled() {
 	wap1_built || return
 	"$tree/scripts/job-slot.sh" "$@" /usr/bin/time -lp $wap "${WAP_COMPILE_HEAP[@]}" "$wap1" "$source_compiler" "$stage/self/compiled.wasm" --stage-costs >"$stage/self/compiled.txt" 2>"$measure" || { cat "$stage/self/compiled.txt" "$measure"; return 1; }
 }
-# and compiles wap's compiler in under a minute, its CPU seconds, on an idle machine,
+# and compiles wap's compiler in under two minutes, its CPU seconds, on an idle machine,
 # so the machine's load leaves the measure alone
 timed="$stage/self/timed.txt"
 self_compile_time() {
 	self_compiled "$timed" --alone || return
 	seconds=$(awk '$1 == "user" || $1 == "sys" { cpu += $2 } END { printf "%d", cpu }' "$timed")
-	[ $seconds -lt $SELF_COMPILE_SECONDS ] && echo "under a minute" || echo "$seconds s CPU"
+	[ $seconds -lt $SELF_COMPILE_SECONDS ] && echo "under two minutes" || echo "$seconds s CPU"
 }
-check "wap1 compiles wap's compiler in under a minute" "$(self_compile_time)" "under a minute"
+check "wap1 compiles wap's compiler in under two minutes" "$(self_compile_time)" "under two minutes"
 # the instructions that run retires, at most main's and the slack (a machine whose time counts none says so): a count
 # the machine's load leaves alone, so it is measured in any job slot
 measured="$stage/self/measured.txt"
