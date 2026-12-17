@@ -74,6 +74,8 @@ unknown_refusals() { grep -E '^(read|lower|bind)	' "$report" | grep -vF -f <(pri
 
 # the measures the floors are moved to by hand
 echo "measured: theory files typed whole $whole, instances defined $defined, enums defined $enums_defined"
+# the term maker's meters over every function typed, each 0 where every node read held its term (wap/core/stage.wap)
+echo "meters: $(grep '^meters' "$report" | cut -f2)"
 check "the theory's files typed whole stay at least $FILES_TYPED_WHOLE ($total; $assumed)" "$(at_least "$whole" $FILES_TYPED_WHOLE)" "yes"
 check "the functions wap does not type alone stay at most $FUNCTIONS_UNTYPED" "$(at_most "$untyped" $FUNCTIONS_UNTYPED)" "yes"
 check "wap's size stays at most $SIZE_NODES nodes" "$(at_most "$size" $SIZE_NODES)" "yes"
