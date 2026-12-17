@@ -423,15 +423,19 @@ definition_of(typed: TypedFunction, by_key: map<text, TypedFunction>, s: TypingS
 	Define(name, parameters, body) => {
 		if is_axiom(typed.define) { return ø }
 		inside = parameters_reading(typed, by_key, s)
+		if ["either", "a1"].contains(typed.function.name) { eprint("AX definition_of start") }
 		# GUESS: the body's type and the result name the same Free variables, so `Even(n + n)` meets `Even(double(n))` by unfolding double
 		wanted = kernel_result(typed, by_key, s) ?? return ø
-		given = value_headed(body, inside) ?? return ø
+		if ["either", "a1"].contains(typed.function.name) { eprint("AX wanted ${shown(wanted, TYPES.environment, inside.c.hypotheses)} raw ${shown(wanted)} n ${#inside.c.hypotheses} result ${shown(typed.result!)} locals ${#typed.locals}") }
+		given = parameters_named(value_headed(body, inside) ?? return ø, typed.locals)
+		if ["either", "a1"].contains(typed.function.name) { eprint("AX given ${shown(given, TYPES.environment, inside.c.hypotheses)} raw ${shown(given)} equal ${equal(inside.c, given, wanted)}") }
 		# a body converted to the result, an int given where an int? is, is no term yet; one into or out of a subtype is
 		if not equal(inside.c, given, wanted) and subset_parts(wanted, inside.c) == ø and subset_parts(given, inside.c) == ø { return ø }
 		# a body's value enters a subtype result where each path ends, the result's condition what its loops keep
 		meets = if typed.result == ø or subset_condition(typed.result) == ø then [] else [Obligation("", body, typed.result!, typed)]
 		# a function closed after its typing holds its term fitted into its result (closed_define), taken as it is where its callees are entered
 		closed = closed_term(typed, inside) ?? EMPTY_TERM
+		if ["either", "a1"].contains(typed.function.name) { eprint("AX closed ${if closed == EMPTY_TERM then "none" else shown(closed, TYPES.environment)} kept ${closed != EMPTY_TERM and callees_kept(closed, inside)} meets ${#meets} calls_itself ${calls_itself(typed)}") }
 		if closed != EMPTY_TERM and callees_kept(closed, inside) and meets is empty { return closed }
 		# a body calling itself is no term of its own: the kernel has no constant of the function before its definition; one whose result has no condition is what its close holds
 		plain = if calls_itself(typed) or meets is empty then ø else body_term(body, inside, wanted, meets)
@@ -736,10 +740,12 @@ pending_filled(p: Pending, term: Term) as Node := type_fact(closed_over(p.gamma.
 closed_define(typed: TypedFunction, s: TypingState) as Node := match typed.define {
 	Define(name, parameters, body) => {
 		# the body's term fitted into the result as a return is; a subtype result's fit is the value and a promise hole (M5, §0.7), never proved while typing, so none yet
+		if ["either", "a1"].contains(typed.function.name) { eprint("AX close gamma ${typed.gamma != ø} body term ${term_written(body) != ø} define term ${term_written(typed.define) != ø}") }
 		x = typed.gamma ?? return typed.define
 		term = resumed_in(term_written(body) ?? return typed.define, s)
 		given = type_of(x.c, term)
 		wanted = kernel_result(typed, x.by_key, s) ?? return typed.define
+		if ["either", "a1"].contains(typed.function.name) { eprint("AX close term ${shown(term, TYPES.environment, x.c.hypotheses)} given ${shown(given, TYPES.environment, x.c.hypotheses)} wanted ${shown(wanted, TYPES.environment, x.c.hypotheses)}") }
 		# outside the kernel's fragment until the wait for unsettled unknowns covers it, said and counted as an unopened function is
 		if given.holds_parameter or wanted.holds_parameter {
 			stage_costs.unopened += 1
@@ -764,7 +770,8 @@ pending_resumed(waits: list<Pending>, s: TypingState, late: bool = no) := {
 		s.waiting = no; s.waits_for_unknown = no
 		id = variable_id(p.local.variable)
 		# a refusal is kept in its term's place, an Error the kernel's entry raises (held_term)
-		term = try answered_read(p.node, p.gamma, s) catch (e: text) { s.resumed[id] = error(e.message); continue }
+		term = try answered_read(p.node, p.gamma, s) catch (e: text) { if (line_of(p.node) ?? 0) < 5 { eprint("AX pending refused ${e.message}") }; s.resumed[id] = error(e.message); continue }
+		if (line_of(p.node) ?? 0) < 5 { eprint("AX pending line ${line_of(p.node) ?? 0} term ${term != ø} waiting ${s.waiting} unknown ${s.waits_for_unknown}") }
 		if term != ø and not s.waiting { s.resumed[id] = pending_filled(p, resumed_in(term!, s)) }
 		else if late and s.waiting and s.waits_for_unknown { s.late += [p] }
 		else if s.waiting and not s.waits_for_unknown { s.at_entry[id] = p }
@@ -782,6 +789,7 @@ answered_read(node: Node, x: Entering, s: TypingState) as Term? := {
 }
 # the term a function's close wrote of it (closed_define), its locals still waiting filled where the kernel enters it, the fills read under its Γ, then closed over its locals; ø while it holds none or a local stays unfilled
 closed_term(typed: TypedFunction, x: Entering) as Term? := {
+	if ["either", "a1"].contains(typed.function.name) { eprint("AX closed_term written ${term_written(typed.define) != ø} at_entry ${#x.s.at_entry} typing ${x.typing}") }
 	term = lambdas(typed.locals, entry_resumed(term_written(typed.define) ?? return ø, x))
 	if free_variables(term) is empty then term else ø
 }
@@ -793,7 +801,8 @@ entry_resumed(term: Term, x: Entering) as Term := {
 	for id in free_variables(opened).filter(id => not x.typing and x.s.at_entry.has(id)) {
 		p = x.s.at_entry[id]
 		x.s.at_entry.remove(id)
-		read = try answered_read(p.node, proving_reading(p.gamma, x.by_key), x.s) catch (e: text) { x.s.resumed[id] = error(e.message); ø }
+		read = try answered_read(p.node, proving_reading(p.gamma, x.by_key), x.s) catch (e: text) { eprint("AX resume refused ${e.message}"); x.s.resumed[id] = error(e.message); ø }
+		eprint("AX resumed ${id} read ${read != ø}")
 		if read != ø { x.s.resumed[id] = pending_filled(p, entry_resumed(read!, x)) }
 	}
 	for id in free_variables(opened) { kept_refusal_raised(x.s.resumed.get(id), x) }
@@ -943,8 +952,10 @@ called_term(n: Node, called: Node, arguments: list, x: Entering, read: (Node) ->
 	# typing has no instances keyed yet: the typed version of its definition the call chose
 	# a call of what typing makes no function of, a case or a binder, waits for none
 	instances = if x.typing then instances_of(definition_key(definer), x.s) else []
+	if ["middle", "choice", "add_z"].contains(text(called)) { eprint("AX called_term ${text(called)} by_key ${x.by_key.has(key)} instances ${#instances} typing ${x.typing}") }
 	typed = x.by_key.get(key) ?? instances.find(typed => typed.define is Define and instance_key(typed) == key) ?? return (if instances is empty then ø else unknown_yet(x))
 	if #arguments != #typed.arguments { return ø }
+	if ["middle", "choice", "add_z"].contains(typed.function.name) { eprint("AX called ${typed.function.name} held ${is_held_written(typed.written, parameters_of(typed))} constant ${callee_constant(typed, x) != ø}") }
 	function = callee_constant(typed, x) ?? return ø
 	wanted = value_headed(n, x) ?? return ø
 	terms_read(function, arguments, x, read, (applied, type) => fitted_into(applied, type, wanted, x))
