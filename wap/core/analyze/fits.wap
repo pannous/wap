@@ -236,8 +236,32 @@ counted(given: Term?, wanted: Term?) as bool := given == BOOL_TERM and wanted ==
 kernel_equal(a: Term, b: Term) as bool := try equal(checker(TYPES.environment, term_levels(a) + term_levels(b)), a, b) catch (e: text) {
 	no
 }
+/* the ways found between two settled types, neither a function value's: a matter of the records and of the reads in
+   view alone, so each is worked out once for them */
+class Ways { records: Records; reads: list<Read>; found: map<int, list<Way>> = {} }
+class Way { given: Term; wanted: Term; way: Conversion? }
 conversion(given: Term?, wanted: Term?, s: TypingState) as Conversion? := {
 	if given == ø or wanted == ø { return ø }
+	way = if (given!).holds_free or (wanted!).holds_free or function_value_key(given) != ø then way_of(given!, wanted!, s) else way_kept(given!, wanted!, s)
+	if way != ø { return way }
+	/* two settled types the kernel holds equal are one, `P(f)` and `P((x: Prop) => f(x))` (wiki/universe.md); a subtype
+	   is a word of its own there: a list<int> is no list<nat> */
+	if not has_unknowns(given, s.el) and not has_unknowns(wanted, s.el) and kernel_equal(given!, wanted!) { return Conversion.Same }
+	# out of an any, or of a union to a part of it, the way is a check when the program runs
+	if given == ANY_TERM or is_union(given!) and union_parts(given!).any(part => part in passing_types(wanted!, s.reads)) then Conversion.Checked else ø
+}
+way_kept(given: Term, wanted: Term, s: TypingState) as Conversion? := {
+	if s.ways == ø or not same_object((s.ways!).records, s.records) or not same_object((s.ways!).reads, s.reads) { s.ways = Ways(s.records, s.reads) }
+	found = (s.ways!).found
+	key = mixed(given.hash, wanted.hash)
+	among = found.get(key) ?? []
+	kept = among.find(way => way.given == given and way.wanted == wanted)
+	if kept != ø { return (kept!).way }
+	way = way_of(given, wanted, s)
+	found[key] = among + [Way(given, wanted, way)]
+	way
+}
+way_of(given: Term, wanted: Term, s: TypingState) as Conversion? := {
 	if given == wanted or bare_fit(given, wanted, s) or extends_class(given, wanted, s.records) or subtype_base(given, s.records) == wanted {
 		return Conversion.Same
 	}
@@ -297,11 +321,7 @@ conversion(given: Term?, wanted: Term?, s: TypingState) as Conversion? := {
 	if given_item != ø and wanted_item != ø and type_word(given) == type_word(wanted) and conversion(given_item, wanted_item, s) in [Conversion.Same, Boxed, Conversion.Checked, Narrowed, Conversion.Held] {
 		return Conversion.Held
 	}
-	/* two settled types the kernel holds equal are one, `P(f)` and `P((x: Prop) => f(x))` (wiki/universe.md); a subtype
-	   is a word of its own there: a list<int> is no list<nat> */
-	if not has_unknowns(given, s.el) and not has_unknowns(wanted, s.el) and kernel_equal(given, wanted) { return Conversion.Same }
-	# out of an any, or of a union to a part of it, the way is a check when the program runs
-	if given == ANY_TERM or is_union(given) and union_parts(given).any(part => part in passing_types(wanted, s.reads)) then Conversion.Checked else ø
+	ø
 }
 /* whether a read keeps the value, an atom read as its Node, a char as its text; a declared read that makes a new value,
    an int's as a float, does not */
