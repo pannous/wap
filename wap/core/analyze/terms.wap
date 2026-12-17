@@ -665,7 +665,7 @@ termed(n: Node, s: TypingState, f: TypeFrame?) as Node := {
 	waited = s.waiting
 	s.waiting = no
 	refusal: Node = Empty
-	term = try body_formed(n, x, s, f!) catch (e: text) { stage_costs.rejected += 1; if stage_costs.on { eprint("refused while typing: ${e.message}") }; refusal = error(e.message); ø }
+	term = try body_formed(n, x, is_body(n, f!.typed_function)) catch (e: text) { stage_costs.rejected += 1; if stage_costs.on { eprint("refused while typing: ${e.message}") }; refusal = error(e.message); ø }
 	# a narrowing in a function that typing cannot decide yet waits for the kernel's entry, which decides it
 	narrowing_waits = s.waiting and settling_lines(n) != ø and f!.typed_function != ø
 	held = if term != ø and not narrowing_waits and not waits_open(term, s) then (if bound_in(term!, x) then with_fact(n, TERM, type_fact(term!)) else n) else if s.waiting or unsettled(n, s.el) or term != ø then postponed(n, x, s, f) else with_fact(n, TERM, refusal)
@@ -673,7 +673,7 @@ termed(n: Node, s: TypingState, f: TypeFrame?) as Node := {
 	held
 }
 # its function's body is read as a body, a return in it giving the function's value (statements.wap body_term)
-body_formed(n: Node, x: Entering, s: TypingState, f: TypeFrame) as Term? := if is_body(n, f.typed_function) then body_term(n, x, value_headed(n, x) ?? return ø) else typing_formed(n, x)
+body_formed(n: Node, x: Entering, body: bool) as Term? := if body then body_term(n, x, value_headed(n, x) ?? return ø) else typing_formed(n, x)
 # whether a node is this function's body, whose value, a return in it included, is the function's
 is_body(n: Node, typed: TypedFunction?) as bool := n is Block and typed != ø and same_place(n, body_of(typed!))
 # one whose letters, its own or a part's, are not found yet, read once they are
@@ -720,13 +720,13 @@ term_converted(retyped: Node, original: Node) as Node := if fact_of(original, TE
    local; its function's close reads the node once more under this Γ and the local stands for that term (M6).
    Under lets inside its function, the local is a function of the variables they bind, applied to them, so a term
    closing over a let closes over its arguments too; its fill is that function (pending_filled) */
-class Pending { node: Node; local: Local; gamma: Entering; over: list<Term> }
+class Pending { node: Node; local: Local; gamma: Entering; over: list<Term>; body: bool }
 postponed(n: Node, x: Entering, s: TypingState, f: TypeFrame) as Node := {
 	typed = f.typed_function ?? return n
 	# the let locals: the variables Γ's lets unfold to their values
 	over = x.entered.filter(variable => variable_id(variable) != 0 and variable_id(x.lets_unfolded(variable)) != variable_id(variable))
 	local = entered(x.c, PENDING_NAME, closed_over(x.c, value_headed(n, x) ?? return n, over, no))
-	typed.pending += [Pending(n, local, x, over)]
+	typed.pending += [Pending(n, local, x, over, is_body(n, typed))]
 	with_fact(n, TERM, type_fact(apply_all(local.variable, over)))
 }
 # a waiting node's term as its local stands for it: a function of the variables of the binders it waited under
@@ -764,7 +764,7 @@ pending_resumed(waits: list<Pending>, s: TypingState, late: bool = no) := {
 		s.waiting = no; s.waits_for_unknown = no
 		id = variable_id(p.local.variable)
 		# a refusal is kept in its term's place, an Error the kernel's entry raises (held_term)
-		term = try answered_read(p.node, p.gamma, s) catch (e: text) { s.resumed[id] = error(e.message); continue }
+		term = try answered_read(p.node, p.gamma, s, p.body) catch (e: text) { s.resumed[id] = error(e.message); continue }
 		if term != ø and not s.waiting { s.resumed[id] = pending_filled(p, resumed_in(term!, s)) }
 		else if late and s.waiting and s.waits_for_unknown { s.late += [p] }
 		else if s.waiting and not s.waits_for_unknown { s.at_entry[id] = p }
@@ -775,10 +775,10 @@ pending_resumed(waits: list<Pending>, s: TypingState, late: bool = no) := {
 }
 /* a waiting node read once more under the answers typing found since it waited: its parts' types and its Γ's locals'
    alike, so `marks = []` read in a loop is the list of the item type its `+=` answered (M6) */
-answered_read(node: Node, x: Entering, s: TypingState) as Term? := {
+answered_read(node: Node, x: Entering, s: TypingState, body: bool = no) as Term? := {
 	filling = x.c.filled_in
 	x.c.filled_in = t => filled(s.el, filling(t))
-	restored(() => typing_formed(settled_everywhere(node, s), x), () => { x.c.filled_in = filling })
+	restored(() => body_formed(settled_everywhere(node, s), x, body), () => { x.c.filled_in = filling })
 }
 # the term a function's close wrote of it (closed_define), its locals still waiting filled where the kernel enters it, the fills read under its Γ, then closed over its locals; ø while it holds none or a local stays unfilled
 closed_term(typed: TypedFunction, x: Entering) as Term? := {
@@ -793,7 +793,7 @@ entry_resumed(term: Term, x: Entering) as Term := {
 	for id in free_variables(opened).filter(id => not x.typing and x.s.at_entry.has(id)) {
 		p = x.s.at_entry[id]
 		x.s.at_entry.remove(id)
-		read = try answered_read(p.node, proving_reading(p.gamma, x.by_key), x.s) catch (e: text) { x.s.resumed[id] = error(e.message); ø }
+		read = try answered_read(p.node, proving_reading(p.gamma, x.by_key), x.s, p.body) catch (e: text) { x.s.resumed[id] = error(e.message); ø }
 		if read != ø { x.s.resumed[id] = pending_filled(p, entry_resumed(read!, x)) }
 	}
 	for id in free_variables(opened) { kept_refusal_raised(x.s.resumed.get(id), x) }
