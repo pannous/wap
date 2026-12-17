@@ -1,6 +1,6 @@
 # T5c5, recursion that ends by a measure: how it is built  
 
-coc-plan.md 9.3 step 2. A recursive function that is not structural (core/analyze/recursion.wap) and follows no guard on  
+coc-plan.md 9.3 step 2. A recursive function that is not structural (prove/recursion.wap) and follows no guard on  
 its count ends where a natural number computed from its arguments falls at every call. The default is the sum of  
 the arguments' sizes; `decreasing m` after the body names another. That it falls is an obligation for the provers. The  
 term recurses structurally on a bound for the measure, so it computes in the kernel as fast as the function  
@@ -9,9 +9,9 @@ step 4).
 
 ## What is there to build on  
 
-- **Courses** (core/analyze/courses.wap): `E.below` and `E.course` made from an enum's recursor the first time a  
+- **Courses** (prove/courses.wap): `E.below` and `E.course` made from an enum's recursor the first time a  
   recursion asks; the same pattern makes the sizes.  
-- **The recursion's reading** (core/analyze/recursion.wap): `course_defined` reads a match or a guard as a course,  
+- **The recursion's reading** (prove/recursion.wap): `course_defined` reads a match or a guard as a course,  
   `recursive_called` reads a call of the function as a hypothesis among the values below, `Recursion` holds what the  
   reading is inside of.  
 - **The count** (kernel/counting.wap): `·count` with zero and successor, `·at_most(m, n)` a bool, and the laws on it  
