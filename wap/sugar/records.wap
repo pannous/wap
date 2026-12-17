@@ -13,6 +13,9 @@
 # A required word (wiki/trait.md) is a member without a body; its result is any if it declares none.
 rule class $name { $before... ($word($parameters...)) $after... } => class $name { $before... ($word($parameters...): any) $after... }
 rule class $name { $members... } => instances $name [$members...]
+# a trait (wiki/trait.md) is a protocol whatever its members: its words, their default bodies and its fields
+rule trait $name { $before... ($word($parameters...)) $after... } => trait $name { $before... ($word($parameters...): any) $after... }
+rule trait $name { $members... } => trait_held $name Symbol("words_$name") Symbol("held_$name") [$members...]
 # a class extending another, `class B extends A {…}`, `class B < A {…}` or `class B: A {…}` (wiki/class.md,
 # wiki/trait.md): A's fields, then its own
 # `square: shape {…}` reads as a key whose value is the phrase of the base and the members.
@@ -30,8 +33,8 @@ rule inherited $name Record($base, [$fields...], []) [$members...] => class @ext
 rule inherited $name @protocol Record($base, $fields, []) [$members...] => class $name { $members... }; Symbol("$base")(self: $name): Symbol("held_$base") := Symbol("held_$base")(self)
 rule inherited $name Record($base, $fields, $cases) [$members...] => refuse "a class extends a class, never an enum: an enum's cases are its values"
 # a class with a required word is a protocol (wiki/trait.md), its record annotated so: it has no instances of its own,
-# so no constructor, text or show, and no fields, only words, some with a default body; any other class has its fields
-# and all three
+# so no constructor, text or show, only words, some with a default body, and fields a class doing it has; any other
+# class has its fields and all three
 rule instances $name [$before..., ($word($parameters...): $type), $after...] => trait_held $name Symbol("words_$name") Symbol("held_$name") [$before...] ($word($parameters...): $type) [$after...]
 rule instances $name [$members...] => Record($name, [(member_as "field" $members)...], []); constructed $name [$members...]; text(self: $name): text := "$name{" + join([(member_as "shown" $members)...] as list<text>, ", ") + "}"; show(self: $name): text := text(self); fields(self: $name): list<text> := [(member_as "named" $members)...]; (member_as "method" $name $members)...
 # a class with an init is made by it (wiki/class.md "init is the constructor"): its fields' defaults, then init run on
@@ -59,6 +62,7 @@ rule trait_held $name $words $held [$before...] $required [$after...] => trait_h
 rule trait_held $name $words $held [$members...] => @protocol Record(@held($held) $name, [(required_field $name $members)...], []); (abstract $members)...; Record($words, [(trait_word "words" $name $held $members)...], []); class @holds($name) $held { value: any; table: $words }; $held(value: T): $held := $held(value, $words{(trait_word "boxed" $name $held $members)...}); (trait_word "forwarded" $name $held $members)...; (default_word $name $members)...
 # a required word is the protocol's field of the function type taking the protocol first, the conforming value's own
 rule required_field $name ($word($parameters...): $type) => $word: (($name, $parameters...) -> $type)
+rule required_field $name ($field: $type) => $field: (($name) -> $type)
 rule required_field $name $member => ()
 # what a trait's word, required or with a default body, writes in each part: the words class's field, a function type
 # taking any and the parameters' types; the boxing's, its field of the words made as data, a lambda
@@ -74,6 +78,10 @@ rule trait_word $part $name $held ($word($receiver: Symbol, $parameters...): $ty
 rule trait_word $part $name $held ($word(($receiver: $name), $parameters...): $type := $body) => trait_word $part $name $held ($word($parameters...): $type)
 rule trait_word $part $name $held ($word($parameters...): $type := $body) => trait_word $part $name $held ($word($parameters...): $type)
 rule trait_word $part $name $held ($word($parameters...) := $body) => trait_word $part $name $held ($word($parameters...): any := $body)
+# a field, read from the value as a word without parameters: `h.terms` of a held value calls its forwarder
+rule trait_word "words" $name $held ($field: $type) => $field: ((any) -> $type)
+rule trait_word "boxed" $name $held ($field: $type) => $field: ((v: any) => value.$field)
+rule trait_word "forwarded" $name $held ($field: $type) => ($field(h: $held): $type := { read = h.table.$field; read(h.value) })
 rule trait_word $part $name $held $member => ()
 # a default word, a function of the protocol that a type without its own word takes: its receiver, written bare as its
 # first parameter or typed as the protocol there, or else added as `self`
@@ -101,10 +109,11 @@ rule named_part ($n: $t) => $n
 rule named_part $n => $n
 rule typed_or_any ($n: $t) => $t
 rule typed_or_any $n => any
-# A protocol member is a required word or a word's default body.
+# A protocol member is a required word, a word's default body or a field a class doing it has.
 rule abstract ($word($parameters...): $type) => ()
 rule abstract ($head := $body) => ()
-rule abstract $member => refuse "a protocol holds words, `area()`, and their default bodies, never fields: a class doing it has the fields"
+rule abstract ($field: $type) => ()
+rule abstract $member => refuse "a protocol holds words, `area()`, their default bodies and fields, `terms: list<int>`, never a value: a class doing it gives the values"
 rule member_as "parameter" ($field: $type = $default) => $field: $type = $default
 rule member_as "default" ($field: $type = $default) => $field: $default
 rule member_as "default" ($field: Symbol = $default) => $field: $default
