@@ -66,6 +66,14 @@ OPERATION_TERMS: map<text, (Node, list<Node>, Entering) -> Term?> := {
 	text(OptionalValue): found_term, text(Cast): found_term, text(Box): boxed_term, text(TagEqual): tag_equal_term, text(Missing): missing_term
 }
 
+# the term maker's parts, each made here
+terms_made() := {
+	TERMS.opens = gamma_opened
+	TERMS.forms = body_read
+	TERMS.enters = function_entered
+	TERMS.closes = define_closed
+	TERMS.judges = typing_settled
+}
 # Typed functions are keyed by their keys; a function value without a Define has no declaration of its own.
 instances_keyed(functions: list<TypedFunction>) as map<text, TypedFunction> := {
 	by_key: map<text, TypedFunction> = {}
@@ -77,7 +85,7 @@ instance_key(typed: TypedFunction) as text := function_key(typed.define)
 environment_checker() as Checker := checker(TYPES.environment, [])
 /* a typed function's constant, entered the first time: defined where its body is pure and the kernel takes it, else
    assumed. While it is being entered its name is taken, so a call back to it finds no constant and leaves it opaque */
-instance_entered(typed: TypedFunction, by_key: map<text, TypedFunction>, s: TypingState) as Term? := {
+function_entered(typed: TypedFunction, by_key: map<text, TypedFunction>, s: TypingState) as Term? := {
 	# one still being typed, its define not written yet, is no constant yet
 	if not typed.define is Define { return ø }
 	name = instance_key(typed)
@@ -405,7 +413,7 @@ reading_frame(typed: TypedFunction, s: TypingState? = ø, reading: Entering? = �
 	}
 	/* with the typing state, typed with the function under its Γ, so each value typed there holds its term, `z(n)` of
 	   `Even(z(n))`; while its locals are being entered, under the reading given */
-	if s != ø { frame.typed_function = typed; frame.gamma = gamma_opened(typed, s!) ?? reading }
+	if s != ø { frame.typed_function = typed; frame.gamma = body_opened(typed, s!, no) ?? reading }
 	frame
 }
 /* a body read under the function's own parameters
@@ -521,17 +529,24 @@ typing_formed(n: Node, x: Entering) as Term? := { stage_costs.formed += 1; form_
 form_term(n: Node, x: Entering) as Term? := match n {
 	Text(value) => denoted_term(n, x) ?? literal_term(n)
 	List(items, Square, separator) => list_term(n, items, x)
-	# a body holding a term computes without raising, so a try gives the body's value, as the try's own type has it
-	Try(body, handler) => headed_read(term_of(body, x) ?? return ø, n, x)
 	Symbol(name) => binder_term(n, x) ?? refl_term(n) ?? case_term(n, constructor_called(n), [], x) ?? function_named(n, x) ?? global_constant(n, x)
-	Fn(parameters, body) => lambda_term(n, x)
 	Get(receiver, field) => field_term(receiver, field, x)
 	Key(head, Op.None, List(items, Bracket.Curly, separator)) => instance_term(n, items, x)
-	Call(called, arguments) => settled_term(n, x) ?? chain_term(called, arguments, x) ?? by_term(n, called, arguments, x) ?? kernel_called(n, called, arguments, x, argument => term_of(argument, x)) ?? binder_called(called, arguments, x, argument => term_of(argument, x)) ?? called_term(n, called, arguments, x, argument => term_of(argument, x)) ?? case_term(n, constructor_called(called), arguments, x)
+	Call(called, arguments) => body_form(n, x, no) ?? kernel_called(n, called, arguments, x, argument => term_of(argument, x)) ?? binder_called(called, arguments, x, argument => term_of(argument, x)) ?? called_term(n, called, arguments, x, argument => term_of(argument, x)) ?? case_term(n, constructor_called(called), arguments, x)
 	Prim(operation, arguments) => prim_term(n, operation, arguments, x)
+	_ => body_form(n, x, no) ?? literal_term(n)
+}
+/* the term of a form only a body or a proof has (TermMaker forms): a function's whole body, a return in it giving
+   the function's value (statements.wap body_term); a block, a choice, a function value, a try; of the calls a settled
+   one, a chain and a `by` */
+body_read(n: Node, x: Entering, whole: bool) as Term? := if whole then body_term(n, x, value_headed(n, x) ?? return ø) else match n {
+	# a body holding a term computes without raising, so a try gives the body's value, as the try's own type has it
+	Try(body, handler) => headed_read(term_of(body, x) ?? return ø, n, x)
+	Fn(parameters, body) => lambda_term(n, x)
+	Call(called, arguments) => settled_term(n, x) ?? chain_term(called, arguments, x) ?? by_term(n, called, arguments, x)
 	Case(subject, arms) => case_read(n, subject, arms, x)
 	Block(statements) => block_term(statements, x, Flow(value_headed(n, x) ?? return ø, no), ø)
-	_ => literal_term(n)
+	_ => ø
 }
 # a host operation's term: a value found of its own subtype, or its row's constant applied
 prim_term(n: Node, operation: Node, arguments: list<Node>, x: Entering) as Term? := (OPERATION_TERMS.get(text(operation)) ?? return row_term(n, text(operation), arguments, x))(n, arguments, x)
@@ -666,7 +681,7 @@ termed(n: Node, s: TypingState, f: TypeFrame?) as Node := {
 	held
 }
 # its function's body is read as a body, a return in it giving the function's value (statements.wap body_term)
-body_formed(n: Node, x: Entering, s: TypingState, f: TypeFrame) as Term? := if is_body(n, f.typed_function) then body_term(n, x, value_headed(n, x) ?? return ø) else typing_formed(n, x)
+body_formed(n: Node, x: Entering, s: TypingState, f: TypeFrame) as Term? := if is_body(n, f.typed_function) then body_form(n, x, yes) else typing_formed(n, x)
 # whether a node is this function's body, whose value, a return in it included, is the function's
 is_body(n: Node, typed: TypedFunction?) as bool := n is Block and typed != ø and same_place(n, body_of(typed!))
 # one whose letters, its own or a part's, are not found yet, read once they are
@@ -748,6 +763,11 @@ closed_define(typed: TypedFunction, s: TypingState) as Node := match typed.defin
 		if free_variables(closed).all(id => waits_on(id, s)) then with_term(typed.define, fitted) else typed.define
 	}
 	_ => typed.define
+}
+# a function's Define where its body is typed (TermMaker closes): its waiting nodes read once more, then its body's term
+define_closed(typed: TypedFunction, s: TypingState) as Node := {
+	pending_resumed(typed.pending, s, late: yes)
+	closed_define(typed, s)
 }
 /* nodes that waited, each read once more under its Γ, its local then standing for that term:
    at its function's close, where one that waits again for unknowns is kept for the settle of the late unknowns, and
@@ -1661,6 +1681,21 @@ condition_subject(statement: Term, type: Term, reading: Entering) as Term? := {
 obligation_proof(statement: Term, reading: Entering, step: ProofStep = Auto) as Term? := {
 	goal = truth_stated(TYPES.environment, statement)
 	theorem_proof(goal, reading) ?? (if TYPES.proving then proof_by(goal, [symbol(text(step))], reading, quiet: yes) else ø)
+}
+/* once every function is typed (TermMaker judges): the nodes still waiting are read where every unknown is settled,
+   then the kernel judges what asks for it: the program's own functions, which its module carries
+   (extensions/wasm/modules.wap kernel_entry), its theorems and laws and the obligations where the provers answer; a
+   proof and `effects of` ask as they are typed. Every function where all are judged */
+typing_settled(conditions: list<Condition>, own: list<TypedFunction>, s: TypingState) := {
+	pending_resumed(s.late, s)
+	by_key = instances_keyed(s.functions)
+	theorems_entered(by_key, s)
+	# the subtypes' conditions first, which the provers read and a call they settle reads as (settled_term)
+	if TYPES.proving or TYPES.judged_all { conditions_entered(conditions, by_key, s) }
+	# the obligations next, so a function enters with the checks they settle gone: `Box.one(3)` of a field `b: nat` is Pure
+	obligations_entered(by_key, s)
+	if TYPES.judged_all { for function in by_key.values() { instance_entered(function, by_key, s) } }
+	for typed in own.filter(typed => TYPES.proving or annotation(typed.define, Proof) == ø) { instance_entered(typed, by_key, s) }
 }
 # the given theorems entered once, before anything is proved, so a proof search changes nothing; one naming what this program never defines states nothing of it
 theorems_entered(by_key: map<text, TypedFunction>, s: TypingState) := {
