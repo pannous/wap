@@ -22,6 +22,8 @@ DEFINED_INSTANCES=361
 # the enums of the theory's files the kernel holds as inductive blocks, their cases its constructors
 # (core/analyze/inductives.wap): only more may come; wap's others are reported, each counted by why
 DEFINED_ENUMS=10
+# the term maker's meters over every function typed (wap/core/stage.wap): each 0, every node read holds its term
+METERS_SETTLED="walked 0, rejected 0, empty roots 0, by effect 0"
 # the refusals of wap's own source known red, each by its place and the card that turns it green; any other refusal
 # of reading, lowering or binding fails the check
 KNOWN_REFUSALS=(
@@ -74,8 +76,9 @@ unknown_refusals() { grep -E '^(read|lower|bind)	' "$report" | grep -vF -f <(pri
 
 # the measures the floors are moved to by hand
 echo "measured: theory files typed whole $whole, instances defined $defined, enums defined $enums_defined"
-# the term maker's meters over every function typed, each 0 where every node read held its term (wap/core/stage.wap)
-echo "meters: $(grep '^meters' "$report" | cut -f2)"
+meters=$(grep '^meters' "$report" | cut -f2)
+echo "meters: $meters"
+check "every node the term maker reads holds its term" "$meters" "$METERS_SETTLED"
 check "the theory's files typed whole stay at least $FILES_TYPED_WHOLE ($total; $assumed)" "$(at_least "$whole" $FILES_TYPED_WHOLE)" "yes"
 check "the functions wap does not type alone stay at most $FUNCTIONS_UNTYPED" "$(at_most "$untyped" $FUNCTIONS_UNTYPED)" "yes"
 check "wap's size stays at most $SIZE_NODES nodes" "$(at_most "$size" $SIZE_NODES)" "yes"
