@@ -31,6 +31,13 @@ call cycle cannot be given as a value from inside that cycle, where its instance
   read 0 (test/wap/ratchet_census.sh).  
 - `wap verify` loads it and proves (prove/laws.wap program_typed).  
 
+## What typing owes the term maker  
+
+Every node typed under Γ passes through `termed`: typed_form ends in it, and a node typing builds itself, a test or a  
+read, is termed where it is built (types.wap tested_reads, with_closed_term). One left out is read without its term  
+only where the code around it is typed after the types that read as its own are known, so the meters meet it in some  
+orders of typing and not in others: where a meter rises after modules move, look for such a node first.  
+
 ## What core keeps  
 
 - The term former for values inside types: form_term's value arms, held_term and the fits into and out of subtypes  
