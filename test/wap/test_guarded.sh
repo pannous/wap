@@ -15,6 +15,11 @@ check "a command past the memory cap is killed and its input named" \
 	"past the cap of 1 GB
 runaway-input
 status 137"
+check "a command whose processes pass the memory cap only together is killed, the tree named as the holder" \
+	"$("$guarded" --memory-gb 1 bash -c 'for half in 1 2; do python3 -c "block = b\"x\" * (700 << 20); import time; time.sleep(30)" & done; wait' 2>&1 >/dev/null | grep -o 'past the cap of 1 GB\|took it together'; echo "status ${PIPESTATUS[0]}")" \
+	"past the cap of 1 GB
+took it together
+status 137"
 check "a command past the time cap is killed, its children too" \
 	"$(guarded_run --seconds 1 bash -c 'sleep 30 & sleep 30')" \
 	"past the cap of 1 s: sleep 30

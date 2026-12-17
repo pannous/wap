@@ -121,14 +121,14 @@ wap_seed_linked() {
 # beside its source (`use name` finds name.wasm, core/analyze/declarations.wap MODULE_ENDINGS), a check line each:
 # `✓ <module> compiles alone`, or ✗ with its error. An example (examples/) is no module; lib's unported warp files
 # compile in no wap, and the proof vocabulary is verified instead (wap_library_verified). The modules compile side by
-# side, as many at once as the machine has job slots, their lines in the order of their paths
+# side, as many at once as the slot's memory holds (slot_compiles), their lines in the order of their paths
 wap_library_compiled() {
 	local folder verified=() name
 	folder=$(cd "$(dirname "$1")" && pwd -P)
 	for name in "${WAP_LIBRARY_VERIFIED[@]}"; do verified+=(-not -name "$name"); done
 	export -f library_module_compiled library_checked
 	(cd "$folder" && find "$WAP_LIBRARY" -name '*.wap' -not -path '*/examples/*' "${verified[@]}" -print0 |
-		xargs -0 -n 1 -P "$(job_slots)" bash -c 'library_module_compiled "$0" "$1"' "${1##*/}") | LC_ALL=C sort -k 2,2
+		xargs -0 -n 1 -P "$(slot_compiles)" bash -c 'library_module_compiled "$0" "$1"' "${1##*/}") | LC_ALL=C sort -k 2,2
 }
 # library_module_compiled <compiler> <module>: one module compiled alone by the compiler of the folder it runs in, its
 # check line

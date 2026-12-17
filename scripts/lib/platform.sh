@@ -66,6 +66,15 @@ placed() { perl -e 'rename $ARGV[0], $ARGV[1] or exit 1' "$1" "$2" 2>/dev/null |
 FREE_CORES=2
 JOB_PEAK_MEMORY=$((3584 * 1024 * 1024))
 MEMORY_RESERVED=$((8 * 1024 * 1024 * 1024))
+# one slot's memory budget, which its command's processes share (scripts/guarded.sh): twice a compile's peak; past it a
+# command runs away
+SLOT_MEMORY_CAP_GB=8
+# how many compiles one slot runs side by side within its budget, at most the machine's job slots
+slot_compiles() {
+	local by_memory=$(( SLOT_MEMORY_CAP_GB * 1024 * 1024 * 1024 / JOB_PEAK_MEMORY )) slots
+	slots=$(job_slots) || return 1
+	echo $(( slots < by_memory ? slots : by_memory ))
+}
 # by full path: cron's PATH has no /usr/sbin
 memory_bytes() { /usr/sbin/sysctl -n hw.memsize 2>/dev/null || awk '$1 == "MemTotal:" { print $2 * 1024 }' /proc/meminfo; }
 job_slots() {

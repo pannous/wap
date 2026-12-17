@@ -9,7 +9,8 @@
 # runs its command through it (scripts/job-slot.sh): on 2026-11-22 one runaway wap reached 90 GB on this 32 GB Mac
 # and the out-of-memory killer took the terminal down with it
 set -uo pipefail
-MEMORY_CAP_GB=8         # one slot's budget: a wap compile peaks at 3.6 GB, its 3 GB GC heap full; past it runs away
+source "$(dirname "$0")/lib/platform.sh"
+MEMORY_CAP_GB=$SLOT_MEMORY_CAP_GB
 TIME_CAP_SECONDS=1800   # one process's CPU seconds: the longest, wap1 compiling wap's compiler, takes about two minutes
 WALL_FACTOR=4           # a process alive this many times the time cap is hung, whatever CPU it used
 SAMPLE_SECONDS=1
@@ -54,8 +55,15 @@ tree_of() {
 				if (cpu[p] >= busiest_cpu) { busiest_cpu = cpu[p]; busiest = line[p] }
 				if (age[p] >= oldest_age) { oldest_age = age[p]; oldest = line[p] }
 			}
-			print total, int(busiest_cpu), int(oldest_age), pids; print largest; print busiest; print oldest
+			print total, most, int(busiest_cpu), int(oldest_age), pids; print largest; print busiest; print oldest
 		}'
+}
+
+gigabytes() { awk "BEGIN { printf \"%.1f\", $1 / 1024 / 1024 }"; }
+# who holds the memory: one process past the cap alone, a runaway, or the tree's processes together, none past it
+memory_holder() {
+	[ "$most_kilobytes" -gt $((MEMORY_CAP_GB * 1024 * 1024)) ] && echo "Its runaway process: $largest" ||
+		echo "The tree took it together, no process past the cap alone (${#pids[@]} processes; the largest, $(gigabytes "$most_kilobytes") GB: $largest)"
 }
 
 "$@" &
@@ -65,10 +73,10 @@ while :; do
 	wait -n -p ended "$command_pid" "$sleeper"
 	status=$?
 	[ "$ended" = "$command_pid" ] && { kill "$sleeper" 2>/dev/null; exit $status; }
-	{ read -r kilobytes busiest_seconds oldest_seconds pids_line; read -r largest; read -r busiest; read -r oldest; } < <(tree_of "$command_pid")
+	{ read -r kilobytes most_kilobytes busiest_seconds oldest_seconds pids_line; read -r largest; read -r busiest; read -r oldest; } < <(tree_of "$command_pid")
 	read -r -a pids <<<"${pids_line:-}"
 	runaway=
-	[ "${kilobytes:-0}" -gt $((MEMORY_CAP_GB * 1024 * 1024)) ] && runaway="took $(awk "BEGIN { printf \"%.1f\", $kilobytes / 1024 / 1024 }") GB, past the cap of $MEMORY_CAP_GB GB. Its largest process: $largest"
+	[ "${kilobytes:-0}" -gt $((MEMORY_CAP_GB * 1024 * 1024)) ] && runaway="took $(gigabytes "$kilobytes") GB, past the cap of $MEMORY_CAP_GB GB. $(memory_holder)"
 	[ "${busiest_seconds:-0}" -gt "$TIME_CAP_SECONDS" ] && runaway="ran a process's CPU time past the cap of $TIME_CAP_SECONDS s: $busiest"
 	[ "${oldest_seconds:-0}" -gt $((WALL_FACTOR * TIME_CAP_SECONDS)) ] && runaway="kept a process alive $WALL_FACTOR times past the cap of $TIME_CAP_SECONDS s: $oldest"
 	[ -n "$runaway" ] || continue
