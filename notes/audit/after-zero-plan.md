@@ -17,6 +17,23 @@ readings_typed / trial_taken / trial_undone (calls.wap), Found / kept_if / back_
 deferred_typed, all_settled, distinct_instances, settled_everywhere (letters.wap), obliged / obligations_held
 (dispatch.wap), problems_retried (unify.wap), the effects join cache (effects.wap), instance_entered (types.wap).
 
+## What the profile pair shows (scripts/profile-pair.sh 9c50b541f faff8397a)
+
+Samples grew +125%. Half the growth is GC, from a larger live heap and more allocation. Most of the rest is two
+linear scans run on every call and the new kernel-term work:
+
+| cost | share of growth | site |
+| --- | --- | --- |
+| GC (forward, collect, scan, memmove) | 52% | live heap: what typing keeps per node |
+| word_of scans every function's kernel_named | ~15% incl. | core/analyze/recursion.wap:342 (items_compiled :332) |
+| pending_open flat-maps all functions' pending items | ~12% | core/analyze/terms.wap:804 |
+| fact_of, mostly from term_of | 7% | core/stage.wap:233 |
+| equal(text), list_item list<int> | 4% each | types/texts.wap:62 |
+
+Trials (§2) and retries (§5) are negligible: problems_retried had 4 samples, trials −1.9%. They stay correctness
+work, with no speed claim. The first speed steps are an index for each of the two scans, then a cut in what typing
+keeps alive.
+
 ## Steps
 
 | # | Step | Audit § | Gives | Now? |
