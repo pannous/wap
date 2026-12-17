@@ -26,7 +26,7 @@ FIRST_DIGITS := 16
 # the working digits beyond those a result needs
 GUARD_DIGITS := 10
 SUPERSCRIPT_DIGITS := "⁰¹²³⁴⁵⁶⁷⁸⁹"
-# √ ∛ ∜, and a higher root's degree as a superscript before √
+# the signs of the 2nd, 3rd and 4th root, and a higher root's degree as a superscript before √
 ROOT_SIGNS := ["√", "∛", "∜"]
 EULER_FLOAT := 2.718281828459045
 
@@ -197,18 +197,7 @@ rational(x: Real): Exact? := {
 *(a: Real, b: Real): Real := fraction(multiplied(a.terms, b.terms), below_product(a, b))
 /(a: Real, b: Real): Real := fraction(multiplied(a.terms, lines(b)), multiplied(lines(a), b.terms))
 # a whole power by squaring: √3² is 3, π² is π², (√2 + √3)² is 5 + 2√6; a negative one the reciprocal's
-^(x: Real, k: int): Real := {
-	if k < 0 { return real(1) / x ^ (0 - k) }
-	result = real(1)
-	square = x
-	rest = k
-	while rest > 0 {
-		if rest % 2 == 1 { result = result * square }
-		rest = rest ÷ 2
-		if rest > 0 { square = square * square }
-	}
-	result
-}
+^(x: Real, k: int): Real := if k < 0 then real(1) / x ^ (0 - k) else if k == 0 then real(1) else power(x, k)
 # ℯ^x ^ y is ℯ^(x·y) for every real y; another real to a rational power p/k is root(x, k) ^ p; refused for others,
 # which need a logarithm
 ^(x: Real, y: Real): Real := {
@@ -268,7 +257,7 @@ new_root(s: list<Term>, k: int): Real := {
 	root = Root(depth, polynomial, low, high, yes, root_sign(k) + operand_text(sum_text(s)))
 	Real([power_term(root, 1)], [])
 }
-root_sign(k: int): text := if k <= #ROOT_SIGNS then ROOT_SIGNS#k else superscript(k) + "√"
+root_sign(k: int): text := if k <= #ROOT_SIGNS + 1 then ROOT_SIGNS#(k - 1) else superscript(k) + "√"
 
 # --- the number sets: `√2 ∈ ℚ` is no, `3 ∈ ℕ` yes
 
@@ -333,10 +322,17 @@ point(x: Exact): Bounds := Bounds(x, x)
 # 1 / b for bounds without 0
 reciprocal(b: Bounds): Bounds := Bounds(exact(1) / b.high, exact(1) / b.low)
 contains_zero(b: Bounds): bool := not (exact(0) < b.low or b.high < exact(0))
-raised(b: Bounds, k: int): Bounds := {
-	if k < 0 { return reciprocal(raised(b, 0 - k)) }
+# b to a whole power by squaring, each product rounded outward to the scale
+raised(b: Bounds, k: int, c: Constants): Bounds := {
+	if k < 0 { return outward(reciprocal(raised(b, 0 - k, c)), c) }
 	result = point(exact(1))
-	for i in 0 upto k { result = result * b }
+	square = b
+	rest = k
+	while rest > 0 {
+		if rest % 2 == 1 { result = outward(result * square, c) }
+		rest = rest ÷ 2
+		if rest > 0 { square = outward(square * square, c) }
+	}
 	result
 }
 # rounded outward to the scale, so the ends keep few digits
@@ -363,13 +359,13 @@ sum_bounds(terms: list<Term>, c: Constants): Bounds? := {
 term_bounds(t: Term, c: Constants): Bounds? := {
 	result = point(t.coefficient)
 	if t.radicand != 1 { result = outward(result * root_bounds(point(exact(t.radicand)), 2, c), c) }
-	if not (t.pi_power == 0) { result = outward(result * root_bounds(raised(c.pi, int(numerator(t.pi_power))), int(denominator(t.pi_power)), c), c) }
+	if not (t.pi_power == 0) { result = outward(result * root_bounds(raised(c.pi, int(numerator(t.pi_power)), c), int(denominator(t.pi_power)), c), c) }
 	if not (t.e_power.terms is empty) {
 		exponent = bounds(t.e_power, c)
 		if exponent == ø { return ø }
 		result = outward(result * Bounds(exp_bounds(exponent!.low, c).low, exp_bounds(exponent!.high, c).high), c)
 	}
-	for p in t.powers { result = outward(result * raised(narrowed(p.root, c), p.exponent), c) }
+	for p in t.powers { result = outward(result * raised(narrowed(p.root, c), p.exponent, c), c) }
 	result
 }
 # the k-th root of positive bounds, rounded outward to the scale
@@ -388,20 +384,57 @@ whole_root(n: Exact, k: int): Exact := {
 	}
 	guess
 }
-# the root's bounds, bisected in place until they are as narrow as the scale
+# the root's bounds, narrowed in place until they are as narrow as the scale: a Newton step from the middle, kept
+# when the polynomial changes sign around it, else a halving
 narrowed(root: Root, c: Constants): Bounds := {
+	polynomial = root.polynomial.map(s => Real(s, []))
 	while exact(1) < (root.high - root.low) * c.scale {
-		middle = (root.low + root.high) / exact(2)
-		side = sign(evaluate(root.polynomial.map(s => Real(s, [])), real(middle)))
-		if side == 0 { root.low = middle; root.high = middle }
-		else if (side > 0) == root.rising { root.high = middle }
-		else { root.low = middle }
+		if not newton_narrowed(root, polynomial, c) { halved(root, polynomial) }
 	}
 	Bounds(root.low, root.high)
 }
+# -1, 0 or 1 where the root lies from x: 0 at it, -1 below it
+side(root: Root, polynomial: list<Real>, x: Exact): int := {
+	value = sign(evaluate(polynomial, real(x)))
+	if root.rising then value else 0 - value
+}
+halved(root: Root, polynomial: list<Real>) := {
+	middle = (root.low + root.high) / exact(2)
+	at = side(root, polynomial, middle)
+	if at == 0 { root.low = middle; root.high = middle } else if at > 0 { root.high = middle } else { root.low = middle }
+}
+# x - p(x)/p'(x) from the middle, its error about the square of the bounds' width: the bounds that close around it
+# kept, if the polynomial's sign says the root is inside
+newton_narrowed(root: Root, polynomial: list<Real>, c: Constants): bool := {
+	middle = (root.low + root.high) / exact(2)
+	value = bounds(evaluate(polynomial, real(middle)), c)
+	slope = bounds(evaluate(derivative(polynomial), real(middle)), c)
+	if value == ø or slope == ø or contains_zero(slope!) { return no }
+	width = root.high - root.low
+	reach = width * width + exact(1) / c.scale
+	guess = middle - (value!.low + value!.high) / (slope!.low + slope!.high)
+	low = floor((guess - reach) * c.scale) / c.scale
+	high = ceil((guess + reach) * c.scale) / c.scale
+	if not (root.low < low and high < root.high) or (high - low) * exact(2) > width { return no }
+	if side(root, polynomial, low) >= 0 or side(root, polynomial, high) <= 0 { return no }
+	root.low = low
+	root.high = high
+	yes
+}
 
 # π by Machin's formula, π = 16·atan(1/5) - 4·atan(1/239), and ℯ by its series, at the scale 10^digits
+# the constants made so far, by their digits: each made once
+class Made { digits: list<int>, constants: list<Constants> }
+MADE := Made([], [])
 constants(digits: int): Constants := {
+	at = MADE.digits.index_where(d => d == digits)
+	if at > 0 { return MADE.constants#at }
+	made = constants_made(digits)
+	MADE.digits = MADE.digits + [digits]
+	MADE.constants = MADE.constants + [made]
+	made
+}
+constants_made(digits: int): Constants := {
 	scale = exact(10) ^ digits
 	fifth = atan_scaled(5, scale)
 	far = atan_scaled(239, scale)
@@ -446,7 +479,7 @@ exp_bounds(r: Exact, c: Constants): Bounds := {
 	rest = r - whole
 	m_low = floor(rest * c.scale)
 	part = Bounds(series_bounds(m_low, c.scale).low, series_bounds(m_low + 1, c.scale).high)
-	outward(part * raised(c.e, int(whole)), c)
+	outward(part * raised(c.e, int(whole), c), c)
 }
 
 # --- floats and digits
