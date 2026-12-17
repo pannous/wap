@@ -10,6 +10,7 @@ use prove.laws
 use extensions.usage.edits
 use kernel.forms
 use core.stage
+use core.bindings
 use core.pipeline
 use core.format
 use core.rules.stages
@@ -156,6 +157,22 @@ alias_fixes(code: Node) as list<Fix> := nodes_in(code).filter(n => n is symbol a
 	at = position_of(n)!
 	if canonical == written then [] else [Fix(at.line, at.column, at.line, at.column + #written, canonical)]
 })
+/* the default rules, wap format's canonical choices for a plain word naming another word, `xs.length` written
+   `xs.count` (types/operators.wap word_aliases): only where the compiler read it as that word, never a field or a
+   program's own word of that name */
+word_alias_fixes(notation: Node, file: text, typing: Typing) as list<Fix> := {
+	if not nodes_in(notation).any(n => n is symbol and word_aliased(spelling_written(n)) != spelling_written(n)) { return [] }
+	lines = read(file).split("\n")
+	statements_in(program_typed(typing.wap_folder, file).typed).flat_map(nodes_in).filter(n => n is symbol and position_of(n) != ø and file_of(n) == file).flat_map(n => {
+		meant = text(fact_of(n, DEFINED_AT) ?? n)
+		at = position_of(n)!
+		line = lines#(at.line)
+		# the word as written at its place, or for a word read after a dot, which stands at the dot, its own name
+		written = [line[(at.column - 1) .. (token_end(line, at.column) - 1)], text(n)].find(word => word != meant and word_aliased(word) == meant) ?? return []
+		column = find(line, written, at.column)
+		[Fix(at.line, column, at.line, column + #written, meant)]
+	})
+}
 /* the default rules' use: a module named by its path, `use "../../kernel/terms.wap"`, named by its dotted name from
    the top folder that names it from the using file (declarations.wap words_named), `use kernel.terms` inside the wap folder
    that holds the module, `use wap.kernel.terms` outside it; a path no dotted name reaches
@@ -254,7 +271,7 @@ file_fixed(language: Language, rules: Rules, canonical: list<text>, file: text, 
 	code = program_operated(language, file)
 	made = (made_by_rules(rewritten_by(language, rules, code), rules_written(rules)).map(made => Made(made, made)) + typed_made(typing, file)).map(made => fix_of(lines, made, language))
 	notation = read_notation(language, file)
-	fixes = made + ((if canonical.contains(CANONICAL_WORDS) then alias_fixes(notation) else []) + (if canonical.contains(CANONICAL_USES) then use_fixes(notation, file) else [])).filter(alias => not made.any(fix => fix.line <= alias.line and alias.line <= fix.end_line))
+	fixes = made + ((if canonical.contains(CANONICAL_WORDS) then alias_fixes(notation) + word_alias_fixes(notation, file, typing) else []) + (if canonical.contains(CANONICAL_USES) then use_fixes(notation, file) else [])).filter(alias => not made.any(fix => fix.line <= alias.line and alias.line <= fix.end_line))
 	if fixes is empty { return no }
 	fixed = fixed_text(lines, fixes).split("\n")
 	if checking {

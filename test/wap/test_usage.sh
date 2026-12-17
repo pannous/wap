@@ -149,3 +149,8 @@ printf 'x=1+2\n' >"$project/ended.wap"
 check "fix writes the canonical layout ending in one line end, no blank line added" "$(run_in_project fix ended.wap; cat "$project/ended.wap"; echo '|')" "exit 0
 x = 1 + 2
 |"
+printf 'class Box { size: int }\nxs = [1, 2]\nprint(xs.length + Box(3).size)\n' >"$project/worded.wap"
+check "fix writes a plain word's canonical word where the compiler reads it so, a field of that name kept" "$(run_in_project fix worded.wap; cat "$project/worded.wap")" "exit 0
+class Box { size: int }
+xs = [1, 2]
+print(xs.count + Box(3).size)"
