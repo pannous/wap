@@ -22,6 +22,8 @@ BOARD_CARD = "https://github.com/users/pannous/projects/10?pane=issue&itemId=%s"
 SNAPSHOT_EVERY = datetime.timedelta(minutes=25)  # a board snapshot each vitals round (every 30 min)
 RECENTLY_DONE = 8
 RECENT_COMMITS = 12  # the newest commits of work shown under "Recently"
+TOOL_BRANCHES = ("cloud-", "land-cloud-", "suite-running", "HEAD")  # origin branches of the test machinery, not work
+CLOUD_NEW_REDS = re.compile(r"^## Newly failing[^(\n]*\((\d+)\)", re.M)  # a cloud report's count of newly failing lines
 GRAPHQL_NODES = 100  # ids GitHub's nodes query takes at once
 JOB_SLOT = os.path.join(REPO, "scripts/job-slot.sh")  # every measuring run of the native wap goes through a job slot
 
@@ -419,6 +421,27 @@ class Vitals:
         return {"commits": [line.split("\t") for line in git("log", "--no-merges", f"-{RECENT_COMMITS}", "--format=%h%x09%ad%x09%s",
                                                               "--date=format:%m-%d %H:%M", self.tip).splitlines()]}
 
+    def branches(self):
+        """Work not on main yet: each origin branch with its commits not on main by hash [sha, time, subject, landed: the same change is on main] and its cloud report's
+        verdict (newly failing count, "pending" while a run holds its claim, else none)."""
+        names = [ref.removeprefix("origin/") for ref in git("for-each-ref", "--format=%(refname:short)", "refs/remotes/origin").split()]
+        work = []
+        for name in names:
+            if name == "origin" or name == "main" or name.startswith(TOOL_BRANCHES):
+                continue
+            commits = [line.split("\t") for line in git("log", "--no-merges", "--format=%h%x09%ad%x09%s", "--date=format:%m-%d %H:%M",
+                                                         f"{self.tip}..origin/{name}").splitlines()]
+            if not commits:
+                continue
+            landed = {line.split()[1][:len(commits[0][0])] for line in git("cherry", self.tip, f"origin/{name}").splitlines() if line.startswith("-")}
+            commits = [commit + [commit[0] in landed] for commit in commits]
+            report = subprocess.run(["git", "-C", REPO, "show", f"origin/cloud-results/land-cloud-{name}:report.md"], capture_output=True, text=True)
+            found = CLOUD_NEW_REDS.search(report.stdout) if report.returncode == 0 else None
+            cloud = (found.group(1) + " new reds" if found else "report") if report.returncode == 0 else \
+                ("pending" if f"cloud-claim/land-cloud-{name}" in names else "")
+            work.append({"name": name, "cloud": cloud, "commits": commits})
+        return sorted(work, key=lambda branch: branch["commits"][0][1], reverse=True)
+
     # ---- GitHub: pushes and the board
 
     def pushes(self):
@@ -507,7 +530,7 @@ class Vitals:
         snapshots, census_missing = self.road()
         data = {"board_columns": self.board_columns(), "cards": cards, "cards_failure": cards_failure, "sizes": sizes, "over": over, "limit": LINE_LIMIT,
                 "stages": self.folders(sizes, 3), "layers": self.folders(sizes, 5, sum), "snapshots": snapshots,
-                "census_missing": census_missing, "recent": self.recent(), "pace": self.pace(),
+                "census_missing": census_missing, "recent": self.recent(), "branches": self.branches(), "pace": self.pace(),
                 "own_commits": git("log", "--format=%h", "--abbrev=10", self.tip).split(),
                 "tip": git("log", "-1", "--format=%h%x09%s%x09%ad", "--date=format:%Y-%m-%d %H:%M", self.tip).strip().split("\t"),
                 "generated": datetime.datetime.now().strftime("%Y-%m-%d %H:%M")}
