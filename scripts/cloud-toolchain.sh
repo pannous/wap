@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # scripts/cloud-toolchain.sh: wap's toolchain on a Linux x86_64 box (a Claude cloud run, notes/cloud-toolchain.md): the
-# prebuilt archive of warp (with `wap` beside it), wasmtime, wabt and llvm-dwarfdump (.github/workflows/cloud-toolchain.yml) unpacked
-# under /opt, `cc` as clang (wap's C needs -std=gnu23, which Ubuntu's gcc lacks), PATH set for login shells, then the
-# seed wap-seed.lock of the checkout names, beside the native wap, where the tests find it (scripts/refresh-seed.sh).
-# Each part is installed once: a second run checks them in a second and fetches only a seed its checkout's lock changed.
+# prebuilt archive of warp (with `wap` beside it), wasmtime, wabt, llvm-dwarfdump, lean and Pillow (.github/workflows/
+# cloud-toolchain.yml) under /opt, python3 told where Pillow is, `cc` as clang (wap's C needs -std=gnu23, which Ubuntu's
+# gcc lacks), PATH set for login shells, then the seed wap-seed.lock of the checkout names, beside the native wap, where
+# the tests find it (scripts/refresh-seed.sh). Each part is installed once: a second run checks them in a second.
 # usage: scripts/cloud-toolchain.sh [<checkout>]   (no checkout: the toolchain only, the seed on a later run)
 # then, in a shell started before it: . /etc/profile.d/wap-toolchain.sh
 set -euo pipefail
@@ -25,9 +25,14 @@ APT_REASONS=3
 LOCK=wap-seed.lock
 SEED_ASSETS=(wap.wasm wap-seed-beside.tar.gz)
 # the folders on PATH, first first: bin/ holds cc, so clang wins over gcc
-PATH_FOLDERS=("$ROOT/bin" "$ROOT/warp" "$ROOT/wasmtime" "$ROOT/wabt/bin" "$ROOT/llvm/bin" "$ROOT/binaryen/bin")
-# a command of each part of the archive: a box missing one (a snapshot of an older archive) installs the archive anew
-ARCHIVE_COMMANDS=(warp/warp wasmtime/wasmtime wabt/bin/wasm2c llvm/bin/llvm-dwarfdump binaryen/bin/wasm-opt bin/rsync bin/time bin/ssh-keygen)
+PATH_FOLDERS=("$ROOT/bin" "$ROOT/warp" "$ROOT/wasmtime" "$ROOT/wabt/bin" "$ROOT/llvm/bin" "$ROOT/binaryen/bin" "$ROOT/lean/bin")
+# a command (Pillow: its folder) of each part of the archive: a box missing one (a snapshot of an older archive)
+# installs the archive anew
+ARCHIVE_COMMANDS=(warp/warp wasmtime/wasmtime wabt/bin/wasm2c llvm/bin/llvm-dwarfdump binaryen/bin/wasm-opt bin/rsync bin/time bin/ssh-keygen lean/bin/lean python/PIL)
+# the archive's python library (Pillow, a wheel for Ubuntu 24.04's python3), named to python3 by a path file in its
+# site folder
+PYTHON_LIBRARY=$ROOT/python
+PYTHON_PATH_FILE=wap-toolchain.pth
 
 usage() { sed -n '2,8s/^# \{0,1\}//p' "$0"; }
 fail() { echo "cloud-toolchain: $*" >&2; exit 1; }
@@ -66,6 +71,13 @@ toolchain_installed() {
 	echo "export PATH=\"${PATH_FOLDERS[*]}:\$PATH\"" >"$PROFILE"
 }
 
+# python3 reads the archive's Pillow; a box whose python3 is missing or another version than the wheel's gets a warning
+python_library_named() {
+	local site
+	site=$(python3 -c 'import site; print(site.getsitepackages()[0])') && mkdir -p "$site" && echo "$PYTHON_LIBRARY" >"$site/$PYTHON_PATH_FILE" &&
+		python3 -c 'import PIL.Image' || echo "cloud-toolchain: WARNING python3 reads no Pillow from $PYTHON_LIBRARY, so test_png fails" >&2
+}
+
 # the seed the checkout's lock names, its sha256 checked, in a fresh wap-seed/ beside the native wap
 seed_installed() {
 	local release sha256 folder=$ROOT/warp/wap-seed staged asset
@@ -93,6 +105,7 @@ toolchain_present || toolchain_installed
 . "$PROFILE"
 [ -x "$TIME_COMMAND" ] || ln -s "$ROOT/bin/time" "$TIME_COMMAND"
 packages_installed
+python_library_named
 ln -sf "$(command -v clang)" "$ROOT/bin/cc"
 if [ $# -eq 1 ]; then
 	checkout=$(cd "$1" && pwd) || fail "no checkout at $1"

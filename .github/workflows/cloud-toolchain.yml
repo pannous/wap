@@ -1,6 +1,6 @@
 # The toolchain a Claude cloud box needs for wap, prebuilt once as one archive, so a run downloads it in seconds
-# instead of building wabt each time: warp (the host, with a `wap` beside it), wasmtime and wabt under one root, released
-# as the asset of the pre-release `cloud-toolchain`. scripts/cloud-toolchain.sh installs it, then the seed of the
+# instead of building wabt each time: warp (the host, with a `wap` beside it), wasmtime, wabt, lean and Pillow under one
+# root, released as the asset of the pre-release `cloud-toolchain`. scripts/cloud-toolchain.sh installs it, then the seed of the
 # checkout (which changes often, so it is never in the archive). The script is released beside the archive, so an
 # environment's setup script fetches it from github.com before any checkout (notes/cloud-toolchain.md). By hand, or on
 # a push changing this file or the script; a new archive is built when a pin below changes.
@@ -21,6 +21,12 @@ env:
   LLVM: 20.1.8
   # binaryen's wasm-merge and wasm-opt for `wap build --wasm`, from its own release
   BINARYEN: version_133
+  # Lean, which checks what `wap verify --lean` writes, from its own release at the Mac's version; of it only what a
+  # bare `lean file.lean` reads: the command, its shared libraries and the Init library every file imports
+  LEAN: 4.34.1
+  # Pillow, with which test_png writes and reads pictures, as a wheel for the python3 of Ubuntu 24.04, the Mac's version
+  PILLOW: 13.0.0
+  PYTHON: "3.12"
   # the system's commands wap's runs use, which a box whose network reaches no Ubuntu mirror cannot take from apt:
   # rsync, test_self's time, wap verify's ssh-keygen, carried with every library they link beyond the C library
   SYSTEM_PACKAGES: rsync time openssh-client
@@ -63,6 +69,17 @@ jobs:
         ! ldd "$ROOT/llvm/bin/llvm-dwarfdump" | grep -q libLLVM || llvm_unpacked '*/lib/libLLVM.so*'
         rm "$RUNNER_TEMP/LLVM-$LLVM-Linux-X64.tar.xz"
         ! ldd "$ROOT/llvm/bin/llvm-dwarfdump" | grep 'not found'
+    - name: lean
+      run: |
+        gh release download "v$LEAN" --repo leanprover/lean4 --pattern "lean-$LEAN-linux.tar.zst" --dir "$RUNNER_TEMP"
+        mkdir "$ROOT/lean" && tar --zstd -xf "$RUNNER_TEMP/lean-$LEAN-linux.tar.zst" -C "$ROOT/lean" --strip-components=1 --wildcards '*/bin/lean' '*/lib/lean/lib*shared*' '*/lib/lean/Init.olean*' '*/lib/lean/Init/*.olean*'
+        rm "$RUNNER_TEMP/lean-$LEAN-linux.tar.zst"
+        ! ldd "$ROOT/lean/bin/lean" | grep 'not found'
+        echo 'theorem two : 1 + 1 = 2 := rfl' >"$RUNNER_TEMP/two.lean" && "$ROOT/lean/bin/lean" "$RUNNER_TEMP/two.lean"
+    - name: Pillow, unpacked where python3 finds it through the path file scripts/cloud-toolchain.sh writes
+      run: |
+        python3 -m pip download -q --only-binary=:all: --no-deps --python-version "$PYTHON" --platform manylinux_2_28_x86_64 "pillow==$PILLOW" -d "$RUNNER_TEMP/pillow"
+        python3 -m zipfile -e "$RUNNER_TEMP"/pillow/pillow-*.whl "$ROOT/python"
     - name: binaryen, and the system's commands with the libraries they link
       run: |
         gh release download "$BINARYEN" --repo WebAssembly/binaryen --pattern "binaryen-$BINARYEN-$ARCH-linux.tar.gz" --dir "$RUNNER_TEMP"
@@ -90,6 +107,7 @@ jobs:
       run: |
         test -x "$ROOT/warp/warp" && "$ROOT/wasmtime/wasmtime" --version && "$ROOT/llvm/bin/llvm-dwarfdump" --version; "$ROOT/wabt/bin/wasm2c" --version
         "$ROOT/binaryen/bin/wasm-opt" --version && "$ROOT/bin/rsync" --version | head -1 && "$ROOT/bin/time" --version && test -x "$ROOT/bin/ssh-keygen"
+        "$ROOT/lean/bin/lean" --version && test -f "$ROOT/python/PIL/Image.py"
         tar -czf "$RUNNER_TEMP/$ARCHIVE" -C / "${ROOT#/}"
         ls -l "$RUNNER_TEMP/$ARCHIVE"
     - name: the release
@@ -101,6 +119,8 @@ jobs:
           - wabt ${{ env.WABT_COMMIT }}
           - llvm-dwarfdump ${{ env.LLVM }}
           - binaryen ${{ env.BINARYEN }}
+          - lean ${{ env.LEAN }} (the command and its Init library)
+          - Pillow ${{ env.PILLOW }} for python ${{ env.PYTHON }}
           - ${{ env.SYSTEM_PACKAGES }} from Ubuntu 24.04, with the libraries they link
           Built from ${{ github.sha }} (${{ github.ref_name }}).
       run: |
@@ -119,3 +139,4 @@ jobs:
     - run: . /etc/profile.d/wap-toolchain.sh && cc -std=gnu23 -x c -c /dev/null -o /dev/null && llvm-dwarfdump --version | grep -F "$LLVM" && bash test/wap/test_hello.sh
     # the archive's own copies answer, not the runner's
     - run: . /etc/profile.d/wap-toolchain.sh && [ "$(command -v wasm-opt)" = "$ROOT/binaryen/bin/wasm-opt" ] && [ "$(command -v rsync)" = "$ROOT/bin/rsync" ] && [ "$(command -v ssh-keygen)" = "$ROOT/bin/ssh-keygen" ] && wasm-opt --version && rsync --version && /usr/bin/time true
+    - run: . /etc/profile.d/wap-toolchain.sh && [ "$(command -v lean)" = "$ROOT/lean/bin/lean" ] && lean --version | grep -F "$LEAN" && python3 -c 'import PIL.Image; print(PIL.Image.__file__)' | grep -F "$ROOT/python/"
