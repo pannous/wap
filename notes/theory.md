@@ -4,8 +4,8 @@ also see wiki/theory.md
 
 The kernel of notes/coc-plan.md (sections 6 and 7) lies in `wap/kernel/` (terms.wap to counting.wap below; the provers' integer_laws.wap is in `wap/prove/`);  
 core typing writes a program's terms into it (`wap/core/analyze/terms.wap`), the verify door  
-(`wap/prove/`) judges a program's laws with it, and the export and the second checker are parked  
-in `parked/theory-second/`. This note is the contract between its files: what each holds, the functions the others call, and the rules  
+(`wap/prove/`) judges a program's laws with it, and the old JSON export and second checker are kept at the tag archive/parked-theory-second.  
+This note is the contract between its files: what each holds, the functions the others call, and the rules  
 all of them keep. The plan says what the rules are; this note says where they live.  
 
 ## Files  
@@ -350,8 +350,7 @@ explicit: each constant with `@` and its levels, by its declaration's name, each
 wap's counts, Equal and quotients are written as Lean's Nat, Eq and Quot, so literals stay literals; a use of a shape  
 other than Lean's is refused by Lean, never trusted. A recursor is its type's `rec`, a structure with fields a Lean  
 `structure` so projections read by place, a host operation an axiom. A declaration holding a text literal, or using  
-one that does, is left out and named in a comment at the file's end. The JSON exporter and the second checker in  
-parked/theory-second/ are replaced by it.  
+one that does, is left out and named in a comment at the file's end.  
 
 ## Proof certificates  
 
