@@ -73,3 +73,5 @@ Land first, measure after; nothing here holds a landing.
 - The Bash `grep` is a shell function that prints nothing on a file with a NUL byte: use `/usr/bin/grep -a`.  
 - Never pipe a test run or a push into `| tail` without `set -o pipefail`: it hides the exit status.  
 - Close only after the push: `todo done` and branch deletes come after the landed commit is on origin/main.  
+- Each branch is closed by its own check: a cherry-pick that conflicted leaves its branch out of the batch, so its  
+  delete waits until `git cherry origin/main origin/<branch>` lists no `+`.  
