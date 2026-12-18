@@ -229,7 +229,7 @@ while [ $# -gt 0 ]; do
 	esac
 done
 # the tests named: each a path, or an area, its test programs test/test_<area>.wap and test_<area>_<part>.wap and
-# its scripts test/wap/test_<area>.wap and test_<area>.sh; default all of them
+# its scripts test/wap/test_<area>.wap, test_<area>_<part>.wap and test_<area>.sh; default all of them
 programs="$(cd -P "$here/.." && pwd -P)"
 shopt -s nullglob
 tests=()
@@ -237,7 +237,7 @@ for test in "$@"; do
 	case $test in
 		*/*) tests+=("$test") ;;
 		*) found=${#tests[@]}
-			for file in "$programs/test_$test.wap" "$programs/test_$test"_*.wap "$here/test_$test.wap" "$here/test_$test.sh"; do [ -f "$file" ] && tests+=("$file"); done
+			for file in {"$programs","$here"}/test_"$test"{,_*}.wap "$here/test_$test.sh"; do [ -f "$file" ] && tests+=("$file"); done
 			[ ${#tests[@]} -gt "$found" ] || { echo "no test of $test" >&2; exit 2; } ;;
 	esac
 done
