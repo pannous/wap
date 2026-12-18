@@ -61,9 +61,10 @@ build_output_ready() { [ -f "$1" ] && [ -s "$1" ] && test "${2:--s}" "$1"; }
 # placed <built> <folder>: the built folder put in place whole by one rename, unless another build, in this tree or
 # another, put the folder there first: that one stays, the same bytes, and this one goes
 placed() {
-	build_output_ready "$1/$3" "${4:--s}" || { echo "placed: $1 has no completed $3; retained" >&2; return 1; }
-	local error
-	error=$(perl -e 'rename $ARGV[0], $ARGV[1] or die "$!\n"' "$1" "$2" 2>&1) && return 0
+	local error="no completed $3"
+	if build_output_ready "$1/$3" "${4:--s}"; then
+		error=$(perl -e 'rename $ARGV[0], $ARGV[1] or die "$!\n"' "$1" "$2" 2>&1) && return 0
+	fi
 	build_output_ready "$2/$3" "${4:--s}" && { rm -rf "$1"; return; }
 	echo "placed: cannot publish $1 to $2: $error; $1 retained" >&2
 	return 1

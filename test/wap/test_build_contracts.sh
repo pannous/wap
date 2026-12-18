@@ -27,7 +27,7 @@ publication invalid-winner incomplete 1
 check 'invalid winner retains the staged output' "$(cat "$scratch/invalid-winner/ready" 2>/dev/null)" staged
 mkdir "$scratch/unfinished"
 status=0
-placed "$scratch/unfinished" "$scratch/published" ready >"$scratch/unfinished.log" 2>&1 || status=$?
+placed "$scratch/unfinished" "$scratch/unfinished-output" ready >"$scratch/unfinished.log" 2>&1 || status=$?
 check 'unfinished build cannot be published' "$status" 1
 check 'unfinished build is retained' "$(test -d "$scratch/unfinished" && echo yes)" yes
 publication concurrent-one concurrent 0 &
@@ -74,4 +74,8 @@ placed "$scratch/directory-staged" "$scratch/directory-output" ready >"$scratch/
 check 'directory cannot be a completed output' "$status" 1
 publication directory-winner directory-cached 1
 check 'directory winner preserves staged output' "$(cat "$scratch/directory-winner/ready" 2>/dev/null)" staged
+status=0
+placed "$scratch/unfinished" "$scratch/published" ready >"$scratch/won.log" 2>&1 || status=$?
+check 'skipped build accepts a completed competing build' "$status" 0
+check 'skipped build keeps the competing output' "$(cat "$scratch/published/ready")" staged
 exit "$failures"
