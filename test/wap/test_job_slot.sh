@@ -154,4 +154,11 @@ printf '#!/usr/bin/env bash\necho start >>"%s"; sleep %s; echo end >>"%s"; touch
 for name in A B; do WARP_COMPILER_STORE=$scratch "$job_slot" "${tools_asked[@]}" $name "$scratch/built" 0 & done
 wait
 check "two runs asking for the tools at once build two side by side" "$(head -2 "$scratch/log" | tr '\n' ' ')$(ls "$scratch/compiler" | grep -c '\.wasm$')" "start start 4"
+
+# a tool that does not compile is compiled once: the runs after it fail at once with its error, a stand-in wap failing
+fresh_store 1
+mkdir -p "$scratch/bin" "$scratch/compiler"
+printf '#!/usr/bin/env bash\necho compile >>"%s"; echo "passed the memory cap" >&2; exit 1\n' "$scratch/log" >"$scratch/bin/wap" && chmod +x "$scratch/bin/wap"
+for name in A B; do "${tools_asked[@]}" $name "$scratch/built" 0 2>"$scratch/said.$name"; done
+check "a tool that failed to compile is compiled once, the next run fails with its error" "$(grep -c compile "$scratch/log") $(grep -c 'passed the memory cap' "$scratch/said.B")" "1 1"
 exit $((failures > 0))

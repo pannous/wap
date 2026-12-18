@@ -42,6 +42,9 @@ WAP_LIBRARY_TEST=wap/test_library.sh
 WAP_TOOLS=(verify.wasm:wap/prove/verify.wap check.wasm:wap/prove/check.wap usage.wasm:wap/extensions/usage/usage.wap fix.wasm:wap/extensions/usage/fix.wap)
 # the lock file beside a compiler that its tools build under, so runs at once wait for one build, never each make their own
 WAP_TOOLS_LOCK=.tools.lock
+# the ending of the file beside a compiler that holds a tool's failed compile, its error: the runs after it fail at once
+# with that error instead of each compiling it again; a new compiler folder tries anew
+WAP_TOOL_FAILED=.failed
 # the library module a compiler writes beside itself, named by its hash, which the tools link (extensions/wasm/library.wap)
 WAP_LIBRARY_LINKED='types-*.wasm'
 # a seed folder's parts, by name: the compiler, what it reads beside itself, the tools (its machine code *.cwasm is none)
@@ -105,12 +108,25 @@ wap_tools_built() {
 		done
 	done
 }
-# wap_tool_compiled <tree> <compiler> <tool>: the tool compiled beside the compiler, unless a run before put it there
+# wap_tool_compiled <tree> <compiler> <tool>: the tool compiled beside the compiler, unless a run before put it there or
+# failed to: a failed compile leaves its error beside the compiler, which the runs after it print and fail with
 wap_tool_compiled() {
-	local tool=$3 tree module=${3%%:*} building=${3%%.wasm:*}.$$.wasm
+	local tool=$3 tree module=${3%%:*} building=${3%%.wasm:*}.$$.wasm folder failed errors
 	tree=$(cd "$1" && pwd -P) || return 1
-	[ -f "$(dirname "$2")/$module" ] || (cd "$(dirname "$2")" && wap_ran "${WAP_COMPILE_HEAP[@]}" "${2##*/}" "$tree/${tool#*:}" "$building" >&2 && mv -f "$building" "$module") ||
-		{ rm -f "$(dirname "$2")/$building"; echo "wap-beside: ${tool#*:} did not compile" >&2; return 1; }
+	folder=$(dirname "$2")
+	failed=$folder/$module$WAP_TOOL_FAILED errors=$folder/$building$WAP_TOOL_FAILED
+	[ -f "$folder/$module" ] && return 0
+	[ -f "$failed" ] && { cat "$failed" >&2; return 1; }
+	if (cd "$folder" && wap_ran "${WAP_COMPILE_HEAP[@]}" "${2##*/}" "$tree/${tool#*:}" "$building" 2>"$errors" && mv -f "$building" "$module"); then
+		cat "$errors" >&2
+		rm -f "$errors"
+		return 0
+	fi
+	rm -f "$folder/$building"
+	echo "wap-beside: ${tool#*:} did not compile beside $2 (kept in $failed: the runs after this one fail at once)" >> "$errors"
+	mv -f "$errors" "$failed"
+	cat "$failed" >&2
+	return 1
 }
 # wap_seed_linked <seed> <folder>: the seed linked into the folder as its wap.wasm, its machine code beside it, so run
 # from there it reads the library and anything its warm state lacks in that folder, the tree's copy, never the seed
