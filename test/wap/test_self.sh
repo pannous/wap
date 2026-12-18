@@ -13,6 +13,8 @@ SLOWER_PERCENT=1
 # the machine's load from which the count is only printed: a busy machine adds up to 6.5% to it, so the ceiling is
 # compared on a quiet machine, at night, and a count read under load gates and blames nothing
 BUSY_LOAD=2
+# the mark of a line run.sh counts as skipped
+SKIPPED="⊘"
 
 # the module wap makes of its own compiler, wap1, compiles programs, and they run; wap1's build of the
 # compiler, wap2, is the same bytes, a fixed point; both are built once, their types beside them (compile.sh
@@ -58,8 +60,11 @@ self_compile_instructions() {
 	echo "— wap1 retired $retired instructions compiling wap's compiler" >&2
 	# and each stage's share, so a rise names its stage, or the one line saying the host counts none
 	grep -E '^[a-z ]+: [0-9]+$|^stage costs:' "$measured" | sed 's/^/— /' >&2
-	[ "$(uptime | sed 's/.*load averages*: *//; s/[.,].*//')" -lt $BUSY_LOAD ] || { echo "— not compared with main's: the machine is busy" >&2; echo "as fast as main"; return; }
+	load=$(uptime | sed 's/.*load averages*: *//; s/[.,].*//')
+	[ "$load" -lt $BUSY_LOAD ] || { echo "$SKIPPED busy (load $load): $((retired / 1000000000)) G, not compared with main's"; return; }
 	[ $((retired * 100)) -le $((SELF_COMPILE_INSTRUCTIONS * (100 + SLOWER_PERCENT))) ] && echo "as fast as main" || echo "$retired instructions, main's $SELF_COMPILE_INSTRUCTIONS"
 }
-check "wap1 compiles wap's compiler at most $SLOWER_PERCENT% slower than main" "$(self_compile_instructions)" "as fast as main"
+compared=$(self_compile_instructions)
+# a count read under load is a skipped line, neither green nor red
+[[ $compared == "$SKIPPED"* ]] && echo "$compared" || check "wap1 compiles wap's compiler at most $SLOWER_PERCENT% slower than main" "$compared" "as fast as main"
 exit $((failures > 0))
