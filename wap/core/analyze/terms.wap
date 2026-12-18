@@ -450,7 +450,7 @@ under(x: Entering, locals: list<Local>, keys: list<text>, standing: list<Term> =
 	reread(x, x.binders + keys, x.variables + entering, x.entered + (if standing is empty then entering else standing))
 }
 /* the same reading with the names of these keys entered again, each as the variable its innermost binder holds: a name
-   given a value anew, or one whose value is changed in place, which a proof reads as a variable of its own (anew) */
+   given a value anew, or one whose value is changed in place, which a proof reads as a variable of its own (prove/bodies.wap anew) */
 again(x: Entering, keys: list<text>) as Entering := {
 	places = own_names(keys.unique).map(key => binder_place(x, key)).filter(place => place > 0)
 	if places is empty { return x }
@@ -460,37 +460,8 @@ again(x: Entering, keys: list<text>) as Entering := {
 own_names(keys: list<text>) as list<text> := keys.filter(key => key != NO_BINDER)
 # the names a reading entered since the one it grew from, in the order entered
 entered_since(x: Entering, outer: Entering) as list<text> := own_names(x.binders).drop(#own_names(outer.binders))
-/* the same reading as a proof reads it, no function's Γ any more: a variable entered again (again) is a new one of its
-   type from there on, and each binder after it whose type reads it a new one of that type read of it, so what was
-   known of the value the name held before is not known of the one it holds now; none where the type of a name entered
-   again reads another's, which holds of the value that one held where this one was given its own */
-anew(x: Entering) as Entering? := {
-	ids = x.variables.map(variable_id)
-	read: list<Term> = []
-	for at in 1 to #x.variables {
-		before = x.variables.take(at - 1)
-		was = x.variables#at
-		type = if ids#at == 0 then ø else hypothesis_of(x.c, ids#at).type
-		given = type != ø and before.contains(was)
-		if given and free_variables(type!).any(id => ids.count(id) > 1) { return ø }
-		restated = if type == ø then ø else renamed(type!, before, read)
-		read += [if given or restated != type then hypothesis(x.c, hypothesis_of(x.c, ids#at).binder, restated!) else was]
-	}
-	Entering(x.binders, read, x.entered, x.c, x.by_key, x.s, x.lets_unfolded, x.typing)
-}
 # a term with each of these variables read as the one at its place, the innermost first
 renamed(t: Term, from: list<Term>, to: list<Term>) as Term := (1 to #from).list().filter(at => from#at != to#at).reverse.fold(t, (read, at) => replaced_by(read, variable_id(from#at), to#at))
-/* Γ as a proof reads it where its function changes a value in place or calls what may (effects.wap changes_values),
-   the top level too: each name of a value a call can change entered again, so nothing known of the value is known of
-   it; a reading that is no function's Γ, a prover's own or one read anew already, is as it is */
-after_changes(x: Entering) as Entering := if x.whose == ø or not changes_values(x.whose!, effects_joined(x.s)) then x else again(x, (1 to #x.binders).list().filter(at => changeable(x.c, x.variables#at)).map(at => x.binders#at))
-# whether a binder holds a value a call can change in place: any but one no call changes, a type and a proof
-changeable(c: Checker, variable: Term) as bool := {
-	type = if variable_id(variable) == 0 then return no else hypothesis_of(c, variable_id(variable)).type
-	universe_level(type) == ø and not in_prop(type) and not unchanged_in_place(type)
-}
-# No call changes a value of these types in place: one held as it is, not by reference (fits.wap is_plain), and a text.
-unchanged_in_place(type: Term?) as bool := is_plain(erased(type)) or erased(type) == TEXT_TERM
 # the same reading with a free variable taken for a value, in every binder's term
 valued(x: Entering, of: Term, value: Term) as Entering := reread(x, x.binders, x.variables.map(variable => replaced_by(variable, variable_id(of), value)), x.entered)
 # the same reading over other binders, their variables and the ones they were entered as, every other part carried
@@ -798,9 +769,9 @@ kernel_called(n: Node, called: Node, arguments: list, x: Entering, read: (Node) 
 		filled(el, instance.proof)
 	})
 }
-/* a proposition a kernel word's call leaves open, lift's `respects`: the provers' proof, the call refused naming it
-   where they find none; ø where no provers are loaded, the call then holds no term */
-hole_proved(statement: Term, n: Node, called: Node, x: Entering) as Term? := if TYPES.prove == ø then ø else proof_by(statement, [], x) ?? rule_refused(n, UNPROVED_CONDITION_RULE, "${called} needs a proof that ${shown(statement)}, which the provers find none of: state it as a law before this call, `law ${called}_holds: ${shown(statement)}`")
+/* a proposition a kernel word's call leaves open, lift's `respects`: the term maker's proof (TermMaker proves), the
+   call refused naming it where it finds none; ø where none is loaded, the call then holds no term */
+hole_proved(statement: Term, n: Node, called: Node, x: Entering) as Term? := (TERMS.proves ?? return ø)(statement, x) ?? rule_refused(n, UNPROVED_CONDITION_RULE, "${called} needs a proof that ${shown(statement)}, which the provers find none of: state it as a law before this call, `law ${called}_holds: ${shown(statement)}`")
 /* a typed function of the word a call names, the compile's instance or any of its definition's, which share its
    parameters and annotations */
 definition_called(called: Node, x: Entering) as TypedFunction? := {
@@ -945,17 +916,6 @@ failed(type: Term, c: Checker) as Term := {
 		declared(TYPES.environment, Declaration(FAIL_WORD, [FAIL_LEVEL], pi("A", universe(Parameter(FAIL_LEVEL)), bound(0)), Row(FAIL_WORD)))
 	}
 	apply(constant(named_id(TYPES.environment, FAIL_WORD)!, FAIL_WORD, [level_of(c, type)]), type)
-}
-/* the proof TYPES.prove finds of a statement from the laws named, over every binder around it, a binder a split took
-   for a value no longer one, the statement read of each name as it stands where it is given anew or changed in place
-   (quiet: a loop's measure asks, answered ø where they find none, no refusal); none while typing, which proves nothing */
-proof_by(statement: Term, laws: list<Node>, x: Entering, quiet: bool = no) as Term? := {
-	if x.typing { return waiting(x.s, proof: yes) }
-	prover = TYPES.prove ?? return ø
-	given = after_changes(x)
-	read = anew(given) ?? return ø
-	found = prover(ByHole(x.c, scope_closed(x.c, read.variables.filter(variable => variable_id(variable) != 0)), renamed(statement, given.variables, read.variables), laws, name => function_named(name, x), quiet)) ?? return ø
-	renamed(found, read.variables, given.variables)
 }
 /* variables in scope, each after the variables its type reads: a premise a match carries reads the bound of the
    recursion around it, which no binder of the code names */
@@ -1180,7 +1140,9 @@ read_out(term: Term, given: Term, wanted: Term, x: Entering) as Term? := {
    assumed */
 condition_proved(held: Term, x: Entering) as Term? := {
 	statement = x.lets_unfolded(held)
-	if free_variables(statement) is not empty { return if x.typing then ø else (TERMS.proves ?? return ø)(statement, x) }
+	if free_variables(statement) is not empty {
+		return if x.typing then ø else (TERMS.proves ?? return ø)(truth_stated(TYPES.environment, statement), x)
+	}
 	if closed_answer(statement) == yes then reflexive(TYPES.environment, TYPE_LEVEL, BOOL_TERM, (TYPES.environment.literals!).yes_case) else ø
 }
 /* a type as the kernel reads a value's: every typing type becomes a kernel term here, its families headed at their
@@ -1276,7 +1238,7 @@ obligation_entered(obligation: Obligation, by_key: map<text, TypedFunction>, s: 
 	/* read where its call is read, else under Γ where it is made, each decision known there its premise, as a proof
 	   reads it where the provers answer; one of another typing is that typing's */
 	gamma = at ?? proving_reading(obligation.gamma ?? return no, by_key)
-	reading = (if at == ø and TYPES.proving then anew(after_changes(gamma)) else gamma) ?? return no
+	reading = (if at != ø or TERMS.renews == ø then gamma else (TERMS.renews!)(gamma)) ?? return no
 	if not same_object(reading.s, s) { return no }
 	locals = if typed == ø then globals_read([obligation.argument]).map(global => global_local(global, s)) else (typed!).locals
 	argument = term_of(obligation.argument, reading) ?? return no

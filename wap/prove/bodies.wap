@@ -22,6 +22,7 @@ use core.analyze.terms
 use core.analyze.calls
 use core.analyze.dispatch
 use core.analyze.effects
+use core.analyze.fits
 use core.analyze.holes
 use core.analyze.unify
 use prove.waits
@@ -49,8 +50,9 @@ terms_made() := {
 	TERMS.defines = body_defined
 	TERMS.closes = define_closed
 	TERMS.judges = typing_settled
-	TERMS.proves = (statement: Term, reading: Entering) => obligation_proof(statement, reading)
+	TERMS.proves = (goal: Term, reading: Entering) => stated_proof(goal, reading)
 	TERMS.meets = open_met
+	TERMS.renews = (x: Entering) => anew(after_changes(x))
 	TERMS.ends = loop_ends
 }
 terms_unmade() := {
@@ -62,6 +64,7 @@ terms_unmade() := {
 	TERMS.judges = ø
 	TERMS.proves = ø
 	TERMS.meets = ø
+	TERMS.renews = ø
 	TERMS.ends = ø
 }
 /* a node's term as typing wrote it (TermMaker reads), its parts that waited read where the kernel enters it; one of
@@ -203,6 +206,46 @@ settled_term(n: Node, x: Entering) as Term? := {
 	value = term_of(settled_node(n)!, x) ?? return ø
 	typed_read(value, n, x)
 }
+/* the proof TYPES.prove finds of a statement from the laws named, over every binder around it, a binder a split took
+   for a value no longer one, the statement read of each name as it stands where it is given anew or changed in place
+   (quiet: a loop's measure asks, answered ø where they find none, no refusal); none while typing, which proves nothing */
+proof_by(statement: Term, laws: list<Node>, x: Entering, quiet: bool = no) as Term? := {
+	if x.typing { return waiting(x.s, proof: yes) }
+	prover = TYPES.prove ?? return ø
+	given = after_changes(x)
+	read = anew(given) ?? return ø
+	found = prover(ByHole(x.c, scope_closed(x.c, read.variables.filter(variable => variable_id(variable) != 0)), renamed(statement, given.variables, read.variables), laws, name => function_named(name, x), quiet)) ?? return ø
+	renamed(found, read.variables, given.variables)
+}
+/* the same reading as a proof reads it, no function's Γ any more: a variable entered again (terms.wap again) is a new
+   one of its type from there on, and each binder after it whose type reads it a new one of that type read of it, so
+   what was known of the value the name held before is not known of the one it holds now; none where the type of a
+   name entered again reads another's, which holds of the value that one held where this one was given its own */
+anew(x: Entering) as Entering? := {
+	ids = x.variables.map(variable_id)
+	read: list<Term> = []
+	for at in 1 to #x.variables {
+		before = x.variables.take(at - 1)
+		was = x.variables#at
+		type = if ids#at == 0 then ø else hypothesis_of(x.c, ids#at).type
+		given = type != ø and before.contains(was)
+		if given and free_variables(type!).any(id => ids.count(id) > 1) { return ø }
+		restated = if type == ø then ø else renamed(type!, before, read)
+		read += [if given or restated != type then hypothesis(x.c, hypothesis_of(x.c, ids#at).binder, restated!) else was]
+	}
+	Entering(x.binders, read, x.entered, x.c, x.by_key, x.s, x.lets_unfolded, x.typing)
+}
+/* Γ as a proof reads it where its function changes a value in place or calls what may (effects.wap changes_values),
+   the top level too: each name of a value a call can change entered again, so nothing known of the value is known of
+   it; a reading that is no function's Γ, a prover's own or one read anew already, is as it is */
+after_changes(x: Entering) as Entering := if x.whose == ø or not changes_values(x.whose!, effects_joined(x.s)) then x else again(x, (1 to #x.binders).list().filter(at => changeable(x.c, x.variables#at)).map(at => x.binders#at))
+# whether a binder holds a value a call can change in place: any but one no call changes, a type and a proof
+changeable(c: Checker, variable: Term) as bool := {
+	type = if variable_id(variable) == 0 then return no else hypothesis_of(c, variable_id(variable)).type
+	universe_level(type) == ø and not in_prop(type) and not unchanged_in_place(type)
+}
+# No call changes a value of these types in place: one held as it is, not by reference (fits.wap is_plain), and a text.
+unchanged_in_place(type: Term?) as bool := is_plain(erased(type)) or erased(type) == TEXT_TERM
 /* `by f, g` in a proof: the proof TYPES.prove finds of the statement typing wanted here, from the laws it names, over
    every binder around it; ø where nothing proves, a build's, so the function is assumed */
 by_term(n: Node, called: Node, laws: list<Node>, x: Entering) as Term? := {
@@ -240,12 +283,11 @@ let_keyed(x: Entering, binder: text, key: text, type: Term, given: Term, body: (
 	read = body(inside) ?? return ø
 	let_in(binder, type, given, abstracted(read, variable_id(local.variable)))
 }
-/* the proof of an obligation's statement: a given theorem's that states it, else the provers' from what a reading knows;
-   ø where neither is found */
-obligation_proof(statement: Term, reading: Entering, step: ProofStep = Auto) as Term? := {
-	goal = truth_stated(TYPES.environment, statement)
-	theorem_proof(goal, reading) ?? (if TYPES.proving then proof_by(goal, [symbol(text(step))], reading, quiet: yes) else ø)
-}
+/* the proof of a proposition (TermMaker proves): a given theorem's that states it, else the provers' from what a
+   reading knows; ø where neither is found */
+stated_proof(goal: Term, reading: Entering, step: ProofStep = Auto) as Term? := theorem_proof(goal, reading) ?? (if TYPES.proving then proof_by(goal, [symbol(text(step))], reading, quiet: yes) else ø)
+# the proof of an obligation's statement, that it gives yes
+obligation_proof(statement: Term, reading: Entering, step: ProofStep = Auto) as Term? := stated_proof(truth_stated(TYPES.environment, statement), reading, step)
 /* an obligation open in the parameters, met where the compile proves (TermMaker meets): its
    statement proved at every value of the parameters, or a block's value at each value its paths end with
    (statements.wap block_meets) */
