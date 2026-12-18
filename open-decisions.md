@@ -45,3 +45,9 @@ wiki/use.md:22, old: "The first word is found in the nearest folder that holds i
 
 ## Verify-run test lines for laws in a build  
 test_proof_wanted's radius_kept and stop_code lines check `axioms of <law> == []` in a plain build, where laws are not proved since the prover moved out of core; `wap verify` proves both. Recommendation: move those check lines to a verify-run test (an existing-test edit).  
+
+## Wiki sentence: a case of another type is refused  
+For wiki/pattern-matching.md: "A case of another type than the value's is refused." Matches 200c7493e. Recommendation: add it.  
+
+## Size over its ceiling again  
+The census reads 318,394 nodes against the 317,267 ceiling set last night (about +1,100 from the night's approved fixes, R1's move back into core among them). Recommendation: no new re-base; the numeric-ids step (#296) and the pending simplifications pay it back, and the next re-base comes with that step.  
