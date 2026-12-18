@@ -51,3 +51,6 @@ For wiki/pattern-matching.md: "A case of another type than the value's is refuse
 
 ## Grouped types in a type list: `list<(text or int)>`  
 The `list<int or text>` reader fix (1be851b7c) reads a type list with ` or ` inside it; the bracketed spelling `list<(text or int)>` is still refused (the `or` rule rewrites the bracketed part as code). test_letters lines 23 and 26 were edited to `list<text or int>` (own commit, reversible). Recommendation: brackets around a type are a grouping programs may write: pin it as a wanted line and support it with the reader's grouped-type case.  
+
+## OK'd before 10:00: #324 wrong value fix, about +10 core lines  
+`shade(n: any): int := if n == Light.red then 1 else 2` printed 2 for shade(Light.red) and never ended for shade(3). Dispatch now binds a generic definition's letters from a known-type argument, so `==(Light, Light)` is tried before `==(Node, Node)`. A dispatcher's own call no longer dispatches again, which was the hang. calls.wap and dispatch.wap, +14 −4. OK'd because it is a wrong value; say if you want the shape reviewed.  
