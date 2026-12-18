@@ -73,7 +73,8 @@ others look things up here when a task needs them.
   --all` moves them, so none stays unpicked in Later); the user's own cards (drafts, issues not "Added by <session> with `todo add`") stay where the user put them.  
 - When idle, take the next card of your roadmap yourself (`todo pick --topic <roadmap>`, then `todo take`); the  
   Supervisor names your roadmap and may hand you an urgent card first.  
-- Every branch has a card; a parked branch gets its handover as a card note (`todo note`).  
+- Every branch has a card; a card moved to In progress names its branch (`todo note <card> "branch: <name>"`), which  
+  the worker also takes from. A parked branch gets its handover as a card note.  
 - The Supervisor's plan for a card is pre-approved: implement it without asking, except a change to wap/core or  
   wap/kernel, which needs the user's OK (Layers). An undoable idea of your own beyond it may be built too, in its own  
   commits on the branch.  
