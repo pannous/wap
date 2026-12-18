@@ -182,7 +182,23 @@ Becomes one of, in order of preference:
 
 - Risk: option 1 low, option 2 goes to the user. Unblocks: compiler size and start-up.  
 
-## 3. Mechanisms that exist twice  
+## 3. Duplicate-mechanism audit  
+
+This is the tracking table for this audit. **Done on main** requires a landed implementation and evidence; branch work stays **in progress**. **Shared already** and **intentional distinction** mean no new abstraction is required. **Unverified** is not a finding of duplication. Update the row when evidence, a branch result or a landing changes its verdict. A wrapper, fewer names or a moved file alone does not resolve a row.  
+
+| Remaining audit item | Current verdict | Evidence / next check | Owner |  
+|---|---|---|---|  
+| a subtype's condition | **shared already** | The typing audit finds one cached `condition_function`, shared by runtime checks and kernel `holds_filled`. `written_bound` lowers syntax; `conditions_typed` instantiates the function. Their existence alone is not a second predicate authority. | wap-audit-typing |  
+| discharge an obligation | **verification in progress** | Earlier discharge paths were removed; check that carried declarations enter through kernel validation. A serialization boundary is not itself a second prover. Preserve the existing `one-discharge-channel` ownership. | wap-audit-packing |  
+| a packed unit | **shared already; distinct containers retained** | `warm.wap` and `wasm/modules.wap` both use `file_entry` and `file_brought`. Warm-only standard/lowered/placed state differs from a library's stubs and checked declarations; simplify-plan B9 agrees. | wap-audit-packing |  
+| the types module's source | **unverified; under inspection** | Check ownership and invalidation of held `types.wasm` versus operated warm state before proposing consolidation. | wap-audit-packing |  
+| compile-wide state | **under inspection** | Distinguish shared mutable authority from scoped state; inspect `Language`, `TYPES` and module globals. The separate typing-mode probe made no source changes. | wap-audit-typing |  
+| inject an extension | **under inspection** | `TYPES.prove` remains alongside `TermMaker.proves`; their roles differ (written `by` versus open obligations). Check for actual duplicated policy before combining hooks. | wap-audit-typing |  
+| a not-yet-known type | **under inspection** | Check whether letter holes and deferred calls duplicate a fact or represent different stages. Existing names alone do not establish duplication. | wap-audit-typing |  
+| show a term | **in progress; not landed** | `codex/audit-presentation`: proposed reuse of kernel `head` / `arguments` in Lean application rendering. Diagnostic text and Lean syntax retain distinct policies. This slice does not resolve all rendering duplication. | wap-audit-presentation |  
+| kernel naming / boundary | **unverified; proposal pending** | Inspect dependencies between emitter forms/opcodes and trusted theory. No path move approved merely to change the apparent kernel size. | wap-audit-presentation |  
+
+The table below identifies the broader mechanisms to inspect; its paths and line numbers are search leads, not proof that each pair remains duplicated.  
 
 | one job | two ways | paths |  
 |---|---|---|  
