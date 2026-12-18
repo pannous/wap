@@ -9,9 +9,6 @@ A program that defines a word the types module already has (`suffix operator ³`
 ## real_field: include or trait?  
 You chose the trait route for sharing code between reals and exact_reals. wap-memory built the trait mechanisms it needs (fields in traits 6fb29516a, result-type letters 40610d3aa, `where T is trait` d2b94e74d / 722330d76). It then landed the dedupe as a plain `include "extra/real_field.wap"` (91050bf65, 718 shared lines; reals 78, exact_reals 43): an include lets the shared code call each library's own ^, sin, cos and log, which is what the trait defaults were for, with no Number<Root> rewrite. Accepted overnight; recommendation: keep the include, and use traits where a real polymorphic use comes up. Say if you want real_field as a trait anyway.  
 
-## Size ceiling re-based to 317,267 nodes  
-The census size bound (306,718) had been red since before the prover detach: wap measured 316,397 at seed 041ffb95b, a rise of about 9,700 nodes from the day's approved landings (trait generics, refusals, review fixes). Putting the seven prover files back into the census scope (37d4bca16) re-based the bound to 317,267, which takes in that rise plus 870 nodes of the move's seam. Accepted overnight so the size line is green again and catches the next rise; recommendation: keep it. Say if you want the ceiling held at 306,718 and the 9,700 nodes shrunk back instead.  
-
 ## term_reals: drop the duplicate?  
 lib/term_reals duplicates much of lib/reals. Removing it means removing test_term_reals, which needs your grant (tests are never deleted without it). Recommendation: grant it, or fold term_reals into reals through the shared real_field include like exact_reals.  
 
@@ -48,9 +45,6 @@ test_proof_wanted's radius_kept and stop_code lines check `axioms of <law> == []
 
 ## Wiki sentence: a case of another type is refused  
 For wiki/pattern-matching.md: "A case of another type than the value's is refused." Matches 200c7493e. Recommendation: add it.  
-
-## Size over its ceiling again  
-The census reads 318,394 nodes against the 317,267 ceiling set last night (about +1,100 from the night's approved fixes, R1's move back into core among them). Recommendation: no new re-base; the numeric-ids step (#296) and the pending simplifications pay it back, and the next re-base comes with that step.  
 
 ## Night OK: soundness fix in `wap verify`, about +13 core lines net  
 `wap verify` proved checks that fail at run time, in three shapes, all at least a day old: a parameter's proof outliving an assignment inside an if, match or loop (prints -4 past `x > 0`); a fact from before a loop used after the loop changed the name; a fact about a list outliving `xs.pop()`. Rule now: a fact holds of a name's value until the name is given a value or the value is changed in place. Typing enters a reassigned name again (about +15), refuses proofs that read a value changed in place (about +6), and the old ending bookkeeping goes (about −8). OK'd overnight because it is a soundness hole; say if you want the shape reviewed.  
