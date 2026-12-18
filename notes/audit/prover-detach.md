@@ -26,7 +26,8 @@ call cycle cannot be given as a value from inside that cycle, where its instance
 ## Three ways to run  
 
 - A build loads no term maker: a term is formed only where typing reads one, a closed obligation is computed, nothing  
-  is proved.  
+  is proved. A function is defined there where its body is one value and known by its type alone otherwise; a fit  
+  refused over types naming such a function says so and names `wap verify` (fits.wap unread_said).  
 - The census loads it without proving (TYPES.judged_all): every node of wap's source and of the term maker's own  
   files holds its term, so the meters read 0 (test/wap/ratchet_census.sh, over test/wap/compile.sh compiler_sources).  
 - `wap verify` loads it and proves (prove/laws.wap program_typed).  
@@ -57,6 +58,7 @@ recursion.wap, courses.wap and loops.wap read a body's term; beside them the pro
 
 ## Open  
 
-- A function of several statements giving a subtype is assumed in a build and defined only under `wap verify`; a fit  
-  in a build that needs such a function's value has no fix-it naming `wap verify`.  
+- `wap proved` checks a program with the prover and then builds it without (extensions/native/driver.wap proved_ran):  
+  a program whose types need a body a build does not read passes the check and is refused by the build, while  
+  `wap verify <file> <out.wasm>` builds it.  
 - The laws split (lib/x.wap, laws/x.wap, proofs/x.wap): a build then reads no law.  
