@@ -66,8 +66,8 @@ class Own {
 	whole: list<text> = []
 	# whether the function is the library's, whose loops a build takes as ending and wap verify checks (wiki/effect.md)
 	library: bool = no
-	# the function's instance key, its loops read where typing read them (prove/loops.wap loop_reading)
-	key: text = PROGRAM_KEY
+	# its `while` loops not yet asked whether they end (settled_of)
+	loops: list<Node> = []
 	sources: map<text, Node> = {}
 	holds: Root? = ø
 	fresh: bool = no
@@ -169,7 +169,7 @@ effects_of_group(group: list<text>, x: Joining) := {
 	writes_passed(group, x)
 	effects: list<Effect> = if may_not_end(group, x) then [Effect.Div] else []
 	for member in group {
-		effects += own_of(member, x).effects
+		effects += settled_of(member, x).effects
 		if shares_globals(own_of(member, x), x) { effects += [Effect.State] }
 		for call in own_of(member, x).calls {
 			if not group.contains(call.key) {
@@ -181,8 +181,7 @@ effects_of_group(group: list<text>, x: Joining) := {
 }
 # whether a function's own part reads or writes a global another function sees, State
 shares_globals(own: Own, x: Joining) as bool := own.globals.any(global => not is_memo(global, own, x))
-/* a global only one function reads and writes is that function's private memo: no one else sees it, so it is no State;
-   one asked of while the users are still being listed is none */
+# a global only one function reads and writes is that function's private memo: no one else sees it, so it is no State
 is_memo(global: text, own: Own, x: Joining) as bool := (own.made.contains(global) or own.given.contains(global)) and #(x.users.get(global) ?? []) == 1
 globals_used(x: Joining) := for key in x.by_key.keys {
 	for global in own_of(key, x).globals {
@@ -213,7 +212,7 @@ own_of(key: text, x: Joining) as Own := {
 	# A call back to the function may fail for any input while its body is being read.
 	x.own[key] = Own([], [], [], ø)
 	# the types module compiled as the program is its own library, with no scopes around it (pipeline.wap typed_modules)
-	own = Own([], [], parameter_nodes(x.by_key[key]).map(place_key), key: key, library: x.s.library_scopes is empty or x.s.library_scopes.has(file_of(x.by_key[key].define) ?? ""))
+	own = Own([], [], parameter_nodes(x.by_key[key]).map(place_key), library: x.s.library_scopes is empty or x.s.library_scopes.has(file_of(x.by_key[key].define) ?? ""))
 	body = body_of(x.by_key[key])
 	# An axiom has no computation: Noncomputable. Reading a module's value has no effect because the module computed it.
 	if is_axiom(x.by_key[key].define) {
@@ -276,6 +275,16 @@ fails_by(claim: Node) as list<text> := match claim {
 }
 # whether a loop is proved to end, the term maker's to prove (types.wap TermMaker ends): with none, no loop is
 loop_ended(loop: Node, x: Joining, key: text) as bool := (TERMS.ends ?? return no)(loop, x, key)
+/* a function's own part settled, its loops asked: Div unless each ends (prove/loops.wap reads one by its function's
+   instance key). Asked where its Div is first read, never while the bodies are read, so every function's globals are
+   listed by then (globals_used). A build proves no loop's ending: there every `while` of the program is Div (wiki/effect.md) */
+settled_of(key: text, x: Joining) as Own := {
+	own = own_of(key, x)
+	asked = own.loops
+	own.loops = []
+	if asked.any(loop => not (if TYPES.proving then loop_ended(loop, x, key) else own.library)) { effect_added(Effect.Div, no, own) }
+	own
+}
 /* what a typed body does itself, and the typed functions it names, called or given as values; a function value written
    in it brings its function's, as what it is given may call it; a definition in it is its own function. The effects a
    node brings itself: its operation's, a loop's, a global variable's, a block's sharing the program's variables,
@@ -331,8 +340,7 @@ effects_in(n: Node, caught: bool, own: Own, x: Joining) := match n {
 		}
 	}
 	_ => {
-		# a build proves no loop's ending: there every `while` of the program is Div (wiki/effect.md)
-		if n is While and not (if TYPES.proving then loop_ended(n, x, own.key) else own.library) { effect_added(Effect.Div, caught, own) }
+		if n is While { own.loops.add(n) }
 		if n is Block { own.declared += globals_named(n) }
 		match unwrapped(n) { Set(place, value) => {
 			own.assigned += [parameter_at(place, own)]

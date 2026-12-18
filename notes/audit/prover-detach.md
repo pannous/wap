@@ -77,5 +77,3 @@ recursion.wap, courses.wap and loops.wap read a body's term; beside them the pro
 - Function values' terms: one adapted to a wanted signature holds its own function's term, which the wanted type  
   turns down, and a named one given to an untyped parameter is read before its value's type is filled (rejected); one  
   an unknown held, an item of a list or an arm of an `if`, is settled after typing wrote its term (walked, empty root).  
-- A loop's ending is asked while the globals' users are still listed (effects.wap globals_used), where no memo is  
-  private yet: a loop reading `#t` or `t#i` in a function typed before the count's is Div under wap verify.  
