@@ -31,7 +31,7 @@ Never stop. When nothing in the current tree is left to simplify, wait for the n
 loops: one `git fetch` every 20 minutes or so) and start again with what they brought.  
 
 ## Never  
-- touch a test file or an expectation;  
+- change or delete an existing test line or expectation (new outcome lines guarding a shrink are welcome, in their own `test:` commit);  
 - delete or reword comments (the user's comments are never removed; a TODO becomes DONE with the commit);  
 - rename for brevity or inline away a meaningful name;  
 - weaken a refusal or a check.  
