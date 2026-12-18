@@ -19,11 +19,11 @@ WAP_LIBRARY_MODULE=wap/types.wasm
 WAP_SOURCE=(core compiler.wap)
 WAP_COMPILED=("${WAP_SOURCE[@]}" "${WAP_WARM##*/}")
 WAP_BESIDE=($(cd "$(dirname "${BASH_SOURCE[0]}")/../../wap" && ls | grep -vxF "${WAP_COMPILED[@]/#/-e}" | grep -vE '\.c?wasm$'))
-WAP_LIBRARY=lib
-# the library's laws apart from its code and their proofs, each folder mirroring lib (wiki/law.md), and with it the
-# source a compiler's folder holds beside the compiler: `wap verify` reads the laws of the modules a program uses there
-WAP_LAWS=laws WAP_PROOFS=proofs
-WAP_SOURCES=("$WAP_LIBRARY" "$WAP_LAWS" "$WAP_PROOFS")
+# the source a compiler's folder holds beside the compiler, the folders whose certificates scripts/certify.sh signs, in
+# one list the native driver reads too (wap/certificates/sources): the library, its laws apart from its code and their
+# proofs, each folder mirroring lib (wiki/law.md); `wap verify` reads the laws of the modules a program uses there
+WAP_SOURCES=($(<"$(dirname "${BASH_SOURCE[0]}")/../../wap/certificates/sources"))
+WAP_LIBRARY=${WAP_SOURCES[0]} WAP_LAWS=${WAP_SOURCES[1]} WAP_PROOFS=${WAP_SOURCES[2]}
 # the files of wap/ and the library a compiler build reads, by their endings, and how many hex digits of their hash name
 # the compiler built (wap_compiler_key)
 WAP_BUILD_INPUTS=(-name '*.wap' -o -name '*.warp' -o -name '*.c' -o -name '*.h' -o -name '*.sh' -o -name '*.awk')
