@@ -17,3 +17,6 @@ lib/term_reals duplicates much of lib/reals. Removing it means removing test_ter
 
 ## Wiki sentence: a build reads a function inside a type only where it is one value  
 For wiki/type.md (or cli.md): "A build reads a function named inside a type only where its body is one value; `wap verify` reads every body, and a build's refusal over such a function says so." Matches f2688e2e2. Recommendation: add it.  
+
+## Night OK: two `wap verify` effect fixes past the 3-line standing OK  
+#312: effects key a global by its name, so a program's `global counted` turns texts.wap's own `counted` memo into State and `t#1` is refused. Fix: key by the definer's place. #313: a loop's ending is judged before the globals' users are all listed, so `while i <= #t` reads Div in one typing order and Pure in another. Both are bug fixes to what the wiki already says, OK'd overnight to wap-finish at more than 3 core lines. Say if either should come back out.  
