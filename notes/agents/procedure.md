@@ -64,6 +64,8 @@ others look things up here when a task needs them.
 ## Cards  
 - The board: https://github.com/users/pannous/projects/10 (todo finds it from this checkout). Mechanics: `todo --help`.  
 - Work is tracked on the board only: no session keeps a task list.  
+- A card's text is minimal: the title and the few lines a reader needs (what fails, where, the test line). Nothing  
+  implicit, no history (taken, handed off, landed, areas run): when something changed, a tiny commit link only.  
 - `todo pick` shows the next cards in board order; `todo take <card> <session>` (the session keeps its name; a fresh worker's  
   first card takes `--rename`, which renames the session after the card). Before taking, check nobody has a branch or worktree for it; a  
   Backlog/Later card is checked for relevance first (fixed, duplicate → archive). The column is the priority; roadmap  
@@ -71,8 +73,8 @@ others look things up here when a task needs them.
   --all` moves them, so none stays unpicked in Later); the user's own cards (drafts, issues not "Added by <session> with `todo add`") stay where the user put them.  
 - When idle, take the next card of your roadmap yourself (`todo pick --topic <roadmap>`, then `todo take`); the  
   Supervisor names your roadmap and may hand you an urgent card first.  
-- Every branch has a card: comment branch, tip and state on it; a parked branch gets its handover as a card note  
-  (`todo note`).  
+- Every branch has a card; a card moved to In progress names its branch (`todo note <card> "branch: <name>"`), which  
+  the worker also takes from. A parked branch gets its handover as a card note.  
 - The Supervisor's plan for a card is pre-approved: implement it without asking, except a change to wap/core or  
   wap/kernel, which needs the user's OK (Layers). An undoable idea of your own beyond it may be built too, in its own  
   commits on the branch.  

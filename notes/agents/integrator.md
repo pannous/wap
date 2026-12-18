@@ -75,3 +75,5 @@ Land first, measure after; nothing here holds a landing.
 - Close only after the push: `todo done` and branch deletes come after the landed commit is on origin/main.  
 - Each branch is closed by its own check: a cherry-pick that conflicted leaves its branch out of the batch, so its  
   delete waits until `git cherry origin/main origin/<branch>` lists no `+`.  
+- A library handoff that changes a word's signature: `git grep -w <word> -- lib samples test` for callers its areas  
+  miss, as a missed caller only shows when certify drops the module.  

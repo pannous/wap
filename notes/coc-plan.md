@@ -49,7 +49,7 @@ Four conditions frame the plan:
   character is a text of length 1, so `char` is a subtype of `text`, by a general rule.  
 - Lean's practices are adopted, its front end is not: wap builds and runs with no Lean install. Lean's kernel checks the  
   exported environment in a test, the second opinion; after track T, Lean's library and the proofs its automation finds  
-  come in as kernel terms that wap's kernel checks again (notes/lean-import.md).  
+  come in as kernel terms that wap's kernel checks again (notes/OLD/lean-import.md).  
 - Architecture and syntax may be overhauled; anything wap does today may be given up where the theory needs it.  
 - Everything needed can be built. The plan describes the target and names the parts workers can start now.  
 
@@ -990,7 +990,7 @@ step, measured against the step before; more goes to the user.
 | T4 subtypes | `where`, `type X < T`, the declared conversions; `nat` is `int where it >= 0`; an obligation proved by computing or by facts in scope, else a check with the effect Fail (E4, 3.2, 3.3, 3.9) | `d: char = "a"` accepted and `d: char = "ab"` refused by `condition`; `char` is `text where #it == 1` and nothing else; `effects of` a function with a check left is Fail |  
 | T5u unions (before T5a) | `A or B` (also `A \| B`, written `or`) is a sum type, flat, without order or repeats, `T or ø` being `T?`; its value is boxed as an `any`'s, so a part converts into the union as into any (Boxed) and the union narrows to a part by its `is` test (Narrowed, T4's check); unlike types join to their union; a call on a union picks each case's definition when the program runs, a case with none refused; `T or Error` is a failable value: `failed` is `is Error`, and narrowing an Error out raises it. Steps T5u1 types, T5u2 calls, T5u3 failable; T5a (definitions and pure expressions as kernel terms) follows, and T4d waits for T5a | the lines of wiki/type.md "Optional values and unions"; `type of [1, "a"]` is `list<int or text>`; `describe(s)` picks by the case; `r failed` of a `T or Error` |  
 | T5 definitions, statements and inductive types | enums, classes, functions, `match`, blocks, variables, loops and exits become kernel declarations and terms as analyze types them (E2, E5's statements, E6, E7); classes take type arguments; a compiled library carries its declarations as the kernel accepted them (13); the erasure stage chooses the build's strategies. Steps T5a to T5g: notes/coc-t5.md | a `match` that misses a case is refused by `covering`; `effects of fact` is Pure; `effects of` a `while` without a measure is Div and it still runs; `speak` over a list of an animal and a dog picks each one's method |  
-| T6 laws, effects and instances | a law is a theorem; effects are facts and a proof refuses an impure function; traits are structures and instances come from overloads (E3, E5's effects, P1, P2). Steps T6a1 to T6a6: notes/coc-t6a12.md, notes/coc-t6a4.md, notes/coc-t6a6.md; T6a7, V, C and Q1: "T6 after T6a3a" below | `law double(3) == 6` Proved; `wap check` proves a law from two earlier laws; a proof using an impure function refused naming the chain; `sort` on a class without `compare` refused naming the trait |  
+| T6 laws, effects and instances | a law is a theorem; effects are facts and a proof refuses an impure function; traits are structures and instances come from overloads (E3, E5's effects, P1, P2). Steps T6a1 to T6a6: notes/OLD/coc-t6a12.md, notes/coc-t6a4.md, notes/OLD/coc-t6a6.md; T6a7, V, C and Q1: "T6 after T6a3a" below | `law double(3) == 6` Proved; `wap check` proves a law from two earlier laws; a proof using an impure function refused naming the chain; `sort` on a class without `compare` refused naming the trait |  
 | T7 the theory extension retires | what is left of wap/extensions/theory goes: its run door and its prelude, whose words now live once in wap/types; the provers (P3, P4), the second opinion (K7), the export, the arithmetic proofs and the door `wap check` live in wap/extensions/proof, which only `wap check` and proofs load | every test as before; `wap check` and the second opinion from wap/extensions/proof; the trust base listed by a command |  
 | T8 exact int (steps T8a to T8c: "T8" below) | a whole literal past i64 reads as an int; i64 and i32 are wrapping refinements of int; an `int` is stored as i32 or i64 where computing or a fact in scope shows it fits, else as a big number from a library only the programs that need it load | `2 ^ 62 * 4` prints 18446744073709551616; a loop counter stays an i64 and the benchmarks keep their guardrails |  
 
@@ -1075,7 +1075,7 @@ native, outside the compiler's count unless it is emit). A plan's own file has t
 
 ### T6 after T6a3a: laws everywhere, traits and instances  
 
-T6a4 is planned in notes/coc-t6a4.md and T6a6 in notes/coc-t6a6.md; T6a7 is the first row below. The rest of T6 is two  
+T6a4 is planned in notes/coc-t6a4.md and T6a6 in notes/OLD/coc-t6a6.md; T6a7 is the first row below. The rest of T6 is two  
 tracks, V (verdicts of laws) and C (traits), which share no file, and a row of wap/types after C1, Q1 (quotients).  
 Each step is one builder, on the careful path when it changes a value layout (C2) and on the normal path  
 otherwise. Line estimates are for the compiler (core, kernel, types, sugar); the proof extension's lines  
@@ -1551,7 +1551,7 @@ it is not built in T6.
 
 ### T8: exact int through the reader, the machine words and the run  
 
-The limit at 2^63 sits in three layers (notes/unify-provers.md "Exact int literals past 2^63"). The kernel's layer  
+The limit at 2^63 sits in three layers (notes/OLD/unify-provers.md "Exact int literals past 2^63"). The kernel's layer  
 is exact-big-literals: a count at or past 2^63 is a `Large(Magnitude)`, and the largest i64 is named once, as  
 WHOLE_LARGEST in kernel/primitives.wap. T8 is the other two layers, in three steps:  
 - T8a, the reader: a literal is never a float by size.  

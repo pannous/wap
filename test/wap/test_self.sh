@@ -6,7 +6,7 @@ source "$(dirname "$0")/compile.sh"
 root="$(cd -P "$(dirname "$0")/../.." && pwd -P)"
 # how many CPU seconds wap1 may take to compile wap's compiler
 SELF_COMPILE_SECONDS=120
-# the instructions wap1 retires compiling wap's compiler, main's as measured (notes/speed.md), and how many percent
+# the instructions wap1 retires compiling wap's compiler, main's as measured (notes/OLD/speed.md), and how many percent
 # more a change may take: lower the ceiling when a landing measures less, raise it only with the change's OK
 SELF_COMPILE_INSTRUCTIONS=610000000000
 SLOWER_PERCENT=1

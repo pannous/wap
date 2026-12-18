@@ -243,7 +243,7 @@ source uses, and every landing names the functions of wap it turned green (scrip
 (test/wap/) and `# DEBT:` comments are append-only, open to all. A bug of the old compiler that blocks wap  
 goes to wap-emitter as a repro; work around it or go on meanwhile. A new file belongs to the stage of its folder.  
 
-wap compiles itself; its work comes from notes/debts.md and the open cards; anything else is a `# DEBT:` comment at its code.  
+wap compiles itself; its work comes from notes/OLD/debts.md and the open cards; anything else is a `# DEBT:` comment at its code.  
 
 Trim before handoff: before handing a branch off, try deleting each of its edits, one at a time, after  
 the change is done; every edit whose removal keeps test/wap/run.sh and test/wap/test_guardrails.wap green goes. Only  

@@ -95,7 +95,7 @@ the team, crash resume), notes/roles.md (what the other roles do).
 - Everything is named wap: sessions wap-<role>/wap-<card>, start.sh and the watch  
   scripts (urgent-card-watch, integrator-watch) use those names, the role files live in the wap repo and sessions start  
   there (card fleet-wap-names on the wap board).  
-- Wiki-driven development: workers take wap/wiki pages one at a time from notes/wiki_pages.md, first  
+- Wiki-driven development: workers take wap/wiki pages one at a time from notes/OLD/wiki_pages.md, first  
   check that the page makes sense and holds no unimportant edge cases (those later or to the Interviewer), then  
   implement it as specified. Workers keep to small problems; the full suite (cloud) and the coverage (Mac) run once an  
   hour. One or two wiki workers at a time; they touch lib/, samples/, test/ and the wiki only. Whatever their page needs  

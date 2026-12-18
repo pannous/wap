@@ -457,7 +457,7 @@ Small items first (low risk, do now), then big ones. Within each block the best 
 ### S45. Notes: the retired stage note, warp-era notes  
 - The stage contract is the stage list at the head of wap/compiler.wap; AGENTS.md:39 cites a note that is retired  
   (the user's file, the user's edit).  
-- notes/wiki_pages.md is the wiki workers' list that notes/agents/lead.md:8 and supervisor.md:86 send them to; it  
+- notes/OLD/wiki_pages.md is the wiki workers' list that notes/agents/lead.md:8 and supervisor.md:86 send them to; it  
   goes when those two lines name its successor.  
 - notes/agents/wap-owner.md has no row for analyze's effects, recursion, courses, unify, flow, inductives, sizes or  
   the kernel's magnitude and counting, and lists parked files at :204.  

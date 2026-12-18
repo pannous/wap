@@ -1,6 +1,6 @@
 #!/bin/bash
 # profile-verify.sh <program.wap> <out folder> [--cold|--warm [<function>…]]: where the instructions of wap verify go, by function
-# (wasmtime's perf map + /usr/bin/sample, as notes/speed.md). The tree's verify tool and its types module are merged
+# (wasmtime's perf map + /usr/bin/sample, as notes/OLD/speed.md). The tree's verify tool and its types module are merged
 # into one module (the tool imports the types module by its file name, which wasmtime cannot satisfy), run under
 # the wasmtime CLI with the certificates of a first run (writing them into the folder) and sampled on the second;
 # --cold samples the first, the run that searches. Leaves merged.wasm, sample.txt, perf.map and self.txt (top of

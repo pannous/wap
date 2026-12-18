@@ -177,7 +177,7 @@ Principle: the compile path holds an evaluator; proving is a command with a cach
 | **verify** (prove) | the door; provers (computing, facts, rewriting, cases, induction); goals; verdicts | no | `wap verify` only | about 1,500 |  
 | **arithmetic** | linear arithmetic over int | no | `wap verify` only | Lean's `omega` through the bridge below, or today's linear.wap (463) |  
 | **certificates** | per declaration: a hash of its statement and of what it rests on, the verdict, who judged it | - | written by verify, read by compile | about 150 |  
-| **Lean bridge** | export of the environment as Lean source; optional import of proof terms (notes/lean-import.md) | Lean's kernel | verify --lean, CI | 170 export, 400 to 700 import |  
+| **Lean bridge** | export of the environment as Lean source; optional import of proof terms (notes/OLD/lean-import.md) | Lean's kernel | verify --lean, CI | 170 export, 400 to 700 import |  
 
 Data flow:  
 
@@ -243,7 +243,7 @@ The question: drop wap's kernel and provers, write obligations and terms out for
 |---|---|---|---|  
 | A. today | kernel, provers, everything | checks a test's export | no dependency; all the cost of section 2 |  
 | B. Lean as judge of record | kernel as the typer's evaluator, provers for small goals | re-checks every exported environment in CI and on `verify --lean`; a mismatch is a kernel bug | Lean on CI machines only; export must cover texts |  
-| C. Lean as prover | kernel, the cheap provers | finds proofs (`omega`, `simp`) for goals wap's provers give up on; the verdict is cached as a certificate, or the term comes back through lean4export and wap's kernel checks it (notes/lean-import.md) | Lean where proofs are made; 400 to 700 lines of import; linear.wap and integers/ can go |  
+| C. Lean as prover | kernel, the cheap provers | finds proofs (`omega`, `simp`) for goals wap's provers give up on; the verdict is cached as a certificate, or the term comes back through lean4export and wap's kernel checks it (notes/OLD/lean-import.md) | Lean where proofs are made; 400 to 700 lines of import; linear.wap and integers/ can go |  
 | D. Lean only | the typer's evaluator, untrusted | every law, obligation and measure | Lean for every verdict; no proofs in the playground; wap's own laws about int become Lean's |  
 
 **Recommendation.** Not D: it gives up proofs wherever Lean is absent and still needs the evaluator. Take B now and C  
@@ -251,7 +251,7 @@ next. B is nearly free (lean.wap and test_lean_export.wap exist; widen the expor
 types module nightly) and turns the weakest claim, "only the kernel is trusted", into a checked one. C replaces the  
 1,500 lines of hand-built arithmetic with Lean's and brings Mathlib, with certificates so that neither a compile nor  
 a plain `wap verify` needs Lean: without it, such laws read Tested, as an unproved law does today. int already has  
-Lean's shape for exactly this (notes/unify-provers.md, opening). In both, the first step is the one section 4 asks  
+Lean's shape for exactly this (notes/OLD/unify-provers.md, opening). In both, the first step is the one section 4 asks  
 for anyway: take proving off the compile path.  
 
 ## Open points for the owner  
