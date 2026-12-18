@@ -34,10 +34,22 @@ call cycle cannot be given as a value from inside that cycle, where its instance
 
 ## What typing owes the term maker  
 
-Every node typed under Γ passes through `termed`: typed_form ends in it, and a node typing builds itself, a test or a  
-read, is termed where it is built (types.wap tested_reads, with_closed_term). One left out is read without its term  
-only where the code around it is typed after the types that read as its own are known, so the meters meet it in some  
-orders of typing and not in others: where a meter rises after modules move, look for such a node first.  
+Every node typed under Γ passes through `termed`: typed_form ends in it, and a node typing builds itself, a test, a  
+read or a cast, is termed where it is built (types.wap tested_reads, with_closed_term). A node given a new type drops  
+the term it held (types.wap with_type_of), so whoever retypes a typed node terms it anew (calls.wap  
+settled_directly). One left out is read without its term only where the code around it is typed after the types that  
+read as its own are known, so the meters meet it in some orders of typing and not in others: where a meter rises  
+after modules move, look for such a node first.  
+
+A node whose term typing cannot read yet waits, a local in its term's place (prove/waits.wap): a function's are read  
+again where it closes, a statement's outside every function where typing ends.  
+
+## The meters of a program  
+
+The census reads the meters over wap's own source. A program's are read through the verify door, which loads the  
+term maker: `wap <folder>/verify.wasm --seed <folder> --stage-costs <program>` prints them on stderr. By effect counts  
+terms rightly turned down too, a loop's condition calling what acts (`while exited(child) is ø`), so only walked,  
+rejected and empty roots name a gap of typing there.  
 
 ## What core keeps  
 
@@ -62,3 +74,10 @@ recursion.wap, courses.wap and loops.wap read a body's term; beside them the pro
   a program whose types need a body a build does not read passes the check and is refused by the build, while  
   `wap verify <file> <out.wasm>` builds it.  
 - The laws split (lib/x.wap, laws/x.wap, proofs/x.wap): a build then reads no law.  
+- Function values' terms: one adapted to a wanted signature holds its own function's term, which the wanted type  
+  turns down, and a named one given to an untyped parameter is read before its value's type is filled (rejected); one  
+  an unknown held, an item of a list or an arm of an `if`, is settled after typing wrote its term (walked, empty root).  
+- Effects key a global by its name (effects.wap own.globals): a program's global named as a library's memo, `global  
+  counted` beside texts.wap's count, makes the library function State, and wap verify refuses `type char` by it.  
+- A loop's ending is asked while the globals' users are still listed (effects.wap globals_used), where no memo is  
+  private yet: a loop reading `#t` or `t#i` in a function typed before the count's is Div under wap verify.  
