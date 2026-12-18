@@ -43,7 +43,9 @@ others look things up here when a task needs them.
   The push starts the routine "wap landing suite (cloud)", one run per branch, several at once. To run some areas  
   only, put a line `cloud-areas: <a> <b> …` in the tip's commit message. Read the report from  
   origin/cloud-results/<branch> (report.md, results.txt), then delete land-cloud-<branch>, cloud-results/<branch>  
-  and cloud-claim/<branch> (the cloud run cannot delete its claim). Speed and size (test_self,  
+  and cloud-claim/<branch> (the cloud run cannot delete its claim). A re-pushed land-cloud branch runs again  
+  only when its tip's committer date is the newest: `git commit --amend --no-edit` before the force-push.  
+  Speed and size (test_self,  
   census) stay on the Mac.  
 - Speed is the instruction count test_self reports, one run per tree: it is the same on every run, so a verdict on a  
   speed change (regression, trade, fix) is read from it at once. No wall-clock timing runs, no repetitions; memory is  
