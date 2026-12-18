@@ -3,6 +3,7 @@
 
 use folder
 use core.stage
+use core.paths
 # The reader reads a text's holes as code, token by token (reader.wap read_token).
 
 QUOTES := "\"'`“‘«"
@@ -15,8 +16,10 @@ SIGNED := "signed"
 ESCAPED_AS_IS := "\\\"'`/" + «$(»
 ESCAPE_LETTERS := "ntre0"
 ESCAPE_CHARACTERS := ["\n", "\t", "\r", "\e", "\u{0}"]
-# These escapes keep their backslash for later rules to read: an extension's `\:alpha` and `\:U+12C00`.
-LATER_ESCAPES := «{:»
+# These escapes keep their backslash for later rules to read.
+LATER_ESCAPES := «{»
+# `\:` and a name is uniscript's entity of that name, `"\:world"` is "🌍" (wiki/uniscript.md), from this library file.
+ENTITIES_FILE := "entities.tsv"
 # These quotes allow holes of code in their texts, `"a ${x} b"`, `"a \(x) b"` (wiki/string.md), and these marks
 # open and close each hole.
 INTERPOLATING_QUOTES := "\"`"
@@ -42,8 +45,7 @@ CHANGING_CALL := "!("
 
 # Name characters form a word, including `$hole`, `π`, `successor⁻¹` and `$items...`, whose dots are not glyphs.
 name_read(r: Reader) := {
-	end = r.at
-	while end < r.n and is_name_char(r.code[end]) { end += 1 }
+	end = name_end(r, r.at)
 	if spelled_at(r, end, CHANGING_CALL) { end += 1 }
 	if spelled_at(r, end, INVERSE_MARK) { end += #INVERSE_MARK }
 	after = slice_of(r, end, min(end + 3, r.n))
@@ -228,6 +230,7 @@ escaped(r: Reader, at: int) as Escape? := {
 	if ESCAPED_AS_IS.contains(c) { return Escape(c, 2) }
 	if ESCAPE_LETTERS.contains(c) { return Escape(ESCAPE_CHARACTERS[ESCAPE_LETTERS.find(c) - 1], 2) }
 	if LATER_ESCAPES.contains(c) { return Escape("\\" + c, 2) }
+	if c == ':' { return entity_escaped(r, at) }
 	if c == 'x' and at + 3 < r.n and is_hex_digit(r.code[at + 2]) and is_hex_digit(r.code[at + 3]) {
 		return Escape(text(hex_number(slice_of(r, at + 2, at + 4)) as codepoint), 4)
 	}
@@ -239,6 +242,17 @@ escaped(r: Reader, at: int) as Escape? := {
 		}
 	}
 	ø
+}
+
+# uniscript's entities by name, each line of the library's table a name, a tab and its characters, read at a compile's first `\:`
+entities: map<text, text> = {}
+# This reads `\:name` at the backslash `at` as the entity's characters; an unknown name fails.
+entity_escaped(r: Reader, at: int) as Escape? := {
+	if entities is empty { for line in read(library_of(program.folder) + "/" + ENTITIES_FILE).split("\n") { cells = line.split("\t"); if #cells == 2 { entities[cells#1] = cells#2 } } }
+	end = name_end(r, at + 2)
+	name = slice_of(r, at + 2, end)
+	if not entities.has(name) { r.at = at; failed(r, "no uniscript entity \\:${name}: lib/${ENTITIES_FILE} names none such"); return ø }
+	Escape(entities[name], end - at)
 }
 
 hex_number(digits: text) as int := {
@@ -258,6 +272,12 @@ is_glyph(c: text) as bool := {
 
 in_block(c: text, block: list<text>) as bool := c >= block#1 and c <= block#2
 
+# where the name that starts at `at` ends
+name_end(r: Reader, at: int) as int := {
+	end = at
+	while end < r.n and is_name_char(r.code[end]) { end += 1 }
+	end
+}
 # letters, digits, `_`, `$`, and every character beyond ASCII that is no glyph, quote or blank
 is_name_char(c: text) as bool := {
 	if c <= '~' { return is_alpha(c) or is_digit(c) or c == '_' or c == '$' }
