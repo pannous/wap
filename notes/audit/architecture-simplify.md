@@ -116,7 +116,7 @@ Becomes, in three landable steps:
 
 - Lines: step 1 about −60 (kernel −40); step 2 about −200; step 3 about −150. Larger wins follow only if matching  
   and dispatch are then rebuilt on the kernel's cases, which the plan lists and this audit does not estimate.  
-- Risk: high, in typing's hottest path; step 2 can slow overload choice (notes/speed.md "Overloads"). Each step is  
+- Risk: high, in typing's hottest path; step 2 can slow overload choice (notes/OLD/speed.md "Overloads"). Each step is  
   separately measurable and step 1 is safe alone.  
 - Unblocks: "types depend on values" without the GUESS branches (terms.wap has 5), and the debts.md foundation rows  
   that want a function value or list item to have one type.  
@@ -125,7 +125,7 @@ Becomes, in three landable steps:
 
 Now: core/emit/emitter.wap:22 and :295 (both DEBT): `Code` carries a layout the emitter infers bottom-up, an `if`  
 joins its arms' layouts, and `signed_fit` answers "does it fit" a second time on wasm layouts beside  
-core/analyze/fits.wap. core/emit/equality.wap picks by layout (the native text-match bug in notes/debts.md).  
+core/analyze/fits.wap. core/emit/equality.wap picks by layout (the native text-match bug in notes/OLD/debts.md).  
 
 Becomes: `layout_of(value_type(n))` at each form; typing writes every conversion as a `Prim`; the emitter refuses a  
 form without a `TYPE`.  
@@ -209,7 +209,7 @@ surface, opcodes, primitives) are the emitter's input and wasm's codes, not theo
   template builder, three stages that differ only in what a hole may ask. This is the part that makes spellings  
   cheap; its debts (hygiene, DERIVED) are local.  
 - **The sixteen forms and one walker** (kernel/forms.wap, core/stage.wap). Facts on nodes cost 7% (`fact_of`),  
-  but notes/speed.md already measured that keying them otherwise does not pay; the lever there is name tables.  
+  but notes/OLD/speed.md already measured that keying them otherwise does not pay; the lever there is name tables.  
 - **The kernel's rules** (terms, levels, compute, equal, typing, inductive, recursors, nested, quotients: about  
   1,900 lines). `equal.wap` and `unify.wap` walk alike, but merging them would put untrusted answering inside the  
   trusted comparison. Keep the copy; it is what "only the kernel is trusted" costs.  
@@ -228,6 +228,6 @@ surface, opcodes, primitives) are the emitter's input and wasm's codes, not theo
 - notes/coc-plan.md 5.3's size table is far from the tree (analyze 8,072 against a target of 4,898; compiler about  
   22,300 against the 17,000 ballpark); notes/kernel-length.md counts integer_laws.wap at 360 lines, now 35 plus  
   prove/integers/.  
-- notes/extension-hooks.md documents warp's twenty-hook table; wap has `build.bringers` only.  
+- notes/OLD/extension-hooks.md documents warp's twenty-hook table; wap has `build.bringers` only.  
 - kernel/forms.wap:6 carries a `(user 2026-11-17: …)` tag, against the comments rule.  
 - core/analyze/types.wap:26's DEBT premise looks stale (item 7).  
