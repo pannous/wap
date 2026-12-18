@@ -64,6 +64,7 @@ others look things up here when a task needs them.
 ## Cards  
 - The board: https://github.com/users/pannous/projects/10 (todo finds it from this checkout). Mechanics: `todo --help`.  
 - Work is tracked on the board only: no session keeps a task list.  
+- A card is short: its title and at most three lines of the current state (what fails, where, the test line). No history; an old card is replaced, not extended.  
 - `todo pick` shows the next cards in board order; `todo take <card> <session>` (the session keeps its name; a fresh worker's  
   first card takes `--rename`, which renames the session after the card). Before taking, check nobody has a branch or worktree for it; a  
   Backlog/Later card is checked for relevance first (fixed, duplicate → archive). The column is the priority; roadmap  
