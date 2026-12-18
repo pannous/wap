@@ -54,3 +54,10 @@ The `list<int or text>` reader fix (1be851b7c) reads a type list with ` or ` ins
 
 ## OK'd before 10:00: #324 wrong value fix, about +10 core lines  
 `shade(n: any): int := if n == Light.red then 1 else 2` printed 2 for shade(Light.red) and never ended for shade(3). Dispatch now binds a generic definition's letters from a known-type argument, so `==(Light, Light)` is tried before `==(Node, Node)`. A dispatcher's own call no longer dispatches again, which was the hang. calls.wap and dispatch.wap, +14 −4. OK'd because it is a wrong value; say if you want the shape reviewed.  
+
+## Decided before 10:00: an unproved `by` at a call is refused by wap verify  
+`trusted(x: int, p: x > 0 = by auto)` called as `trusted(-4)` passed `wap verify` and printed -4: a proof given at a call was never proved, checked or listed. Decided: wap verify refuses it, naming the statement, as it already refuses a missing proof inside a kernel term (about +6–8 lines, mostly in the prover). A plain build is unchanged and keeps checking. The other option was a run-time check at the call (+10–15 core lines, a second check mechanism). Say if you prefer that one.  
+
+## Wiki sentence: a proof named before a change of its name (wiki/type.md "Proved or checked")  
+old: A fact about a list ends when the list changes: after `n = #xs; xs.pop()`, `xs#n` is checked when the program runs again.  
+new: A fact holds of a name's value until the name is given another value or the value is changed in place: after `n = #xs; xs.pop()`, `xs#n` is checked when the program runs again, and after `k = k - 5` a proof named before it, `p: k > 0`, is refused where it is used.  
