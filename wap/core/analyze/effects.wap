@@ -72,6 +72,8 @@ class Own {
 	holds: Root? = ø
 	fresh: bool = no
 	shared: list<Node> = []
+	# whether it writes into a value at all, one it made itself too (changes_values)
+	writes: bool = no
 }
 # The caller also writes into any arguments that the callee writes into.
 class Pass { key: text; arguments: list<Node>; caught: bool }
@@ -162,6 +164,9 @@ changes_in_place(key: text, x: Joining) as bool := {
 	own = own_of(key, x)
 	own.written is not empty or own.captured is not empty or reaches(key, x, {}, each => state_itself(each, x))
 }
+/* whether a function's body changes a value in place at all, one it made itself too, or calls what may: what was known
+   of a value a call can change is then not known of it (terms.wap after_changes); the program's own body is not asked */
+changes_values(key: text, x: Joining) as bool := changes_in_place(key, x) or own_of(key, x).writes
 /* A function has State itself or through a global another function sees. The joined group supplies this fact when
    available; otherwise its own part supplies it, so a group being joined is walked round. */
 state_itself(key: text, x: Joining) as bool := if x.found.has(key) then x.found[key].contains(Effect.State) else own_of(key, x).effects.contains(Effect.State) or shares_globals(own_of(key, x), x)
@@ -394,6 +399,7 @@ value_given(key: text, caught: bool, own: Own, x: Joining) := {
    list it made itself keeps the write, `seen = []; xs.map(x => { seen.add(x); x })`, any other of its variables is
    its State; a variable of a function farther out is passed on to it */
 captures_given(callee: Own, own: Own) := for key in callee.captured {
+	own.writes = yes
 	if own.given.contains(key) or own.parameters.contains(key) {
 		effect_added(Effect.State, no, own)
 	} else if not own.made.contains(key) {
@@ -415,6 +421,7 @@ divisor_met(divisor: Node, caught: bool, own: Own) as bool := {
    it made whole with it (`r = Runs([], []); r.starts.add(1)`) until a write into the local itself may give it another;
    any other is State */
 written_into(target: Node, caught: bool, own: Own, x: Joining) := {
+	own.writes = yes
 	root = written_root(target, 0, own, x, yes) ?? return effect_added(Effect.State, caught, own)
 	if root.shared != ø { added_once(own.shared, root.shared!) }
 	if root.fresh { return if root.steps > 0 { effect_added(Effect.State, caught, own) } }

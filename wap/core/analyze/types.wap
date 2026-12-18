@@ -436,6 +436,7 @@ form_typed(n: Node, s: TypingState, f: TypeFrame, expected: Term?) as Node := ma
 	Call(called, arguments) => call_typed(n, called, arguments, s, f, expected)
 	Prim(operation, arguments) => prim_typed(n, operation, arguments, s, f, expected)
 	While(condition, body) => {
+		given_anew(given_in(n, s), f)
 		if f.gamma != ø { s.gamma_at[loop_place(if f.typed_function == ø then PROGRAM_KEY else instance_key(f.typed_function!), n)] = f.gamma! }
 		refitted(While(condition_typed(condition, s, f), looped(body, s, f)), n)
 	}
@@ -494,6 +495,7 @@ gamma_opened(typed: TypedFunction, s: TypingState, anew: bool) as Entering? := {
 		return ø
 	}
 	x.typing = yes
+	x.whose = instance_key(typed)
 	typed.unopened = ""
 	typed.gamma = x
 	x
@@ -524,7 +526,10 @@ scoped(f: TypeFrame, typing: (U) -> T, at: U) as T := {
 		scope_closed(scope, f)
 		raise e.message
 	}
+	inside = f.gamma
 	scope_closed(scope, f)
+	# a name the scope gave a value holds that value after it: Γ enters it again
+	if inside != ø and f.gamma != ø { f.gamma = again(f.gamma!, entered_since(inside!, f.gamma!)) }
 	typed
 }
 # what a scope opened with: Γ and its premises
@@ -592,6 +597,15 @@ block_typed(n: Node, written: list, s: TypingState, f: TypeFrame, expected: Term
 }
 # Giving a variable a value, by an assignment or a call of a function that sets it, ends what the decisions before knew of it.
 ended(keys: list<text>, f: TypeFrame) := premises_kept(f, f.premises.filter(premise => not variables_named(premise.proof).any(key => key in keys)))
+/* a name given a value where Γ sees no binding of it, by a call that sets it or in a loop's round to come: what was
+   known of it ends, and Γ enters it again */
+given_anew(keys: list<text>, f: TypeFrame) := {
+	ended(keys, f)
+	if f.gamma != ø { f.gamma = again(f.gamma!, keys) }
+}
+/* the names a loop's rounds give anew before a later round reads them, each by its definer's place: those its code
+   gives a value, and a global some code changes, which a function it calls may be */
+given_in(loop: Node, s: TypingState) as list<text> := nodes_in(loop).flat_map(n => match n { Set(place, value) => variables_named(place); _ => if is_bound(n, Global) and text(n) in s.changed_globals then variables_named(n) else [] })
 # the variables code names, each by its definer's place
 variables_named(code: Node) as list<text> := nodes_in(code).filter(n => n is symbol and fact_of(n, DEFINED_AT) != ø).map(n => place_key(defined_at(n)))
 # A statement whose value is a proof, `assert(n > 0)`, is known by the statements after it in its block.
@@ -821,6 +835,7 @@ name_set_typed(n: Node, place: Node, value: Node, s: TypingState, f: TypeFrame, 
 
 # A counted loop has an int for its place in the body.
 for_typed(n: Node, place: Node, count: Node, body: Node, s: TypingState, f: TypeFrame) as Node := {
+	given_anew(given_in(body, s), f)
 	remembered(place, INT_TERM, s, f)
 	counted = with_type_of(place, INT_TERM)
 	scoped(f, () => refitted(For(with_binder_made(counted, counted, s, f), count, looped(body, s, f)), n))
@@ -862,7 +877,7 @@ field_held(read: Node) as Node := match read {
      H["a"](2); X = 1` it reads X's default, since the late reads of the possible functions are not known at the call.
      Fix: refuse such a call when its functions read late, or check at run time. */
 called_reads(chosen: TypedFunction, at: Node, s: TypingState, f: TypeFrame) := {
-	ended(chosen.sets, f)
+	given_anew(chosen.sets, f)
 	if f.typed_function != ø {
 		f.late += chosen.late.filter(name => not read_late(name, f))
 		f.sets += chosen.sets.filter(key => not key in f.sets)
