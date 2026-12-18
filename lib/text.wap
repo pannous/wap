@@ -1,4 +1,4 @@
-# The text words beyond the types module's (wiki/string.md): a spelled number, quotes and escapes, and a Scan that
+# The text words beyond the types module's (wiki/string.md): a spelled number, quotes and escapes, and a Cursor that
 # reads a text piece by piece.
 # Standard functions of every program, `repeat(t, 2)` or `t.repeat(2)`, no `use` needed (`use text` only for the
 # qualified `text.repeat(t, 2)`).
@@ -17,10 +17,9 @@
 # - between(t, opening, closing): the text between the first opening and the next closing after it, "" when either is
 #   missing
 # - wrap(t, width): the words in lines of at most width characters
-# - class Cursor { source, at }: a reading position in a text: peek(), advance(), rest(), at_end(), looking_at(mark),
-#   skip(mark), take_while(test), skip_while(test): `Cursor("ab12").take_while(is_letter)` is "ab"
-# - class Scan { source, at, c_comments }: a reading position in a text; rest_of(s) is the text from `at` on, next_of(s)
-#   the character at the scan, "" at the end
+# - class Cursor { source, at, c_comments }: a reading position in a text: peek(), advance(), rest(), at_end(),
+#   looking_at(mark), skip(mark), take_while(test), skip_while(test): `Cursor("ab12").take_while(is_letter)` is "ab";
+#   a cursor of C comments (JSON5's) skips // and /* */ comments with its blanks
 
 # the text without its start, or its end, where it begins or ends with that (wiki/standard-library.md):
 # `remove_prefix("Error: boom", "Error: ")` is "boom", any other text stays as it is
@@ -96,8 +95,9 @@ without_comment(t: text, mark: text): text := {
 	if at is ø then t else t[0:at]
 }
 
-# a reading position in a text, for scanners and parsers: at is the index of the next character
-class Cursor { source: text, at: int = 0 }
+# a reading position in a text, for scanners and parsers: at is the index of the next character; a cursor of C comments
+# (JSON5's) takes // and /* */ comments for blanks
+class Cursor { source: text, at: int = 0, c_comments: bool = no }
 # the next character without reading it, "" at the end
 peek(c: Cursor): text := c.source[c.at:c.at + 1]
 at_end(c: Cursor): bool := c.at >= #c.source
@@ -125,43 +125,36 @@ take_while(c: Cursor, test: (text) -> bool): text := {
 }
 # the characters read while test holds for each, counted
 skip_while(c: Cursor, test: (text) -> bool): int := #take_while(c, test)
-
-# a text being read and the place reached; a scan of C comments (JSON5's) takes // and /* */ comments for blanks
-class Scan { source: text, at: int, c_comments: bool = no }
-rest_of(s: Scan): text := s.source[s.at:]
-# the character at the scan, "" at the end
-next_of(s: Scan): text := s.source[s.at:s.at + 1]
-skip_blanks(s: Scan) := {
-	while s.at < #s.source and " \t\n\r".contains(next_of(s)) { s.at += 1 }
-	if s.c_comments and ahead(s, "//") { skip_past(s, "\n") }
-	else if s.c_comments and ahead(s, "/*") { skip_past(s, "*/") }
+# the blanks read, and the comments of a cursor of C comments
+skip_blanks(s: Cursor) := {
+	while s.at < #s.source and " \t\n\r".contains(peek(s)) { s.at += 1 }
+	if s.c_comments and looking_at(s, "//") { skip_past(s, "\n") }
+	else if s.c_comments and looking_at(s, "/*") { skip_past(s, "*/") }
 }
-# whether the text at the scan goes on with mark, read without copying the rest
-ahead(s: Scan, mark: text): bool := s.source[s.at:s.at + #mark] == mark
-# the scan after the next end, or at the text's end
-skip_past(s: Scan, end: text) := {
+# the cursor after the next end, or at the text's end
+skip_past(s: Cursor, end: text) := {
 	# find counts from 1, 0 for none
 	place = find(s.source, end, s.at + 3)
 	s.at = if place == 0 then #s.source else place - 1 + #end
 	skip_blanks(s)
 }
-# the text quoted by the character at the scan, its escapes read, the scan after its closing quote
-quoted_at(s: Scan): text := {
-	quote = next_of(s)
+# the text quoted by the character at the cursor, its escapes read, the cursor after its closing quote
+quoted_at(s: Cursor): text := {
+	quote = peek(s)
 	closing = s.at + 1
 	while closing < #s.source and s.source[closing:closing + 1] != quote { closing += if s.source[closing:closing + 1] == "\\" then 2 else 1 }
 	inside = s.source[s.at + 1:closing]
 	s.at = closing + 1
 	unescaped(inside)
 }
-# whether another item follows in brackets being read, the scan past the blanks and comma before it; at the closing
-# bracket no, the scan past it. The scan starts just inside the opening bracket.
-more_items(s: Scan, closing: text): bool := {
+# whether another item follows in brackets being read, the cursor past the blanks and comma before it; at the
+# closing bracket no, the cursor past it. The cursor starts just inside the opening bracket.
+more_items(s: Cursor, closing: text): bool := {
 	skip_blanks(s)
-	if next_of(s) == "," { s.at += 1 }
+	if peek(s) == "," { s.at += 1 }
 	skip_blanks(s)
 	if s.at >= #s.source { raise "${closing} missing in ${s.source}" }
-	if next_of(s) != closing { return yes }
+	if peek(s) != closing { return yes }
 	s.at += 1
 	no
 }
