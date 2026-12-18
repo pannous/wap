@@ -31,3 +31,7 @@
    load/wasm_call (test_wasm, 4), stored_save, `{a:1} == (a:1)`, `dict.fromkeys`, `email optional`, `0 and "hi"`,  
    `yes ≈ 2`, `twice "ab"`. Choices: drop them / write the wiki pages. Recommend: drop the edge ones (`0 and "hi"`,  
    `yes ≈ 2`, `twice "ab"`, `email optional`); Python, language server and wasm loading get a wiki page each if wanted.  
+  
+- Kernel soundness in Lean (card lean-soundness): start a cloud fleet on the free API tokens? Lean proofs of the four  
+  departures from Lean 4's kernel rules, then that the checker obeys the rules; Lean files only, no core change.  
+  Choices: cloud fleet / Grok / later. Recommend: cloud fleet.  
