@@ -27,3 +27,6 @@ Wiki text for it (wiki/type.md:116), old: "A function may keep a private cache: 
 
 ## Laws split: the laws file uses its proofs, not the other way round  
 The layout you chose had proofs/x.wap `use` laws/x.wap. The compiler attaches a proof only from a module the law's own file uses (wiki/law.md: "proof k … in a module it uses"), so laws/x.wap does `use x` + `use proofs.x` and proofs/x.wap does `use x` only. That needs no compiler change. Laws written `:= unproven`, which the prover leans on like axioms (count_natural, the byte laws), stay in the code with the axioms. Accepted overnight; recommendation: keep it.  
+
+## A build test line contradicts the wiki: Tree counted through its children's map  
+test_effects_refusals_wanted expects a build to call this Pure. wiki/effect.md says a build proves no recursion's ending, so a build says Div, and `wap verify` says Pure (now pinned in test_effects.wap). Recommendation: turn the build line into the verify line (an edit to an existing test, so it needs your grant). Until then it sits in test/reds.txt.  
