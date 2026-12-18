@@ -13,6 +13,8 @@ the consumers' `use` paths are relative to their source files.
 
 `../installed-provenance/` preserves the earlier installed-verifier input, with  
 unqualified imported names and producer-side `axioms of` questions. Its consumer  
-points to the retained artifact in the packing worktree. Generated wasm and  
-certificate files stay in their original data directories. This diagnostic is  
+reads `../../data/installed-provenance/library.wasm`; create that output directory  
+and build its library with the installed verifier's `--built` option there.  
+Previously generated wasm and certificate files stay in their original data  
+directories. This diagnostic is  
 not a claim that the current verifier reproduces the installed verifier's output.  
