@@ -62,7 +62,7 @@ joined_type(a: Term?, b: Term?, s: TypingState) as Term? := {
 	joined = functions_joined(a, b, s) ?? functions_joined(b, a, s)
 	if joined != ø { return joined }
 	shared = shape_base(a) ?? return wider(a, b, s)
-	if shared != shape_base(b) ?? return wider(a, b, s) { return wider(a, b, s) }
+	if shared != shape_base(b) { return wider(a, b, s) }
 	# Two shapes of one type join as that type, `Define` and `Fn?` as a Node?.
 	if base_of_optional(a) != ø or base_of_optional(b) != ø then optional_type(shared) else shared
 }
@@ -151,7 +151,6 @@ holder_made(record: Node, case: Node?, fields: list<Node>, typed: list<Node>, ke
    the signature of a case of an enum, as a call of it is typed */
 case_signature(enum: Node, case: Node, called: Node, s: TypingState) as Signature := case_made(enum, case, case_fields(case), "case ${place_key(case_name(case))}", called, s)
 case_made(record: Node, case: Node?, fields: list<Node>, key: text, called: Node, s: TypingState) as Signature := {
-	written = if case == ø then ø else case_result(case!)
 	kernel = case_kernel(record, case)
 	Signature(text(called), key, DefinitionKind.Case, called, kernel.take(#fields), kernel#(#fields + 1), "", record, no, case)
 }
@@ -184,7 +183,11 @@ listed_like(type: Term, written: Term?) as Term := {
 	function_type_of((1 to count).map(at => listed_like(domains#at, function.parameters#at)), listed_like(body_under(type, count), function.result))
 }
 # an applied kernel type in the shape a written one of as many parts has, part by part
-parts_listed(type: Term, written: Term?) as Term := if written == ø or #spine(type) < 2 or #spine(type) != #spine(written!) then type else type_built(spine(type)#1, (2 to #spine(type)).map(at => listed_like(spine(type)#at, spine(written!)#at)))
+parts_listed(type: Term, written: Term?) as Term := {
+	ours = spine(type)
+	theirs = spine(written ?? return type)
+	if #ours < 2 or #ours != #theirs then type else type_built(ours#1, (2 to #ours).map(at => listed_like(ours#at, theirs#at)))
+}
 # A type past its first binders has each variable as the type given its binder's name, else as the word of that name.
 opened_letters(type: Term, count: int, given: list<Binding>) as Term := (binders_opened(type, count, (at, binder, domain) => type_keyed(binder, given) ?? word_term(binder))!).type
 # a case's field types and its result in the member its letters are bound to: its constructor's Π applied to them
@@ -315,9 +318,8 @@ way_of(given: Term, wanted: Term, s: TypingState) as Conversion? := {
 	}
 	/* an optional where one is wanted whose value is as it is, a list<int>? where a list? is, or narrowed, each of its
 	   tails, an int? where a nat? is */
-	if optional != ø and base_of_optional(given) != ø and conversion(base_of_optional(given), optional, s) in [Conversion.Same, Narrowed] {
-		return conversion(base_of_optional(given), optional, s)
-	}
+	inner = conversion(base_of_optional(given), optional, s)
+	if inner in [Conversion.Same, Narrowed] { return inner }
 	if optional != ø and (given == EMPTY_TERM or conversion(given, optional, s) == Conversion.Same) { return Wrapped }
 	if (has_unknowns(given, s.el) or has_unknowns(wanted, s.el)) and binds(wanted, given, s) { return Settled }
 	/* where a trait's held class is wanted, `@holds(shape)` on its name, a value is boxed by the class's maker, which
@@ -340,7 +342,10 @@ held_trait(type: Term, s: TypingState) as Node? := annotated(record_declared(rec
    text, an any's value checked by `prim cast`, typed the wanted type, at the code's place; refused at `at` when it
    cannot get there, naming the place that wants it, `the field holds a`
    a value narrowed, by the narrowing's own call, its parent's narrowing first */
-narrowing_converted(n: Node, given: Term, wanted: Term, s: TypingState, at: Node, place: text, f: TypeFrame?, before: list<Node>) as Node := if narrowed_part(given, wanted, s) == ø then narrowed_call(converted(n, narrowed_type(wanted)!, s, at, place, f), wanted, at, s, f, before) else converted(narrowed_call(n, narrowed_part(given, wanted, s)!, at, s, f), wanted, s, at, place, f, before)
+narrowing_converted(n: Node, given: Term, wanted: Term, s: TypingState, at: Node, place: text, f: TypeFrame?, before: list<Node>) as Node := {
+	part = narrowed_part(given, wanted, s)
+	if part == ø then narrowed_call(converted(n, narrowed_type(wanted)!, s, at, place, f), wanted, at, s, f, before) else converted(narrowed_call(n, part!, at, s, f), wanted, s, at, place, f, before)
+}
 # whether a value of the given type enters the wanted one by a narrowing's call
 narrows(given: Term, wanted: Term, s: TypingState) as bool := narrowed_type(wanted) != ø or narrowed_part(given, wanted, s) != ø
 # whether the provers decide a narrowing into the wanted type, a subtype's condition; a shape's test the call decides
@@ -461,7 +466,7 @@ boxing_noted(n: Node, wanted: Term, s: TypingState) as Node := {
 	given = value_type(n) ?? return n
 	if wanted == ANY_TERM or is_union(wanted) {
 		for part in union_parts(given) {
-			if type_word(part) in COLLECTION_WORDS and not s.boxed.any(type => type == part) { s.boxed.add(part) }
+			if type_word(part) in COLLECTION_WORDS and not part in s.boxed { s.boxed.add(part) }
 		}
 	}
 	n
@@ -482,7 +487,7 @@ as_wanted(n: Node, wanted: Term?, s: TypingState, f: TypeFrame?) as Node := {
 	if empty_written(n) and settled_container(wanted, n, s) { return termed(with_type_of(n, wanted), s, f) }
 	repacked(n, conversion(value_type(n), wanted, s) ?? return n, wanted, s, f)
 }
-empty_written(n: Node) as bool := match n { List(items, bracket, separator) => (bracket == Bracket.Square or bracket == Bracket.Curly) and items is empty; Arm(pattern, result) => empty_written(result); _ => no }
+empty_written(n: Node) as bool := match n { List(items, bracket, separator) => (bracket == Bracket.Square or bracket == Curly) and items is empty; Arm(pattern, result) => empty_written(result); _ => no }
 # a list or map type with its item types known, the type an empty `[]` or `{}` of the same kind can take
 settled_container(wanted: Term, n: Node, s: TypingState) as bool := type_word(wanted) == type_word(value_type(n) ?? return no) and parts_of(wanted) is not empty and not has_letters(wanted) and not has_unknowns(wanted, s.el)
 /* a value of a kind where its bare kind's word is wanted: `list`, `function` (a function value or a written function

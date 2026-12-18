@@ -237,10 +237,10 @@ run(p: Program, chars: list<codepoint>, at: int, place: int, slots: list<int>): 
 	saved = slots
 	while yes {
 		step = p.steps[pc]
+		if not step_holds(step, chars, pos) { return ø }
 		match step.op {
 			Match => return saved
 			Step => {
-				if pos >= #chars or not holds_code(step.set, ord(chars[pos])) { return ø }
 				pc += 1
 				pos += 1
 			}
@@ -254,21 +254,19 @@ run(p: Program, chars: list<codepoint>, at: int, place: int, slots: list<int>): 
 				saved = saved.take(step.slot) + [pos] + saved.drop(step.slot + 1)
 				pc += 1
 			}
-			AtStart => {
-				if pos != 0 { return ø }
-				pc += 1
-			}
-			AtEnd => {
-				if pos != #chars { return ø }
-				pc += 1
-			}
-			AtBoundary => {
-				if is_word_at(chars, pos - 1) == is_word_at(chars, pos) { return ø }
-				pc += 1
-			}
+			_ => { pc += 1 }
 		}
 	}
 	ø
+}
+# whether the step's test holds at the place: a character the step takes, or the place ^, $ or \b asks for; yes for a
+# step without a test
+step_holds(step: Instruction, chars: list<codepoint>, pos: int): bool := match step.op {
+	Step => pos < #chars and holds_code(step.set, ord(chars[pos]))
+	AtStart => pos == 0
+	AtEnd => pos == #chars
+	AtBoundary => is_word_at(chars, pos - 1) != is_word_at(chars, pos)
+	_ => yes
 }
 
 # a match: where it starts and ends, and each group's text ("" for a group that took no part)
@@ -277,7 +275,8 @@ class Found { start: int, end: int, groups: list<text> }
 found_from(p: Program, chars: list<codepoint>, from: int): Found? := {
 	empty = (0 upto 2 * p.groups + 2).map(i => -1)
 	for start in from upto #chars + 1 {
-		if not could_start(p, chars, start) { continue }
+		# a start where the program's first step after saving the start fails needs no run
+		if not step_holds(p.steps[1], chars, start) { continue }
 		slots = run(p, chars, 0, start, empty)
 		if slots != ø {
 			ends = slots!
@@ -286,16 +285,6 @@ found_from(p: Program, chars: list<codepoint>, from: int): Found? := {
 		}
 	}
 	ø
-}
-# whether a match could start at the place, by the program's first step after saving the start: a character the
-# step takes, or the text's start for ^; a start that fails here needs no run
-could_start(p: Program, chars: list<codepoint>, start: int): bool := {
-	first = p.steps[1]
-	match first.op {
-		Step => start < #chars and holds_code(first.set, ord(chars[start]))
-		AtStart => start == 0
-		_ => yes
-	}
 }
 # every match, left to right, none overlapping; an empty match moves on by one
 every_found(t: text, pattern: text): list<Found> := {

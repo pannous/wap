@@ -36,6 +36,10 @@ RED_NAME_LENGTH=120
 # a _wanted program's run ends in seconds; one alive past this cap runs away (a form built wrong loops), so its
 # statement is red and the test goes on, never waiting out the native wap's own cap at each step of the search
 WANTED_RUN_SECONDS=60
+# test_native.sh builds a native wap for its checks, the costliest test by far: a run of some tests runs it only where
+# the changes since origin/main touch what it sees; a run of all of them, the cloud's, always runs it
+NATIVE_TEST="$here/test_native.sh"
+NATIVE_SEEN=(wap/extensions/native wap/core/emit test/wap/test_native.sh)
 # the last line of a test's output once it ran to its end and its status was judged; an output without it was cut
 # short (a signal, a memory or time guard, a crash) and its later checks never printed
 ENDED="— ran to its end"
@@ -49,6 +53,12 @@ outputs() { for test in "$@"; do echo "$results/$(test_key "$test").txt"; done; 
 # a test's name in the baseline and the outputs: a program's file name, a script's wap/<file name>, so a program and a
 # script of one file name (test/test_types.wap, test/wap/test_types.wap) keep their reds apart
 test_key() { if in_scripts "$1"; then echo "wap/$(basename "$1")"; else basename "$1"; fi; }
+# whether the changes since origin/main, committed or not, leave everything test_native.sh sees as it is
+native_unseen() {
+	local root="$here/../.." base
+	base=$(git -C "$root" merge-base HEAD origin/main 2>/dev/null) || return 1
+	git -C "$root" diff --quiet "$base" -- "${NATIVE_SEEN[@]}"
+}
 # a test of test/wap/, however its path is written
 in_scripts() { [ "$(cd -P "$(dirname "$1")" && pwd -P)" = "$here" ]; }
 # the tests' outputs read into one line: checks passed and failed, the tests that failed
@@ -244,6 +254,12 @@ done
 # each test once, though two areas name it, `subtype_lists subtype_lists_wanted`: two runs would write one output
 [ ${#tests[@]} -gt 0 ] && mapfile -t tests < <(printf '%s\n' "${tests[@]}" | awk '!seen[$0]++')
 if [ $# -gt 0 ]; then all=no; set -- "${tests[@]}"; else all=yes; set -- "$programs"/test_*.wap "$here"/test_*.wap "$here"/test_*.sh; fi
+if [ $all = no ] && [[ " $* " == *" $NATIVE_TEST "* ]] && native_unseen; then
+	echo "test_native.sh not run: nothing under ${NATIVE_SEEN[*]} changed since origin/main (a run of all tests runs it)"
+	mapfile -t tests < <(printf '%s\n' "$@" | grep -vxF "$NATIVE_TEST")
+	[ ${#tests[@]} -gt 0 ] || exit 0
+	set -- "${tests[@]}"
+fi
 for test in "$@"; do [ -f "$test" ] || { echo "no test $test" >&2; exit 2; }; done
 mapfile -t ordered < <(longest_first "$@") && set -- "${ordered[@]}"
 mkdir -p "$results/wap"

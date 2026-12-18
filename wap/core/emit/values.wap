@@ -16,6 +16,9 @@ use core.stage
 use core.type_notation
 use core.errors
 
+# the refusals of a type the emitter lays out none of, the type named after them
+NO_LAYOUT := "the emitter has no value layout for the type"
+MEMORY_NO_LAYOUT := "a build keeping values in the memory has no layout for"
 # Code leaves one value of `type` on the stack; a form that leaves none has the type [].
 class Code {
 	type: list<int> = []
@@ -61,7 +64,7 @@ too_big(n: Node, digits: text) := refused(n, "${digits} is too big for an i64: a
 # a literal's code where it is a constant expression, which a global may start with: all but a text's
 constant(n: Node, m: WasmModule) as Code? := match n {
 	Number(value) => {
-		if fact_of(n, WHOLE_DIGITS) != ø then too_big(n, text_of(fact_of(n, WHOLE_DIGITS))!)
+		if has_fact(n, WHOLE_DIGITS) then too_big(n, text_of(fact_of(n, WHOLE_DIGITS))!)
 		else if not value is int then Code(F64, f64_const(value))
 		else if valued_type(n) != ø and WORD_LAYOUTS.get(type_text(type_of(n))) == I32 then Code(I32, i32_const(value))
 		else Code(I64, i64_const(value))
@@ -123,7 +126,7 @@ word_layout(type: Term, m: WasmModule, records: Records) as list<int>? := {
 compound_layout(type: Term, at: Node?, m: WasmModule, records: Records) as list<int>? := {
 	if m.memory != ø {
 		addressed = function_value_parts(type) != ø or function_parts(type) != ø or base_of_optional(type) != ø
-		return if addressed then I32 else memory_refused(type, at)
+		return if addressed then I32 else layout_refused(type, at, MEMORY_NO_LAYOUT)
 	}
 	list_or_function_index = list_index(type, m, records) ?? function_value_index(type, m, records)
 	index = list_or_function_index ?? signature_value_index(type, m, records) ?? map_index(type, m, records)
@@ -134,12 +137,13 @@ compound_layout(type: Term, at: Node?, m: WasmModule, records: Records) as list<
 # a layout as a build keeping its values in the memory takes it: a number's; any other is refused, as its wasm2c takes no GC type
 memory_kept(type: Term, at: Node?, m: WasmModule, layout: list<int>?) as list<int>? := {
 	if m.memory == ø or layout == ø or layout in PLAIN_VALUES then layout
-	else memory_refused(type, at)
+	else layout_refused(type, at, MEMORY_NO_LAYOUT)
 }
-memory_refused(type: Term, at: Node?) as list<int> := {
-	why = "a build keeping values in the memory has no layout for ${type_text(type)}"
-	if at != ø { refused(at!, why) }
-	raise why
+# a type the emitter lays out none of, refused at the code that has it
+layout_refused(type: Term?, at: Node?, why: text = NO_LAYOUT) as list<int> := {
+	said = "${why} ${type_text(type)}"
+	if at != ø { refused(at!, said) }
+	raise said
 }
 
 /* The GC type of a map, `map<text, int>`: a struct of three lists, its keys and its values of one count and its slots (lists.wap); ø
@@ -243,15 +247,9 @@ signature_results(parts: FunctionType, m: WasmModule, records: Records) as list<
 	if parts.result == EMPTY_TERM then []
 	else [known_layout(parts.result, m, records)]
 }
-# A type's layout is refused when the emitter has none for it yet.
+# A type's layout is refused when the emitter has none for it.
 known_layout(type: Term, m: WasmModule, records: Records, at: Node? = ø) as list<int> := {
-	layout_of(type, m, records, at) ?? no_layout(type, at)
-}
-# A type the emitter cannot lay out yet is refused at the code that has it.
-no_layout(type: Term?, at: Node?) as list<int> := {
-	why = "the emitter has no value layout for the type ${type_text(type)} yet"
-	if at != ø { refused(at!, why) }
-	raise why
+	layout_of(type, m, records, at) ?? layout_refused(type, at)
 }
 
 /* The GC type of a list, `list<int>`: a struct of its count, an array of its items, where in the array its items
@@ -295,10 +293,7 @@ struct_of(record: Record, m: WasmModule, records: Records) as int := {
 	if below != ø and not records.reads.any(read => same(read.given, record_term(record)) and same(read.read, below!)) {
 		refused(record_declared(record), "${record_name(record)} has fields, so it is seen as ${type_text(below!)} only through its read: declare @read ${type_word(below!)}(x: ${record_name(record)}): ${type_text(below!)}")
 	}
-	extended_record = () => {
-		record_named(records, type_term(extended!)) ?? refused(extended!, "a class extends a class the program declares")
-	}
-	base = if extended == ø or below != ø then enum_base(m) else struct_of(extended_record(), m, records)
+	base = if extended == ø or below != ø then enum_base(m) else struct_of(record_named(records, type_term(extended!)) ?? refused(extended!, "a class extends a class the program declares"), m, records)
 	key = place_key(record_declared(record))
 	built = named_index(m, key)
 	if built != ø { return built }

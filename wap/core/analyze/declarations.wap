@@ -65,11 +65,11 @@ unexported(statement: Node) as Node? := match statement {
 	_ => ø
 }
 export_stripped(head: Node) as Node? := match head {
-	List(items, Bracket.None, Separator.Space) => if #items == 2 and items#1 == symbol(text(ModuleWord.Export)) then items#2 else ø
+	List(items, Bracket.None, Space) => if #items == 2 and items#1 == symbol(text(ModuleWord.Export)) then items#2 else ø
 	Key(left, op, right) => Key(export_stripped(left) ?? return ø, op, right)
 	_ => ø
 }
-exported_names(program: Node) as list<Node> := top_level_statements(program).map(unexported).filter(statement => statement != ø).map(statement => Text(text(declaration_name(declaration_of(statement!)!))))
+exported_names(program: Node) as list<Node> := top_level_statements(program).map(unexported).compact().map(statement => Text(text(declaration_name(declaration_of(statement)!))))
 /* the files a program's `use` lines name, each once however often named, resolved against its own folder: plain
    notation, readable before any stage */
 used_files(program: Node) as list := files_named(program, ModuleWord.Use).unique
@@ -110,12 +110,15 @@ module_named(name: text, statement: Node, file: text) as text := {
 }
 /* the module a dotted name names: its words a path of folders ending in the module's name, found in the nearest folder
    holding that path, the using file's own or one above it (wiki/use.md), so a folder named as its first word that
-   holds no such module never hides one; a path no folder above holds is read as a written path is (paths.wap
-   used_path), beside the file or in the compiler's folder, as a compiled seed's warm state holding the file reads it */
+   holds no such module never hides one where another holds it; a path no folder above holds is read as a written path
+   is (paths.wap used_path), beside the file or in the compiler's folder */
 dotted_module(words: list<text>, statement: Node, file: text) as text := {
 	path = words.take(#words - 1).join("/")
-	root = holding_above(file, folder => sources_named(words.last, folder + "/" + path) is not empty) ?? return used_path(file, "${path}/${words.last}${SOURCE_ENDINGS#1}")
-	sources_named(words.last, "${root}/${path}")#1
+	# a folder above holding the first word answers a seed without source, its warm state holding the file
+	written = "${path}/${words.last}${SOURCE_ENDINGS#1}"
+	root = holding_above(file, folder => sources_named(words.last, folder + "/" + path) is not empty) ?? holding_above(file, folder => listed_in(folder).contains(words#1)) ?? return used_path(file, written)
+	found = sources_named(words.last, "${root}/${path}")
+	if found is empty then normalized_path("${root}/${written}") else found#1
 }
 /* the words of a name written with dots, wap, kernel and terms of `wap.kernel.terms`, read as the reader writes it, a
    phrase of words and dots, and as lowered to field reads; a plain name's one word; ø for other code */
@@ -147,7 +150,7 @@ runs_statements(code: Node) as bool := top_level_statements(code).any(statement 
 /* what follows the word of a phrase `word "text"` or `word name`: a use's path or name, an include's path, a rule's
    refusal; ø for any other code */
 phrase_part(phrase: Node, word: text) as Node? := match phrase {
-	List(items, Bracket.None, Separator.Space) => if #items == 2 and items#1 == symbol(word) and (items#2 is text or dotted_words(items#2) != ø) then items#2 else ø
+	List(items, Bracket.None, Space) => if #items == 2 and items#1 == symbol(word) and (items#2 is text or dotted_words(items#2) != ø) then items#2 else ø
 	_ => ø
 }
 phrase_text(phrase: Node, word: text) as text? := if phrase_part(phrase, word) is text then text(phrase_part(phrase, word)!) else ø
@@ -186,7 +189,7 @@ declared_read(written: Node?) as Term? := if written != ø and holds_subset(writ
 # A record describes a top-level declaration: a function `f(a, b) := …`, a value `x = 1`, a class or an enum.
 signature_declared(declaration: Node) as Signature := match declaration {
 	Record(name, fields, variants) => Signature(text(name), place_key(name), DefinitionKind.Record, name, module: file_of(name) ?? "", record: fields_once(declaration))
-	Key(name, Op.Colon, parts) => if declares_function(declaration) then signature_from(name, declared_parameters(declaration), declared_result(declaration), declared_read) else Signature(text(name), place_key(name), Global, name, module: file_of(name) ?? "")
+	Key(name, Colon, parts) => if declares_function(declaration) then signature_from(name, declared_parameters(declaration), declared_result(declaration), declared_read) else Signature(text(name), place_key(name), Global, name, module: file_of(name) ?? "")
 	_ => refused(declaration, NO_DECLARATION)
 }
 # A record names each field once, wherever its fields come from: `class B extends A { x: text }` where A has x.
@@ -200,7 +203,7 @@ fields_once(record: Node) as Node := {
 	record
 }
 # These records describe what a declared program's top level declares, in the order written.
-signatures_of(program: Node) as list<Signature> := top_level_statements(program).map(statement => declaration_of(statement)).filter(declaration => declaration != ø).map(declaration => signature_declared(declaration!))
+signatures_of(program: Node) as list<Signature> := top_level_statements(program).map(statement => declaration_of(statement)).compact().map(signature_declared)
 # A record is a function's when its kind is Function.
 is_function(signature: Signature) as bool := signature.kind == DefinitionKind.Function
 is_value(signature: Signature) as bool := signature.kind == Global
@@ -208,7 +211,7 @@ is_value(signature: Signature) as bool := signature.kind == Global
 defining_statement(program: Node, signature: Signature) as Node? := top_level_statements(program).find(statement => declaration_of(statement) != ø and place_key(declaration_name(declaration_of(statement)!)) == signature.key)
 # A declaration declares a name.
 declaration_name(declaration: Node) as Node := match declaration {
-	Key(name, Op.Colon, signature) => name
+	Key(name, Colon, signature) => name
 	Record(name, fields, variants) => name
 	_ => refused(declaration, NO_DECLARATION)
 }
@@ -253,15 +256,15 @@ cases_lowered(variants: Node) as Node := match variants {
 case_lowered(case: Node) as Node := match case {
 	Key(name, Op.None, group) => Call(name, arguments_of(group))
 	# GUESS (T6a3's indices): a case written with the type it gives, `step(k: nat): Even(k + 2)`, lowers its shape (stage.wap case_shape)
-	Key(shape, Op.Colon, result) => if is_spelling(result) then with_fact(shape, SPELLING, result) else Key(case_lowered(shape), Op.Colon, result)
+	Key(shape, Colon, result) => if is_spelling(result) then with_fact(shape, SPELLING, result) else Key(case_lowered(shape), Colon, result)
 	_ => case
 }
 /* what `f(a, b)` or `n` before := declares: a function with its parameters, or a value, with the result type written
    after `:` or `as` (`f(a): bool`, `f(a) as bool`, one form here) as its fact WRITTEN_RESULT */
 signature_of(head: Node) as Node? := match head {
-	Key(name, Op.Colon, type) => with_fact(signature_of(name) ?? return ø, WRITTEN_RESULT, type)
-	Key(name, Op.None, group) => match name { Symbol(word) => Key(name, Op.Colon, data_list(arguments_of(group))); _ => ø }
-	Symbol(name) => Key(head, Op.Colon, data_list([]))
+	Key(name, Colon, type) => with_fact(signature_of(name) ?? return ø, WRITTEN_RESULT, type)
+	Key(name, Op.None, group) => match name { Symbol(word) => Key(name, Colon, data_list(arguments_of(group))); _ => ø }
+	Symbol(name) => Key(head, Colon, data_list([]))
 	_ => ø
 }
 WRITTEN_RESULT := "written result"
@@ -269,20 +272,20 @@ WRITTEN_RESULT := "written result"
 TYPE_NAMED := "type named"
 # a declaration's parameters as written, none of a value's; its written result type, ø where none is written
 declared_parameters(declaration: Node) as list<Node> := match declaration {
-	Key(name, Op.Colon, List(items, bracket, separator)) => items
+	Key(name, Colon, List(items, bracket, separator)) => items
 	_ => []
 }
 declared_result(declaration: Node) as Node? := fact_of(declaration, WRITTEN_RESULT)
 # A function's declaration includes `f() :=`; a value's declaration is not a function's.
 declares_function(declaration: Node) as bool := match declaration {
-	Key(name, Op.Colon, List(items, bracket, separator)) => yes
+	Key(name, Colon, List(items, bracket, separator)) => yes
 	_ => no
 }
 # A name before = declares a value, as do `let x` and `global x`.
 value_named(place: Node) as Node? := match place {
-	Symbol(name) => Key(place, Op.Colon, Empty)
-	List(items, Bracket.None, Separator.Space) => if #items == 2 then value_named(items#2) else ø
-	Key(name, Op.Colon, type) => value_named(name)
+	Symbol(name) => Key(place, Colon, Empty)
+	List(items, Bracket.None, Space) => if #items == 2 then value_named(items#2) else ø
+	Key(name, Colon, type) => value_named(name)
 	Variable(name, kind) => value_named(name)
 	_ => ø
 }

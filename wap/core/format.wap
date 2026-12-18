@@ -33,7 +33,7 @@ read_as_typed(n: Node) as Node := {
 	typed_readings.remove(key)
 	read = rebuilt(reading, read_as_typed)
 	match n {
-		List(items, Bracket.Round, separator) => List([read], Bracket.Round, separator)
+		List(items, Round, separator) => List([read], Round, separator)
 		_ => read
 	}
 }
@@ -46,8 +46,8 @@ written_raw(t: text) as bool := not t.contains("»") and (t.contains("\\") or HO
 written(language: Language, n: Node) as text := match n {
 	Call(called, arguments) => call_text(language, n, called, arguments)
 	# statements, and a bracket written with its items on lines after it, each line of items as written
-	List(items, bracket, separator) => if separator == Newline then statements_text(language, items, bracket) else if fact_of(n, OWN_LINES) != ø then statements_text(language, rows_of(items, separator), bracket, trim(separator_text(separator))) else if bracket == Bracket.Curly then block_text(language, items, separator) else list_text(language, items, bracket, separator)
-	Key(left, Op.Colon, right) => key_text(language, left) + ": " + formatted(language, right)
+	List(items, bracket, separator) => if separator == Newline then statements_text(language, items, bracket) else if has_fact(n, OWN_LINES) then statements_text(language, rows_of(items, separator), bracket, trim(separator_text(separator))) else if bracket == Curly then block_text(language, items, separator) else list_text(language, items, bracket, separator)
+	Key(left, Colon, right) => key_text(language, left) + ": " + formatted(language, right)
 	Key(head, Op.None, group) => formatted(language, head) + formatted(language, group)
 	Number(value) => if value is float and not "${value}".contains(".") and not "${value}".contains("e") then "${value}.0" else "${value}"
 	Text(value) => if written_raw(value) then "«${value}»" else show(value)
@@ -64,7 +64,7 @@ annotations_text(language: Language, n: Node) as text := annotations_of(n).map(a
    `f(x) as int`; a name's type keeps its colon, `x: int := 3` */
 definition_head_text(language: Language, head: Node) as text := formatted(language, match head {
 	Call(called, arguments) => if #arguments == 2 and formatted(language, called) == FUNCTION_ARROW then result_head(arguments#1, arguments#2) else head
-	Key(name, Op.Colon, type) => if name is symbol then head else result_head(name, type)
+	Key(name, Colon, type) => if name is symbol then head else result_head(name, type)
 	_ => head
 })
 result_head(name: Node, type: Node) as Node := Call(symbol(RESULT_WORD), [name, type])
@@ -84,9 +84,9 @@ call_text(language: Language, call: Node, called: Node, arguments: list) as text
 		return operand_text(language, arguments#1, call, Side.Left) + " ? " + operand_text(language, arguments#2, call, Side.Left) + " : " + operand_text(language, arguments#3, call, Side.Right)
 	}
 	spelling = formatted(language, called)
-	if #arguments == 2 and group_of(language, spelling, Fixity.Infix) != "" {
+	if #arguments == 2 and group_of(language, spelling, Infix) != "" {
 		left = if Op.Define == spelling then definition_head_text(language, arguments#1) else operand_text(language, arguments#1, call, Side.Left)
-		gap = if group_of(language, spelling, Fixity.Infix) == glue_group then "" else " "
+		gap = if group_of(language, spelling, Infix) == glue_group then "" else " "
 		# a spelling that is postfix too reads infix by its spacing alone: its compound left operand bracketed, `(x * 2) ! Pure`, an atom kept, `1 .. 2`
 		if group_of(language, spelling, Postfix) != "" and group_written(language, arguments#1) != "" { left = "(${left})" }
 		if two_sided(language, spelling) and (arguments#1 == symbol(OPEN_SIDE) or arguments#2 == symbol(OPEN_SIDE)) {
@@ -94,10 +94,10 @@ call_text(language: Language, call: Node, called: Node, arguments: list) as text
 		}
 		return left + gap + spelling + line_gap(call, arguments#2, gap) + operand_text(language, arguments#2, call, Side.Right)
 	}
-	if #arguments == 1 and group_of(language, spelling, Fixity.Prefix) != "" {
+	if #arguments == 1 and group_of(language, spelling, Prefix) != "" {
 		return spelling + word_gap(spelling) + operand_text(language, arguments#1, call, Side.Right)
 	}
-	if #arguments == 1 and group_of(language, spelling, Fixity.Postfix) != "" {
+	if #arguments == 1 and group_of(language, spelling, Postfix) != "" {
 		return operand_text(language, arguments#1, call, Side.Left) + word_gap(spelling) + spelling
 	}
 	spelling + "(" + arguments.map(argument => formatted(language, argument)).join(", ") + ")"
@@ -115,7 +115,7 @@ first_line(n: Node) as int := ([line_of(n) ?? LAST_INT] + (match n {
 	_ => direct_parts(n)
 }).map(first_line)).min()
 lays_out_lines(n: Node) as bool := match n {
-	List(items, bracket, separator) => separator == Newline or fact_of(n, OWN_LINES) != ø
+	List(items, bracket, separator) => separator == Newline or has_fact(n, OWN_LINES)
 	_ => no
 }
 
@@ -126,8 +126,10 @@ open_text(language: Language, arguments: list, call: Node, spelling: text) as te
 
 /* `x += 1` as written: the assignment x = x + 1 the operator stage read it as, the operator it was written with, its
    right side's right operand */
-compound_text(language: Language, written: Node, arguments: list) as text := match arguments#2 {
-	Call(operator, operands) => formatted(language, arguments#1) + " " + formatted(language, written) + " " + formatted(language, operands#2)
+compound_text(language: Language, written: Node, arguments: list) as text := compound_parts(arguments).map(part => formatted(language, part)).join(" ${formatted(language, written)} ")
+# the parts a compound assignment writes, `x` and `1` of x = x + 1: x once
+compound_parts(arguments: list) as list := match arguments#2 {
+	Call(operator, operands) => [arguments#1, operands#2]
 	_ => refused(arguments#2, "a compound assignment gives the call of its operator")
 }
 
@@ -164,8 +166,8 @@ needs_brackets(language: Language, operand: Node, call: Node, side: Side) as boo
 
 # code whose last part runs to the end of what follows: a prefix operator's call, `not b`, or a spaced call, `f 2`
 open_ended(language: Language, n: Node) as bool := match n {
-	Call(called, arguments) => #arguments == 1 and fixity_of(language, formatted(language, called), 1) == Fixity.Prefix
-	List(items, Bracket.None, Separator.Space) => yes
+	Call(called, arguments) => #arguments == 1 and fixity_of(language, formatted(language, called), 1) == Prefix
+	List(items, Bracket.None, Space) => yes
 	_ => no
 }
 # the group of the open-ended code its text ends in, its operand running to the end: not's in `a * not b`; "" for none
@@ -180,12 +182,12 @@ word_gap(spelling: text) as text := if is_word(spelling) then " " else ""
 group_written(language: Language, n: Node) as text := match n {
 	Call(called, arguments) => group_of(language, formatted(language, called), fixity_of(language, formatted(language, called), #arguments))
 	List(items, Bracket.None, Separator.None) => glue_group
-	List(items, Bracket.None, Separator.Space) => juxtaposition_group
+	List(items, Bracket.None, Space) => juxtaposition_group
 	_ => ""
 }
 
 fixity_of(language: Language, spelling: text, count: int) as Fixity := {
-	if count == 2 then Fixity.Infix else if group_of(language, spelling, Prefix) != "" then Prefix else Postfix
+	if count == 2 then Infix else if group_of(language, spelling, Prefix) != "" then Prefix else Postfix
 }
 
 is_word(spelling: text) as bool := is_alpha(spelling#1)
@@ -194,14 +196,14 @@ is_word(spelling: text) as bool := is_alpha(spelling#1)
    with commas inside brackets, in brackets of its own in a phrase; after a word of a rule's phrase it is that word's
    value, `return -1`. */
 list_text(language: Language, items: list, bracket: Bracket, separator: Separator) as text := {
-	spaced_sign = separator == Separator.Space and (1 to #items).any(at => spaced_signed(language, items, at))
+	spaced_sign = separator == Space and (1 to #items).any(at => spaced_signed(language, items, at))
 	shown = []
 	for i in 1 to #items {
-		shown += [phrase_item_text(language, items#i, i == #items, separator == Separator.Space, spaced_sign and bracket == Bracket.None and spaced_signed(language, items, i))]
+		shown += [phrase_item_text(language, items#i, i == #items, separator == Space, spaced_sign and bracket == Bracket.None and spaced_signed(language, items, i))]
 	}
 	if spaced_sign and bracket != Bracket.None { separator = Comma }
 	# Braces on one line surround their items with spaces, `{ a: 1 }`; other brackets keep them close, `f(a)`, `[1, 2]`.
-	pad = if bracket == Bracket.Curly and items is not empty then " " else ""
+	pad = if bracket == Curly and items is not empty then " " else ""
 	opening(bracket) + pad + shown.join(separator_text(separator)) + pad + closing(bracket)
 }
 
@@ -250,8 +252,8 @@ fitted(language: Language, n: Node, indent: text) as text := {
 # A block fits on one line, or has one statement per line when its level is opened. A phrase is one statement.
 block_text(language: Language, items: list, separator: Separator) as text := {
 	block_level[0] += 1
-	statements = if separator == Separator.Space then [List(items, Bracket.None, Separator.Space)] else items
-	shown = if block_level[0] <= blocks_opened[0] and items is not empty then statements_text(language, statements, Bracket.Curly) else list_text(language, items, Bracket.Curly, separator)
+	statements = if separator == Space then [phrase_list(items)] else items
+	shown = if block_level[0] <= blocks_opened[0] and items is not empty then statements_text(language, statements, Curly) else list_text(language, items, Curly, separator)
 	block_level[0] -= 1
 	shown
 }
@@ -260,8 +262,8 @@ said(n: Node, fact: text) as list<text> := {
 	own = match fact_of(n, fact) { Text(value) => value.split("\n"); _ => [] }
 	inner = match n {
 		List(items, bracket, Newline) => []
-		Call(called, arguments) => [called] + arguments
-		_ => if fact_of(n, OWN_LINES) != ø then [] else direct_parts(n)
+		Call(called, arguments) => if has_fact(n, COMPOUND) then compound_parts(arguments) else [called] + arguments
+		_ => if has_fact(n, OWN_LINES) then [] else direct_parts(n)
 	}
 	own + inner.flat_map(part => said(part, fact))
 }
@@ -294,7 +296,7 @@ phrase_item_text(language: Language, n: Node, last: bool, in_phrase: bool, sign_
 	if sign_bracketed { return "(" + formatted(language, n) + ")" }
 	if in_phrase and not last {
 		match n {
-			Key(left, Op.Colon, right) => if not is_hole_word(left) { return annotations_text(language, n) + tight_key_text(language, left, right) }
+			Key(left, Colon, right) => if not is_hole_word(left) { return annotations_text(language, n) + tight_key_text(language, left, right) }
 			_ => ø
 		}
 	}
@@ -305,6 +307,6 @@ spaced_signed(language: Language, items: list, at: int) as bool := at > 1 and le
 # A negative number, or a call of an operator that is both prefix and infix, applied as prefix.
 led_by_sign(language: Language, n: Node) as bool := match n {
 	Number(value) => value < 0
-	Call(called, arguments) => #arguments == 1 and group_of(language, formatted(language, called), Fixity.Infix) != "" and group_of(language, formatted(language, called), Fixity.Prefix) != ""
+	Call(called, arguments) => #arguments == 1 and group_of(language, formatted(language, called), Infix) != "" and group_of(language, formatted(language, called), Prefix) != ""
 	_ => no
 }

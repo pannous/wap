@@ -108,11 +108,7 @@ with_facts_of(n: Node, original: Node) as Node := {
 		name = attribute_name(fact)
 		if not fact_named(fact, TERM) and not held.any(other => fact_named(other, name)) { carried = carried.filter(other => not fact_named(other, name)) + [fact] }
 	}
-	if carried is empty { return n }
-	match n {
-		Meta(node, Metadata(line, column, facts)) => Meta(node, Metadata(line, column, facts + carried))
-		_ => Meta(n, Metadata(NO_LINE, NO_LINE, carried))
-	}
+	carried.fold(n, with_attribute)
 }
 
 # Change each direct part of n with f, keeping its position and facts (refitted).
@@ -120,13 +116,13 @@ rebuilt(n: Node, f: (Node) -> Node) as Node := if direct_parts(n) is empty then 
 /* a kernel form's parts, its head apart, `c a b` of `(If c a b)`, or a list value's items, `[a, b]`; ø of any other
    node: a round group headed by a word is a kernel form once lowered, which builds no other */
 form_parts(n: Node) as list<Node>? := match n {
-	List(items, Bracket.Round, separator) => if items is not empty and items#1 is symbol and (separator == Separator.Space or #items == 1) then items.drop(1) else ø
+	List(items, Round, separator) => if items is not empty and items#1 is symbol and (separator == Space or #items == 1) then items.drop(1) else ø
 	List(items, Square, separator) => items
 	_ => ø
 }
 # Change each part that form_parts reads from a node with f.
 form_rebuilt(n: Node, f: (Node) -> Node) as Node := match n {
-	List(items, Bracket.Round, separator) => refitted(List([items#1] + items.drop(1).map(f), Bracket.Round, separator), n)
+	List(items, Round, separator) => refitted(List([items#1] + items.drop(1).map(f), Round, separator), n)
 	_ => rebuilt(n, f)
 }
 # Change each direct part of a node with f.
@@ -192,7 +188,7 @@ enum Annotation {
 # the annotations written before a node, each one: `@final @protocol` two
 annotations_of(n: Node) as list<Node> := match fact_of(n, ANNOTATIONS) ?? Empty {
 	Empty => []
-	List(items, Bracket.None, Separator.Space) => items
+	List(items, Bracket.None, Space) => items
 	said => [said]
 }
 # the annotation of one word written before a node, `@protocol` or `@extends(A)`, ø without it
@@ -232,9 +228,11 @@ FRESH := "fresh"
 /* Facts a stage learns about a node (wap/compiler.wap, the stages): a name's binding, a type, the overload a
    call chose. Each is a named entry in the node's metadata, never a hole of its shape, so a form keeps the same holes
    from stage to stage. A later fact of the same name replaces the earlier. */
-with_fact(n: Node, name: text, value: Node) as Node := with_attribute(n, Key(symbol(name), Op.Colon, value))
+with_fact(n: Node, name: text, value: Node) as Node := with_attribute(n, Key(symbol(name), Colon, value))
 # a list as data writes it, `[a, b]`: a fact's items, a call's arguments as data
 data_list(items: list<Node>) as Node := List(items, Square, Comma)
+# words written as one phrase, `f x y`: a list without brackets, its items apart by spaces
+phrase_list(items: list) as Node := List(items, Bracket.None, Space)
 # whether a stage has learned the fact of that name; one that holds ø is learned too, `o: text? = ø` a default
 has_fact(n: Node, name: text) as bool := fact_of(n, name) != ø
 # A fact's text is ø when there is none.
@@ -242,7 +240,7 @@ text_of(fact: Node?) as text? := match fact { Text(value) => value; _ => ø }
 # the fact of that name, ø when no stage has learned it; both read a Meta's facts in place, never a copy of them
 fact_of(n: Node, name: text) as Node? := {
 	for fact in attributes_of(n) {
-		match fact { Key(Symbol(key), Op.Colon, value) => if key == name { return value }; _ => ø }
+		match fact { Key(Symbol(key), Colon, value) => if key == name { return value }; _ => ø }
 	}
 	ø
 }
@@ -277,7 +275,7 @@ READINGS_WRITTEN := "readings written"
 # The word that begins a phrase or a call.
 reading_head(n: Node) as Node? := match n {
 	Call(called, arguments) => called
-	List(items, bracket, Separator.Space) => if items is empty then ø else items#1
+	List(items, bracket, Space) => if items is empty then ø else items#1
 	_ => ø
 }
 # the other reading of code read so, as written: `(square of 3) + 1`
@@ -327,15 +325,12 @@ with_items(n: Node, items: list) as Node := match n {
 	List(old, bracket, separator) => refitted(List(items, bracket, separator), n)
 	_ => n
 }
-file_of(n: Node) as text? := match fact_of(n, SOURCE_FILE) {
-	Text(name) => name
-	_ => ø
-}
+file_of(n: Node) as text? := text_of(fact_of(n, SOURCE_FILE))
 
 /* A written name, bare or typed, as a parameter (`b: int = 1` before lowering), a Set's place and a Define's name write
    it. The type is the program's, never a fact a stage learned: declared_name is the name, declared_type the type or ø. */
 declared_name(n: Node) as Node := match n {
-	Key(name, Op.Colon, type) => declared_name(name)
+	Key(name, Colon, type) => declared_name(name)
 	Call(called, arguments) => if is_default_given(n) then declared_name(arguments#1) else n
 	Set(place, value) => declared_name(place)
 	_ => n
@@ -343,7 +338,7 @@ declared_name(n: Node) as Node := match n {
 # whether two written names, bare or typed, name the same thing: a field and an instance's item, two parameters
 same_name(a: Node, b: Node) as bool := text(declared_name(a)) == text(declared_name(b))
 declared_type(n: Node) as Node? := match n {
-	Key(name, Op.Colon, type) => type
+	Key(name, Colon, type) => type
 	Call(called, arguments) => if is_default_given(n) then declared_type(arguments#1) else ø
 	Set(place, value) => declared_type(place)
 	_ => ø
@@ -355,7 +350,7 @@ is_default_given(n: Node) as bool := match n {
 }
 # a written name with a fact on its name: `x: int` keeps its type
 with_name_fact(n: Node, name: text, value: Node) as Node := match n {
-	Key(written, Op.Colon, type) => refitted(Key(with_name_fact(written, name, value), Op.Colon, type), n)
+	Key(written, Colon, type) => refitted(Key(with_name_fact(written, name, value), Colon, type), n)
 	_ => with_fact(n, name, value)
 }
 /* A definition's identity. Each name that defines something carries its DEFINER fact, an id "f#n", f its file's number, n one counter of
@@ -602,15 +597,14 @@ read_declared(statement: Node) as Read := match statement {
 /* A record's TYPE is its name, `Point`; these find a record among the Records a program declares, and its fields,
    each a typed name `x: int` (declared_name, declared_type) */
 record_named(records: Records, type: Term?) as Node? := {
-	if word_of(type) == ø { return ø }
+	word = word_of(type) ?? return ø
 	id = word_id(head(type!))
 	if records.by_word.has(id) { return records.by_word[id] }
-	named = items_named(records.names, records.items, word_of(type)!, record => record_name(record))
+	named = items_named(records.names, records.items, word, record_name)
 	/* the one its code sees, else the one declared last: a program's own class, or a used module's, shadows the types
 	   module's */
-	declared = declared_by(type)
-	if declared == ø { return if named is empty then ø else named.last }
-	found = named.find(record => same_declaration(record_declared(record), declared!)) ?? refused(declared!, "this type names a record its scope declared at ${declaration_place(declared!)}, but the program's records hold no record from that place")
+	declared = declared_by(type) ?? return (if named is empty then ø else named.last)
+	found = named.find(record => same_declaration(record_declared(record), declared)) ?? refused(declared, "this type names a record its scope declared at ${declaration_place(declared)}, but the program's records hold no record from that place")
 	records.by_word[id] = found
 	found
 }
@@ -625,21 +619,15 @@ enum_sort(name: Node) as Node? := annotated(name, EnumSort)
    `T` of `enum Same(a: T)`, is a type in front of them, which a use leaves out and its values fill (implicit_letters) */
 record_parameters(name: Node) as list<Node> := {
 	written = annotated_all(name, Parameters)
-	implicit_letters(written).map(letter => Key(symbol(letter), Op.Colon, symbol(text(Types)))) + written
+	implicit_letters(written).map(letter => Key(symbol(letter), Colon, symbol(text(Types)))) + written
 }
 # the letters written parameters' types write that none of them names, each once, in the order written
 implicit_letters(written: list<Node>) as list<text> := {
-	named = written.map(parameter => text(match parameter { Key(letter, Op.Colon, type) => letter; _ => parameter }))
-	written.flat_map(parameter => match parameter {
-		Key(letter, Op.Colon, type) => names_used(type)
-		_ => []
-	}).filter(name => is_letter_text(name) and not named.contains(name)).unique()
+	named = written.map(parameter => text(declared_name(parameter)))
+	written.map(declared_type).compact().flat_map(names_used).filter(name => is_letter_text(name) and not named.contains(name)).unique()
 }
 # These parameter names are the words that a record's field types and uses fill.
-record_letters(name: Node) as list<Node> := record_parameters(name).map(parameter => match parameter {
-	Key(letter, Op.Colon, type) => letter
-	_ => parameter
-})
+record_letters(name: Node) as list<Node> := record_parameters(name).map(declared_name)
 # what an annotation of one word says, `A` of `@extends(A)`; ø without it
 annotated(n: Node, word: Annotation) as Node? := { said = annotated_all(n, word); if said is empty then ø else said#1 }
 annotated_all(n: Node, word: Annotation) as list<Node> := match annotation(n, word) {
@@ -673,9 +661,9 @@ fields_of(record: Record) as list := match record { Record(name, fields, variant
 cases_of(record: Record) as list<Node> := match record { Record(name, fields, variants) => items_of(variants) }
 /* GUESS (T6a3's indices): a case written with the type it gives, `step(k: nat, h: Even(k)): Even(k + 2)`, is that type after a
    colon beside its shape; case_result is that type's code, ø for a case giving its enum itself or carrying a value, a spelling or a number */
-case_shape(case: Node) as Node := match case { Key(shape, Op.Colon, result) => shape; _ => case }
+case_shape(case: Node) as Node := match case { Key(shape, Colon, result) => shape; _ => case }
 case_result(case: Node) as Node? := match case {
-	Key(shape, Op.Colon, result) => if is_spelling(result) or result is Number then ø else result
+	Key(shape, Colon, result) => if is_spelling(result) or result is Number then ø else result
 	_ => ø
 }
 # whether a case's part after its colon is its spelling, a written text (`fail = "✗"`), not the type it gives
@@ -713,7 +701,7 @@ row_items(item: Node) as list := match item {
    square(3) */
 shown_written(n: Node) as text := match n {
 	Call(called, operands) => if #operands == 2 then operand_written(operands#1) + " ${called} " + operand_written(operands#2) else "${called}" + operands.map(operand_written).join(" ")
-	List(items, Bracket.None, Separator.Space) => if items is empty then "" else "${items#1}(${items.drop(1).map(shown_written).join(", ")})"
+	List(items, Bracket.None, Space) => if items is empty then "" else "${items#1}(${items.drop(1).map(shown_written).join(", ")})"
 	Text(value) => show(value)
 	_ => "${n}"
 }

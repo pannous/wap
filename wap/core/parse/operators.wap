@@ -64,13 +64,13 @@ operated_form(language: Language, n: Node) as Node := match n {
 	List(items, Bracket.None, Separator.None) => phrase_read(language, glued_tokens(language, items))
 	/* an operator's declaration is no phrase of operators, only its items are read: `suffix operator ³ := …` declares ³,
 	   never applies it */
-	List(items, Bracket.None, Separator.Space) => {
+	List(items, Bracket.None, Space) => {
 		colon_led = colon_block(language, items, rule_led(language, items))
 		if colon_led != ø then colon_led!
 		else if declaration_words(language, items) is empty then phrase_read(language, tokens_of(language, items))
-		else List(items.map(item => operated(language, item)), Bracket.None, Separator.Space)
+		else phrase_list(items.map(item => operated(language, item)))
 	}
-	List(items, bracket, Separator.Space) => in_brackets(phrase_read(language, tokens_of(language, items)), bracket)
+	List(items, bracket, Space) => in_brackets(phrase_read(language, tokens_of(language, items)), bracket)
 	# a row led by a block rule's word, `for key, value in m: print key`, gives its last item the colon block
 	List(items, Bracket.None, Comma) => {
 		before = items[.. #items - 1].map(item => operated(language, item))
@@ -79,7 +79,7 @@ operated_form(language: Language, n: Node) as Node := match n {
 		definition_row(language, before + [last])
 	}
 	List(items, bracket, separator) => List(items.map(item => operated(language, item)), bracket, separator)
-	Key(left, Op.Colon, right) => colon_read(language, left, right)
+	Key(left, Colon, right) => colon_read(language, left, right)
 	Key(left, Op.None, right) => Key(operated(language, left), Op.None, operated(language, right))
 	Key(left, op, right) => key_read(language, n, left, op as text, right)
 	Symbol(spelling) => word_read(language, n, spelling)
@@ -113,7 +113,7 @@ gathered_row(language: Language, items: list<Node>) as Node? := {
 	}
 }
 defines(language: Language, n: Node) as bool := match n {
-	Call(called, parts) => #parts == 2 and group_of(language, text(called), Fixity.Infix) == compound_assignment_group
+	Call(called, parts) => #parts == 2 and group_of(language, text(called), Infix) == compound_assignment_group
 	_ => no
 }
 # a definition with an item put into the last part of its value, the row there grown by it
@@ -122,9 +122,9 @@ joined(language: Language, definition: Node, item: Node) as Node := match defini
 	_ => definition
 }
 last_joined(language: Language, n: Node, item: Node) as Node := match n {
-	List(items, Bracket.None, Separator.Space) => {
+	List(items, Bracket.None, Space) => {
 		last = last_joined(language, items.last, item)
-		List(items[.. #items - 1] + [last], Bracket.None, Separator.Space)
+		phrase_list(items[.. #items - 1] + [last])
 	}
 	List(items, Bracket.None, Comma) => comma_row(items + [item])
 	# a group that gathers takes the items after it into its right operand: `! IO, FFI` claims IO and FFI, as `! (IO FFI)` does
@@ -143,12 +143,12 @@ gathered_into(language: Language, n: Node, items: list<Node>) as Node? := match 
 }
 # Check whether a spelling is an infix operator in a group that gathers; a plain word has no infix group.
 gathers(language: Language, spelling: text) as bool := {
-	group = group_of(language, spelling, Fixity.Infix)
+	group = group_of(language, spelling, Infix)
 	group != "" and group_named(language, group).gathers
 }
 gathered(operand: Node, item: Node) as Node := match operand {
-	List(items, Bracket.Round, Separator.Space) => List(items + [item], Bracket.Round, Separator.Space)
-	_ => List([operand, item], Bracket.Round, Separator.Space)
+	List(items, Round, Space) => List(items + [item], Round, Space)
+	_ => List([operand, item], Round, Space)
 }
 comma_row(items: list<Node>) as Node := List(items, Bracket.None, Comma)
 
@@ -232,7 +232,7 @@ tokens_read(language: Language, tokens: list) as Node := {
    whose rules take a block, which starts its own phrase: `[x * y for x in xs]`. */
 called_after_infix(language: Language, token: Spaced, next: Spaced?, after: Spaced?, pending: list<Use>, before: list) as bool := {
 	operand = operand_after(language, next)
-	infix_pending = pending is not empty and pending.last.spelling != "" and pending.last.fixity == Fixity.Infix
+	infix_pending = pending is not empty and pending.last.spelling != "" and pending.last.fixity == Infix
 	glued = token.glued_before or token.glued_after
 	spaced_word = token.item is symbol and not is_hole_word(token.item) and not glued
 	if not infix_pending or not spaced_word or operand == ø then no
@@ -243,7 +243,7 @@ called_after_infix(language: Language, token: Spaced, next: Spaced?, after: Spac
 /* an operator binding tighter than juxtaposition right after the block that ends a rule's phrase would take the block
    alone, `match p { A => 1; _ => 2 } + rest`: refused, the whole phrase is bracketed instead, `(match p {…}) + rest` */
 split_phrase_refused(language: Language, use: Use, before: list, pending: list<Use>) := {
-	if use.fixity == Fixity.Infix and is_block(before.last.item) and pending is not empty and pending.last.spelling == "" {
+	if use.fixity == Infix and is_block(before.last.item) and pending is not empty and pending.last.spelling == "" {
 		if before.any(token => leads_block(language, spelling_written(token.item))) {
 			refused(use.written, "${use.spelling} takes only the block before it: bracket the whole phrase, (… { … }) ${use.spelling} …")
 		}
@@ -279,7 +279,7 @@ continuation_word(language: Language, word: text) as bool := {
    operator, `xs!#1`. Infix and prefix need an operand after them. */
 operator_after_operand(language: Language, token: Spaced, next: Spaced?) as Use? := {
 	operand = operand_after(language, next)
-	infix = if operand != ø then reading_as(language, token.item, Fixity.Infix) else ø
+	infix = if operand != ø then reading_as(language, token.item, Infix) else ø
 	postfix = reading_as(language, token.item, Postfix)
 	prefix_glued = token.glued_after and not token.glued_before and operand != ø
 	if prefix_glued and (reading_as(language, token.item, Prefix) != ø or is_bracketed((operand!).item)) { return ø }
@@ -295,20 +295,20 @@ operator_after_operand(language: Language, token: Spaced, next: Spaced?) as Use?
 in_brackets(read: Node, bracket: Bracket) as Node := {
 	if bracket == Bracket.None { return read }
 	match read {
-		List(items, Bracket.None, Separator.Space) => refitted(List(items, bracket, Separator.Space), read)
+		List(items, Bracket.None, Space) => refitted(List(items, bracket, Space), read)
 		_ => List([read], bracket, Separator.None)
 	}
 }
 
 # the juxtaposition before a token, glued when nothing separates them: `3ms` multiplies, `5 m` is a list
 juxtaposition_before(token: Spaced) as Use := {
-	Use("", Fixity.Infix, if token.glued_before then glue_group else juxtaposition_group, token.item)
+	Use("", Infix, if token.glued_before then glue_group else juxtaposition_group, token.item)
 }
 
-is_block(n: Node) as bool := match n { List(items, Bracket.Curly, separator) => yes; _ => no }
+is_block(n: Node) as bool := match n { List(items, Curly, separator) => yes; _ => no }
 spelling_written(item: Node) as text := match item { Symbol(name) => name; _ => "" }
 # Return the words of a phrase, or the single word of a single piece of code.
-phrase_items(n: Node) as list := match n { List(items, Bracket.None, Separator.Space) => items; _ => [n] }
+phrase_items(n: Node) as list := match n { List(items, Bracket.None, Space) => items; _ => [n] }
 rule_word(language: Language, n: Node) as bool := {
 	phrase_words = language.grammar.phrase_words
 	n is symbol and (phrase_words.leading.has(spelling_written(n)) or phrase_words.inner.has(spelling_written(n)))
@@ -361,15 +361,15 @@ two_sided(language: Language, spelling: text) as bool := {
 # the operator applied to its operands on the stack: a Call of its canonical spelling, or a phrase for juxtaposition
 applied(language: Language, use: Use, operands: list<Node>) := {
 	right = operands.pop()
-	left = if use.fixity == Fixity.Infix then operands.pop() else right
-	built = if use.fixity != Fixity.Infix then placed_like(Call(symbol(use.spelling), one_sided(language, use, right)), use.written) else if use.spelling == "" then juxtaposed(left, right, separator_of(use)) else placed_like(chained_call(language, use, left, right) ?? infix_call(language, use.spelling, left, right), use.written)
+	left = if use.fixity == Infix then operands.pop() else right
+	built = if use.fixity != Infix then placed_like(Call(symbol(use.spelling), one_sided(language, use, right)), use.written) else if use.spelling == "" then juxtaposed(left, right, separator_of(use)) else placed_like(chained_call(language, use, left, right) ?? infix_call(language, use.spelling, left, right), use.written)
 	operands.add(if use.mixed == "" or rule_word(language, phrase_items(built)#1) then built else with_fact(with_fact(built, if use.spelling == "" and not braceless(language, right) then CALL_EXTENT else IN_NO_ORDER, symbol(use.mixed)), READINGS_WRITTEN, built))
 }
 /* a braceless call's argument that ends in another braceless call, `square 3 + square 3`, reads two ways as operators
    in no order do (wiki/Footguns.md "Braceless argument extent") */
 braceless(language: Language, n: Node) as bool := match n {
 	Call(called, operands) => operands is not empty and match operands.last {
-		List(items, Bracket.None, Separator.Space) => items is not empty and not rule_word(language, items#1)
+		List(items, Bracket.None, Space) => items is not empty and not rule_word(language, items#1)
 		_ => no
 	}
 	_ => no
@@ -380,16 +380,16 @@ chained_call(language: Language, use: Use, left: Node, right: Node) as Node? := 
 	if group_named(language, use.group).grouping != Chained { return ø }
 	match left {
 		Call(called, arguments) => {
-			chains = #arguments == 2 and group_of(language, text(called), Fixity.Infix) == use.group
+			chains = #arguments == 2 and group_of(language, text(called), Infix) == use.group
 			if chains then chain_called([arguments#1, called, arguments#2, symbol(use.spelling), right]) else ø
 		}
 		_ => ø
 	}
 }
 # the call of a comparison chain of these links, comparison_chain(a, <, b, <, c)
-chain_called(links: list<Node>) as Node := Key(symbol(CHAINED), Op.None, List(links, Bracket.Round, Separator.Comma))
+chain_called(links: list<Node>) as Node := Key(symbol(CHAINED), Op.None, List(links, Round, Comma))
 
-separator_of(use: Use) as Separator := if use.group == glue_group then Separator.None else Separator.Space
+separator_of(use: Use) as Separator := if use.group == glue_group then Separator.None else Space
 
 /* a phrase grows by one operand: juxtaposition reads `a b c` as one phrase, not nested pairs
    the items a word and what follows it make: a space before an empty `()` changes nothing, `f ()` is the call `f()`
@@ -407,7 +407,7 @@ followed(word: Node, right: Node) as list<Node> := {
 
 # Round brackets around one item group the item itself.
 ungrouped(n: Node) as Node := match n {
-	List(items, Bracket.Round, separator) => if #items == 1 then ungrouped(items#1) else n
+	List(items, Round, separator) => if #items == 1 then ungrouped(items#1) else n
 	_ => n
 }
 
