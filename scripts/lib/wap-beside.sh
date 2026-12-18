@@ -28,6 +28,7 @@ WAP_LIBRARY=${WAP_SOURCES[0]} WAP_LAWS=${WAP_SOURCES[1]} WAP_PROOFS=${WAP_SOURCE
 # the compiler built (wap_compiler_key)
 WAP_BUILD_INPUTS=(-name '*.wap' -o -name '*.warp' -o -name '*.c' -o -name '*.h' -o -name '*.sh' -o -name '*.awk')
 WAP_KEY_DIGITS=16
+WAP_BUILD_HELPERS=(test/wap/compile.sh test/native/checks.sh scripts/lib/wap-beside.sh scripts/lib/wap-host.sh scripts/lib/platform.sh scripts/lib/slots.sh scripts/job-slot.sh scripts/guarded.sh wap/certificates/sources)
 # the library's proof vocabulary, read by `wap verify` only: a build does not compile `axiom`, `Prop` or `not p` as a
 # type, so wap_library_compiled names these skipped rather than compiling them
 WAP_LIBRARY_VERIFIED=(classical.wap logic.wap)
@@ -88,7 +89,50 @@ wap_seed_found() { echo "$(dirname "$(readlink -f "$(command -v wap)")")/wap-see
 # all the build reads: the seed, the build's steps (test/wap/compile.sh and this file) and the sources of wap/ and the
 # library, in the bytes' order, so a compiler built on one system is the one another finds (scripts/compiler-build.sh)
 wap_compiler_key() {
-	(cd "$1" && { cat "$2" test/wap/compile.sh scripts/lib/wap-beside.sh; find wap "${WAP_SOURCES[@]}" \( "${WAP_BUILD_INPUTS[@]}" \) | LC_ALL=C sort | xargs cat; }) | shasum | cut -c1-$WAP_KEY_DIGITS
+	perl -MDigest::SHA -MCwd=abs_path -MFile::Spec -MFile::Basename=dirname -e '
+		use strict; use warnings;
+		$SIG{__WARN__} = sub { die @_ };
+		my ($tree, $seed, $digits, $runtime, $count) = splice @ARGV, 0, 5;
+		my @patterns = grep /^\*/, splice @ARGV, 0, $count;
+		my $suffix = join "|", map { quotemeta substr($_, 1) } @patterns;
+		$runtime = quotemeta $runtime;
+		$runtime =~ s/\\\*/.*/g;
+		$seed = File::Spec->rel2abs($seed);
+		my $seed_folder = dirname($seed);
+		my %files = ("seed/wap.wasm" => $seed);
+		opendir my $directory, $seed_folder or die "wap_compiler_key: $seed_folder: $!\n";
+		for my $name (readdir $directory) {
+			$files{"seed/$name"} = "$seed_folder/$name" if $name =~ /^$runtime$/;
+		}
+		closedir $directory or die "wap_compiler_key: $seed_folder: $!\n";
+		chdir $tree or die "wap_compiler_key: $tree: $!\n";
+		my $visit;
+		$visit = sub {
+			my ($path, $ancestors) = @_;
+			if (!-d $path) { $files{"tree/$path"} = $path if $path =~ /(?:$suffix)$/; return }
+			my $real = abs_path($path);
+			defined $real && -r $path && -x $path or die "wap_compiler_key: cannot read directory $path\n";
+			!$ancestors->{$real} or die "wap_compiler_key: directory cycle at $path\n";
+			local $ancestors->{$real} = 1;
+			opendir my $entries, $path or die "wap_compiler_key: $path: $!\n";
+			my @names = sort grep { $_ ne "." && $_ ne ".." } readdir $entries;
+			closedir $entries or die "wap_compiler_key: $path: $!\n";
+			$visit->("$path/$_", $ancestors) for @names;
+		};
+		for my $input (@ARGV) {
+			if (-d $input) { $visit->($input, {}) } else { $files{"tree/$input"} = $input }
+		}
+		my $manifest = Digest::SHA->new(256);
+		for my $name (sort keys %files) {
+			my $file = $files{$name};
+			-f $file && -r $file or die "wap_compiler_key: cannot read file $file\n";
+			open my $bytes, "<:raw", $file or die "wap_compiler_key: $file: $!\n";
+			my $digest = Digest::SHA->new(256)->addfile($bytes)->digest;
+			close $bytes or die "wap_compiler_key: $file: $!\n";
+			$manifest->add(pack("N", length $name), $name, $digest);
+		}
+		print substr($manifest->hexdigest, 0, $digits), "\n";
+	' "$1" "$2" "$WAP_KEY_DIGITS" "$WAP_LIBRARY_LINKED" "${#WAP_BUILD_INPUTS[@]}" "${WAP_BUILD_INPUTS[@]}" wap "${WAP_SOURCES[@]}" "${WAP_BUILD_HELPERS[@]}"
 }
 # wap_tools_built <tree> <compiler>: each tool not yet beside that compiler compiled by it, by the native wap on PATH,
 # in its folder, so the tool links the library module by its name beside it and the folder can move; each put in place

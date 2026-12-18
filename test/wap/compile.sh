@@ -85,7 +85,8 @@ under_test="$(dirname "$(dirname "$wap")")/wap1.wasm"
 if [ "$1" = --compiler ]; then compiler="$2"; shift 2
 elif [ -f "$under_test" ]; then compiler=$under_test
 else
-	compiler=$(compiler_built "$store/wap1-$(wap_compiler_key "$tree" "$seed")" 1) || { echo "wap1: $compiler" >&2; exit 1; }
+	compiler_key=$(wap_compiler_key "$tree" "$seed") || exit 1
+	compiler=$(compiler_built "$store/wap1-$compiler_key" 1) || { echo "wap1: $compiler" >&2; exit 1; }
 fi
 # the compiler's seed folder, beside it: the compiler as wap.wasm and what it reads beside itself, all portable, built
 # once, which every native wap built for it copies (scripts/compiler-build.sh carries it elsewhere); the tools join it
