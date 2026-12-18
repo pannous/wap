@@ -74,6 +74,14 @@ def git(*args):
     return subprocess.run(["git", "-C", REPO, *args], capture_output=True, text=True, errors="replace", check=True).stdout
 
 
+def parsed_json(output):
+    """The value a tool printed as JSON, or None where it printed something else."""
+    try:
+        return json.loads(output)
+    except json.JSONDecodeError:
+        return None
+
+
 class Vitals:
     def __init__(self, data_folder, out):
         self.data = data_folder
@@ -479,13 +487,13 @@ class Vitals:
         now = datetime.datetime.now()
         if not snapshots or now - datetime.datetime.fromisoformat(snapshots[-1]["time"]) > SNAPSHOT_EVERY:
             listing = subprocess.run(["todo", "list", "--json"], capture_output=True, text=True, cwd=REPO)
-            if listing.returncode == 0 and listing.stdout.strip():
-                cards = json.loads(listing.stdout)
+            cards = parsed_json(listing.stdout) if listing.returncode == 0 else None
+            if cards is not None:
                 counts = collections.Counter(card["column"] for card in cards)
                 snapshots.append({"time": now.isoformat(timespec="minutes"), "columns": dict(counts), **self.board_news(cards)})
                 self.append_line(self.cards_path, snapshots[-1])
             else:
-                error = f"todo list gave exit {listing.returncode}, {len(listing.stdout)} bytes of output; its stderr: " + (listing.stderr.strip()[-300:] or "(empty)")
+                error = f"todo list gave exit {listing.returncode}, {len(listing.stdout)} bytes of output, not a JSON listing ({listing.stdout.strip()[:100]!r}); its stderr: " + (listing.stderr.strip()[-300:] or "(empty)")
                 failure = {"time": now.isoformat(timespec="minutes"), "error": error}
                 print(f"vitals: {error}; the board section shows the last snapshot, marked stale", file=sys.stderr)
         return snapshots, failure
