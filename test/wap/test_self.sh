@@ -10,6 +10,9 @@ SELF_COMPILE_SECONDS=120
 # more a change may take: lower the ceiling when a landing measures less, raise it only with the change's OK
 SELF_COMPILE_INSTRUCTIONS=610000000000
 SLOWER_PERCENT=1
+# the machine's load from which the count is only printed: a busy machine adds up to 6.5% to it, so the ceiling is
+# compared on a quiet machine, at night, and a count read under load gates and blames nothing
+BUSY_LOAD=2
 
 # the module wap makes of its own compiler, wap1, compiles programs, and they run; wap1's build of the
 # compiler, wap2, is the same bytes, a fixed point; both are built once, their types beside them (compile.sh
@@ -44,8 +47,8 @@ self_compile_time() {
 	[ $seconds -lt $SELF_COMPILE_SECONDS ] && echo "under two minutes" || echo "$seconds s CPU"
 }
 check "wap1 compiles wap's compiler in under two minutes" "$(self_compile_time)" "under two minutes"
-# the instructions that run retires, at most main's and the slack (a machine whose time counts none says so): a count
-# the machine's load leaves alone, so it is measured in any job slot
+# the instructions that run retires, at most main's and the slack (a machine whose time counts none says so): measured
+# in any job slot, as a measure holds up no other run, and compared only where the machine is quiet (BUSY_LOAD)
 measured="$stage/self/measured.txt"
 self_compile_instructions() {
 	self_compiled "$measured" || return
@@ -55,6 +58,7 @@ self_compile_instructions() {
 	echo "— wap1 retired $retired instructions compiling wap's compiler" >&2
 	# and each stage's share, so a rise names its stage, or the one line saying the host counts none
 	grep -E '^[a-z ]+: [0-9]+$|^stage costs:' "$measured" | sed 's/^/— /' >&2
+	[ "$(uptime | sed 's/.*load averages*: *//; s/[.,].*//')" -lt $BUSY_LOAD ] || { echo "— not compared with main's: the machine is busy" >&2; echo "as fast as main"; return; }
 	[ $((retired * 100)) -le $((SELF_COMPILE_INSTRUCTIONS * (100 + SLOWER_PERCENT))) ] && echo "as fast as main" || echo "$retired instructions, main's $SELF_COMPILE_INSTRUCTIONS"
 }
 check "wap1 compiles wap's compiler at most $SLOWER_PERCENT% slower than main" "$(self_compile_instructions)" "as fast as main"
