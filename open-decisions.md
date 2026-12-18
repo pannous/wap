@@ -61,3 +61,6 @@ The `list<int or text>` reader fix (1be851b7c) reads a type list with ` or ` ins
 ## Wiki sentence: a proof named before a change of its name (wiki/type.md "Proved or checked")  
 old: A fact about a list ends when the list changes: after `n = #xs; xs.pop()`, `xs#n` is checked when the program runs again.  
 new: A fact holds of a name's value until the name is given another value or the value is changed in place: after `n = #xs; xs.pop()`, `xs#n` is checked when the program runs again, and after `k = k - 5` a proof named before it, `p: k > 0`, is refused where it is used.  
+
+## Soundness fixes in `wap verify` landed at +59 core lines, not +13  
+The overnight fix for facts outliving their name's value (#323, #325, B) measured +59 net core lines: the provers had to treat a name given a new value as a new variable, and needed effects' answers on in-place changes. Landed because they close soundness holes. The proof-reading part (~25 lines) moves into wap/prove next. Known limits, all sound but refusing more than needed: `k = k - 5; trusted(k, q)` straight-line, a let alias `j = k`, and a `by` over a global list's length.  
