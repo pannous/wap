@@ -122,6 +122,9 @@ The files use each other freely: computing, equality and typing call one another
   `not a function`, `argument type`, `value type` (a let's value), `not closed`, `no numbers` (a number before the  
   count is declared), and for a projection `not a structure` (the value's type is no structure, or has no such  
   field) and `data out of a proof` (the value is a proof and the field is data, or a later field's type names it).  
+  The type is as the rules conclude it, not computed: an application's is its function's result with the argument put  
+  in, so a recursor's, a choice's, is its motive applied to what it takes apart, `((_: bool) => int)(c)`. Whoever reads  
+  a type's shape computes its head first (`computed`, `computed_folded`; core's fit of a term, `fitted_to`).  
 - `is_proposition(c, type)`: whether a type lies in Prop.  
 - `level_of(c, type)`: the level of the sort a type lies in; the refusal `not a type` when it lies in none.  
 - `declared(e, d)`: an axiom, a definition, a theorem or an opaque constant checked (6.6) and then part of e, with  
