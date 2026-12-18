@@ -60,8 +60,9 @@ class Own {
 	captured: list<text> = []
 	passes: list<Pass> = []
 	values: list<Callee> = []
+	# the globals it reads or gives a value, each keyed as its definer's place, and the names its blocks declare `global`
 	globals: list<text> = []
-	named_set: list<text> = []
+	declared: list<text> = []
 	whole: list<text> = []
 	# whether the function is the library's, whose loops a build takes as ending and wap verify checks (wiki/effect.md)
 	library: bool = no
@@ -182,7 +183,7 @@ effects_of_group(group: list<text>, x: Joining) := {
 shares_globals(own: Own, x: Joining) as bool := own.globals.any(global => not is_memo(global, own, x))
 /* a global only one function reads and writes is that function's private memo: no one else sees it, so it is no State;
    one asked of while the users are still being listed is none */
-is_memo(global: text, own: Own, x: Joining) as bool := own.named_set.contains(global) and #(x.users.get(global) ?? []) == 1
+is_memo(global: text, own: Own, x: Joining) as bool := (own.made.contains(global) or own.given.contains(global)) and #(x.users.get(global) ?? []) == 1
 globals_used(x: Joining) := for key in x.by_key.keys {
 	for global in own_of(key, x).globals {
 		x.users[global] = ((x.users.get(global) ?? []) + [x.by_key[key].function.key]).unique
@@ -293,7 +294,7 @@ effects_in(n: Node, caught: bool, own: Own, x: Joining) := match n {
 	}
 	Symbol(name) => {
 		named = fact_of(n, DEFINED_AT) ?? return
-		if is_kind_word(fact_of(named, Fact.Assigns), Global) { added_once(own.globals, text(n)) }
+		if is_kind_word(fact_of(named, Fact.Assigns), Global) or is_bound(n, Global) and own.declared.contains(name) { added_once(own.globals, place_key(named)) }
 		for key in instances_named(callee_key(named, x), x) { value_given(key, caught, own, x) }
 	}
 	Call(called, arguments) => {
@@ -332,13 +333,12 @@ effects_in(n: Node, caught: bool, own: Own, x: Joining) := match n {
 	_ => {
 		# a build proves no loop's ending: there every `while` of the program is Div (wiki/effect.md)
 		if n is While and not (if TYPES.proving then loop_ended(n, x, own.key) else own.library) { effect_added(Effect.Div, caught, own) }
-		if n is Block { for global in globals_named(n) { added_once(own.globals, global) } }
+		if n is Block { own.declared += globals_named(n) }
 		match unwrapped(n) { Set(place, value) => {
 			own.assigned += [parameter_at(place, own)]
 			match place {
 				Get(subject, key) => written_into(subject, caught, own, x)
 				_ => if is_bound(place, Capture) then effect_added(Effect.State, caught, own) else {
-					added_once(own.named_set, text(place))
 					local_set(place, value, own, x)
 				}
 			}
