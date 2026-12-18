@@ -36,3 +36,6 @@ wiki/law.md, after "A proof can live apart from its law. …": old: (nothing). N
 
 ## A law over a compiled module's function  
 test_law_runs "a law over a compiled module's function is proved by computing its body" has been red since the prover moved out of core: a plain compile no longer stores function bodies for the prover, while `wap build --wasm` does ("four: Proved" there). A green twin line over the `--wasm` module is in. Recommendation: point the old line at `wap build --wasm` (an existing-test edit) and drop the twin; add to the wiki: "A module `wap build --wasm` makes carries its functions' definitions, so a law of a program using it is proved by computing them; a module compiled without the check carries none."  
+
+## Wiki: a dotted use finds the folder holding the module  
+wiki/use.md:22, old: "The first word is found in the nearest folder that holds it: the using file's own folder, then each folder above it." New: "The module is found in the nearest folder that holds its whole path: the using file's own folder, then each folder above it, else the compiler's own folder." So a nearer folder that only shares the first word's name (laws/types beside wap/types) hides nothing. Recommendation: take it.  
