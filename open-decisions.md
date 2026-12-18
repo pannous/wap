@@ -11,3 +11,6 @@ You chose the trait route for sharing code between reals and exact_reals. wap-me
 
 ## Size ceiling re-based to 317,267 nodes  
 The census size bound (306,718) had been red since before the prover detach: wap measured 316,397 at seed 041ffb95b, a rise of about 9,700 nodes from the day's approved landings (trait generics, refusals, review fixes). Putting the seven prover files back into the census scope (37d4bca16) re-based the bound to 317,267, which takes in that rise plus 870 nodes of the move's seam. Accepted overnight so the size line is green again and catches the next rise; recommendation: keep it. Say if you want the ceiling held at 306,718 and the 9,700 nodes shrunk back instead.  
+
+## term_reals: drop the duplicate?  
+lib/term_reals duplicates much of lib/reals. Removing it means removing test_term_reals, which needs your grant (tests are never deleted without it). Recommendation: grant it, or fold term_reals into reals through the shared real_field include like exact_reals.  
