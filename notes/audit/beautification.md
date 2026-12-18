@@ -2,15 +2,15 @@
 
 The useful reductions in this pass replace manual collection loops with existing operations and remove a redundant text conversion. The review did not establish any safely deletable definitions. Similar-looking parser and prover code often has different evaluation order or metadata effects, so visual similarity alone is insufficient grounds for merging it.  
 
-This report covers native command handling, the dead-code scanner, term-shape predicates, and a bounded review of parsing and rewrite machinery. It supplements the [architecture audit](2026-12-18.md). Landing status below is checked against main `4b8c51a83`; a tested branch is explicitly distinguished from a landed change.  
+This report covers native command handling, the dead-code scanner, term-shape predicates, and a bounded review of parsing and rewrite machinery. It supplements the [architecture audit](2026-12-18.md). Landing status below is checked against main `31102dc44`; a branch implementation is explicitly distinguished from a landed change.  
 
 ## Findings and decisions  
 
 | Area | Finding | Decision and status |  
 |---|---|---|  
-| [Native command lookup](../../wap/extensions/native/commands.wap) | `row_doing` manually searches rows and falls back to the first row. The existing `find` operation and optional fallback express the same behavior. | Implemented and reviewed in `f654948c1`, branch `codex/cleanup-emitter`; landing pending. Preserve first-match behavior, fallback and one evaluation of `commands()`. |  
+| [Native command lookup](../../wap/extensions/native/commands.wap) | `row_doing` uses the existing `find` operation and optional fallback. | Landed in `a24a8e143`. First-match behavior, fallback and one evaluation of `commands()` are preserved. |  
 | [Native help formatting](../../wap/extensions/native/commands.wap) | `listed` creates a mutable accumulator, loops over rows and appends the same formatting expression before joining. | Same commit replaces it with `map(...).join("\n")`. Row order and exact formatting are preserved. Together the two changes remove five source lines. |  
-| [Dead-code scanner](../../scripts/dead-code.sh) | `definitions` splits the input into lines, immediately joins them back, removes comments, then splits again. | Approved next slice, card `cleanup-scanner-text`. Apply comment removal directly to the original text, then split once. Two lines and unnecessary conversions can be removed. Not implemented in this snapshot. |  
+| [Dead-code scanner](../../scripts/dead-code.sh) | `definitions` removes comments directly from the original text, then splits once. | Implemented on `codex/cleanup-scanner`, card `cleanup-scanner-text`; cloud validation and landing pending. Removes two lines and the redundant split/join conversion without changing line boundaries. |  
 | [Linear prover](../../wap/prove/linear.wap) | `negated_of` repeats the arity-and-head predicate already expressed by [made_by](../../wap/kernel/compute.wap). | Small safe reuse candidate, held until the typing worker's current change lands. This is a tiny reduction, not a separate mechanism or a measured speedup. |  
 | [Integer proof construction](../../wap/prove/integers/proofs.wap) | `operands` looks like another use of `made_by`, but constructs its expected head through `named(b, function)`. | Reject the direct substitution: function arguments would construct that term before the arity guard, adding lookup/allocation on an early failure. The existing short-circuit order matters. |  
 | [Integer difference prover](../../wap/prove/integers/difference.wap) | A similar predicate already holds the argument list locally. | Keep the local reuse. Replacing it with a helper that reads the arguments again would introduce redundant traversal. |  
@@ -29,7 +29,7 @@ Manual review found semantic reuse opportunities that an exact-text scan misses,
 
 ## Validation  
 
-For native cleanup `f654948c1`:  
+For native cleanup `f654948c1`, landed as `a24a8e143`:  
 
 - Baseline hello: **9/9 passed**.  
 - Baseline native area: **115 passed, one unrelated failure**. The heap-exhaustion case produced empty output instead of the expected diagnostic before any cleanup edit. It is recorded on `cleanup-native-commands`.  
@@ -38,7 +38,7 @@ For native cleanup `f654948c1`:
 
 Existing assertions and comments are preserved. The report makes no timing, instruction-count or node-count claim. Five fewer lines describe the native source reduction, not a benchmark result.  
 
-The scanner slice requires an exact before/after comparison of its real CLI output on the same source tree, syntax validation and the normal smoke check. These checks are pending. Further test runs are assigned to the cloud testers; local workers do not start duplicate heavy runs.  
+Cloud B owns the scanner's exact before/after comparison of real whole-tree CLI stdout, stderr and exit status on the same source checkout, syntax validation and the normal smoke check. These checks are pending; no scanner validation result is claimed. Local workers do not start duplicate heavy runs.  
 
 ## Scope kept separate  
 
@@ -48,4 +48,4 @@ The checked soundness dossier and Lean supplement are already on main under [wap
 
 ## Completion criteria  
 
-The native change is complete when its tested commit is confirmed on main. The same worker can then take the scanner slice from a fresh main-based worktree. No additional implementation fleet is needed. The tiny prover predicate reuse can be batched with suitable work after its owner is free; rejected candidates remain unchanged.  
+The native change is complete on main. The scanner implementation has its own main-based worktree and is complete when its cloud results are reviewed and its source is landed. No additional implementation fleet is needed. The tiny prover predicate reuse can be batched with suitable work after its owner is free; rejected candidates remain unchanged.  

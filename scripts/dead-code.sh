@@ -34,9 +34,7 @@ def uncommented(text):
 
 def definitions(path):
     """(word, first line, text, is rule) per top-level definition: a column-0 line up to the next one"""
-    lines = (tree / path).read_text().split("\n")
-    text = uncommented("\n".join(lines))
-    lines = text.split("\n")
+    lines = uncommented((tree / path).read_text()).split("\n")
     heads = [i for i, line in enumerate(lines) if line[:1].isalpha() or line[:1] == "_"]
     for k, head in enumerate(heads):
         end = heads[k + 1] if k + 1 < len(heads) else len(lines)
