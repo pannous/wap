@@ -19,23 +19,25 @@ WAP_LIBRARY_MODULE=wap/types.wasm
 WAP_SOURCE=(core compiler.wap)
 WAP_COMPILED=("${WAP_SOURCE[@]}" "${WAP_WARM##*/}")
 WAP_BESIDE=($(cd "$(dirname "${BASH_SOURCE[0]}")/../../wap" && ls | grep -vxF "${WAP_COMPILED[@]/#/-e}" | grep -vE '\.c?wasm$'))
-# the source a compiler's folder holds beside the compiler, the folders whose certificates scripts/certify.sh signs, in
-# one list the native driver reads too (wap/certificates/sources): the library, its laws apart from its code and their
-# proofs, each folder mirroring lib (wiki/law.md); `wap verify` reads the laws of the modules a program uses there
-WAP_SOURCES=($(<"$(dirname "${BASH_SOURCE[0]}")/../../wap/certificates/sources"))
-WAP_LIBRARY=${WAP_SOURCES[0]} WAP_LAWS=${WAP_SOURCES[1]} WAP_PROOFS=${WAP_SOURCES[2]}
+# the folders of source a seed holds beside its compiler, whose certificates scripts/certify.sh signs, by their path in
+# the seed, in one list the native driver reads too (wap/certificates/sources): the library, at a tree's root, and the
+# types module's laws and their proofs, in its wap/ (wiki/law.md)
+WAP_CERTIFIED_FOLDERS=($(<"$(dirname "${BASH_SOURCE[0]}")/../../wap/certificates/sources"))
+WAP_LIBRARY=${WAP_CERTIFIED_FOLDERS[0]}
+# the source a compiler's folder holds beside the compiler from a tree's root, the rest coming from wap/ (WAP_BESIDE)
+WAP_SOURCES=("$WAP_LIBRARY")
+# a line stating a law, a proof or an axiom: a library file holding one is read by `wap verify` only, never compiled alone
+WAP_LAW_LINE='^[[:space:]]*(law|theorem|axiom|proof)[[:space:]]'
+# wap_library_laws <folder>: the library files there stating laws, the proof vocabulary and each module's laws and proofs
+wap_library_laws() { (cd "$1" && grep -rlE "$WAP_LAW_LINE" "$WAP_LIBRARY" --include='*.wap' | LC_ALL=C sort); }
 # the files of wap/ and the library a compiler build reads, by their endings, and how many hex digits of their hash name
 # the compiler built (wap_compiler_key)
 WAP_BUILD_INPUTS=(-name '*.wap' -o -name '*.warp' -o -name '*.c' -o -name '*.h' -o -name '*.sh' -o -name '*.awk')
 WAP_KEY_DIGITS=16
 WAP_BUILD_HELPERS=(test/wap/compile.sh test/native/checks.sh scripts/lib/wap-beside.sh scripts/lib/wap-host.sh scripts/lib/platform.sh scripts/lib/slots.sh scripts/job-slot.sh scripts/guarded.sh wap/certificates/sources)
-# the library's proof vocabulary, read by `wap verify` only: a build does not compile `axiom`, `Prop` or `not p` as a
-# type, so wap_library_compiled names these skipped rather than compiling them
-WAP_LIBRARY_VERIFIED=(classical.wap logic.wap)
-# the library modules the proofs read: `wap verify`'s trials `use laws` (prove/laws.wap TRIALS_USE) and the
-# proof vocabulary; a red check of one that test/reds.txt does not know refuses the seed, any other library red is a
-# check line only
-WAP_LIBRARY_PROVEN=(laws.wap "${WAP_LIBRARY_VERIFIED[@]}")
+# the library module `wap verify`'s trials use (prove/laws.wap TRIALS_USE), which the proofs read with the files stating
+# laws; a red check of one that test/reds.txt does not know refuses the seed, any other library red is a check line only
+WAP_LIBRARY_TRIALS=laws.wap
 # the test whose check lines the library's are, by the name test/reds.txt gives it
 WAP_LIBRARY_TEST=wap/test_library.sh
 # the tools the native wap runs beside its compiler, each a program of wap/ compiled once wherever a seed folder is made:
@@ -54,19 +56,27 @@ WAP_PARTS=(wap.wasm "${WAP_BESIDE[@]}" "${WAP_SOURCES[@]}" "${WAP_TOOLS[@]%%:*}"
 # into the installed seed's folder by scripts/certify.sh and published with the seed (scripts/refresh-seed.sh); a tree holds only the key that signs them
 # (wap/certificates/allowed_signers), and a seed folder without them verifies by searching
 WAP_CERTIFIED=(types/types.certs types/types.certs.sig types/types.certs.declarations)
-# wap_certified_parts <seed folder>: the certificate files it holds, by their path in it: the types module's and the
-# library modules' own, lib/<module>.certs and laws/<module>.certs, signed together by lib/library.certs.sig (scripts/certify.sh)
+# wap_certified_parts <seed folder or tree>: the certificate files it holds, by their path in a seed: the types module's
+# and the modules' own, <module>.certs in each certified folder, signed together by lib/library.certs.sig (scripts/certify.sh)
 WAP_LIBRARY_SIGNATURE=$WAP_LIBRARY/library.certs.sig
 wap_certified_parts() {
-	(cd "$1" && { ls "${WAP_CERTIFIED[@]}" "$WAP_LIBRARY_SIGNATURE" 2>/dev/null; find "${WAP_SOURCES[@]}" -name '*.certs' 2>/dev/null; } | LC_ALL=C sort)
+	{ (cd "$1" && ls "${WAP_CERTIFIED[@]}" "$WAP_LIBRARY_SIGNATURE" 2>/dev/null); wap_modules_certified "$1"; } | LC_ALL=C sort
 }
+# wap_modules_certified <seed folder or tree>: the modules' certificate files, by their path in a seed, in the order
+# their signature covers them, the one the native driver lists (driver.wap LIBRARY_CERTIFIED)
+wap_modules_certified() {
+	local folder
+	for folder in "${WAP_CERTIFIED_FOLDERS[@]}"; do (cd "$(wap_part_at "$1" "$folder")/.." 2>/dev/null && find "$folder" -name '*.certs'); done | LC_ALL=C sort
+}
+# wap_part_at <seed folder or tree> <path in a seed>: where it is there, a tree holding in wap/ what a seed holds at its root
+wap_part_at() { if [[ -e $1/$2 || ! -e $1/wap/$2 ]]; then echo "$1/$2"; else echo "$1/wap/$2"; fi; }
 # wap_certified_copied <seed folder> <folder>: the certificates the seed folder has, copied into the other one, each
 # put in place by a move, so a link standing there is replaced, never written through; one of a set whose signature
 # the seed folder has, but which it no longer has itself, goes, said, as that signature fails with it there
 wap_certified_copied() {
 	local part
-	for part in $(wap_certified_parts "$2"); do [[ -f $1/$part || ! -f $1/$(wap_certified_signature "$part") ]] || { echo "certificates: $2/$part is no longer certified: removed" >&2; rm -f "$2/$part"; }; done
-	for part in $(wap_certified_parts "$1"); do mkdir -p "$(dirname "$2/$part")" && cp "$1/$part" "$2/$part.new" && mv -f "$2/$part.new" "$2/$part" || return 1; done
+	for part in $(wap_certified_parts "$2"); do [[ -f $(wap_part_at "$1" "$part") || ! -f $1/$(wap_certified_signature "$part") ]] || { echo "certificates: $2/$part is no longer certified: removed" >&2; rm -f "$2/$part"; }; done
+	for part in $(wap_certified_parts "$1"); do mkdir -p "$(dirname "$2/$part")" && cp "$(wap_part_at "$1" "$part")" "$2/$part.new" && mv -f "$2/$part.new" "$2/$part" || return 1; done
 }
 # wap_certified_signature <part>: the signature covering a certificate file's set, the library's or the types module's
 wap_certified_signature() { if [[ $1 != types/* ]]; then echo "$WAP_LIBRARY_SIGNATURE"; else echo "${WAP_CERTIFIED[1]}"; fi; }
@@ -187,11 +197,10 @@ wap_seed_linked() {
 # compile in no wap, and the proof vocabulary is verified instead (wap_library_verified). The modules compile side by
 # side, as many at once as the slot's memory holds (slot_compiles), their lines in the order of their paths
 wap_library_compiled() {
-	local folder verified=() name
+	local folder
 	folder=$(cd "$(dirname "$1")" && pwd -P)
-	for name in "${WAP_LIBRARY_VERIFIED[@]}"; do verified+=(-not -name "$name"); done
 	export -f library_module_compiled library_checked
-	(cd "$folder" && find "$WAP_LIBRARY" -name '*.wap' -not -path '*/examples/*' "${verified[@]}" -print0 |
+	(cd "$folder" && find "$WAP_LIBRARY" -name '*.wap' -not -path '*/examples/*' | LC_ALL=C sort | LC_ALL=C comm -23 - <(wap_library_laws .) | tr '\n' '\0' |
 		xargs -0 -n 1 -P "$(slot_compiles)" bash -c 'library_module_compiled "$0" "$1"' "${1##*/}") | LC_ALL=C sort -k 2,2
 }
 # library_module_compiled <compiler> <module>: one module compiled alone by the compiler of the folder it runs in, its
@@ -201,37 +210,35 @@ library_module_compiled() {
 	error=$(wap "$1" "$PWD/$2" "$PWD/${2%.wap}.wasm" 2>&1 >/dev/null)
 	library_checked $? "$2 compiles alone" "$(echo "$error" | head -1)"
 }
-# wap_library_verified <native wap> <tree>: each module of the proof vocabulary and its laws verified by that wap, as `wap verify`
-# reads a program's `use logic`, a check line each: ✗ with the first refusal it names; a verdict, an Axiom or an
-# Untested law, is no refusal
+# wap_library_verified <native wap> <tree>: each library file stating laws, the proof vocabulary and each module's laws
+# and proofs, verified by that wap as `wap verify` reads a program's `use logic`, a check line each: ✗ with the first
+# refusal it names; a verdict, an Axiom or an Untested law, is no refusal
 wap_library_verified() {
-	local name module refusal output status fatal=0
-	for name in "${WAP_LIBRARY_VERIFIED[@]}"; do
-		for module in "$WAP_LIBRARY/$name" "$WAP_LAWS/$name"; do
-			[ -f "$2/$module" ] || continue
-			status=0
-			output=$("$1" verify "$2/$module" 2>&1) || status=$?
-			refusal=$(printf '%s\n' "$output" | grep -m1 -E "($WAP_LIBRARY|$WAP_LAWS|$WAP_PROOFS)/$name line [0-9]+:[0-9]+: ")
-			if [ "$status" != 0 ] && { [ "$status" != 1 ] || [ -z "$refusal" ]; }; then
-				refusal="verifier exited $status: $output"
-				fatal=1
-				printf '%s\n' "$refusal" >&2
-			fi
-			[ -z "$refusal" ]
-			library_checked $? "$module verifies" "$refusal"
-		done
+	local module refusal output status fatal=0
+	for module in $(wap_library_laws "$2"); do
+		status=0
+		output=$("$1" verify "$2/$module" 2>&1) || status=$?
+		refusal=$(printf '%s\n' "$output" | grep -m1 -E "$module line [0-9]+:[0-9]+: ")
+		if [ "$status" != 0 ] && { [ "$status" != 1 ] || [ -z "$refusal" ]; }; then
+			refusal="verifier exited $status: $output"
+			fatal=1
+			printf '%s\n' "$refusal" >&2
+		fi
+		[ -z "$refusal" ]
+		library_checked $? "$module verifies" "$refusal"
 	done
 	return "$fatal"
 }
 # library_checked <status> <check> <error>: one check line, as test/wap/run.sh reads them
 library_checked() { [ "$1" = 0 ] && echo "✓ $2" || echo "✗ $2: got ${3:0:300}"; }
-# wap_library_refused <tree>: of the check lines read, each red one of a module the proofs read (WAP_LIBRARY_PROVEN)
+# wap_library_refused <tree>: of the check lines read, each red one of a module the proofs read (WAP_LIBRARY_TRIALS and
+# wap_library_laws)
 # that the tree's test/reds.txt does not know, named; status 1 when there is one
 wap_library_refused() {
 	local line check module refused=""
 	while IFS= read -r line; do
 		check=${line#✗ } && check=${check%%: got *} && module=${check%% *}
-		[[ $line == ✗* ]] && printf '%s\n' "${WAP_LIBRARY_PROVEN[@]}" | grep -qxF "${module##*/}" || continue
+		[[ $line == ✗* ]] && { echo "$WAP_LIBRARY/$WAP_LIBRARY_TRIALS"; wap_library_laws "$1"; } | grep -qxF "$module" || continue
 		sed 's/^\[[^]]*\] //' "$1/test/reds.txt" | grep -qxF "$WAP_LIBRARY_TEST: $check" || refused="$refused $check;"
 	done
 	echo "$refused"

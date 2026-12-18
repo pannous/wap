@@ -27,7 +27,8 @@ signers=$tree/wap/certificates/allowed_signers
 DEFAULT_PROGRAMS=("$tree"/test/test_*_page.wap)
 # a program whose verify runs past this cap gets no certificates here: its slow verify is a cloud probe, never the landing's
 VERIFY_SECONDS=120
-LAW_LINE='^[[:space:]]*(law|theorem|axiom)[[:space:]]'
+# the certified folders where the tree holds them (scripts/lib/wap-beside.sh WAP_CERTIFIED_FOLDERS)
+sources=($(for folder in "${WAP_CERTIFIED_FOLDERS[@]}"; do at=$(wap_part_at "$tree" "$folder"); [[ -d $at ]] && echo "$at"; done))
 # the programs a script writes between <<'EOF' and EOF, one file each in <folder>, where a line states a law
 heredoc_programs() {
 	local script=$1 folder=$2
@@ -51,7 +52,7 @@ while [[ ${1-} == -* ]]; do
 done
 [[ -n $check ]] || [[ -f $KEY ]] || { echo "certify: no certificate key $KEY: certificates are signed on the Mac only" >&2; exit 1; }
 programs=()
-[[ -n $check && $# == 0 ]] && set -- $(grep -rlE "$LAW_LINE" "$tree/test" "${WAP_SOURCES[@]/#/$tree/}" | grep '\.wap$')
+[[ -n $check && $# == 0 ]] && set -- $(grep -rlE "$WAP_LAW_LINE" "$tree/test" "${sources[@]}" | grep '\.wap$')
 for program in "${@:-${DEFAULT_PROGRAMS[@]}}"; do
 	if [[ -d $program ]]; then programs+=("$program"/*.wap); elif [[ -f $program ]]; then programs+=("$program"); else echo "certify: no program or folder $program" >&2; exit 2; fi
 done
@@ -62,8 +63,8 @@ seed=$(dirname "$wap")/wap-seed
 mkdir -p "$tree/data"
 if [[ -n $check ]]; then
 	work=$tree/data/certify-check; mkdir -p "$work"
-	for script in $(grep -lE "$LAW_LINE" "$tree"/test/wap/*.sh); do heredoc_programs "$script" "$work"; done
-	programs+=($(grep -lE "$LAW_LINE" "$work"/*.wap 2>/dev/null || true))
+	for script in $(grep -lE "$WAP_LAW_LINE" "$tree"/test/wap/*.sh); do heredoc_programs "$script" "$work"; done
+	programs+=($(grep -lE "$WAP_LAW_LINE" "$work"/*.wap 2>/dev/null || true))
 	mismatches=0
 	for program in "${programs[@]}"; do
 		own=$work/$(basename "$program" .wap).certs; rm -f "$own"
@@ -115,14 +116,14 @@ if [[ -z $library_only ]]; then
 fi
 given=(); [[ -f $seed/${WAP_CERTIFIED[0]} ]] && given=(--signed "$seed/${WAP_CERTIFIED[0]}")
 
-find "${WAP_SOURCES[@]/#/$tree/}" -name '*.certs' -delete
-while IFS= read -r module; do ordered "$module"; done < <(find "${WAP_SOURCES[@]/#/$tree/}" -name '*.wap' -not -path '*/examples/*' | LC_ALL=C sort)
+find "${sources[@]}" -name '*.certs' -delete
+while IFS= read -r module; do ordered "$module"; done < <(find "${sources[@]}" -name '*.wap' -not -path '*/examples/*' | LC_ALL=C sort)
 for module in "${ordered[@]}"; do
 	certified "${module%.wap}.certs" "$module" || echo "certify: ${module#"$tree"/} was not verified to its end: no certificates" >&2
 done
 cd "$tree"
-library=($(find "${WAP_SOURCES[@]}" -name '*.certs' | LC_ALL=C sort))
-signed "$WAP_LIBRARY_SIGNATURE" "${library[@]}"
+library=($(wap_modules_certified .))
+signed "$WAP_LIBRARY_SIGNATURE" $(for part in "${library[@]}"; do wap_part_at . "$part"; done)
 # the library's certificates go where the types module's went: the tree's built seed, with --install the installed one
 wap_certified_copied "$tree" "$seed" && { [[ -z $install ]] || wap_certified_copied "$tree" "$installed"; }
 echo "certify: ${#library[@]} library modules certified, signed by $WAP_LIBRARY_SIGNATURE, in $seed${install:+ and $installed}"
