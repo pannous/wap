@@ -34,6 +34,8 @@ wap-supervisor.
 - Checks on the batch, in the background: `scripts/compiler-growth.sh .` (the three-uses rule; red goes back to the  
   worker), then `bash test/wap/run.sh --wait hello <areas>` with the areas the handoffs name. data/ is not in a  
   fresh tree: `mkdir -p data` first.  
+- A handoff naming a cloud report with no newly failing line (notes/cloud/landing-suite.md compares with main's  
+  newest full-suite results) lands on compiler-growth and hello only; the Mac runs areas only for a handoff without one.  
 - New reds are those not in test/reds.txt, read after the batch's own change to it:  
   `sed 's/^\[[^]]*\] *//' test/reds.txt | sort -u > data/known.txt; sort -u data/wap-tests/reds.txt | comm -23 - data/known.txt`.  
   A new red already on main (a card names it) holds nothing. Otherwise read its got/expected, leave the suspect  
