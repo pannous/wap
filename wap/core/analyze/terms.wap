@@ -486,6 +486,7 @@ form_term(n: Node, x: Entering) as Term? := match n {
 	Key(head, Op.None, List(items, Bracket.Curly, separator)) => instance_term(n, items, x)
 	Call(called, arguments) => body_form(n, x, no) ?? kernel_called(n, called, arguments, x, argument => term_of(argument, x)) ?? binder_called(called, arguments, x, argument => term_of(argument, x)) ?? called_term(n, called, arguments, x, argument => term_of(argument, x)) ?? case_term(n, constructor_called(called), arguments, x)
 	Prim(operation, arguments) => prim_term(n, operation, arguments, x)
+	Case(subject, arms) => choice_term(n, subject, truth_arm(arms, yes), truth_arm(arms, no), x) ?? body_form(n, x, no)
 	_ => body_form(n, x, no) ?? literal_term(n)
 }
 # a host operation's term: a value found of its own subtype, or its row's constant applied
@@ -1016,6 +1017,40 @@ premised_read(condition: Term, case: Term, x: Entering, read: (Entering, Term) -
 	premise = entered(x.c, CASE_PREMISE, truths_equal(TYPES.environment, condition, case))
 	lambdas([premise], read(x.under([premise], [CASE_PREMISE]), premise.variable) ?? return ø)
 }
+/* a choice on a bool, an `if` or a match of yes and no: a proof by its cases where its type is a proposition, else
+   bool's recursor into the type both arms give, the arm at no before the arm at yes */
+choice_term(n: Node, condition: Node, at_yes: Node?, at_no: Node?, x: Entering) as Term? := {
+	type = bool_choice_type(n, condition) ?? return ø
+	then_part = at_yes ?? return ø
+	else_part = at_no ?? return ø
+	# each arm a function of its premise where it is a proof by cases
+	proved = in_prop(value_type(n))
+	# Each arm is read under its premise, which proves that a value there enters a subtype.
+	arms = premised_arms(condition, then_part, else_part, x, (arm, inside) => part_term(arm, type, inside)) ?? return ø
+	if proved then cases_term(type, arms) else arms_chosen(type, arms)
+}
+/* a choice of arms read under their premises: each given its premise where one reads it, else bool's plain recursor
+   of the arms */
+arms_chosen(type: Term, arms: PremisedArms) as Term := {
+	at_no = unpremised(arms.at_no)
+	at_yes = unpremised(arms.at_yes)
+	if at_no == ø or at_yes == ø then premised_choice(type, arms) else recursor_applied(BOOL_TERM, lambda("_", BOOL_TERM, type), [at_no!, at_yes!, arms.condition], arms.checker)
+}
+# an arm's body where it does not read its premise, ø where it does
+unpremised(arm: Term) as Term? := match arm.shape {
+	Lambda(binder, domain, body) => if body.loose == 0 then body else ø
+	_ => ø
+}
+/* A choice on a bool whose type is a proposition is a proof by the bool's cases:
+   ·bool_cases(c, y => type, (e: c == no) => the no arm, (e: c == yes) => the yes arm) */
+cases_term(type: Term, arms: PremisedArms) as Term := apply_all(named_constant(BOOL_CASES), [arms.condition, lambda("_", BOOL_TERM, type), arms.at_no, arms.at_yes])
+premised_arms(condition: Node, at_yes: Node, at_no: Node, x: Entering, read: (Node, Entering) -> Term?) as PremisedArms? := {
+	c = term_of(condition, x) ?? return ø
+	truths = TYPES.environment.literals!
+	PremisedArms(c, premised_read(c, truths.no_case, x, (inside, holds) => read(at_no, inside)) ?? return ø, premised_read(c, truths.yes_case, x, (inside, holds) => read(at_yes, inside)) ?? return ø, x.c)
+}
+bool_choice_type(n: Node, condition: Node) as Term? := if kernel_value(condition) == BOOL_TERM then kernel_value(n) else ø
+truth_arm(arms: list, held: bool) as Node? := arm_result(arms.find(arm => if held then arm_pattern(arm) is True else arm_pattern(arm) is False) ?? return ø)
 terms_applied(function: Term, arguments: list, x: Entering) as Term? := terms_read(function, arguments, x, argument => term_of(argument, x))
 /* a function applied to arguments, each read by `read` and fitted into the type its place takes after the arguments
    before it (kernel/recursors.wap with_parameters peels the same way), given on with the type it has there: a fit's

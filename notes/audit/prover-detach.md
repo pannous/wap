@@ -53,8 +53,8 @@ rejected and empty roots name a gap of typing there.
 
 ## What core keeps  
 
-- The term former for values inside types: form_term's value arms, held_term and the fits into and out of subtypes  
-  (terms.wap).  
+- The term former for values inside types: form_term's value arms, among them a choice on a bool, the `and`, `or`,  
+  `not` and `if` of a condition (choice_term), held_term and the fits into and out of subtypes (terms.wap).  
 - Enums and classes as the kernel's blocks (inductives.wap): a build computes closed obligations, checks that a match  
   covers its cases and reads families as types, all on the blocks.  
 - The products' declarations (type_notation.wap products_declared), which the environment holds before any course.  
