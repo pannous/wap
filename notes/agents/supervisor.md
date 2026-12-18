@@ -51,8 +51,8 @@ the team, crash resume), notes/roles.md (what the other roles do).
 - Leftovers in the main checkout (`git status --short` at every watch round and handover): integrate them in the same  
   turn without asking: run what they touch and commit as "(user)", or, when they cannot work, save a  
   patch in data/stray/ and restore the file from HEAD. At most one line about it to the user, once.  
-- Size: no change is refused or held for a size limit; the census size line is a meter. Growth that looks  
-  excessive for what a change does goes at once to wap-simplifier, or to the user to discuss.  
+- Size: don't reject any commits or pull requests based on some arbitrary size limit of our project. But if you feel  
+  that some growth is too excessive, then bring it immediately to the simplifier or discuss it with the user.  
 - Branches: no branch stays unmerged longer than 12 hours. Cron runs `scripts/branches.sh --remove` hourly  
   (log data/logs/cron/branches.log): trees and branches holding nothing main lacks go; a branch whose oldest unmerged  
   commit is 12 h old is archived as the tag archive/<branch> and deleted; one whose worktree is still in use is logged  
