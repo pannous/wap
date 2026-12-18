@@ -39,6 +39,8 @@ COPIES_LIMIT := 64
 # The cuts a whole-number case split tries, each at most this deep.
 CUT_TRIES := 3
 CUT_DEPTH := 2
+# the cases of the ints chosen by a truth value a goal splits on, one inside the other
+CHOICE_DEPTH := 6
 # These are the names of the unknowns and hypotheses over which a proof is generalized.
 ATOM := "a"
 FACT := "h"
@@ -67,23 +69,59 @@ by_linear_arithmetic(goal: Goal) as Term? := {
 	wanted = filled(el, goal.statement)
 	if open(el, wanted) { return ø }
 	s = sums_of(el.c) ?? return ø
-	bounded = (facts: list<Term>) => facts.flat_map(fact => bounds_of(s, filled(el, type_of(el.c, fact)), fact))
-	given = bounded(goal.parameters)
+	stated = (facts: list<Term>) => facts.map(fact => Stated(filled(el, type_of(el.c, fact)), fact))
 	/* what a counting loop's round premise says of its place (bridges.wap round_facts): bounds only, its atoms no law's
 	   trigger, so a round's goals meet the laws they meet outside a loop */
-	facts = bounded(goal.parameters.flat_map(parameter => round_facts(el.c, parameter, filled(el, type_of(el.c, parameter)))))
+	rounds = goal.parameters.flat_map(parameter => round_facts(el.c, parameter, filled(el, type_of(el.c, parameter))))
+	arithmetic(goal, s, stated(goal.parameters), stated(rounds), wanted)
+}
+# A hypothesis: its statement and its proof.
+class Stated { type: Term; proof: Term }
+/* The goal over the premises and a loop round's facts. An unknown a premise gives the value of, `x == 2 * q + 1`, is
+   first put into the goal and the other premises (Lean's subst), so every term holding it is read at that value. */
+arithmetic(goal: Goal, s: Sums, premises: list<Stated>, rounds: list<Stated>, wanted: Term) as Term? := {
+	value = premises.flat_map(premise => unknown_values(s, premise)).find(found => occurrences(found.right, variable_id(found.left)) == 0)
+	if value is not ø { return substituted(s, value!, premises, rounds, wanted, (held, kept, put) => arithmetic(goal, s, held, kept, put)) }
+	bounded = (facts: list<Stated>) => facts.flat_map(fact => bounds_of(s, fact.type, fact.proof))
+	given = bounded(premises)
+	facts = bounded(rounds)
 	# the bounds linked to the goal alone: the others cannot help, and each one more multiplies the laws met and rows made
 	compared = compared_sides(s, wanted)
-	bounds = relevant(s, given + facts, compared)
 	atoms = (compared + relevant(s, given, compared).flat_map(bound_sides)).flat_map(side => atoms_of(s, side)).fold(NO_TERMS, with_new)
-	laws = (goal.named + laws_meeting(goal, s, atoms)).unique()
+	# the instances of the laws atoms meet, each law's at the atoms its trigger heads
+	met = (found: list<Term>) => (goal.named + laws_meeting(goal, s, found)).unique().flat_map(law => found.filter(atom => goal.named.contains(law) or triggered(goal, law, atom)).flat_map(atom => law_instance(goal, s, law, atom)))
 	# Try the bounds first: instances of laws widen the search, which may then give up where the bounds suffice.
-	instances = laws.flat_map(law => atoms.filter(atom => goal.named.contains(law) or triggered(goal, law, atom)).flat_map(atom => law_instance(goal, s, law, atom)))
+	instances = met(atoms)
 	known = given + facts
-	attempt = (cut: list<Bound>) => proved(s, bounds + cut, wanted) ?? (if laws is empty then ø else proved(s, bounds + cut + instances, wanted)) ?? from_absurd(s, known + cut, wanted)
-	attempt(NO_BOUNDS) ?? whole_cases(s, wanted, attempt, CUT_DEPTH)
+	# each proof takes the bounds linked to its goal, a case's cut linking more of them
+	attempt = (cut: list<Bound>) => proved(s, known + cut, wanted) ?? (if instances is empty then ø else proved(s, known + cut + instances, wanted)) ?? from_absurd(s, known + cut, wanted)
+	searched = (cut: list<Bound>) => {
+		s.cuts.clear()
+		attempt(cut) ?? whole_cases(s, wanted, (extra: list<Bound>) => attempt(cut + extra), CUT_DEPTH)
+	}
+	searched(NO_BOUNDS) ?? choice_cases(s, wanted, atoms, met, searched, CHOICE_DEPTH)
 }
 NO_BOUNDS: list<Bound> := []
+/* the goal proved with an unknown put for its value everywhere: each premise P(x) carried along x == e to P(e), and
+   the proof of the goal W(e) carried back to W(x) */
+substituted(s: Sums, value: Identity, premises: list<Stated>, rounds: list<Stated>, wanted: Term, prove: (list<Stated>, list<Stated>, Term) -> Term?) as Term? := {
+	id = variable_id(value.left)
+	put = (fact: Stated) => Stated(replaced_by(fact.type, id, value.right), carried(s.c, equation(s, s.i.type, value.left, value.right), value.proof, fact.proof, place => replaced_by(fact.type, id, place)))
+	proof = prove(premises.map(put), rounds.map(put), replaced_by(wanted, id, value.right)) ?? return ø
+	carried(s.c, equation(s, s.i.type, value.right, value.left), flipped(s.c, value).proof, proof, place => replaced_by(wanted, id, place))
+}
+# the value of an unknown a premise gives, `x == e` read both ways
+unknown_values(s: Sums, premise: Stated) as list<Identity> := {
+	equation = equation_of(s.c, premise.type) ?? return []
+	stated = (if of_integers(s, equation) then Identity(s.i.type, equation.left, equation.right, premise.proof) else equality_stated(s, equation, premise.proof)) ?? return []
+	[stated, flipped(s.c, stated)].filter(found => variable_id(found.left) != 0)
+}
+# `a == b` of ints a truth value made yes states
+equality_stated(s: Sums, equation: Equation, proof: Term) as Identity? := {
+	if not made_yes(s, equation) { return ø }
+	sides = called(s, equation.left, s.equal.equality) ?? return ø
+	sound(s, sides#1, sides#2, proof)
+}
 /* The goal proved by cases on a cut `0 <= x`, where elimination met a row `g·x + n >= 0` with g dividing no n: the rows
    have a fractional solution, and no whole number lies between x < 0 and 0 <= x, so each case adds a bound with which
    the rows may refute (omega's tightening, the cases split by bool_cases) */
@@ -95,21 +133,60 @@ whole_cases(s: Sums, wanted: Term, attempt: (list<Bound>) -> Term?, depth: int) 
 		at_no = case_proved(s, wanted, attempt, decided, truths.no_case, depth)
 		at_yes = if at_no is ø then ø else case_proved(s, wanted, attempt, decided, truths.yes_case, depth)
 		if at_yes is not ø {
-			chosen = hypothesis(s.c, FACT, truths.truth)
-			return apply_all(constant_of(s.c.environment, BOOL_CASES, []), [decided, closed_over(s.c, wanted, [chosen], yes), at_no!, at_yes!])
+			return by_cases(s, decided, chosen => wanted, at_no!, at_yes!)
 		}
 	}
 	ø
 }
+# bool_cases on a truth value: what stated says of it, proved at each of its cases
+by_cases(s: Sums, decided: Term, stated: (Term) -> Term, at_no: Term, at_yes: Term) as Term := {
+	chosen = hypothesis(s.c, FACT, s.truths.truth)
+	apply_all(constant_of(s.c.environment, BOOL_CASES, []), [decided, closed_over(s.c, stated(chosen), [chosen], yes), at_no, at_yes])
+}
 # The goal proved knowing the truth decided is the case, closed over that knowledge; ø where it is not.
 case_proved(s: Sums, wanted: Term, attempt: (list<Bound>) -> Term?, decided: Term, case: Term, depth: int) as Term? := {
+	s.cuts.clear()
+	knowing(s, decided, case, (given, known) => attempt(given) ?? whole_cases(s, wanted, (extra: list<Bound>) => attempt(given + extra), depth - 1))
+}
+# a proof from the bounds of knowing that a truth value is the case, closed over that knowledge; ø where prove finds none
+knowing(s: Sums, decided: Term, case: Term, prove: (list<Bound>, Term) -> Term?) as Term? := {
 	stated = truths_equal(s.c.environment, decided, case)
 	known = hypothesis(s.c, FACT, stated)
-	s.cuts.clear()
-	given = bounds_of(s, stated, known)
-	proof = attempt(given) ?? whole_cases(s, wanted, (extra: list<Bound>) => attempt(given + extra), depth - 1)
-	if proof is ø { return ø }
-	closed_over(s.c, proof!, [known], yes)
+	proof = prove(bounds_of(s, stated, known), known) ?? return ø
+	closed_over(s.c, proof, [known], yes)
+}
+/* The goal proved at each case of the first int atom chosen by a truth value, `abs(x)` or `a % 2`: each case knows the
+   truth and that the atom is the part chosen there, with the laws the part's atoms meet, and splits the atoms after it
+   in turn; a truth decided before, or one that computes, is taken as it is, unsplit */
+choice_cases(s: Sums, wanted: Term, atoms: list<Term>, met: (list<Term>) -> list<Bound>, searched: (list<Bound>) -> Term?, depth: int, decisions: list<Decision> = []) as Term? := {
+	if depth == 0 { return ø }
+	for at in (0) .. #atoms {
+		atom = atoms[at]
+		choice = int_choice(s, atom) ?? continue
+		taking = (case: Term, part: Term, known: Term, given: list<Bound>) => {
+			chosen = mapped(s.c, s.i.type, v => apply(choice.chooser, v), Identity(s.truths.truth, choice.decided, case, known))
+			fresh = atoms_of(s, part)
+			taken = given + equal_bounds(s, Identity(s.i.type, atom, part, chosen.proof)) + met(fresh)
+			searched(taken) ?? choice_cases(s, wanted, atoms.drop(at + 1) + fresh, met, (extra: list<Bound>) => searched(taken + extra), depth - 1, decisions + [Decision(choice.decided, case, known)])
+		}
+		part_of = (case: Term) => if same(case, s.truths.yes_case) then choice.at_yes else choice.at_no
+		earlier = decisions.find(decision => same(decision.decided, choice.decided))
+		if earlier is not ø { return taking((earlier!).case, part_of((earlier!).case), (earlier!).known, NO_BOUNDS) }
+		computed_case = [s.truths.no_case, s.truths.yes_case].find(case => is_named(s, choice.decided, case))
+		if computed_case is not ø { return taking(computed_case!, part_of(computed_case!), reflexive(s.c.environment, TYPE_LEVEL, s.truths.truth, choice.decided), NO_BOUNDS) }
+		proved_at = (case: Term) => knowing(s, choice.decided, case, (given, known) => taking(case, part_of(case), known, given))
+		at_no = proved_at(s.truths.no_case) ?? return ø
+		at_yes = proved_at(s.truths.yes_case) ?? return ø
+		return by_cases(s, choice.decided, chosen => wanted, at_no, at_yes)
+	}
+	ø
+}
+# a truth a case split has decided: the case it is, and the proof that it is
+class Decision { decided: Term; case: Term; known: Term }
+# an int chosen by a truth value, its parts values rather than functions
+int_choice(s: Sums, t: Term) as TruthChoice? := {
+	choice = choice_of(s, t) ?? return ø
+	if choice.given is empty then choice else ø
 }
 # whether an atom is headed by the constant that heads a law's trigger, the only atoms its instance may match
 triggered(goal: Goal, law: Declaration, atom: Term) as bool := {
@@ -139,18 +216,21 @@ laws_indexed(goal: Goal, s: Sums) := {
 	for id in e.laws_read + 1 to size {
 		law = e.log#id
 		if not e.taken_back.has(id) and is_law(goal.el.c, law) {
-			head = trigger_head(goal, s, law)
-			e.law_heads[head] = (e.law_heads.get(head) ?? []) + [id]
+			for head in trigger_heads(goal, s, law) { e.law_heads[head] = (e.law_heads.get(head) ?? []) + [id] }
 		}
 	}
 	e.laws_read = size
 }
-# The head constant's id of a law's trigger, or 0 if it has none.
-trigger_head(goal: Goal, s: Sums, law: Declaration) as int := attempt(goal.el, () => constant_id(head(law_trigger(goal.el, s, instance_of(goal.el, law)) ?? return ø))) ?? 0
-# The first atom of an instance's conclusion that contains every value the instance takes.
-law_trigger(el: Elaboration, s: Sums, instance: LawInstance) as Term? := {
+# The head constants' ids of a law's triggers, none where it has none.
+trigger_heads(goal: Goal, s: Sums, law: Declaration) as list<int> := attempt(goal.el, () => {
+	heads = law_triggers(goal.el, s, instance_of(goal.el, law)).map(trigger => constant_id(head(trigger))).unique()
+	if heads is empty then ø else heads
+}) ?? []
+/* The atoms of an instance's conclusion that contain every value the instance takes: `truncated_quotient(a, b) * b`
+   and `truncated_remainder(a, b)` both meet the truncated identity */
+law_triggers(el: Elaboration, s: Sums, instance: LawInstance) as list<Term> := {
 	values = instance.holes.filter(hole => not is_proposition(el.c, filled(el, type_of(el.c, hole))))
-	compared_sides(s, filled(el, instance.conclusion)).flat_map(side => atoms_of(s, side)).find(part => not is_hole_applied(el, part) and values.all(hole => occurrences(part, hole_id(hole)) > 0))
+	compared_sides(s, filled(el, instance.conclusion)).flat_map(side => atoms_of(s, side)).filter(part => not is_hole_applied(el, part) and values.all(hole => occurrences(part, hole_id(hole)) > 0))
 }
 # the int sides a statement compares: an equation of ints, or a truth made yes comparing two; none for another
 compared_sides(s: Sums, statement: Term) as list<Term> := {
@@ -158,8 +238,12 @@ compared_sides(s: Sums, statement: Term) as list<Term> := {
 	if of_integers(s, equation) { return [equation.left, equation.right] }
 	if not made_yes(s, equation) { return [] }
 	t = equation.left
-	beyond_of(s, t) ?? called(s, t, s.i.not_above) ?? called(s, t, s.equal.equality) ?? []
+	beyond_of(s, t) ?? called(s, t, s.i.not_above) ?? called(s, t, s.equal.equality) ?? chosen_sides(s, t)
 }
+# the sides compared by the truth another truth chooses by, `a != b` those of a == b
+chosen_sides(s: Sums, t: Term) as list<Term> := compared_sides(s, truth_stated(s.c.environment, (choice_of(s, t) ?? return []).decided))
+# t as a choice by a truth value, unfolded until it is one
+choice_of(s: Sums, t: Term) as TruthChoice? := truth_choice(s.c, unfolded_until(s.c, t, part => truth_choice(s.c, part) is not ø) ?? return ø)
 /* A law `by` names as hypotheses, at an atom of the goal its trigger matches: the trigger is the first atom of its
    conclusion that holds every value it takes, its premises are answered as a law's are (introduction.wap). So `by
    truncated_identity` bounds `a == truncated_quotient(a, b) * b + truncated_remainder(a, b)` at the a and b of each
@@ -168,7 +252,7 @@ law_instance(goal: Goal, s: Sums, law: Declaration, atom: Term) as list<Bound> :
 	if atom.loose > 0 { return [] }
 	stepped(s.c)
 	el = goal.el
-	found = instance_filled(el, () => instance_of(el, law), instance => matched(el, law_trigger(el, s, instance) ?? return no, atom), hole => premise_answered(goal, hole)) ?? return []
+	found = instance_filled(el, () => instance_of(el, law), instance => law_triggers(el, s, instance).any(trigger => attempt(el, () => if matched(el, trigger, atom) then trigger else ø) is not ø), hole => premise_answered(goal, hole)) ?? return []
 	bounds_of(s, found.conclusion, found.proof)
 }
 # The functions for sums of int, or ø if no int is declared.
@@ -188,15 +272,31 @@ proved(s: Sums, bounds: list<Bound>, wanted: Term) as Term? := {
 }
 # A proof that a truth value is yes: a comparison `t <= u`, an equation of ints, or a choice by a truth value.
 truth_proof(s: Sums, bounds: list<Bound>, t: Term) as Term? := {
+	if is_named(s, t, s.truths.yes_case) { return truth_computed(s) }
 	compared = called(s, t, s.i.not_above)
 	if compared is not ø { return at_most_proof(s, bounds, (compared!)#1, (compared!)#2) }
 	equal = called(s, t, s.equal.equality)
 	if equal is not ø {
 		l = (equal!)#1
 		r = (equal!)#2
-		return complete(s, Identity(s.i.type, l, r, equal_proof(s, bounds, l, r) ?? return ø))
+		return complete(s, Identity(s.i.type, l, r, equal_proof(s, bounds, l, r) ?? return antisymmetric(s, bounds, l, r)))
 	}
-	chosen_proof(s, bounds, t)
+	chosen_proof(s, bounds, t) ?? split_proof(s, bounds, t)
+}
+/* `t == u` from `t <= u` and `u <= t`, where the bounds give it only for whole numbers, `x % 2 == 0` where `x == 2 * y`:
+   at its no case t != u, so t < u (unequal_step), against u <= t */
+antisymmetric(s: Sums, bounds: list<Bound>, t: Term, u: Term) as Term? := {
+	below = at_most_proof(s, bounds, t, u) ?? return ø
+	above = difference_bound(s, u, t, at_most_proof(s, bounds, u, t) ?? return ø)
+	e = s.c.environment
+	truths = s.truths
+	decided = apply_all(s.equal.equality, [t, u])
+	at_no = knowing(s, decided, truths.no_case, (given, known) => {
+		unequal = mapped(s.c, truths.truth, place => denied(s, place), Identity(truths.truth, decided, truths.no_case, known)).proof
+		strict = law(s, UNEQUAL_STEP, [], [t, u, unequal, below])
+		from_absurd(s, [above] + truth_bounds(s, apply_all(constant_of(e, BELOW, []), [t, u]), strict), truths_equal(e, truths.no_case, truths.yes_case))
+	}) ?? return ø
+	by_cases(s, decided, chosen => truth_stated(e, chosen), at_no, reflexive(e, TYPE_LEVEL, truths.truth, truths.yes_case))
 }
 # `t <= u`: `t + gap == u` where `0 <= gap`
 at_most_proof(s: Sums, bounds: list<Bound>, t: Term, u: Term) as Term? := {
@@ -222,6 +322,15 @@ chosen_proof(s: Sums, bounds: list<Bound>, t: Term) as Term? := {
 	at_yes = truth_proof(s, bounds, choice.at_yes) ?? return ø
 	turned = flipped(s.c, Identity(truth, choice.decided, affirmed, sure))
 	carried(s.c, equation(s, truth, affirmed, choice.decided), turned.proof, at_yes, v => truth_stated(s.c.environment, apply(choice.chooser, v)))
+}
+/* A goal choosing by a truth value proved at each case of it, knowing that case: `a != b` holds where the bounds and
+   a == b meet no values */
+split_proof(s: Sums, bounds: list<Bound>, t: Term) as Term? := {
+	choice = choice_of(s, t) ?? return ø
+	part_proved = (case: Term, part: Term) => knowing(s, choice.decided, case, (given, known) => truth_proof(s, bounds + given, part) ?? from_absurd(s, bounds + given, truth_stated(s.c.environment, part)))
+	at_no = part_proved(s.truths.no_case, choice.at_no) ?? return ø
+	at_yes = part_proved(s.truths.yes_case, choice.at_yes) ?? return ø
+	by_cases(s, choice.decided, chosen => truth_stated(s.c.environment, apply(choice.chooser, chosen)), at_no, at_yes)
 }
 
 # --- the hypotheses
@@ -294,11 +403,13 @@ linked_to(linking: list<Linking>, reached: list<Term>) as list<Linking> := {
    without the proof its normal form carries */
 atoms_of(s: Sums, t: Term) as list<Term> := {
 	found: list<Term> = []
-	skeleton(s, spread_or_same(s, t).right, atom => {
-		found.add(atom)
-		atom
-	})
-	found
+	for side in [t, spread_or_same(s, t).right] {
+		skeleton(s, side, atom => {
+			found.add(atom)
+			atom
+		})
+	}
+	found.fold(NO_TERMS, with_new)
 }
 /* `t + gap == u` and `0 <= gap` from the hypotheses alone, eliminated over variables standing for the unknowns and the
    hypotheses: the proofs, closed over them, are given each unknown and each hypothesis's proofs once, however often
