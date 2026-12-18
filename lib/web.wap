@@ -1,6 +1,6 @@
 # The standard module web (wiki/html.md "Routes"): a program's routes (lib/router) served over HTTP/1.1 through C's
 # sockets. serve() serves them on the port a built server is started with, `--port <n>`, else 8080; serve(0) on one the
-# system chooses, printed as it serves. One request at a time, each connection closed after its answer; a route answers
+# system chooses, printed as it serves; on every address of the machine, or the one given, `--address 127.0.0.1`. One request at a time, each connection closed after its answer; a route answers
 # as router says, a text as text, anything else as JSON, with the status and headers it set; after a form's POST the
 # browser is sent back to the form's page.
 use foreign
@@ -10,6 +10,9 @@ use c
 
 DEFAULT_PORT := 8080
 PORT_OPTION := "--port"
+# the address a server listens on, `./app --address 127.0.0.1`, else every address of the machine
+ADDRESS_OPTION := "--address"
+EVERY_ADDRESS := "0.0.0.0"
 BACKLOG := 64
 READ_BYTES := 65536
 HEAD_END := CRLF + CRLF
@@ -28,10 +31,10 @@ YES_OPTION := [1, 0, 0, 0]
 UTSNAME_BYTES := 1280
 SYSTEM_NAME_BYTES := 256
 # struct sockaddr_in: its bytes 2 and 3 the port, the high byte first; the BSDs start it with its length, Linux with a
-# 16-bit family; any address, zeros, after the port
+# 16-bit family; the IPv4 address after the port, then zeros
 SOCKET_ADDRESS_BYTES := 16
 PORT_BYTE := 256
-ANY_ADDRESS := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+ADDRESS_PADDING := [0, 0, 0, 0, 0, 0, 0, 0]
 
 socket(domain: i32, kind: i32, protocol: i32): i32 from 'c'
 setsockopt(fd: i32, level: i32, name: i32, value: bytes, size: length): i32 from 'c'
@@ -55,10 +58,11 @@ phrase(status: int): text := {
 	""
 }
 
-# the program's routes served at the port until the process is stopped
-serve(port: int = port_given()) := {
-	listener = listening(port)
-	print "serving http://localhost:${bound_port(listener)}"
+# the program's routes served at the port and address until the process is stopped
+serve(port: int = port_given(), address: text = address_given()) := {
+	listener = listening(port, address)
+	host = if address == EVERY_ADDRESS then "localhost" else address
+	print "serving http://${host}:${bound_port(listener)}"
 	while yes {
 		client = accept(listener, 0, 0)
 		if client >= 0 {
@@ -67,11 +71,13 @@ serve(port: int = port_given()) := {
 		}
 	}
 }
-# the port a built server is started with, `./app --port 9000`, else 8080
-port_given(): int := {
-	at = args.index_of(PORT_OPTION)
-	if at == 0 or at == #args then DEFAULT_PORT else int(args[at])
+# the word a built server is started with after the option, `./app --port 9000`, else the default
+option_given(option: text, default: text): text := {
+	at = args.index_of(option)
+	if at == 0 or at == #args then default else args[at]
 }
+port_given(): int := int(option_given(PORT_OPTION, "${DEFAULT_PORT}"))
+address_given(): text := option_given(ADDRESS_OPTION, EVERY_ADDRESS)
 
 # the system's name, Darwin or Linux
 system_name(): text := {
@@ -81,20 +87,21 @@ system_name(): text := {
 	free(buffer)
 	name
 }
-# a struct sockaddr_in of any address at the port
-internet_address(system: text, port: int): list<int> := {
+# a struct sockaddr_in of the IPv4 address at the port
+internet_address(system: text, port: int, address: text): list<int> := {
 	start = if system == LINUX then [INTERNET, 0] else [SOCKET_ADDRESS_BYTES, INTERNET]
-	start + [port ÷ PORT_BYTE, port % PORT_BYTE] + ANY_ADDRESS
+	if not is_ipv4(address) { raise "web: ${address} is no IPv4 address to listen on" }
+	start + [port ÷ PORT_BYTE, port % PORT_BYTE] + ip_bytes(address) + ADDRESS_PADDING
 }
 socket_level(system: text): int := if system == LINUX then LINUX_SOCKET_LEVEL else BSD_SOCKET_LEVEL
 reuse_address(system: text): int := if system == LINUX then LINUX_REUSE_ADDRESS else BSD_REUSE_ADDRESS
-# a listening socket at the port, else an error naming it
-listening(port: int): int := {
+# a listening socket at the port and address, else an error naming them
+listening(port: int, address: text): int := {
 	system = system_name()
 	fd = socket(INTERNET, STREAM, 0)
 	if fd < 0 { raise "web: no socket" }
 	setsockopt(fd, socket_level(system), reuse_address(system), YES_OPTION)
-	if bind(fd, internet_address(system, port)) != 0 { raise "web: port ${port} is taken or not allowed" }
+	if bind(fd, internet_address(system, port, address)) != 0 { raise "web: port ${port} of ${address} is taken or not allowed" }
 	if listen(fd, BACKLOG) != 0 { raise "web: cannot listen on port ${port}" }
 	fd
 }
