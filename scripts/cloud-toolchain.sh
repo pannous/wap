@@ -69,7 +69,7 @@ toolchain_installed() {
 	rm -f "$archive"
 	local IFS=:
 	echo "export PATH=\"${PATH_FOLDERS[*]}:\$PATH\"" >"$PROFILE"
-	# a Linux box may leave TMPDIR unset; the native wap's temporary paths start there (card native-temporary-folder)
+	# a Linux box may leave TMPDIR unset; the native wap's temporary paths start there (card linux-temporary-folder)
 	echo 'export TMPDIR="${TMPDIR:-/tmp/}"' >>"$PROFILE"
 }
 
