@@ -18,6 +18,7 @@ use kernel.recursors
 use kernel.equality
 use kernel.logic
 use kernel.show
+use kernel.counting
 use prove.integers.difference
 use prove.integers.monoid
 use prove.integers.proofs
@@ -33,6 +34,11 @@ use prove.apart
 
 # The maximum number of rows elimination keeps before it gives up.
 ROW_LIMIT := 400
+# The largest number a product by a number is spread into copies for, `3 * x` as `x + x + x`; a larger one stays an unknown.
+COPIES_LIMIT := 64
+# The cuts a whole-number case split tries, each at most this deep.
+CUT_TRIES := 3
+CUT_DEPTH := 2
 # These are the names of the unknowns and hypotheses over which a proof is generalized.
 ATOM := "a"
 FACT := "h"
@@ -40,8 +46,8 @@ FACT := "h"
 LEMMA := "linear"
 NO_TERMS: list<Term> := []
 
-# The checker for reading and proving sums, int and its functions, the count int's cases carry, and the truths.
-class Sums { c: Checker; i: Integers; equal: Bridge; n: Numbers; truths: Literals }
+# The checker for reading and proving sums, int and its functions, its product, the count int's cases carry, and the truths.
+class Sums { c: Checker; i: Integers; equal: Bridge; n: Numbers; truths: Literals; times: Term; cuts: list<Term> }
 # a sum in one order, `((0 + x1) + … + xk) + number`, the number of any sign, and the proof that the sum read equals it
 class Normal { unknowns: list<Term>; number: int; equated: Identity }
 # A hypothesis read as `left + difference == right` and `0 <= difference`, with proofs of both.
@@ -72,7 +78,38 @@ by_linear_arithmetic(goal: Goal) as Term? := {
 	atoms = (compared + relevant(s, given, compared).flat_map(bound_sides)).flat_map(side => atoms_of(s, side)).fold(NO_TERMS, with_new)
 	laws = (goal.named + laws_meeting(goal, s, atoms)).unique()
 	# Try the bounds first: instances of laws widen the search, which may then give up where the bounds suffice.
-	proved(s, bounds, wanted) ?? (if laws is empty then ø else proved(s, bounds + laws.flat_map(law => atoms.filter(atom => goal.named.contains(law) or triggered(goal, law, atom)).flat_map(atom => law_instance(goal, s, law, atom))), wanted)) ?? from_absurd(s, given + facts, wanted)
+	instances = laws.flat_map(law => atoms.filter(atom => goal.named.contains(law) or triggered(goal, law, atom)).flat_map(atom => law_instance(goal, s, law, atom)))
+	known = given + facts
+	attempt = (cut: list<Bound>) => proved(s, bounds + cut, wanted) ?? (if laws is empty then ø else proved(s, bounds + cut + instances, wanted)) ?? from_absurd(s, known + cut, wanted)
+	attempt(NO_BOUNDS) ?? whole_cases(s, wanted, attempt, CUT_DEPTH)
+}
+NO_BOUNDS: list<Bound> := []
+/* The goal proved by cases on a cut `0 <= x`, where elimination met a row `g·x + n >= 0` with g dividing no n: the rows
+   have a fractional solution, and no whole number lies between x < 0 and 0 <= x, so each case adds a bound with which
+   the rows may refute (omega's tightening, the cases split by bool_cases) */
+whole_cases(s: Sums, wanted: Term, attempt: (list<Bound>) -> Term?, depth: int) as Term? := {
+	if depth == 0 { return ø }
+	truths = s.truths
+	for cut in s.cuts.fold(NO_TERMS, with_new).take(CUT_TRIES) {
+		decided = apply_all(s.i.not_above, [zero_of(s), cut])
+		at_no = case_proved(s, wanted, attempt, decided, truths.no_case, depth)
+		at_yes = if at_no is ø then ø else case_proved(s, wanted, attempt, decided, truths.yes_case, depth)
+		if at_yes is not ø {
+			chosen = hypothesis(s.c, FACT, truths.truth)
+			return apply_all(constant_of(s.c.environment, BOOL_CASES, []), [decided, closed_over(s.c, wanted, [chosen], yes), at_no!, at_yes!])
+		}
+	}
+	ø
+}
+# The goal proved knowing the truth decided is the case, closed over that knowledge; ø where it is not.
+case_proved(s: Sums, wanted: Term, attempt: (list<Bound>) -> Term?, decided: Term, case: Term, depth: int) as Term? := {
+	stated = truths_equal(s.c.environment, decided, case)
+	known = hypothesis(s.c, FACT, stated)
+	s.cuts.clear()
+	given = bounds_of(s, stated, known)
+	proof = attempt(given) ?? whole_cases(s, wanted, (extra: list<Bound>) => attempt(given + extra), depth - 1)
+	if proof is ø { return ø }
+	closed_over(s.c, proof!, [known], yes)
 }
 # whether an atom is headed by the constant that heads a law's trigger, the only atoms its instance may match
 triggered(goal: Goal, law: Declaration, atom: Term) as bool := {
@@ -138,7 +175,7 @@ law_instance(goal: Goal, s: Sums, law: Declaration, atom: Term) as list<Bound> :
 sums_of(c: Checker) as Sums? := {
 	e = c.environment
 	i = e.integers ?? return ø
-	Sums(c, i, bridge_at(e, i.type)!, e.numbers!, e.literals!)
+	Sums(c, i, bridge_at(e, i.type)!, e.numbers!, e.literals!, constant_of(e, TIMES, []), [])
 }
 
 # --- the goals
@@ -257,7 +294,7 @@ linked_to(linking: list<Linking>, reached: list<Term>) as list<Linking> := {
    without the proof its normal form carries */
 atoms_of(s: Sums, t: Term) as list<Term> := {
 	found: list<Term> = []
-	skeleton(s, t, atom => {
+	skeleton(s, spread_or_same(s, t).right, atom => {
 		found.add(atom)
 		atom
 	})
@@ -267,6 +304,14 @@ atoms_of(s: Sums, t: Term) as list<Term> := {
    hypotheses: the proofs, closed over them, are given each unknown and each hypothesis's proofs once, however often
    they use them */
 generalized(s: Sums, bounds: list<Bound>, t: Term, u: Term) as Gap? := {
+	lower = spread_or_same(s, t)
+	upper = spread_or_same(s, u)
+	gap = generalized_sums(s, bounds.map(bound => bound_spread(s, bound)), lower.right, upper.right) ?? return ø
+	back = followed(s.c, [mapped(s.c, s.i.type, place => added(s, place, gap.gap), lower), gap.equated, flipped(s.c, upper)])
+	Gap(gap.gap, Identity(s.i.type, added(s, t, gap.gap), u, back.proof), gap.nonnegative)
+}
+# generalized over sums whose products are spread
+generalized_sums(s: Sums, bounds: list<Bound>, t: Term, u: Term) as Gap? := {
 	# the unknowns as skeleton meets them, each once, so each it stands in for has its variable
 	atoms: list<Term> = []
 	for side in [t, u] + bounds.flat_map(bound_sides) {
@@ -275,7 +320,13 @@ generalized(s: Sums, bounds: list<Bound>, t: Term, u: Term) as Gap? := {
 	unknowns = atoms.map(atom => hypothesis(s.c, ATOM, s.i.type))
 	standing = (side: Term) => skeleton(s, side, atom => unknowns#(atoms.index_where(found => same(found, atom))))
 	facts = bounds.map(bound => standing_bound(s, standing(bound.left), standing(bound.difference), standing(bound.right)))
-	gap = eliminated(s, facts, standing(t), standing(u)) ?? return ø
+	met = #s.cuts
+	gap = eliminated(s, facts, standing(t), standing(u))
+	if gap is ø {
+		# the cuts elimination met, read in the atoms the variables stand for
+		for at in (met) .. #s.cuts { s.cuts[at] = ((0) .. #atoms).fold(s.cuts[at], (inner, place) => replaced_by(inner, variable_id(unknowns[place]), atoms[place])) }
+		return ø
+	}
 	given = unknowns + facts.flat_map(bound_proofs)
 	proved_by_lemma = (type: Term, proof: Term) => apply_all(lemma_declared(s, closed_over(s.c, type, given, no), closed_over(s.c, proof, given, yes)), atoms + bounds.flat_map(bound_proofs))
 	equal = proved_by_lemma(int_stated(s, gap.equated.left, gap.equated.right), gap.equated.proof)
@@ -312,7 +363,12 @@ eliminated(s: Sums, hypotheses: list<Bound>, t: Term, u: Term) as Gap? := {
 	unsourced = ((0) .. #bounds).map(at => difference_row(unknowns, rights[at], lefts[at])) + [Row(goal_row.coefficients, goal_row.number - 1, [])]
 	total = #unsourced
 	rows = ((0) .. total).map(at => Row(unsourced[at].coefficients, unsourced[at].number, unit(at, total)))
-	sources = refuted(rows, #unknowns) ?? return ø
+	fractional: list<Row> = []
+	sources = refuted(rows, #unknowns, fractional)
+	if sources is ø {
+		s.cuts.extend(fractional.map(row => cut_of(s, unknowns, row)))
+		return ø
+	}
 	common = sources.fold(0, divisor)
 	times = sources.map(source => source ÷ common)
 	# the goal's row once, or not at all where the hypotheses refute themselves and the goal's row says nothing
@@ -344,9 +400,10 @@ unit(at: int, size: int) as list<int> := ((0) .. size).map(place => if place == 
 copies(item: T, times: int) as list<T> := ((0) .. times).map(place => item)
 divisor(a: int, b: int) as int := if b == 0 then a else divisor(b, a % b)
 # how many of each row sum to a negative number, the unknowns eliminated one by one; ø where none does
-refuted(rows: list<Row>, unknowns: int) as list<int>? := {
+refuted(rows: list<Row>, unknowns: int, fractional: list<Row>) as list<int>? := {
 	current = rows
 	for at in (0) .. unknowns {
+		fractional.extend(current.filter(is_fractional))
 		above = current.filter(row => row.coefficients[at] > 0)
 		below = current.filter(row => row.coefficients[at] < 0)
 		kept = current.filter(row => row.coefficients[at] == 0)
@@ -356,10 +413,104 @@ refuted(rows: list<Row>, unknowns: int) as list<int>? := {
 	}
 	(current.find(row => row.number < 0) ?? return ø).sources
 }
+# a row `g·x + n >= 0` whose coefficients' divisor g divides no n: over the rationals x may lie between two whole numbers
+is_fractional(row: Row) as bool := {
+	common = common_divisor(row)
+	common > 1 and row.number % common != 0
+}
+# the greatest divisor a row's coefficients share
+common_divisor(row: Row) as int := row.coefficients.fold(0, (d, c) => divisor(d, abs(c)))
+# The cut `x + n ÷ g` of a fractional row `g·x + n >= 0`, its unknowns' copies summed.
+cut_of(s: Sums, unknowns: list<Term>, row: Row) as Term := {
+	common = common_divisor(row)
+	parts = ((0) .. #unknowns).flat_map(at => copies(if row.coefficients[at] < 0 then minus_of(s, unknowns[at]) else unknowns[at], abs(row.coefficients[at]) ÷ common))
+	added(s, summed(s, parts), int_numeral(s.c.environment, row.number ÷ common))
+}
 row_sum(p: Row, a: int, q: Row, b: int) as Row := {
 	scaled = (x: int, y: int) => a * x + b * y
 	Row(paired(p.coefficients, q.coefficients, scaled), scaled(p.number, q.number), paired(p.sources, q.sources, scaled))
 }
+
+# --- products spread over sums
+
+/* t with its products spread by int's product laws: `(a + b) * c` is `a * c + b * c`, a product by a number n is n
+   copies (`2 * k` is `k + k`), and a product of two unknowns is written in rank order, so linear arithmetic reads a
+   product as the sum it is; ø where t holds no product */
+spread(s: Sums, t: Term) as Identity? := {
+	found = unfolded_until(s.c, t, part => is_sum_part(s, part) or calls(part, s.times)) ?? return ø
+	if integer_value(s, found) is not ø { return ø }
+	negated = negated_of(s, found)
+	if negated is not ø { return minus_mapped(s, spread(s, negated!) ?? return ø) }
+	given = arguments(found)
+	first = spread(s, given#1)
+	second = spread(s, given#2)
+	if calls(found, s.i.sum) {
+		if first is ø and second is ø { return ø }
+		return both_added(int_sums(s), first ?? same_int(s, given#1), second ?? same_int(s, given#2))
+	}
+	both = mapped_both(s.c, s.i.type, (l, r) => multiplied_term(s, l, r), first ?? same_int(s, given#1), second ?? same_int(s, given#2))
+	followed(s.c, [both, multiplied(s, both.right)])
+}
+spread_or_same(s: Sums, t: Term) as Identity := spread(s, t) ?? same_int(s, t)
+# `p * q` of two spread sums spread: the sum distributed over the other factor, a minus taken out, a number repeated
+multiplied(s: Sums, product: Term) as Identity := {
+	given = arguments(product)
+	p = sum_headed(s, given#1)
+	q = sum_headed(s, given#2)
+	if calls(p, s.i.sum) {
+		a = arguments(p)#1
+		b = arguments(p)#2
+		distributed = law_equated(s, TIMES_DISTRIBUTIVE, [a, b, q], product, added(s, multiplied_term(s, a, q), multiplied_term(s, b, q)))
+		return followed(s.c, [distributed, both_added(int_sums(s), multiplied(s, multiplied_term(s, a, q)), multiplied(s, multiplied_term(s, b, q)))])
+	}
+	negated = negated_of(s, p)
+	if negated is not ø {
+		taken_out = law_equated(s, TIMES_NEGATED, [negated!, q], product, minus_of(s, multiplied_term(s, negated!, q)))
+		return followed(s.c, [taken_out, minus_mapped(s, multiplied(s, multiplied_term(s, negated!, q)))])
+	}
+	number = integer_value(s, p)
+	if calls(q, s.i.sum) or negated_of(s, q) is not ø or number is ø and (integer_value(s, q) is not ø or rank_of(s, q) < rank_of(s, p)) {
+		turned = multiplied_term(s, q, p)
+		return followed(s.c, [law_equated(s, TIMES_COMMUTATIVE, [p, q], product, turned), multiplied(s, turned)])
+	}
+	if number is not ø and abs(number!) <= COPIES_LIMIT { return repeated(s, number!, q) }
+	same_int(s, product)
+}
+# `n * q` as n copies of q: `(n - 1 + 1) * q` distributed, `0 * q` is 0, and `-n * q` is `-(n * q)`
+repeated(s: Sums, number: int, q: Term) as Identity := {
+	e = s.c.environment
+	product = multiplied_term(s, int_numeral(e, number), q)
+	if number == 0 { return law_equated(s, ZERO_TIMES, [q], product, zero_of(s)) }
+	if number < 0 {
+		positive = multiplied_term(s, int_numeral(e, -number), q)
+		return followed(s.c, [law_equated(s, TIMES_NEGATED, [int_numeral(e, -number), q], product, minus_of(s, positive)), minus_mapped(s, repeated(s, -number, q))])
+	}
+	less = int_numeral(e, number - 1)
+	one = int_numeral(e, 1)
+	distributed = law_equated(s, TIMES_DISTRIBUTIVE, [less, one, q], product, added(s, multiplied_term(s, less, q), multiplied_term(s, one, q)))
+	followed(s.c, [distributed, both_added(int_sums(s), repeated(s, number - 1, q), law_equated(s, ONE_TIMES, [q], multiplied_term(s, one, q), q))])
+}
+# A bound whose sides' products are spread: the same bound, read as sums.
+bound_spread(s: Sums, bound: Bound) as Bound := {
+	left = spread(s, bound.left)
+	difference = spread(s, bound.difference)
+	right = spread(s, bound.right)
+	if left is ø and difference is ø and right is ø { return bound }
+	l = left ?? same_int(s, bound.left)
+	d = difference ?? same_int(s, bound.difference)
+	r = right ?? same_int(s, bound.right)
+	equated = followed(s.c, [flipped(s.c, both_added(int_sums(s), l, d)), Identity(s.i.type, added(s, bound.left, bound.difference), bound.right, bound.proof), r])
+	at_least = mapped(s.c, s.truths.truth, place => apply_all(s.i.not_above, [zero_of(s), place]), d)
+	nonnegative = followed(s.c, [flipped(s.c, at_least), Identity(s.truths.truth, at_least.left, s.truths.yes_case, bound.nonnegative)])
+	Bound(l.right, d.right, r.right, equated.proof, nonnegative.proof)
+}
+# t unfolded to a sum, a minus or a number where it is one, else as it is
+sum_headed(s: Sums, t: Term) as Term := unfolded_until(s.c, t, part => is_sum_part(s, part)) ?? t
+# an unknown's rank, read as its computed spine, so one unknown written two ways ranks once
+rank_of(s: Sums, t: Term) as int := hash_rank(spine_computed(s.c, t))
+multiplied_term(s: Sums, a: Term, b: Term) as Term := apply_all(s.times, [a, b])
+minus_mapped(s: Sums, i: Identity) as Identity := mapped(s.c, s.i.type, place => minus_of(s, place), i)
+same_int(s: Sums, t: Term) as Identity := itself(s.c, s.i.type, t)
 
 # --- sums brought to one order
 
