@@ -117,7 +117,7 @@ universe(level: Level) as Term := Term(Sort(level), mixed(SORT_HASH, level_hash(
 # hashed by its id, what same compares: core shows a word by its spelling, the environment declares it by its key
 constant(id: int, name: text, levels: list<Level>) as Term := {
 	hash = levels.fold(mixed(CONSTANT_HASH, id), (running, level) => mixed(running, level_hash(level)))
-	Term(Constant(name, levels, id), hash, 0, no, levels.any(level => level_open(level)))
+	Term(Constant(name, levels, id), hash, 0, no, levels.any(level_open))
 }
 apply(function: Term, argument: Term) as Term := {
 	hash = mixed(mixed(APPLY_HASH, function.hash), argument.hash)
@@ -125,17 +125,14 @@ apply(function: Term, argument: Term) as Term := {
 	any_open = function.holds_parameter or argument.holds_parameter
 	Term(Apply(function, argument), hash, max(function.loose, argument.loose), any_free, any_open)
 }
-lambda(binder: text, domain: Term, body: Term) as Term := {
-	hash = mixed(mixed(LAMBDA_HASH, domain.hash), body.hash)
+lambda(binder: text, domain: Term, body: Term) as Term := binder_made(Lambda(binder, domain, body), LAMBDA_HASH, domain, body)
+pi(binder: text, domain: Term, body: Term) as Term := binder_made(Pi(binder, domain, body), PI_HASH, domain, body)
+# a binder's term, a function's or a Π's, of its shape, hashed under its own tag
+binder_made(shape: Shape, tag: int, domain: Term, body: Term) as Term := {
+	hash = mixed(mixed(tag, domain.hash), body.hash)
 	any_free = domain.holds_free or body.holds_free
 	any_open = domain.holds_parameter or body.holds_parameter
-	Term(Lambda(binder, domain, body), hash, max(domain.loose, outside(body)), any_free, any_open)
-}
-pi(binder: text, domain: Term, body: Term) as Term := {
-	hash = mixed(mixed(PI_HASH, domain.hash), body.hash)
-	any_free = domain.holds_free or body.holds_free
-	any_open = domain.holds_parameter or body.holds_parameter
-	Term(Pi(binder, domain, body), hash, max(domain.loose, outside(body)), any_free, any_open)
+	Term(shape, hash, max(domain.loose, outside(body)), any_free, any_open)
 }
 let_in(binder: text, type: Term, value: Term, body: Term) as Term := {
 	hash = mixed(mixed(mixed(LET_HASH, type.hash), value.hash), body.hash)
@@ -166,9 +163,7 @@ INT_CASES := ["natural", "negative"]
 int_case(at: int) as text := "${INT_WORD}.${INT_CASES#at}"
 
 # Apply a function to its arguments, starting with the first.
-apply_all(function: Term, arguments: list<Term>) as Term := {
-	arguments.fold(function, (applied, argument) => apply(applied, argument))
-}
+apply_all(function: Term, arguments: list<Term>) as Term := arguments.fold(function, apply)
 # a constant's name, levels and id; of any other term none, and the id 0, which no declaration has
 constant_name(t: Term) as text := match t.shape {
 	Constant(name, levels, id) => name
@@ -264,22 +259,7 @@ variables_gathered(t: Term, found: map<int, bool>) := if t.holds_free {
    does not shift anything in it. */
 instantiated(body: Term, value: Term) as Term := {
 	if value.loose > 0 { raise "the kernel instantiates with closed values only, this one has a loose variable" }
-	placed(body, 0, value)
-}
-placed(t: Term, depth: int, value: Term) as Term := {
-	if t.loose <= depth { return t }
-	match t.shape {
-		Bound(index) => if index == depth then value else bound(index - 1)
-		Apply(function, argument) => apply(placed(function, depth, value), placed(argument, depth, value))
-		Lambda(binder, domain, body) => lambda(binder, placed(domain, depth, value), placed(body, depth + 1, value))
-		Pi(binder, domain, body) => pi(binder, placed(domain, depth, value), placed(body, depth + 1, value))
-		LetIn(binder, type, held, body) => {
-			type_part = placed(type, depth, value)
-			let_in(binder, type_part, placed(held, depth, value), placed(body, depth + 1, value))
-		}
-		Projection(structure, field, of) => projection(structure, field, placed(of, depth, value))
-		_ => t
-	}
+	placed_all(body, 0, [value])
 }
 
 /* Replace the variables of several binders in their body at once, with the outermost binder's value first: of

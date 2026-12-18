@@ -19,12 +19,14 @@ INSTANCE_BYTES := 16
 EXTERN_BYTES := 32
 # A func follows the kind in its extern.
 EXTERN_VALUE_OFFSET := 8
-# wasmtime fills a vector of a compiled module's imports or exports: `module_vector(module, wasmtime_module_imports)`.
-module_vector(module: int, filled_by: (int, int) -> ø) as int := {
+# wasmtime fills a vector of a compiled module's imports or exports: `module_items(module, wasmtime_module_imports)`, its items.
+module_items(module: int, filled_by: (int, int) -> ø) as list<int> := {
 	vector = host_block(VECTOR_BYTES)
 	filled_by(module, vector)
-	vector
+	((0) .. long_at(vector)).map(i => vector_item(vector, i))
 }
+# the names a module exports
+export_names_of(module: int) as list<text> := module_items(module, wasmtime_module_exports).map(item => vector_text(wasm_exporttype_name(item)))
 /* wasmtime's limits for a run: its GC heap and its wasm stack (core/native/driver.warp's). The heap is one size that
    never grows: it starts whole in a reservation of that size it may not leave, which wasmtime gives a GC heap from the
    memory settings when no GC heap setting is made, so a linear memory has the same bound. The copying collector uses
@@ -243,12 +245,9 @@ instance_ran(linker: int, context: int, module: int, importer: text, main: bool)
    it under its name, whether each was, a module that is not tried once; each C import as that C function
    (host_words.wap), the WASI calls main.c answers as its */
 imports_linked(linker: int, context: int, module: int, importer: text) as bool := {
-	imports = module_vector(module, wasmtime_module_imports)
 	linked = yes
 	unlinked: list<text> = []
-	i = 0
-	while i < long_at(imports) {
-		imported = vector_item(imports, i)
+	for imported in module_items(module, wasmtime_module_imports) {
 		from = wasm_importtype_module(imported)
 		name = wasm_importtype_name(imported)
 		module_name = vector_text(from)
@@ -262,14 +261,12 @@ imports_linked(linker: int, context: int, module: int, importer: text) as bool :
 		else if module_name == WASI_MODULE and wasi_answers().has(vector_text(name)) {
 			import_defined(linker, imported, from, name, wasi_answers()[vector_text(name)], 0)
 		}
-		i += 1
 	}
 	linked
 }
 # Return each module imported by a .wasm name (`use "m.wasm"`) once.
 imported_modules(module: int) as list<text> := {
-	imports = module_vector(module, wasmtime_module_imports)
-	((0) .. long_at(imports)).map(i => vector_text(wasm_importtype_module(vector_item(imports, i)))).filter(name => name.ends_with(MODULE_SUFFIX)).unique
+	module_items(module, wasmtime_module_imports).map(imported => vector_text(wasm_importtype_module(imported))).filter(name => name.ends_with(MODULE_SUFFIX)).unique
 }
 # the instance of a module, the program's or one it uses, its `finished()`, when it exports one, kept for the run's end
 finisher_kept(context: int, instance: int) as int := {
@@ -320,10 +317,8 @@ RAISED_NAME := "raised"
 /* the words a module exports beyond what any program may, as a later definition replaces them (replaced_word); not a
    value of another module it imports and exports again, which stays that module's */
 own_words(module: int) as list<text> := {
-	exports = module_vector(module, wasmtime_module_exports)
 	imported = imported_values(module)
-	names = ((0) .. long_at(exports)).map(i => vector_text(wasm_exporttype_name(vector_item(exports, i))))
-	names.filter(name => not is_program_export(name) and not imported.contains(name)).map(replaced_word).filter(word => word != "")
+	export_names_of(module).filter(name => not is_program_export(name) and not imported.contains(name)).map(replaced_word).filter(word => word != "")
 }
 /* a module's word as a later definition replaces it, from its export (core/emit/functions.wap export_names): a
    function's name and parameter types, `f(int)` of `f(x: int) as int`, so an overload of other types stays; a value's
@@ -339,8 +334,7 @@ parameter_types(parameters: text) as text := parameters.split(", ").map(written 
 /* the names of the values a module imports: another line's value it sets exports again under its own name; a
    function it imports is never exported again, so a function it defines under an imported one's header is its own */
 imported_values(module: int) as list<text> := {
-	imports = module_vector(module, wasmtime_module_imports)
-	((0) .. long_at(imports)).map(i => vector_item(imports, i)).filter(imported => wasm_externtype_as_globaltype_const(wasm_importtype_type(imported)) != 0).map(imported => vector_text(wasm_importtype_name(imported)))
+	module_items(module, wasmtime_module_imports).filter(imported => wasm_externtype_as_globaltype_const(wasm_importtype_type(imported)) != 0).map(imported => vector_text(wasm_importtype_name(imported)))
 }
 # Check whether the name is a program's main, warp/start, memory, table or exception tag.
 is_program_export(name: text) as bool := name == MAIN_NAME or name == INIT_NAME or name == MEMORY_NAME or name == TABLE_NAME or name == RAISED_NAME
@@ -373,10 +367,9 @@ laws_ran(module: int, path: text, output: text) as list<Trapped> := {
 	context = wasmtime_store_context(store_made([path], output: output))
 	instance = if module == 0 then 0 else instance_ran(linker_made(), context, module, path, no)
 	if instance == 0 { return [] }
-	exports = module_vector(module, wasmtime_module_exports)
 	item = host_block(EXTERN_BYTES)
 	trap_at = host_block(8)
-	names = ((0) .. long_at(exports)).map(i => vector_text(wasm_exporttype_name(vector_item(exports, i)))).filter(name => name.starts_with(LAW_PREFIX) and name.ends_with(LAW_SIGNATURE_END))
+	names = export_names_of(module).filter(name => name.starts_with(LAW_PREFIX) and name.ends_with(LAW_SIGNATURE_END))
 	trapped = []
 	written = 0
 	for name in names {
