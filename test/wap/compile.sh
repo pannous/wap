@@ -43,7 +43,7 @@ folder_built() {
 	# each step run in the folder on relative paths, as a module names the files it was compiled from: two builds of one
 	# source are the same bytes wherever they ran; a failed build takes its own folder away
 	mkdir -p "$building" && wap_beside_copied "$tree" "$building" && (cd "$tree/wap" && cp -R "${WAP_SOURCE[@]}" "$building/") && "$tree/scripts/job-slot.sh" bash "$tree/test/wap/compile.sh" "$building" "$2" "$1" || { rm -rf "$building"; return 1; }
-	placed "$building" "$1"
+	placed "$building" "$1" "wap$2.wasm" || return 1
 	# the store's old compilers go once a build is in (scripts/lib/platform.sh); the folder just placed is the newest
 	wap_store_pruned >/dev/null || true
 	[ -f "$1/wap$2.wasm" ]
@@ -93,9 +93,9 @@ fi
 # when a script first runs one (tools_built)
 seed_folder="$(dirname "$compiler")/wap-seed"
 seed_folder_built() {
-	[ -d "$seed_folder" ] && return
+	[ -s "$seed_folder/wap.wasm" ] && return
 	mkdir -p "$seed_folder.$$" && (cd "$(dirname "$compiler")" && cp -R "${WAP_BESIDE[@]}" "${WAP_SOURCES[@]}" "$seed_folder.$$/") && cp "$compiler" "$seed_folder.$$/wap.wasm" && machine_code_copied "$seed_folder.$$" && wap_certified_copied "$(dirname "$seed")" "$seed_folder.$$" || { rm -rf "$seed_folder.$$"; return 1; }
-	placed "$seed_folder.$$" "$seed_folder"
+	placed "$seed_folder.$$" "$seed_folder" wap.wasm
 }
 # machine_code_copied <seed folder>: the compiler's machine code beside its copy there, named by that copy's stem, the
 # hash kept (wap/extensions/native/compiler.wap cache_named)
@@ -129,7 +129,7 @@ native_wap_built() {
 # and the driver's other host words are this tree's; with no wasm2c the installed wap runs them, said once
 tree_wap_built() {
 	local folder="$(dirname "$compiler")/bin"
-	[ -x "$folder/wap" ] || { native_wap_built "$folder.$$" >/dev/null || { rm -rf "$folder.$$"; return 1; }; placed "$folder.$$" "$folder"; }
+	[ -x "$folder/wap" ] || { native_wap_built "$folder.$$" >/dev/null || { rm -rf "$folder.$$"; return 1; }; placed "$folder.$$" "$folder" wap || return 1; }
 	echo "$folder/wap"
 }
 # and the programs are compiled by the copy of the compiler beside it, as a user's are, so the library it writes goes

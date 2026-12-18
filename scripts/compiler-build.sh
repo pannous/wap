@@ -44,8 +44,8 @@ fi
 [ -f "$archive" ] || fail "no archive at $archive"
 packed_key=$(tar -xJOf "$archive" "$KEY_FILE" 2>/dev/null)
 [ "$packed_key" = "$key" ] || fail "$archive holds the compiler of key '$packed_key', not $tree's $key: its tree, its seed or the build's steps differ; nothing placed"
-[ ! -d "$folder" ] || { echo "compiler-build: $folder is there already: nothing placed"; exit 0; }
+[ ! -s "$folder/wap$BUILT_STEPS.wasm" ] || { echo "compiler-build: $folder is there already: nothing placed"; exit 0; }
 building=$folder.$$
 mkdir -p "$building" && tar -xJf "$archive" -C "$building" --exclude "$KEY_FILE" || { rm -rf "$building"; fail "$archive did not unpack"; }
-placed "$building" "$folder"
+placed "$building" "$folder" "wap$BUILT_STEPS.wasm" || fail "the compiler was not placed"
 echo "compiler-build: placed $archive into $folder"
