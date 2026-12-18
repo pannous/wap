@@ -54,3 +54,6 @@ The census reads 318,394 nodes against the 317,267 ceiling set last night (about
 
 ## Night OK: soundness fix in `wap verify`, about +13 core lines net  
 `wap verify` proved checks that fail at run time, in three shapes, all at least a day old: a parameter's proof outliving an assignment inside an if, match or loop (prints -4 past `x > 0`); a fact from before a loop used after the loop changed the name; a fact about a list outliving `xs.pop()`. Rule now: a fact holds of a name's value until the name is given a value or the value is changed in place. Typing enters a reassigned name again (about +15), refuses proofs that read a value changed in place (about +6), and the old ending bookkeeping goes (about −8). OK'd overnight because it is a soundness hole; say if you want the shape reviewed.  
+
+## Grouped types in a type list: `list<(text or int)>`  
+The `list<int or text>` reader fix (1be851b7c) reads a type list with ` or ` inside it; the bracketed spelling `list<(text or int)>` is still refused (the `or` rule rewrites the bracketed part as code). test_letters lines 23 and 26 were edited to `list<text or int>` (own commit, reversible). Recommendation: brackets around a type are a grouping programs may write: pin it as a wanted line and support it with the reader's grouped-type case.  
