@@ -130,9 +130,9 @@ call_typed(n: Node, called: Node, arguments: list, s: TypingState, f: TypeFrame,
 	if QUESTION_WORDS.any(word => question_word(called, word)) { return answered(n, text(called), arguments#1, s, f) }
 	# a proof's `by f, g` is of the statement wanted, which its laws make hold (wiki/proof.md); a step's `b by f`, a value before its laws, states nothing outside its chain
 	if question_word(called, BY_WORD) and arguments.any(law => law is Call or VARIABLE_KINDS.any(kind => is_bound(law, kind))) { refused(n, "a by step stands in a chain; state it as a law: law …: … == ${written_span(arguments#1) ?? text(arguments#1)} := by ${arguments.drop(1).map(law => text(law)).join(", ")}") }
-	if question_word(called, BY_WORD) { return proof_typed(n, BY_WORD, expected) }
+	if question_word(called, BY_WORD) { return termed(proof_typed(n, BY_WORD, expected), s, f) }
 	if question_word(called, EQUAL_CHAIN_WORD) {
-		return proof_typed(refitted(Call(called, arguments.map(step => step_typed(step, s, f))), n), EQUAL_CHAIN_WORD, expected)
+		return termed(proof_typed(refitted(Call(called, arguments.map(step => step_typed(step, s, f))), n), EQUAL_CHAIN_WORD, expected), s, f)
 	}
 	if claims_effects(called, arguments) { return claim_typed(n, arguments, s, f, expected) }
 	if rest_named(n) != ø { refused(n, "a list's items spread, `...xs`, stand only in a list, `[...xs, 4]`") }
@@ -405,16 +405,19 @@ held_at(definition: Signature, at: int, given: list, s: TypingState, f: TypeFram
 	parameters = parameters_in(definition, s)
 	if not is_held_place(parameters, at) { return ø }
 	typed = function_typed(definition, given.map(value_type) + definition.parameters.drop(#given), s, parameters#at)
-	statement_at(parameters_locals(typed, s)#at.domain, typed, given, s, f)
+	held = parameters_locals(typed, s)#at.domain
+	# where the provers answer, a statement not read at a call's arguments checks no proof given for it: the call is refused
+	statement_at(held, typed, given, s, f) ?? (if TYPES.proving and typed_held(parameters, at) and (f.gamma != ø or f.typed_function != ø) then rule_refused(if at <= #given then given#at else parameters#at, UNPROVED_CONDITION_RULE, "${definition.name} takes ${text(declared_name(parameters#at))} as ${type_text(held)} of the arguments given, one of which the provers read no value of here: name that argument before this call") else ø)
 }
-/* a statement of a typed definition, a hypothesis's or its result's, at a call: the variables of its parameters
-   replaced by the terms of the arguments given where the call stands, the kernel's instantiation of their binders */
+/* a statement of a typed definition, a hypothesis's or its result's, at a call: the parameters it reads replaced by
+   the terms of their arguments, read under Γ where the call stands, the kernel's instantiation of their binders */
 statement_at(statement: Term, typed: TypedFunction, given: list, s: TypingState, f: TypeFrame) as Term? := {
-	reading = frame_reading(f, s, given)
+	reading = if f.gamma == ø then frame_reading(f, s, given) else proving_reading(f.gamma!, instances_keyed(s.functions))
 	locals = parameters_locals(typed, s)
-	values: list<Term> = []
-	for value in given { values += [term_of(value, reading) ?? return ø] }
-	restated(TYPES.environment, (1 to #values).list().fold(statement, (held, at) => replaced_by(held, variable_id(locals#at.variable), values#at)))
+	needed = scope_closed(reading.c, free_variables(statement).map(free))
+	read = (1 to #given).list().filter(at => needed.contains(locals#at.variable))
+	applied = terms_applied(lambdas(read.map(at => locals#at), statement), read.map(at => given#at), reading) ?? return ø
+	restated(TYPES.environment, beta(head(applied), arguments(applied)))
 }
 /* a value's own word, a function of that name taking one parameter as takes has it: a map's, `m.keys`, beside its
    entries, `m.name` (wiki/map.md); an any's, `e.message` of a caught value, before the field of a record of that name */
