@@ -69,6 +69,8 @@ toolchain_installed() {
 	rm -f "$archive"
 	local IFS=:
 	echo "export PATH=\"${PATH_FOLDERS[*]}:\$PATH\"" >"$PROFILE"
+	# a Linux box may leave TMPDIR unset; the native wap's temporary paths start there (card native-temporary-folder)
+	echo 'export TMPDIR="${TMPDIR:-/tmp/}"' >>"$PROFILE"
 }
 
 # python3 reads the archive's Pillow; a box whose python3 is missing or another version than the wheel's gets a warning
