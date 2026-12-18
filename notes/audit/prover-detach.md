@@ -68,6 +68,9 @@ rejected and empty roots name a gap of typing there.
 prove/bodies.wap makes the parts; waits.wap holds the nodes whose terms wait; statements.wap, matches.wap,  
 recursion.wap, courses.wap and loops.wap read a body's term; beside them the provers (prove.wap and the ways to prove).  
 
+The term maker's empty hooks are the defaults declared by `TermMaker`. Resetting the global term maker constructs  
+that default value; consumers read the global at each use, and no separate reference to its hook object is kept.  
+
 ## Open  
 
 - `wap proved` checks a program with the prover and then builds it without (extensions/native/driver.wap proved_ran):  
