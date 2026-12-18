@@ -20,3 +20,6 @@ For wiki/type.md (or cli.md): "A build reads a function named inside a type only
 
 ## Night OK: two `wap verify` effect fixes past the 3-line standing OK  
 #312: effects key a global by its name, so a program's `global counted` turns texts.wap's own `counted` memo into State and `t#1` is refused. Fix: key by the definer's place. #313: a loop's ending is judged before the globals' users are all listed, so `while i <= #t` reads Div in one typing order and Pure in another. Both are bug fixes to what the wiki already says, OK'd overnight to wap-finish at more than 3 core lines. Say if either should come back out.  
+
+## Library memos: how should a cache in a global be trusted?  
+`wap verify` proved `next() == next()` for a counter in a global, because a global only one function reads and writes counted as that function's private cache. Tonight's fix: that rule holds only for library code, so program code that reads and writes a global is State and the hole is closed there. Library code stays trusted, as its loops are. Options for the library: (a) keep trusting it as now; (b) a written `! Pure` claim is trusted for that one shape and `wap verify` lists it as assumed (a language form, about 5–8 core lines); (c) the text count drops its global cache (a library change, slower). Recommendation: (b).  
