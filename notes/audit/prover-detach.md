@@ -77,3 +77,7 @@ recursion.wap, courses.wap and loops.wap read a body's term; beside them the pro
 - Function values' terms: one adapted to a wanted signature holds its own function's term, which the wanted type  
   turns down, and a named one given to an untyped parameter is read before its value's type is filled (rejected); one  
   an unknown held, an item of a list or an arm of an `if`, is settled after typing wrote its term (walked, empty root).  
+- A library function's private cache in a global is no State at the library's word (effects.wap is_memo): a function  
+  of a used module that counts into a global only it uses reads as Pure, and a law may state its calls equal.  
+- A top-level variable given a call's value and read by a later statement is rejected there: its term is the top  
+  level's local, which the later statement's reading does not hold.  
