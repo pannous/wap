@@ -33,3 +33,6 @@ test_effects_refusals_wanted expects a build to call this Pure. wiki/effect.md s
 
 ## Wiki: a library's laws apart from its code  
 wiki/law.md, after "A proof can live apart from its law. …": old: (nothing). New: "A library keeps its laws apart from its code: the laws of lib/x.wap stand in laws/x.wap, which uses x and its proofs in proofs/x.wap. A build reads no laws file; `wap verify` reads the laws of every module a program uses." Recommendation: add it.  
+
+## A law over a compiled module's function  
+test_law_runs "a law over a compiled module's function is proved by computing its body" has been red since the prover moved out of core: a plain compile no longer stores function bodies for the prover, while `wap build --wasm` does ("four: Proved" there). A green twin line over the `--wasm` module is in. Recommendation: point the old line at `wap build --wasm` (an existing-test edit) and drop the twin; add to the wiki: "A module `wap build --wasm` makes carries its functions' definitions, so a law of a program using it is proved by computing them; a module compiled without the check carries none."  
