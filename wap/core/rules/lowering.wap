@@ -60,9 +60,24 @@ lowered_program(language: Language, program: Node) as Block := costed(Stage.Lowe
    The Block records it in the VARIABLES fact, [x: global] (core/analyze/scope.wap). */
 lowered_block(language: Language, statements: list) as Node := {
 	named = statements.filter(statement => statement is Variable)
-	code = statements.filter(statement => not statement is Variable and not is_use(statement))
+	code = statements.filter(statement => not statement is Variable and not is_use(statement)).flat_map(statement => taken_apart(language, statement) ?? [statement])
 	block = Block(all_lowered(language, code))
 	if named is empty then block else with_fact(block, VARIABLES, data_list(named.map(variable_named)))
+}
+/* a row of names taking values apart, `x, y = y, x` and `q, r = divmod(17, 5)` (wiki/multi-value.md): the values held
+   first under a fresh name, then each name given its own by its position, so the row swaps; ø for any other statement */
+taken_apart(language: Language, statement: Node) as list<Node>? := match statement {
+	List(items, Bracket.None, Comma) => {
+		at = (2 to #items).find(at => defines(language, items#at)) ?? return ø
+		if defines(language, items#1) { return ø }
+		match items#at { Call(called, parts) => {
+			names = items.take(at - 1) + [parts#1]
+			values = [parts#2] + items.drop(at)
+			held = fresh_symbol(HELD)
+			[placed_like(Set(held, if #values == 1 then values#1 else data_list(values)), statement)] + (1 to #names).map(place => placed_like(Call(called, [names#place, Get(held, Number(place))]), names#place))
+		}; _ => ø }
+	}
+	_ => ø
 }
 variable_named(statement: Node) as Node := match statement {
 	Variable(name, kind) => Key(name, Op.Colon, kind)
@@ -119,7 +134,7 @@ lowered_form(language: Language, n: Node) as Node := match n {
 		else lowered_block(language, statements_of(List(items, Bracket.None, separator)))
 	}
 	List(items, Bracket.None, Comma) => {
-		# a row of definitions, `a = 1, b = 2`, is each definition; one led by a bare item, `a, b = b, a`, is refused
+		# a row of definitions, `a = 1, b = 2`, is each definition; one led by a bare item is a statement taking values apart (taken_apart), refused anywhere else
 		if not defines(language, items#1) and items.any(item => defines(language, item)) { return refused(n, "a row with an = inside reads as a list holding one assignment, not as names taking values apart: write one assignment a line") }
 		data_list(all_lowered(language, items))
 	}
