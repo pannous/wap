@@ -20,6 +20,10 @@ WAP_SOURCE=(core compiler.wap)
 WAP_COMPILED=("${WAP_SOURCE[@]}" "${WAP_WARM##*/}")
 WAP_BESIDE=($(cd "$(dirname "${BASH_SOURCE[0]}")/../../wap" && ls | grep -vxF "${WAP_COMPILED[@]/#/-e}" | grep -vE '\.c?wasm$'))
 WAP_LIBRARY=lib
+# the library's laws apart from its code and their proofs, each folder mirroring lib (wiki/law.md), and with it the
+# source a compiler's folder holds beside the compiler: `wap verify` reads the laws of the modules a program uses there
+WAP_LAWS=laws WAP_PROOFS=proofs
+WAP_SOURCES=("$WAP_LIBRARY" "$WAP_LAWS" "$WAP_PROOFS")
 # the files of wap/ and the library a compiler build reads, by their endings, and how many hex digits of their hash name
 # the compiler built (wap_compiler_key)
 WAP_BUILD_INPUTS=(-name '*.wap' -o -name '*.warp' -o -name '*.c' -o -name '*.h' -o -name '*.sh' -o -name '*.awk')
@@ -41,16 +45,16 @@ WAP_TOOLS_LOCK=.tools.lock
 # the library module a compiler writes beside itself, named by its hash, which the tools link (extensions/wasm/library.wap)
 WAP_LIBRARY_LINKED='types-*.wasm'
 # a seed folder's parts, by name: the compiler, what it reads beside itself, the tools (its machine code *.cwasm is none)
-WAP_PARTS=(wap.wasm "${WAP_BESIDE[@]}" "$WAP_LIBRARY" "${WAP_TOOLS[@]%%:*}")
+WAP_PARTS=(wap.wasm "${WAP_BESIDE[@]}" "${WAP_SOURCES[@]}" "${WAP_TOOLS[@]%%:*}")
 # the types module's certificates, their signature and the declarations kept beside them (typed_cache.wap), written
 # into the installed seed's folder by scripts/certify.sh and published with the seed (scripts/refresh-seed.sh); a tree holds only the key that signs them
 # (wap/certificates/allowed_signers), and a seed folder without them verifies by searching
 WAP_CERTIFIED=(types/types.certs types/types.certs.sig types/types.certs.declarations)
 # wap_certified_parts <seed folder>: the certificate files it holds, by their path in it: the types module's and the
-# library modules' own, lib/<module>.certs, signed together by lib/library.certs.sig (scripts/certify.sh)
+# library modules' own, lib/<module>.certs and laws/<module>.certs, signed together by lib/library.certs.sig (scripts/certify.sh)
 WAP_LIBRARY_SIGNATURE=$WAP_LIBRARY/library.certs.sig
 wap_certified_parts() {
-	(cd "$1" && { ls "${WAP_CERTIFIED[@]}" "$WAP_LIBRARY_SIGNATURE" 2>/dev/null; find "$WAP_LIBRARY" -name '*.certs' 2>/dev/null; } | LC_ALL=C sort)
+	(cd "$1" && { ls "${WAP_CERTIFIED[@]}" "$WAP_LIBRARY_SIGNATURE" 2>/dev/null; find "${WAP_SOURCES[@]}" -name '*.certs' 2>/dev/null; } | LC_ALL=C sort)
 }
 # wap_certified_copied <seed folder> <folder>: the certificates the seed folder has, copied into the other one, each
 # put in place by a move, so a link standing there is replaced, never written through; one of a set whose signature
@@ -61,7 +65,7 @@ wap_certified_copied() {
 	for part in $(wap_certified_parts "$1"); do mkdir -p "$(dirname "$2/$part")" && cp "$1/$part" "$2/$part.new" && mv -f "$2/$part.new" "$2/$part" || return 1; done
 }
 # wap_certified_signature <part>: the signature covering a certificate file's set, the library's or the types module's
-wap_certified_signature() { if [[ $1 == "$WAP_LIBRARY"/* ]]; then echo "$WAP_LIBRARY_SIGNATURE"; else echo "${WAP_CERTIFIED[1]}"; fi; }
+wap_certified_signature() { if [[ $1 != types/* ]]; then echo "$WAP_LIBRARY_SIGNATURE"; else echo "${WAP_CERTIFIED[1]}"; fi; }
 # wap_certified_digest <seed folder>: its certificates hashed, so what carries them is built again when they change
 wap_certified_digest() { (cd "$1" && cat $(wap_certified_parts .) </dev/null) | shasum | cut -c1-$WAP_KEY_DIGITS; }
 # wap_linked <folder>: the C compiler's arguments that link the native wap with wasmtime's library in <folder>/lib, which
@@ -81,7 +85,7 @@ wap_seed_found() { echo "$(dirname "$(readlink -f "$(command -v wap)")")/wap-see
 # all the build reads: the seed, the build's steps (test/wap/compile.sh and this file) and the sources of wap/ and the
 # library, in the bytes' order, so a compiler built on one system is the one another finds (scripts/compiler-build.sh)
 wap_compiler_key() {
-	(cd "$1" && { cat "$2" test/wap/compile.sh scripts/lib/wap-beside.sh; find wap "$WAP_LIBRARY" \( "${WAP_BUILD_INPUTS[@]}" \) | LC_ALL=C sort | xargs cat; }) | shasum | cut -c1-$WAP_KEY_DIGITS
+	(cd "$1" && { cat "$2" test/wap/compile.sh scripts/lib/wap-beside.sh; find wap "${WAP_SOURCES[@]}" \( "${WAP_BUILD_INPUTS[@]}" \) | LC_ALL=C sort | xargs cat; }) | shasum | cut -c1-$WAP_KEY_DIGITS
 }
 # wap_tools_built <tree> <compiler>: each tool not yet beside that compiler compiled by it, by the native wap on PATH,
 # in its folder, so the tool links the library module by its name beside it and the folder can move; each put in place
@@ -137,15 +141,18 @@ library_module_compiled() {
 	error=$(wap "$1" "$PWD/$2" "$PWD/${2%.wap}.wasm" 2>&1 >/dev/null)
 	library_checked $? "$2 compiles alone" "$(echo "$error" | head -1)"
 }
-# wap_library_verified <native wap> <tree>: each module of the proof vocabulary verified by that wap, as `wap verify`
+# wap_library_verified <native wap> <tree>: each module of the proof vocabulary and its laws verified by that wap, as `wap verify`
 # reads a program's `use logic`, a check line each: ✗ with the first refusal it names; a verdict, an Axiom or an
 # Untested law, is no refusal
 wap_library_verified() {
-	local name refusal
+	local name module refusal
 	for name in "${WAP_LIBRARY_VERIFIED[@]}"; do
-		refusal=$("$1" verify "$2/$WAP_LIBRARY/$name" 2>&1 | grep -m1 -E "$WAP_LIBRARY/$name line [0-9]+:[0-9]+: ")
-		[ -z "$refusal" ]
-		library_checked $? "$WAP_LIBRARY/$name verifies" "$refusal"
+		for module in "$WAP_LIBRARY/$name" "$WAP_LAWS/$name"; do
+			[ -f "$2/$module" ] || continue
+			refusal=$("$1" verify "$2/$module" 2>&1 | grep -m1 -E "($WAP_LIBRARY|$WAP_LAWS|$WAP_PROOFS)/$name line [0-9]+:[0-9]+: ")
+			[ -z "$refusal" ]
+			library_checked $? "$module verifies" "$refusal"
+		done
 	done
 }
 # library_checked <status> <check> <error>: one check line, as test/wap/run.sh reads them
@@ -164,7 +171,7 @@ wap_library_refused() {
 }
 # wap_beside_copied <tree> <folder>: all of it copied from the tree into the folder
 wap_beside_copied() {
-	(cd "$1/wap" && cp -R "${WAP_BESIDE[@]}" "$2/") && cp -R "$1/$WAP_LIBRARY" "$2/"
+	(cd "$1/wap" && cp -R "${WAP_BESIDE[@]}" "$2/") && (cd "$1" && cp -R "${WAP_SOURCES[@]}" "$2/")
 }
 # wap_beside_mirrored <tree> <folder>: the folder holds exactly that beside its compiler, wap.wasm and the machine code
 # *.cwasm (refresh-seed's to remove): copied, whatever the tree no longer has removed, one line naming it
@@ -175,7 +182,7 @@ wap_beside_mirrored() {
 		case "${entry##*/}" in *.cwasm) continue ;; esac
 		rm -rf "$entry" && removed="$removed ${entry##*/}"
 	done
-	synced=$(cd "$1/wap" && rsync -a --delete -i "${WAP_BESIDE[@]}" "$2/" && cd .. && rsync -a --delete -i "$WAP_LIBRARY" "$2/") || return 1
+	synced=$(cd "$1/wap" && rsync -a --delete -i "${WAP_BESIDE[@]}" "$2/" && cd .. && rsync -a --delete -i "${WAP_SOURCES[@]}" "$2/") || return 1
 	removed="$removed $(echo "$synced" | sed -n 's/^\*deleting *//p' | tr '\n' ' ')"
 	[ -z "${removed// /}" ] || echo "wap-beside: removed from $2:${removed% }"
 }

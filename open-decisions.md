@@ -30,3 +30,6 @@ The layout you chose had proofs/x.wap `use` laws/x.wap. The compiler attaches a 
 
 ## A build test line contradicts the wiki: Tree counted through its children's map  
 test_effects_refusals_wanted expects a build to call this Pure. wiki/effect.md says a build proves no recursion's ending, so a build says Div, and `wap verify` says Pure (now pinned in test_effects.wap). Recommendation: turn the build line into the verify line (an edit to an existing test, so it needs your grant). Until then it sits in test/reds.txt.  
+
+## Wiki: a library's laws apart from its code  
+wiki/law.md, after "A proof can live apart from its law. …": old: (nothing). New: "A library keeps its laws apart from its code: the laws of lib/x.wap stand in laws/x.wap, which uses x and its proofs in proofs/x.wap. A build reads no laws file; `wap verify` reads the laws of every module a program uses." Recommendation: add it.  

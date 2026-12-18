@@ -18,6 +18,7 @@ use core.parse.operator_table
 use core.analyze.declarations
 use core.analyze.inductives
 use core.errors
+use core.paths
 use extensions.wasm.sections
 use core.format
 use core.parse.reader
@@ -109,7 +110,7 @@ program_typed(wap_folder: text, program: text, tried: bool = no, rules: text = "
 	# a rule file's rules, wap apply's, fire on the program as its own would
 	if rules != "" { based(front, rules) }
 	split = hypotheses_split(shaped_program(front, program_operated(front, program)), front)
-	if tried { split.code = with_trials(split, program, front) }
+	split.code = appended(split.code, laws_used(front, split.code, program) + (if tried then trial_callers(split) else []), program, front)
 	TYPES.refused = {}
 	TYPES.rests = {}
 	# the build's provers, a quiet question's, back after the program is typed
@@ -141,14 +142,27 @@ program_module(typed: LawsTyped, tried: bool = yes) as list<int> := {
 }
 # A top-level statement defines a word, `f` of `f(n: int) := …`; any other statement gives "".
 defined_word(statement: Node) as text := match statement { Call(defines, parts) => text(head_word(parts#1)); _ => "" }
-/* the code with each law's trial caller after it, read as the program's own code is, on the lines after the program's
-   last, one blank line for each of its own: a caller keeps a line of its own, as a module tells its statements apart by
-   their lines (extensions/wasm/modules.wap line_place); the callers use the library their words come from */
-with_trials(laws: Split, program: text, language: Language) as Node := {
-	if laws.trials is empty { return laws.code }
-	source = (read(program).split("\n").map(line => "") + [TRIALS_USE] + laws.trials).join("\n")
-	callers = shaped_program(language, operated_program(language, readable(notation(source, program))))
-	refitted(List(top_level_statements(laws.code) + top_level_statements(callers), Bracket.None, Newline), laws.code)
+/* each law's trial caller, after the use of the library their words come from; none for a program of no law */
+trial_callers(laws: Split) as list<text> := if laws.trials is empty then [] else [TRIALS_USE] + laws.trials
+/* the code with lines read after it as the program's own code is, on the lines after the program's last, one blank line
+   for each of its own: a trial caller keeps a line of its own, as a module tells its statements apart by their lines
+   (extensions/wasm/modules.wap line_place) */
+appended(code: Node, lines: list<text>, program: text, language: Language) as Node := {
+	if lines is empty { return code }
+	source = (read(program).split("\n").map(line => "") + lines).join("\n")
+	added = shaped_program(language, operated_program(language, readable(notation(source, program))))
+	refitted(List(top_level_statements(code) + top_level_statements(added), Bracket.None, Newline), code)
+}
+/* the laws of the library modules the code uses, each module's apart from its code in laws/, the path it has in lib
+   (wiki/law.md), beside the library its uses read (core/analyze/declarations.wap module_named): a use of each that
+   exists, which uses its proofs in turn; laws the program reads already, its own file among them, are not used again */
+LAWS_FOLDER := "laws"
+laws_used(language: Language, code: Node, own: text) as list<text> := {
+	library = absolute_path(library_of(program.folder))
+	files = used_modules(language, code).map(module => absolute_path(module.file)) + [absolute_path(own)]
+	laws = files.filter(file => file.starts_with(library + "/")).map(file => LAWS_FOLDER + file[#library ..])
+	unread = laws.filter(law => exists(folder_of(library) + "/" + law) and not files.any(file => file.ends_with("/" + law)))
+	unread.map(law => "use \"${folder_of(library)}/${law}\"")
 }
 /* the laws of a program, in the order they are stated: each law's function, each proof's @proof function, each
    axiom; the compiler's answers to the questions the program asks at its top, and the names it asks the axioms of

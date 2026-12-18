@@ -25,7 +25,7 @@ key=$(wap_compiler_key "$tree" "$(wap_seed_found)") || fail "the key of $tree wa
 folder="$(wap_builds_found "$tree")/wap1-$key"
 # the folder's portable parts: each compiler step, its library and warm state, the library modules the steps wrote,
 # what a compiler reads beside itself and its seed folder, the tools built; not the source a build copied in
-parts=("${WAP_LIBRARY_MODULE##*/}" "${WAP_WARM##*/}" "${WAP_BESIDE[@]}" "$WAP_LIBRARY" wap-seed)
+parts=("${WAP_LIBRARY_MODULE##*/}" "${WAP_WARM##*/}" "${WAP_BESIDE[@]}" "${WAP_SOURCES[@]}" wap-seed)
 for ((step = 0; step <= BUILT_STEPS; step++)); do parts+=("wap$step.wasm"); done
 # (macOS's tar writes no extended attributes or ._ files, which GNU tar names and skips)
 packed() { COPYFILE_DISABLE=1 tar --no-xattrs --exclude "$MACHINE_CODE" -cJf "$@"; }

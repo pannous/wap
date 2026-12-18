@@ -1,7 +1,7 @@
 #!/bin/bash
 # certify.sh [--install] [<program.wap|folder>…]: the types module's certificates written and signed
 # (wap/prove/certificates.wap) into the tree's built wap's seed folder, with --install also into the installed
-# seed's, which publishes them (scripts/refresh-seed.sh); then each library module's own, lib/<module>.certs, signed
+# seed's, which publishes them (scripts/refresh-seed.sh); then each library module's own, lib/<module>.certs (laws/ and proofs/ alike), signed
 # together by lib/library.certs.sig. Each program is verified once by the tree's verify tool, given the certificates so
 # far and adding one for each question its provers answer, so a question the types module asks of any of the programs
 # is proved once; each library module is verified after the ones it uses, given theirs, so its file holds only the
@@ -49,7 +49,7 @@ while [[ ${1-} == -* ]]; do
 done
 [[ -n $check ]] || [[ -f $KEY ]] || { echo "certify: no certificate key $KEY: certificates are signed on the Mac only" >&2; exit 1; }
 programs=()
-[[ -n $check && $# == 0 ]] && set -- $(grep -rlE "$LAW_LINE" "$tree/test" "$tree/lib" | grep '\.wap$')
+[[ -n $check && $# == 0 ]] && set -- $(grep -rlE "$LAW_LINE" "$tree/test" "${WAP_SOURCES[@]/#/$tree/}" | grep '\.wap$')
 for program in "${@:-${DEFAULT_PROGRAMS[@]}}"; do
 	if [[ -d $program ]]; then programs+=("$program"/*.wap); elif [[ -f $program ]]; then programs+=("$program"); else echo "certify: no program or folder $program" >&2; exit 2; fi
 done
@@ -113,13 +113,13 @@ if [[ -z $library_only ]]; then
 fi
 given=(); [[ -f $seed/${WAP_CERTIFIED[0]} ]] && given=(--signed "$seed/${WAP_CERTIFIED[0]}")
 
-find "$tree/lib" -name '*.certs' -delete
-while IFS= read -r module; do ordered "$module"; done < <(find "$tree/lib" -name '*.wap' -not -path '*/examples/*' | LC_ALL=C sort)
+find "${WAP_SOURCES[@]/#/$tree/}" -name '*.certs' -delete
+while IFS= read -r module; do ordered "$module"; done < <(find "${WAP_SOURCES[@]/#/$tree/}" -name '*.wap' -not -path '*/examples/*' | LC_ALL=C sort)
 for module in "${ordered[@]}"; do
 	certified "${module%.wap}.certs" "$module" || echo "certify: ${module#"$tree"/} was not verified to its end: no certificates" >&2
 done
 cd "$tree"
-library=($(find lib -name '*.certs' | LC_ALL=C sort))
+library=($(find "${WAP_SOURCES[@]}" -name '*.certs' | LC_ALL=C sort))
 signed "$WAP_LIBRARY_SIGNATURE" "${library[@]}"
 # the library's certificates go where the types module's went: the tree's built seed, with --install the installed one
 wap_certified_copied "$tree" "$seed" && { [[ -z $install ]] || wap_certified_copied "$tree" "$installed"; }
