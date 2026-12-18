@@ -36,10 +36,11 @@ wap-supervisor.
   fresh tree: `mkdir -p data` first.  
 - A handoff naming a cloud report with no newly failing line (notes/cloud/landing-suite.md compares with main's  
   newest full-suite results) lands on compiler-growth and hello only; the Mac runs areas only for a handoff without one.  
-- New reds are those not in test/reds.txt, read after the batch's own change to it:  
+- Landings are benevolent: only a red hello or a build that fails holds a branch. New reds land with it and are  
+  fixed forward by its worker. New reds are those not in test/reds.txt, read after the batch's own change to it:  
   `sed 's/^\[[^]]*\] *//' test/reds.txt | sort -u > data/known.txt; sort -u data/wap-tests/reds.txt | comm -23 - data/known.txt`.  
-  A new red already on main (a card names it) holds nothing. Otherwise read its got/expected, leave the suspect  
-  branch out, rerun, and send it back with the red line.  
+  Read each one's got/expected, then push, card the reds for the worker and send it the red lines. A batch with new  
+  reds lands one branch at a time, so each red has its owner.  
 - Push: `git fetch -q origin && git rebase -q origin/main && git push origin HEAD:main`. Where main moved by compiler  
   inputs (wap/, lib/), hello runs again first; notes, tests, docs and scripts need no rerun. A push answered "remote  
   rejected (failed)" is GitHub's: retry once by hand, and tell wap-supervisor only when the second try fails too.  
