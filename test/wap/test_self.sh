@@ -31,40 +31,27 @@ self_built_ran() {
 }
 check "the compiler wap makes of itself compiles a program that runs" "$(self_built_ran hello 'print "hello from wap"')" "hello from wap"
 check "wap built by itself is a fixed point: wap2 is wap1's bytes" "$(wap1_built && { cmp -s "$wap1" "$wap2" && echo same || echo differs; })" "same"
-# wap1 compiling wap's compiler, measured by the system's time into the file given, each stage's cost beside it
-# (wap/core/stage.wap costed), in a job slot taken with the options given (--alone for a measure the machine's load
-# would change)
-self_compiled() {
-	local measure=$1
-	shift
-	wap1_built || return
-	"$tree/scripts/job-slot.sh" "$@" /usr/bin/time -lp $wap "${WAP_COMPILE_HEAP[@]}" "$wap1" "$source_compiler" "$stage/self/compiled.wasm" --stage-costs >"$stage/self/compiled.txt" 2>"$measure" || { cat "$stage/self/compiled.txt" "$measure"; return 1; }
-}
-# and compiles wap's compiler in under two minutes, its CPU seconds, on an idle machine,
-# so the machine's load leaves the measure alone
-timed="$stage/self/timed.txt"
-self_compile_time() {
-	self_compiled "$timed" --alone || return
-	seconds=$(awk '$1 == "user" || $1 == "sys" { cpu += $2 } END { printf "%d", cpu }' "$timed")
-	[ $seconds -lt $SELF_COMPILE_SECONDS ] && echo "under two minutes" || echo "$seconds s CPU"
-}
-check "wap1 compiles wap's compiler in under two minutes" "$(self_compile_time)" "under two minutes"
-# the instructions that run retires, at most main's and the slack (a machine whose time counts none says so): measured
-# in any job slot, as a measure holds up no other run, and compared only where the machine is quiet (BUSY_LOAD)
+# wap1 compiling wap's compiler once, measured by the system's time, each stage's cost beside it (wap/core/stage.wap
+# costed), in any job slot: a measure holds up no other run
 measured="$stage/self/measured.txt"
-self_compile_instructions() {
-	self_compiled "$measured" || return
-	retired=$(awk '$2 == "instructions" && $3 == "retired" { print $1 }' "$measured" 2>/dev/null)
-	[ -n "$retired" ] || { echo "no instructions counted"; return; }
-	# the count beside the check, green or red, so a landing reads its speed off this run
-	echo "— wap1 retired $retired instructions compiling wap's compiler" >&2
-	# and each stage's share, so a rise names its stage, or the one line saying the host counts none
-	grep -E '^[a-z ]+: [0-9]+$|^stage costs:' "$measured" | sed 's/^/— /' >&2
-	load=$(uptime | sed 's/.*load averages*: *//; s/[.,].*//')
-	[ "$load" -lt $BUSY_LOAD ] || { echo "$SKIPPED busy (load $load): $((retired / 1000000000)) G, not compared with main's"; return; }
-	[ $((retired * 100)) -le $((SELF_COMPILE_INSTRUCTIONS * (100 + SLOWER_PERCENT))) ] && echo "as fast as main" || echo "$retired instructions, main's $SELF_COMPILE_INSTRUCTIONS"
+self_compiled() {
+	wap1_built || return
+	"$tree/scripts/job-slot.sh" /usr/bin/time -lp $wap "${WAP_COMPILE_HEAP[@]}" "$wap1" "$source_compiler" "$stage/self/compiled.wasm" --stage-costs >"$stage/self/compiled.txt" 2>"$measured" || { cat "$stage/self/compiled.txt" "$measured"; return 1; }
 }
-compared=$(self_compile_instructions)
-# a count read under load is a skipped line, neither green nor red
-[[ $compared == "$SKIPPED"* ]] && echo "$compared" || check "wap1 compiles wap's compiler at most $SLOWER_PERCENT% slower than main" "$compared" "as fast as main"
+# compared <check> <got> <expected> <measure>: a measure is compared where the machine is quiet; read under load it is
+# a skipped line, neither green nor red
+compared() {
+	local load=$(uptime | sed 's/.*load averages*: *//; s/[.,].*//')
+	[ "$load" -lt $BUSY_LOAD ] && check "$1" "$2" "$3" || echo "$SKIPPED busy (load $load): $4, not compared with main's"
+}
+failed=$(self_compiled) || { check "wap1 compiles wap's compiler" "$failed" "compiled"; exit 1; }
+# its CPU seconds, under two minutes
+seconds=$(awk '$1 == "user" || $1 == "sys" { cpu += $2 } END { printf "%d", cpu }' "$measured")
+compared "wap1 compiles wap's compiler in under two minutes" "$([ $seconds -lt $SELF_COMPILE_SECONDS ] && echo "under two minutes" || echo "$seconds s CPU")" "under two minutes" "$seconds s CPU"
+# the instructions it retires, at most main's and the slack (a machine whose time counts none says so), the count and
+# each stage's share beside the check, so a landing reads its speed off this run and a rise names its stage
+retired=$(awk '$2 == "instructions" && $3 == "retired" { print $1 }' "$measured")
+echo "— wap1 retired ${retired:-no} instructions compiling wap's compiler"
+grep -E '^[a-z ]+: [0-9]+$|^stage costs:' "$measured" | sed 's/^/— /'
+compared "wap1 compiles wap's compiler at most $SLOWER_PERCENT% slower than main" "$([ -n "$retired" ] && [ $((retired * 100)) -le $((SELF_COMPILE_INSTRUCTIONS * (100 + SLOWER_PERCENT))) ] && echo "as fast as main" || echo "${retired:-no} instructions, main's $SELF_COMPILE_INSTRUCTIONS")" "as fast as main" "$((${retired:-0} / 1000000000)) G"
 exit $((failures > 0))
