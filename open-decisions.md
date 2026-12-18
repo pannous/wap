@@ -51,3 +51,6 @@ For wiki/pattern-matching.md: "A case of another type than the value's is refuse
 
 ## Size over its ceiling again  
 The census reads 318,394 nodes against the 317,267 ceiling set last night (about +1,100 from the night's approved fixes, R1's move back into core among them). Recommendation: no new re-base; the numeric-ids step (#296) and the pending simplifications pay it back, and the next re-base comes with that step.  
+
+## Night OK: soundness fix in `wap verify`, about +13 core lines net  
+`wap verify` proved checks that fail at run time, in three shapes, all at least a day old: a parameter's proof outliving an assignment inside an if, match or loop (prints -4 past `x > 0`); a fact from before a loop used after the loop changed the name; a fact about a list outliving `xs.pop()`. Rule now: a fact holds of a name's value until the name is given a value or the value is changed in place. Typing enters a reassigned name again (about +15), refuses proofs that read a value changed in place (about +6), and the old ending bookkeeping goes (about −8). OK'd overnight because it is a soundness hole; say if you want the shape reviewed.  
