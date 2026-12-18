@@ -114,6 +114,8 @@ ones; the other takes it only when passed on.
 - Landing checks, then the handoff: `wap format <file>` on the .wap files you wrote; merge origin/main into the branch  
   (a real merge, its message summing up the change); run the checks of its path on that merge; hand it off; then  
   `todo done <card> <commit>`.  
+- The areas run in the cloud, not on the Mac: push that merge as `land-cloud-<branch>` and hand off once  
+  origin/cloud-results/land-cloud-<branch> shows no newly failing line, naming that report in the handoff.  
 - Paths, checked on that merge, phase by phase; what later tests find is fixed forward, never by rewriting a landed  
   phase:  
   - **express** (the default): a green test_hello.sh (the compiler builds from the seed and says Hello) and  
