@@ -39,4 +39,25 @@ wait "$first" || status=$?
 wait "$second" || status=$?
 check 'concurrent publishers succeed' "$status" 0
 check 'concurrent publication contains its output' "$(cat "$scratch/concurrent/ready")" staged
+
+source "$tree/scripts/lib/wap-beside.sh"
+mkdir "$scratch/lib"
+printf '%s\n' 'axiom choice: Prop' >"$scratch/lib/classical.wap"
+verification() {
+	local verifier=$1 expected=$2 status=0
+	output=$(wap_library_verified "$verifier" "$scratch" 2>"$scratch/verifier.log") || status=$?
+	check 'library verification completion status' "$status" "$expected"
+}
+verification "$scratch/absent-verifier" 1
+check 'unavailable verifier reports no successes' "$(printf '%s\n' "$output" | grep -c '^✓')" 0
+check 'unavailable verifier preserves its exit status' "$(printf '%s\n' "$output" | grep -c 'verifier exited 127:')" 1
+check 'unavailable verifier preserves its diagnostic' "$(grep -c 'absent-verifier' "$scratch/verifier.log")" 1
+verification "$(command -v wap)" 0
+check 'real verifier accepts an axiom' "$output" '✓ lib/classical.wap verifies'
+printf '%s\n' 'theorem five: 2 + 2 == 5 := refl' >"$scratch/lib/classical.wap"
+verification "$(command -v wap)" 0
+check 'located proof refusal remains a reported check' "$(printf '%s\n' "$output" | grep -c '^✗ lib/classical.wap verifies:')" 1
+printf '%s\n' 'law wrong: 2 + 2 == 5' >"$scratch/lib/classical.wap"
+verification "$(command -v wap)" 1
+check 'failed law prevents successful verification' "$(printf '%s\n' "$output" | grep -c '^✗ lib/classical.wap verifies:')" 1
 exit "$failures"

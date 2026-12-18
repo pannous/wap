@@ -124,7 +124,7 @@ failed=$(wap_staged_checked "$staged/wap" "$tree" "$scratch") || { echo "refresh
 # every library module compiled alone with it and the proof vocabulary verified by the staged wap, as with the seed it
 # becomes (scripts/lib/wap-beside.sh): each red named, the seed refused only for a red of a module the proofs read
 # that test/reds.txt does not know
-library=$(wap_library_compiled "$chosen"; wap_library_verified "$staged/wap" "$tree")
+library=$(wap_library_compiled "$chosen"; wap_library_verified "$staged/wap" "$tree") || { printf '%s\n' "$library" >&2; echo "refresh-seed: library verification failed to complete; the seed stays" >&2; exit 1; }
 grep '^✗' <<<"$library" >&2
 refused=$(wap_library_refused "$tree" <<<"$library") || { echo "refresh-seed: the proofs read library modules red beyond test/reds.txt:$refused the seed stays" >&2; exit 1; }
 if [ -n "$check" ]; then

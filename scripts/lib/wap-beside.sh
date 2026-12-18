@@ -205,15 +205,23 @@ library_module_compiled() {
 # reads a program's `use logic`, a check line each: ✗ with the first refusal it names; a verdict, an Axiom or an
 # Untested law, is no refusal
 wap_library_verified() {
-	local name module refusal
+	local name module refusal output status fatal=0
 	for name in "${WAP_LIBRARY_VERIFIED[@]}"; do
 		for module in "$WAP_LIBRARY/$name" "$WAP_LAWS/$name"; do
 			[ -f "$2/$module" ] || continue
-			refusal=$("$1" verify "$2/$module" 2>&1 | grep -m1 -E "($WAP_LIBRARY|$WAP_LAWS|$WAP_PROOFS)/$name line [0-9]+:[0-9]+: ")
+			status=0
+			output=$("$1" verify "$2/$module" 2>&1) || status=$?
+			refusal=$(printf '%s\n' "$output" | grep -m1 -E "($WAP_LIBRARY|$WAP_LAWS|$WAP_PROOFS)/$name line [0-9]+:[0-9]+: ")
+			if [ "$status" != 0 ] && { [ "$status" != 1 ] || [ -z "$refusal" ]; }; then
+				refusal="verifier exited $status: $output"
+				fatal=1
+				printf '%s\n' "$refusal" >&2
+			fi
 			[ -z "$refusal" ]
 			library_checked $? "$module verifies" "$refusal"
 		done
 	done
+	return "$fatal"
 }
 # library_checked <status> <check> <error>: one check line, as test/wap/run.sh reads them
 library_checked() { [ "$1" = 0 ] && echo "✓ $2" || echo "✗ $2: got ${3:0:300}"; }
