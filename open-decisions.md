@@ -14,3 +14,6 @@ The census size bound (306,718) had been red since before the prover detach: wap
 
 ## term_reals: drop the duplicate?  
 lib/term_reals duplicates much of lib/reals. Removing it means removing test_term_reals, which needs your grant (tests are never deleted without it). Recommendation: grant it, or fold term_reals into reals through the shared real_field include like exact_reals.  
+
+## Wiki sentence: a build reads a function inside a type only where it is one value  
+For wiki/type.md (or cli.md): "A build reads a function named inside a type only where its body is one value; `wap verify` reads every body, and a build's refusal over such a function says so." Matches f2688e2e2. Recommendation: add it.  
