@@ -21,8 +21,13 @@ running() { tmux has-session -t "=wap-$1" 2>/dev/null; }
 
 spawn() {
 	local name=$1 prompt=$2
+	local worktree_args=()
 	if running "$name"; then echo "wap-$name already runs (tmux attach -t wap-$name)"; return; fi
-	"$SPAWN" "$name" "$REPO" "$prompt" | grep -E "Open:|WARNING|busy"
+	case "$name" in
+		interviewer|supervisor) ;;
+		*) worktree_args=(--worktree "$name") ;;
+	esac
+	"$SPAWN" "${worktree_args[@]}" "$name" "$REPO" "$prompt" | grep -E "Open:|WARNING|busy"
 }
 
 case "$1" in

@@ -15,7 +15,7 @@ https://github.com/pannous/wap
 - The seed rule: the compiler's source uses only types words the seed's 'types' module holds, and a new rule or syntax  
   form enters the types module only where the source does not use it; a change that needs more lands after a seed  
   refresh.  
-- Throwaway programs in the session scratchpad or data/<topic>/, never the repo.  
+- Develop examples, libraries, proofs and tests directly in their tracked source folders: `samples/` (its own repository), `lib/`, `wap/proofs/` and `test/`, respectively. Never develop a deliverable in `data/` and leave it there. Temporary diagnostic programs go in the worker's `probes/`; `data/` holds generated output only.  
 
 ## Layers  
 
@@ -68,8 +68,9 @@ Never hold a push for a measurement.
 - When refactoring syntax via rules, tell the whole fleet to `wap apply`  
 
 ## Folders  
+- On the Mac, every coding worker uses its own copy-on-write checkout under `/Volumes/Worktrees`: `cowtree add /Volumes/Worktrees/<name> -b <branch> origin/main`. Never use the shared main checkout or `data/` as a development checkout. Attach the existing worktree to the worker's Codex chat and set each command's working directory to that root; verify it with `git rev-parse --show-toplevel`. Do not create a second worktree just to attach it.  
 - `test/`  
-- `data/<topic>/` = kept but ignored: logs, builds, dumps  
+- `data/<topic>/` = kept but ignored generated output: logs, builds, dumps; never example, library, proof or test source  
 - `notes/` = the design: theory.md, coc-plan.md; owners and layout in notes/agents/wap-owner.md.  
 
 # Rules for every wap session  
