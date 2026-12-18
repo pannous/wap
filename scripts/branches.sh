@@ -2,10 +2,13 @@
 # scripts/branches.sh [--remove]: the fleet's branches against origin/main, as the supervisor's integration round reads
 # them. A worktree whose branch holds nothing main lacks (merged, or every commit on main under another hash) is landed:
 # listed, and with --remove its worktree and its branch, local and remote, go, when the tree is clean and untouched for
-# a while; a fresh branch with no commit of its own is left alone. A branch older than STALE_HOURS that still holds
-# commits main lacks is stale: listed with its count and age, for its owner to land, card or delete. Nothing holding work main lacks is ever removed.
+# a while; a fresh branch with no commit of its own is left alone. A branch whose oldest commit main lacks is older than
+# STALE_HOURS is stale: no branch stays unmerged longer. Listed with its count and age; with --remove its tip is kept
+# as the tag archive/<branch> on origin, then the branch goes, remote and local (its worktree too when untouched; a
+# worktree in use is reported overdue for its owner to land now). Branches due within WARN_HOURS are listed as due.
 set -uo pipefail
-STALE_HOURS=24
+STALE_HOURS=12
+WARN_HOURS=4
 # a tree changed this recently is someone's work in progress, never removed
 UNTOUCHED_MINUTES=120
 MAIN=origin/main
@@ -46,12 +49,24 @@ git for-each-ref --format='%(refname:short)' refs/heads | while read -r branch; 
 	if [ -n "$remove" ]; then git branch -D "$branch" >/dev/null && echo "  removed $branch (no worktree)"; else echo "  $branch (no worktree)"; fi
 done
 
-echo "stale (older than $STALE_HOURS h, holding commits main lacks):"
-git for-each-ref --format='%(refname:short) %(committerdate:unix)' refs/heads refs/remotes/origin |
-while read -r ref stamp; do
+echo "stale (unmerged for $STALE_HOURS h or more, due within $WARN_HOURS h):"
+# the age of a branch's oldest commit main lacks, in hours: how long its work has waited unmerged
+waited() { local oldest; oldest=$(git cherry "$MAIN" "$1" 2>/dev/null | awk '/^\+/{print $2; exit}'); [ -n "$oldest" ] && echo $(( (now - $(git log -1 --format=%ct "$oldest")) / 3600 )); }
+# the tip kept on origin before the branch goes, under a name no earlier archive holds
+archived() { local tag="archive/${1#origin/}"; git rev-parse -q --verify "refs/tags/$tag" >/dev/null && tag="$tag-$(date +%m%d%H%M)"; git tag "$tag" "$1" && git push -q origin "refs/tags/$tag" >&2 && echo "$tag"; }
+git for-each-ref --format='%(refname:short)' refs/heads refs/remotes/origin |
+while read -r ref; do
 	case $ref in origin|origin/HEAD|"$MAIN"|origin/cloud-*|origin/land-cloud-*|origin/suite-running|main) continue ;; esac
-	hours=$(( (now - stamp) / 3600 ))
-	[ $hours -ge $STALE_HOURS ] || continue
+	hours=$(waited "$ref") || continue
+	[ $hours -ge $(( STALE_HOURS - WARN_HOURS )) ] || continue
 	count=$(unlanded "$ref")
-	[ "$count" -gt 0 ] && echo "  $ref  +$count  ${hours} h"
+	if [ $hours -lt $STALE_HOURS ]; then echo "  due $ref  +$count  ${hours} h"; continue; fi
+	[ -z "$remove" ] && { echo "  $ref  +$count  ${hours} h"; continue; }
+	tree=$(git worktree list --porcelain | awk -v b="refs/heads/$ref" '/^worktree /{t=$2} $0=="branch "b{print t}')
+	if [ -n "$tree" ] && { kept "$tree" || ! untouched "$tree"; }; then echo "  OVERDUE $ref  +$count  ${hours} h: worktree $tree in use, land it now"; continue; fi
+	tag=$(archived "$ref") || { echo "  kept $ref: archiving failed"; continue; }
+	case $ref in
+		origin/*) git push -q origin --delete "${ref#origin/}" ;;
+		*) [ -n "$tree" ] && git worktree remove "$tree"; git branch -D "$ref" >/dev/null ;;
+	esac && echo "  removed $ref  +$count  ${hours} h, tip kept as $tag"
 done
