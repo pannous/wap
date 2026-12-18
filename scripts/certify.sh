@@ -25,6 +25,8 @@ KEPT_ENDING=${WAP_CERTIFIED[2]#"${WAP_CERTIFIED[0]}"}
 installed=$(dirname "$(wap_seed_found)")
 signers=$tree/wap/certificates/allowed_signers
 DEFAULT_PROGRAMS=("$tree"/test/test_*_page.wap)
+# a program whose verify runs past this cap gets no certificates here: its slow verify is a cloud probe, never the landing's
+VERIFY_SECONDS=120
 LAW_LINE='^[[:space:]]*(law|theorem|axiom)[[:space:]]'
 # the programs a script writes between <<'EOF' and EOF, one file each in <folder>, where a line states a law
 heredoc_programs() {
@@ -78,7 +80,7 @@ given=()
 certified() {
 	local file=$1 program; shift
 	rm -f "$file" "$file$KEPT_ENDING"
-	for program; do "$wap" "$seed/verify.wasm" --seed "$seed" --certificates "${given[@]}" --certify "$file" "$program" >/dev/null 2>&1 || true; done
+	for program; do "$wap" --seconds "$VERIFY_SECONDS" "$seed/verify.wasm" --seed "$seed" --certificates "${given[@]}" --certify "$file" "$program" >/dev/null 2>&1 || true; done
 	[[ -f $file ]]
 }
 # signed <signature> <file>…: the files, one after the other, signed by one signature, checked as wap verify checks it

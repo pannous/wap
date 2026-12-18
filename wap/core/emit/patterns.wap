@@ -45,7 +45,7 @@ arm_taken(form: Node, pattern: Node, result: Node, held: Placed, p: Emission, f:
 # A pattern that fits any value is a name or _.
 names_any(pattern: Node) as bool := pattern is symbol and not is_case(pattern) and fact_of(pattern, VALUED) == ø
 only_names(pattern: Node, p: Emission) as bool := {
-	fact_of(pattern, INVERSE) == ø and field_parts(pattern, [], p).all(part => names_any(part.pattern))
+	not has_fact(pattern, INVERSE) and not has_fact(pattern, Fact.UnionPart) and field_parts(pattern, [], p).all(part => names_any(part.pattern))
 }
 
 # A part of a value holds the field's pattern, the code that gives its value, and its layout.
@@ -128,6 +128,7 @@ names_held(pattern: Node, value: list<int>, type: list<int>, p: Emission, f: Fra
 class Seen { before: list<int>; value: list<int> }
 seen(pattern: Node, value: list<int>, p: Emission, f: Frame) as Seen := {
 	if has_fact(pattern, INVERSE) { return inverse_seen(boxed_operand(fact_of(pattern, INVERSE)!), value, p, f) }
+	if has_fact(pattern, Fact.UnionPart) { return part_seen(pattern, value, p, f) }
 	pattern_case = case_name(pattern)
 	plain_pattern = not is_case(pattern_case) or text(pattern_case) == META_CASE
 	if plain_pattern or record_name(enum_declaring(p.records, pattern_case)) != NODE_TYPE {
@@ -139,6 +140,14 @@ seen(pattern: Node, value: list<int>, p: Emission, f: Frame) as Seen := {
 	meta_tested = BLOCK + VOID_BLOCK + meta_left(node, 0, p) + node
 	unwrapped = meta_tested + helper_call(p, "meta_unwrapped", meta_unwrapped_function) + local_set(slot) + END
 	Seen(value + local_set(slot) + unwrapped, node)
+}
+# A case pattern on a union sees the value as its enum, or ø where the value is of another part, in a local of its own.
+part_seen(pattern: Node, value: list<int>, p: Emission, f: Frame) as Seen := {
+	if plain_enums(p.m) { refused(pattern, "this pattern can never fit a value of type ${type_text(type_of(pattern))}") }
+	wanted = known_layout(type_of(pattern), p)
+	held = any_held(wanted, pattern, p)
+	slot = slotted(f, "part seen in slot ${#f.slots}", wanted).index
+	Seen(value + held.test + IF + wanted + value + held.taken + ELSE + null_of(heap_of(wanted)) + END + local_set(slot), local_get(slot))
 }
 /* A pattern by inverse sees what its inverse gives the value, or ø where it does not fit, in a local of its own; the
    test and the binding each call it, as a Node pattern looks through Meta twice. */

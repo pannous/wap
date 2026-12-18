@@ -121,19 +121,20 @@ known() {
 # the lines indented or closing under it, blanked so the other lines keep their numbers; a dropped check is red by its
 # name, as when it runs
 wanted_ran() {
-	local program="$stage/$(basename "$1")" dropped=0 start said wanted
-	mkdir -p "$stage/test" && cp "$(dirname "$1")/check.wap" "$stage/test/" && cp "$1" "$stage/"
+	local program="$stage/test/$(basename "$1")" dropped=0 start said wanted
+	mkdir -p "$stage/test" && cp "$(dirname "$1")/check.wap" "$1" "$stage/test/"
 	while true; do
 		if ! said=$($wap "$compiler" "$program" "$stage/test.wasm" 2>&1); then
 			said=$(echo "$said" | grep -v '^hint: ')
 			start=$(statement_at "$program" "$(echo "$said" | sed -n "s|^$program line \([0-9]*\):.*|\1|p" | head -1)")
+			[ -n "$start" ] || start=$(failing_statement "$program" cut_refused)
 			said=$(echo "$said" | head -1 | sed "s|^$program ||")
 			wanted="it compiles"
 		elif said=$(wanted_run "$stage/test.wasm" 2>&1); then
 			echo "$said"
 			return
 		else
-			start=$(trapping_statement "$program")
+			start=$(failing_statement "$program" cut_stops)
 			said=$(echo "$said" | grep -m1 -o 'wasm trap: .*' || echo "$said" | tail -1)
 			wanted="it runs"
 		fi
@@ -146,23 +147,27 @@ wanted_ran() {
 statement_at() {
 	[ -n "$2" ] && awk -v line="$2" -v statement="$STATEMENT_START" 'NR <= line && $0 ~ statement { start = NR } END { print start }' "$1"
 }
-# the statement a run of the program stops at: the first one whose program, cut after it, stops too, the statements
-# left to try halved by each cut program compiled and run (the whole program stops)
-trapping_statement() {
+# the statement a refusal naming no line of the program, or a run's stop, comes from: the first one whose program, cut
+# after it, fails the same way (cut_refused, cut_stops), the statements left to try halved by each cut (the whole
+# program fails)
+failing_statement() {
 	local starts low=0 high middle
 	starts=($(awk -v statement="$STATEMENT_START" '$0 ~ statement { print NR }' "$1"))
 	high=$((${#starts[@]} - 1))
 	while [ $low -lt $high ]; do
 		middle=$(((low + high) / 2))
-		if cut_stops "$1" "${starts[$((middle + 1))]}"; then high=$middle; else low=$((middle + 1)); fi
+		if $2 "$1" "${starts[$((middle + 1))]}"; then high=$middle; else low=$((middle + 1)); fi
 	done
 	echo "${starts[$low]}"
 }
-# whether the program cut before a line compiles and its run stops
-cut_stops() {
-	awk -v cut="$2" 'NR >= cut { $0 = "" } 1' "$1" >"$stage/cut.wap"
-	$wap "$compiler" "$stage/cut.wap" "$stage/cut.wasm" >/dev/null 2>&1 && ! wanted_run "$stage/cut.wasm" >/dev/null 2>&1
+# whether the program cut before a line compiles, the cut beside it so its uses read as its own do
+cut_compiles() {
+	awk -v cut="$2" 'NR >= cut { $0 = "" } 1' "$1" >"$(dirname "$1")/cut.wap"
+	$wap "$compiler" "$(dirname "$1")/cut.wap" "$stage/cut.wasm" >/dev/null 2>&1
 }
+cut_refused() { ! cut_compiles "$@"; }
+# whether the program cut before a line compiles and its run stops
+cut_stops() { cut_compiles "$@" && ! wanted_run "$stage/cut.wasm" >/dev/null 2>&1; }
 # a _wanted program's module run headless within its cap
 wanted_run() { $wap $HEADLESS --seconds $WANTED_RUN_SECONDS "$@"; }
 # one test given the compiler under test (one_run <test> <module or "">): a test program, test/test_<area>.wap,
