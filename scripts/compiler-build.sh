@@ -31,7 +31,7 @@ for ((step = 0; step <= BUILT_STEPS; step++)); do parts+=("wap$step.wasm"); done
 packed() { COPYFILE_DISABLE=1 tar --no-xattrs --exclude "$MACHINE_CODE" -cJf "$@"; }
 
 if [ "$action" = pack ]; then
-	[ -f "$folder/wap$BUILT_STEPS.wasm" ] && [ -d "$folder/wap-seed" ] || fail "$folder holds no built compiler and seed folder: run test/wap/test_hello.sh in $tree first"
+	build_output_ready "$folder/wap$BUILT_STEPS.wasm" && build_output_ready "$folder/wap-seed/wap.wasm" || fail "$folder holds no built compiler and seed folder: run test/wap/test_hello.sh in $tree first"
 	scratch=$(mktemp -d "$(wap_tree_data "$tree")/pack.XXXXXX") || exit 1
 	trap 'rm -rf "$scratch"' EXIT
 	echo "$key" >"$scratch/$KEY_FILE"
@@ -44,7 +44,7 @@ fi
 [ -f "$archive" ] || fail "no archive at $archive"
 packed_key=$(tar -xJOf "$archive" "$KEY_FILE" 2>/dev/null)
 [ "$packed_key" = "$key" ] || fail "$archive holds the compiler of key '$packed_key', not $tree's $key: its tree, its seed or the build's steps differ; nothing placed"
-[ ! -s "$folder/wap$BUILT_STEPS.wasm" ] || { echo "compiler-build: $folder is there already: nothing placed"; exit 0; }
+if build_output_ready "$folder/wap$BUILT_STEPS.wasm"; then echo "compiler-build: $folder is there already: nothing placed"; exit 0; fi
 building=$folder.$$
 mkdir -p "$building" && tar -xJf "$archive" -C "$building" --exclude "$KEY_FILE" || { rm -rf "$building"; fail "$archive did not unpack"; }
 placed "$building" "$folder" "wap$BUILT_STEPS.wasm" || fail "the compiler was not placed"

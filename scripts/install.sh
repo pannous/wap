@@ -50,11 +50,11 @@ if [ "${1-}" = --staged ]; then
 	# of, so a re-sign builds it again
 	wap_certified_copied "$INSTALLED_SEED" "$seed_folder" || exit 1
 	standalone=$folder/standalone-$(wap_certified_digest "$seed_folder")
-	if [ ! -x "$standalone/wap" ]; then
+	if ! build_output_ready "$standalone/wap" -x; then
 		wap_linked "$bin"
 		mkdir -p "$standalone.$$" && "$TREE/$BUILD" --standalone --wap "$wap" "$seed_folder/wap.wasm" "$TREE/$DRIVER" "$standalone.$$/wap" "${WAP_LINKED[@]}" >"$standalone.$$/build.log" 2>&1 \
 			|| { echo "the standalone wap did not build: $(tail -3 "$standalone.$$/build.log")" >&2; rm -rf "$standalone.$$"; exit 1; }
-		placed "$standalone.$$" "$standalone" wap || exit 1
+		placed "$standalone.$$" "$standalone" wap -x || exit 1
 	fi
 	mkdir -p "$STAGING" && ln -sfn ../wap-seed "$STAGING/wap-seed" && ln -sfn ../lib "$STAGING/lib" &&
 		cp "$standalone/wap" "$STAGING/wap.$$" && mv -f "$STAGING/wap.$$" "$STAGING/wap" || exit 1

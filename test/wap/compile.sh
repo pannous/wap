@@ -34,7 +34,7 @@ compiler_sources() { git ls-files 'wap/*.wap' ':!wap/prove' ':!wap/extensions/us
 compiler_built() {
 	local folder=$1 last=$2 said
 	# (what the build says is printed only when it fails: a notice of a build that went on is no part of the path)
-	[ -f "$folder/wap$last.wasm" ] || said=$(folder_built "$folder" "$last") || { echo "$said"; return 1; }
+	build_output_ready "$folder/wap$last.wasm" || said=$(folder_built "$folder" "$last") || { echo "$said"; return 1; }
 	tree_copied "$folder/${WAP_LIBRARY_MODULE##*/}" "$library_module" && tree_copied "$folder/${WAP_WARM##*/}" "$warm_state" || return 1
 	echo "$folder/wap$last.wasm"
 }
@@ -46,7 +46,7 @@ folder_built() {
 	placed "$building" "$1" "wap$2.wasm" || return 1
 	# the store's old compilers go once a build is in (scripts/lib/platform.sh); the folder just placed is the newest
 	wap_store_pruned >/dev/null || true
-	[ -f "$1/wap$2.wasm" ]
+	build_output_ready "$1/wap$2.wasm"
 }
 # the compilers of folder_built, in the folder: wap0 is the seed's, holding no library and no warm state; each next one
 # is the one before's, holding the library and warm state that one writes beside the source (scripts/lib/wap-beside.sh)
@@ -75,7 +75,7 @@ cloned() { cp -c -R "$1" "$2" 2>/dev/null || { rm -rf "$2" && cp -R "$1" "$2"; }
 # run, not sourced, compile.sh <building folder> <n> <folder>: the build's steps alone, which folder_built runs in a
 # job slot (scripts/job-slot.sh; inside a run that holds one, in that slot), so every compiler build on the machine is
 # counted; a folder another build put in place while this one waited is kept
-if [ "${BASH_SOURCE[0]}" = "$0" ]; then [ -f "$3/wap$2.wasm" ] || { cd "$1" && steps_built "$2" && machine_code_written "wap$2.wasm"; }; exit; fi
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then build_output_ready "$3/wap$2.wasm" || { cd "$1" && steps_built "$2" && machine_code_written "wap$2.wasm"; }; exit; fi
 # the compiler under test: the module a test script is given as its first arguments, --compiler <module>
 # (test/wap/run.sh --stage passes one wap built of itself), else wap1, this tree's source compiled by the seed, built
 # once for each state of wap/, lib/ and the build steps (this file and scripts/lib/wap-beside.sh), and shared by every
@@ -93,7 +93,7 @@ fi
 # when a script first runs one (tools_built)
 seed_folder="$(dirname "$compiler")/wap-seed"
 seed_folder_built() {
-	[ -s "$seed_folder/wap.wasm" ] && return
+	build_output_ready "$seed_folder/wap.wasm" && return
 	mkdir -p "$seed_folder.$$" && (cd "$(dirname "$compiler")" && cp -R "${WAP_BESIDE[@]}" "${WAP_SOURCES[@]}" "$seed_folder.$$/") && cp "$compiler" "$seed_folder.$$/wap.wasm" && machine_code_copied "$seed_folder.$$" && wap_certified_copied "$(dirname "$seed")" "$seed_folder.$$" || { rm -rf "$seed_folder.$$"; return 1; }
 	placed "$seed_folder.$$" "$seed_folder" wap.wasm
 }
@@ -129,7 +129,7 @@ native_wap_built() {
 # and the driver's other host words are this tree's; with no wasm2c the installed wap runs them, said once
 tree_wap_built() {
 	local folder="$(dirname "$compiler")/bin"
-	[ -x "$folder/wap" ] || { native_wap_built "$folder.$$" >/dev/null || { rm -rf "$folder.$$"; return 1; }; placed "$folder.$$" "$folder" wap || return 1; }
+	build_output_ready "$folder/wap" -x || { native_wap_built "$folder.$$" >/dev/null || { rm -rf "$folder.$$"; return 1; }; placed "$folder.$$" "$folder" wap -x || return 1; }
 	echo "$folder/wap"
 }
 # and the programs are compiled by the copy of the compiler beside it, as a user's are, so the library it writes goes

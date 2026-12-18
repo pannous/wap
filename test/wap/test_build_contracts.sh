@@ -60,4 +60,18 @@ check 'located proof refusal remains a reported check' "$(printf '%s\n' "$output
 printf '%s\n' 'law wrong: 2 + 2 == 5' >"$scratch/lib/classical.wap"
 verification "$(command -v wap)" 1
 check 'failed law prevents successful verification' "$(printf '%s\n' "$output" | grep -c '^✗ lib/classical.wap verifies:')" 1
+
+mkdir "$scratch/native-staged" "$scratch/native-cached"
+for folder in native-staged native-cached; do printf '#!/bin/sh\nexit 0\n' >"$scratch/$folder/wap"; done
+chmod +x "$scratch/native-staged/wap"
+status=0
+placed "$scratch/native-staged" "$scratch/native-cached" wap -x >"$scratch/native.log" 2>&1 || status=$?
+check 'nonexecutable cached native is not a winner' "$status" 1
+check 'executable staged native survives invalid winner' "$(test -x "$scratch/native-staged/wap" && echo yes)" yes
+mkdir -p "$scratch/directory-staged/ready" "$scratch/directory-cached/ready"
+status=0
+placed "$scratch/directory-staged" "$scratch/directory-output" ready >"$scratch/directory.log" 2>&1 || status=$?
+check 'directory cannot be a completed output' "$status" 1
+publication directory-winner directory-cached 1
+check 'directory winner preserves staged output' "$(cat "$scratch/directory-winner/ready" 2>/dev/null)" staged
 exit "$failures"

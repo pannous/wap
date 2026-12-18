@@ -57,13 +57,14 @@ WAP_TREE_DATA=data/wap-tests
 wap_tree_data() { mkdir -p "$1/$WAP_TREE_DATA" && (cd -P "$1/$WAP_TREE_DATA" && pwd -P); }
 # wap_builds_found <tree>: where the tree's compilers are built: the store, else the tree's own data
 wap_builds_found() { wap_store_found || wap_tree_data "$1"; }
+build_output_ready() { [ -f "$1" ] && [ -s "$1" ] && test "${2:--s}" "$1"; }
 # placed <built> <folder>: the built folder put in place whole by one rename, unless another build, in this tree or
 # another, put the folder there first: that one stays, the same bytes, and this one goes
 placed() {
-	[ -s "$1/$3" ] || { echo "placed: $1 has no completed $3; retained" >&2; return 1; }
+	build_output_ready "$1/$3" "${4:--s}" || { echo "placed: $1 has no completed $3; retained" >&2; return 1; }
 	local error
 	error=$(perl -e 'rename $ARGV[0], $ARGV[1] or die "$!\n"' "$1" "$2" 2>&1) && return 0
-	[ -s "$2/$3" ] && { rm -rf "$1"; return; }
+	build_output_ready "$2/$3" "${4:--s}" && { rm -rf "$1"; return; }
 	echo "placed: cannot publish $1 to $2: $error; $1 retained" >&2
 	return 1
 }
