@@ -9,6 +9,7 @@
 set -uo pipefail
 STALE_HOURS=12
 WARN_HOURS=4
+STATUS_LINES=20
 # a tree changed this recently is someone's work in progress, never removed
 UNTOUCHED_MINUTES=120
 MAIN=origin/main
@@ -18,7 +19,7 @@ remove=
 [ "${1:-}" = --remove ] && remove=1
 [ $# -le 1 ] && { [ $# = 0 ] || [ -n "$remove" ]; } || { echo "usage: scripts/branches.sh [--remove]" >&2; exit 2; }
 
-git fetch -q origin --prune
+git fetch -q origin --prune || exit 1
 now=$(date +%s)
 
 # how many of a branch's commits main lacks, counted by patch, so a commit landed under another hash counts as landed
@@ -28,6 +29,41 @@ kept() { local tree; for tree in "${KEPT_TREES[@]}"; do [ "$1" = "$tree" ] && re
 FIRST_PARENTS_READ=3000
 fresh() { [ "$(git rev-list --first-parent --max-count=$FIRST_PARENTS_READ "$MAIN" | grep -cx "$(git rev-parse "$1")")" != 0 ]; }
 untouched() { [ -z "$(git -C "$1" status --short -uall)" ] && [ -z "$(find "$1" -type f -mmin -$UNTOUCHED_MINUTES -not -path '*/.git*' -not -path '*/data/*' -print -quit 2>/dev/null)" ]; }
+
+worktree_report() {
+	local tree=$1 branch=$2 tip=$3 changes count
+	if ! changes=$(git -C "$tree" status --short -uall); then
+		echo "  REVIEW $tree: cannot inspect working files"
+		return
+	fi
+	if [ -n "$changes" ]; then
+		echo "  REVIEW ${branch:-detached}  $tree: uncommitted source; commit useful work and hand it off"
+		printf '%s\n' "$changes" | awk -v limit="$STATUS_LINES" 'NR <= limit {print "    " $0} END {if (NR > limit) print "    ... " NR - limit " more paths; inspect git status --short -uall in this tree"}'
+	fi
+	if [ -z "$branch" ]; then
+		count=$(unlanded "$tip")
+		[ "$count" = 0 ] || echo "  REVIEW detached $tip  +$count  $tree: commits not on main"
+	fi
+}
+
+echo "working files (all registered worktrees, including fresh and detached):"
+tree='' branch='' tip=''
+while IFS= read -r -d '' field; do
+	case "$field" in
+		'worktree '*) tree=${field#worktree } ;;
+		'branch '*) branch=${field#branch refs/heads/} ;;
+		'HEAD '*) tip=${field#HEAD } ;;
+		'') worktree_report "$tree" "$branch" "$tip"; tree='' branch='' tip='' ;;
+	esac
+done < <(git worktree list --porcelain -z)
+
+echo "unmerged (all work branches, any age):"
+git for-each-ref --format='%(refname:short)' refs/heads refs/remotes/origin |
+while IFS= read -r ref; do
+	case "$ref" in origin|origin/HEAD|"$MAIN"|origin/cloud-*|origin/land-cloud-*|origin/suite-running|main) continue ;; esac
+	count=$(unlanded "$ref")
+	[ "$count" = 0 ] || echo "  REVIEW $ref  +$count: commits not on main; check owner and handoff"
+done
 
 echo "landed (nothing main lacks):"
 git worktree list --porcelain | awk '/^worktree /{tree=$2} /^branch /{sub("refs/heads/", "", $2); print tree, $2}' |

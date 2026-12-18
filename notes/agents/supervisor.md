@@ -58,7 +58,7 @@ the team, crash resume), notes/roles.md (what the other roles do).
 - Branches: no branch stays unmerged longer than 12 hours. Cron runs `scripts/branches.sh --remove` hourly  
   (log data/logs/cron/branches.log): trees and branches holding nothing main lacks go; a branch whose oldest unmerged  
   commit is 12 h old is archived as the tag archive/<branch> and deleted; one whose worktree is still in use is logged  
-  OVERDUE. Each integration round reads the log's last run: a due or overdue branch's owner is told to land it now.  
+  OVERDUE. The same scan reports REVIEW for uncommitted files in every registered worktree (fresh and detached included), detached commits and unmerged work branches of any age, independently of the fleet. Each integration round reads the log's last run: route useful source to its owner for commit and handoff, and tell due or overdue owners to land. Never blindly stage user archives or generated output; a clean branch or a handoff alone is not evidence that a deliverable reached main.  
 - New task: `notes/agents/start.sh worker <card> "<task in the user's words>"`. Reuse an idle worker of the same area  
   (SendMessage it); an unrelated topic gets a fresh session named for it; a finished area's worker hands over and  
   retires. Off-area quick cards go to wap-fixer.  
