@@ -16,14 +16,18 @@ routes = "use router\nget \"/teapot\" {\n\tstatus 418\n\theader \"X-Wap\" \"brew
 
 # the server started once it says where it serves, what it said till then
 server_compiled = compiled("server", routes + "\nuse web\nserve(0)")
-server = start([script.wap, module_of("server")], merged: yes)
-said_so_far = ""
-step = 0
-while step < WAIT_STEPS and not said_so_far.contains("serving") and server_compiled.status == 0 {
-	sleep_ms(STEP_MS)
-	said_so_far = read(server.out)
-	step += 1
+said_serving(started: Child): text := {
+	said = ""
+	step = 0
+	while step < WAIT_STEPS and not said.contains("serving") and server_compiled.status == 0 {
+		sleep_ms(STEP_MS)
+		said = read(started.out)
+		step += 1
+	}
+	said
 }
+server = start([script.wap, module_of("server")], merged: yes)
+said_so_far = said_serving(server)
 port = first_match(said_so_far, "localhost:[0-9]+") ?? ""
 # what the server answers to curl's request, its status line and headers too with -i, line ends as \n
 asked(words: list<text>): text := if port == "" then [server_compiled.out, said_so_far].join("\n").split("\n").take(3).join("\n") else run(["curl", "-s"] + words).out.replace("\r", "")
@@ -44,3 +48,9 @@ wagi_compiled = compiled("wagi_routes", routes + "\nuse wagi\nroutes_wagi()")
 wagi(variables: list<text>, input: text? = ø): text := then_ran(wagi_compiled, () => said(["env"] + variables + [script.wap, module_of("wagi_routes")], input: input))
 check("a WAGI request answered CGI-style", wagi(["REQUEST_METHOD=GET", "PATH_INFO=/users/7", "QUERY_STRING=tab=%21"]), "Status: 200\nContent-Type: text/plain; charset=utf-8\n\nuser 7!")
 check("a WAGI POST's body is read from standard input, a form's fields too", [wagi(["REQUEST_METHOD=POST", "PATH_INFO=/todos", "CONTENT_LENGTH=3", "CONTENT_TYPE=text/plain"], input: "raw"), wagi(["REQUEST_METHOD=POST", "PATH_INFO=/todos", "CONTENT_LENGTH=8", "CONTENT_TYPE=application/x-www-form-urlencoded"], input: "item=tea")].map(answer => answer.split("\n").last).join(" "), "got raw got tea")
+# a server started with --address listens on that address only and says so
+local_server = start([script.wap, module_of("server"), "--address", "127.0.0.1"], merged: yes)
+local_port = first_match(said_serving(local_server), "127.0.0.1:[0-9]+") ?? ""
+check("a server listens on the address it is given", if local_port == "" then "no port" else run(["curl", "-s", "http://${local_port}/users/7"]).out, "user 7")
+stop(local_server)
+waited(local_server)
