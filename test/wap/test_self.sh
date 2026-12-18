@@ -13,6 +13,8 @@ SLOWER_PERCENT=1
 # the machine's load from which the count is only printed: a busy machine adds up to 6.5% to it, so the ceiling is
 # compared on a quiet machine, at night, and a count read under load gates and blames nothing
 BUSY_LOAD=2
+# the system time's options: seconds as `user` and `sys` lines, and on macOS (-l) the instructions retired too
+[ "$(uname)" = Darwin ] && TIME_OPTIONS=-lp || TIME_OPTIONS=-p
 # the mark of a line run.sh counts as skipped
 SKIPPED="⊘"
 
@@ -36,7 +38,7 @@ check "wap built by itself is a fixed point: wap2 is wap1's bytes" "$(wap1_built
 measured="$stage/self/measured.txt"
 self_compiled() {
 	wap1_built || return
-	"$tree/scripts/job-slot.sh" /usr/bin/time -lp $wap "${WAP_COMPILE_HEAP[@]}" "$wap1" "$source_compiler" "$stage/self/compiled.wasm" --stage-costs >"$stage/self/compiled.txt" 2>"$measured" || { cat "$stage/self/compiled.txt" "$measured"; return 1; }
+	"$tree/scripts/job-slot.sh" /usr/bin/time $TIME_OPTIONS $wap "${WAP_COMPILE_HEAP[@]}" "$wap1" "$source_compiler" "$stage/self/compiled.wasm" --stage-costs >"$stage/self/compiled.txt" 2>"$measured" || { cat "$stage/self/compiled.txt" "$measured"; return 1; }
 }
 # compared <check> <got> <expected> <measure>: a measure is compared where the machine is quiet; read under load it is
 # a skipped line, neither green nor red
@@ -53,5 +55,7 @@ compared "wap1 compiles wap's compiler in under two minutes" "$([ $seconds -lt $
 retired=$(awk '$2 == "instructions" && $3 == "retired" { print $1 }' "$measured")
 echo "— wap1 retired ${retired:-no} instructions compiling wap's compiler"
 grep -E '^[a-z ]+: [0-9]+$|^stage costs:' "$measured" | sed 's/^/— /'
-compared "wap1 compiles wap's compiler at most $SLOWER_PERCENT% slower than main" "$([ -n "$retired" ] && [ $((retired * 100)) -le $((SELF_COMPILE_INSTRUCTIONS * (100 + SLOWER_PERCENT))) ] && echo "as fast as main" || echo "${retired:-no} instructions, main's $SELF_COMPILE_INSTRUCTIONS")" "as fast as main" "$((${retired:-0} / 1000000000)) G"
+if [ -z "$retired" ]; then echo "$SKIPPED this machine's time counts no instructions: wap1 compiles wap's compiler at most $SLOWER_PERCENT% slower than main"; else
+compared "wap1 compiles wap's compiler at most $SLOWER_PERCENT% slower than main" "$([ $((retired * 100)) -le $((SELF_COMPILE_INSTRUCTIONS * (100 + SLOWER_PERCENT))) ] && echo "as fast as main" || echo "$retired instructions, main's $SELF_COMPILE_INSTRUCTIONS")" "as fast as main" "$(($retired / 1000000000)) G"
+fi
 exit $((failures > 0))
