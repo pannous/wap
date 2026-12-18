@@ -39,3 +39,9 @@ test_law_runs "a law over a compiled module's function is proved by computing it
 
 ## Wiki: a dotted use finds the folder holding the module  
 wiki/use.md:22, old: "The first word is found in the nearest folder that holds it: the using file's own folder, then each folder above it." New: "The module is found in the nearest folder that holds its whole path: the using file's own folder, then each folder above it, else the compiler's own folder." So a nearer folder that only shares the first word's name (laws/types beside wap/types) hides nothing. Recommendation: take it.  
+
+## A case pattern on an any or a union  
+`match x { red => … }` where x is any, a union, int or text: the compiler emitted an invalid module, and on another enum it silently took the catch-all. Tonight it is refused ("this pattern can never fit a value of type …"). Should matching an enum's case on an any or a union be supported (test the value's class, then the case)? Recommendation: yes for a union that holds the enum, refusal for any.  
+
+## Verify-run test lines for laws in a build  
+test_proof_wanted's radius_kept and stop_code lines check `axioms of <law> == []` in a plain build, where laws are not proved since the prover moved out of core; `wap verify` proves both. Recommendation: move those check lines to a verify-run test (an existing-test edit).  
