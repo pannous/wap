@@ -37,6 +37,7 @@ use kernel.forms
 use prove.prove
 use prove.goals
 use prove.steps
+use prove.proof_steps
 use prove.certificates
 use prove.bodies
 use core.analyze.holes
@@ -109,7 +110,7 @@ program_typed(wap_folder: text, program: text, tried: bool = no, rules: text = "
 	verify_warm_read()
 	# a rule file's rules, wap apply's, fire on the program as its own would
 	if rules != "" { based(front, rules) }
-	split = hypotheses_split(shaped_program(front, program_operated(front, program)), front)
+	split = hypotheses_split(shaped_program(front, proof_steps_desugared(program_operated(front, program))), front)
 	split.code = appended(split.code, laws_used(front, split.code, program, wap_folder) + (if tried then trial_callers(split) else []), program, front)
 	TYPES.refused = {}
 	TYPES.rests = {}
@@ -136,7 +137,7 @@ program_typed(wap_folder: text, program: text, tried: bool = no, rules: text = "
    law's verdict judges */
 program_module(typed: LawsTyped, tried: bool = yes) as list<int> := {
 	front = typed.front
-	trials = typed.laws.filter(law => law.refused != ø or not tried).map(law => TRIAL_FUNCTION + law.name)
+	trials = typed.laws.filter(law => law.refused != ø or not tried).map(law => TRIAL_FUNCTION + key_word(law.key))
 	kept = statements_in(front.typed).filter(statement => not statement is Define or not trials.contains(text(defined_name(statement))))
 	module_written(front.language, front.folder, front.warm, front.modules, refitted(Block(kept), front.typed), front.program)
 }
@@ -295,7 +296,10 @@ head_word(declared: Node) as Node := match unwrapped(declared) {
 	_ => declared
 }
 # A verdict shows a law's function name without the prefix.
-shown_law_name(function: text) as text := if function.starts_with(LAW_FUNCTION) then function[#LAW_FUNCTION ..] else function
+shown_law_name(function: text) as text := {
+	stripped = if function.starts_with(LAW_FUNCTION) then function[#LAW_FUNCTION ..] else function
+	UNNAMED_LAWS.labels.get(stripped) ?? stripped
+}
 # A proof's body is the definition of its law's @proof function (sugar/laws.wap); any other definition gives ø.
 proof_of(definition: Node) as Node? := if annotation(definition, Proof) == ø then ø else match definition {
 	Define(name, parameters, body) => body
@@ -396,7 +400,8 @@ trial_caller(law: LawRead, binders: list<Node>, given: list<Node>, language: Lan
 	call = if law.proved then formatted(language, law.result!) else "${law.name}(${values.map(binder => text(declared_name(binder))).join(", ")})"
 	held = given.reverse.fold(call, (statement, hypothesis) => "(if ${formatted(language, declared_type(hypothesis)!)} then ${statement} else yes)")
 	name = shown_law_name(law.name)
-	"${TRIAL_FUNCTION}${name}() := law_tried(\"${name}\", law_trials (${held}) [] [${values.map(binder => "${declared_name(binder)}: ${formatted(language, declared_type(binder)!)}").join(", ")}])"
+	fn_name = if law.name.starts_with(LAW_FUNCTION) then law.name[#LAW_FUNCTION ..] else law.name
+	"${TRIAL_FUNCTION}${fn_name}() := law_tried(\"${name}\", law_trials (${held}) [] [${values.map(binder => "${declared_name(binder)}: ${formatted(language, declared_type(binder)!)}").join(", ")}])"
 }
 /* whether a binder's annotation is a statement about the law's binders, a truth of them written with an operator of
    the language, `h: a <= b`, `h: not (a <= b)`, `h: a and b`; a type, `x: T` or `e: Even(n)`, is a word or a call of
@@ -407,7 +412,7 @@ is_hypothesis(binder: Node, binders: list<text>, language: Language) as bool := 
 }
 # whether a statement is a truth written with an operator of the language, `a <= b`, which a run computes
 is_truth_written(statement: Node, language: Language) as bool := match unwrapped(statement) {
-	Call(called, items) => operator_spelled(language, text(called)) != ø
+	Call(called, items) => if text(called) == "->" then no else if text(called) == "not" then #items == 1 and is_truth_written(items#1, language) else operator_spelled(language, text(called)) != ø
 	Symbol(name) => no
 	_ => yes
 }
@@ -465,7 +470,12 @@ proof_verdict(law: TypedLaw, d: Declaration) as TypedVerdict := if not d.kind is
    steps"), a law's name a law's step, over the binders around it */
 by_answer(by: ByHole, split: Split) as Term? := {
 	e = TYPES.environment
-	steps = by.laws.map(name => STEPS.get(text(name)) ?? law_step(lemma(e, text(name), by.function, split) ?? unproved_refused(name)))
+	steps = (1 to #by.laws).list().map(at => {
+		law_node = by.laws#at
+		name = match law_node { Get(_, law_name) => law_name; _ => law_node }
+		given = if at <= #by.values then by.values#at else ø
+		STEPS.get(text(name)) ?? law_step(lemma(e, text(name), by.function, split) ?? unproved_refused(name), given)
+	})
 	elaborated_over(by.c, el => {
 		goal = by_goal(el, by)
 		left = steps.fold([goal], remaining)
@@ -507,6 +517,10 @@ law_statement(e: Environment, type: Term, value: Term, given: list<Premise>) as 
 	names = binder_names(type)
 	parameters = (1 to #parts - 1).map(at => entered(c, names#at, parts#at))
 	values = variables(parameters)
-	hypotheses = given.map(each => entered(c, each.binder, truth_stated(e, apply_all(constant(each.id, (declared_at(e, each.id)!).name, []), values))))
-	pis(parameters + hypotheses, proposition_of(e, beta(value, values)))
+	hypotheses = given.map(each => {
+		h = apply_all(constant(each.id, (declared_at(e, each.id)!).name, []), values)
+		entered(c, each.binder, if same(type_of(c, h), PROP) then h else truth_stated(e, h))
+	})
+	body = beta(value, values)
+	pis(parameters + hypotheses, if same(type_of(c, body), PROP) then body else proposition_of(e, body))
 }

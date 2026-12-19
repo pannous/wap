@@ -147,8 +147,8 @@ field_bound(field: Node, scope: Scope) as Node := match field {
 type_bound(type: Node, scope: Scope, depth: int) as Node := {
 	applied = applied_written(type, scope)
 	if applied != ø { return type_bound(applied!, scope, depth) }
-	code = fact_of(type, AS_CODE)
-	if code != ø and is_code_call(code!, scope) { return bound(code!, scope, depth) }
+	code = fact_of(type, AS_CODE) ?? type
+	if is_code_call(code, scope) { return bound(code, scope, depth) }
 	# A choice over truths, `a implies a` as If(a, a, yes), is a statement that reads the parameters.
 	if type is If or has_fact(type, STATED) { return bound(type, scope, depth) }
 	# A subset's condition is code that reads the value, as `list<T> where #it == n` reads the parameter n.
@@ -177,7 +177,7 @@ family_bound(type: Node, scope: Scope, depth: int) as Node? := {
 	head = type_named_bound(call#1, scope)
 	if not is_type_former(family_type(head)) { return ø }
 	code = call_written(fact_of(type, AS_CODE) ?? type) ?? call
-	arguments = (1 to #call - 1).list().map(at => if takes_value([head] + call.drop(1), at) and not is_value_letter(code#(at + 1), scope) then bound(code#(at + 1), scope, depth) else type_bound(call#(at + 1), scope, depth))
+	arguments = (1 to #call - 1).list().map(at => if (takes_value([head] + call.drop(1), at) and not is_value_letter(code#(at + 1), scope)) or is_code_call(code#(at + 1), scope) or code#(at + 1) is Call and not is_type_written(code#(at + 1)) and names_function_in((call_written(code#(at + 1))!)#1, scope) then bound(code#(at + 1), scope, depth) else type_bound(call#(at + 1), scope, depth))
 	match type {
 		Call(called, items) => refitted(Call(head, arguments), type)
 		Key(name, op, parts) => match parts {
@@ -266,7 +266,7 @@ stands_as_type(n: Node, scope: Scope) as bool := is_type_written(n) or n is Call
 /* whether a head makes types, a definition it means a record, a family or a type's name, or a family of the kernel's,
    `quotient` beside the library's function of that name; a program's function giving a universe, `same(P: Prop): Prop :=
    P`, computes the type it gives, a statement (core/analyze/calls.wap statement_term) */
-makes_type(called: Node, scope: Scope) as bool := definitions_meant(text(called), scope).any(definition => definition.types and (definition.kind != DefinitionKind.Function or names_type(definition))) or is_type_former(family_type(called))
+makes_type(called: Node, scope: Scope) as bool := definitions_meant(text(called), scope).any(definition => definition.types and (not [DefinitionKind.Function, DefinitionKind.Library].contains(definition.kind) or names_type(definition))) or is_type_former(family_type(called))
 # This checks whether a definition names a type, `type nat = int where it >= 0`.
 names_type(definition: Definition) as bool := has_fact(definition.definer, TYPE_NAMED)
 /* the type the innermost of these definitions names, as written by its name, bound as a type in its place is, the
@@ -285,7 +285,7 @@ applied_type(type: Node, scope: Scope) as Node? := {
 			taken = items_of(parameters)
 			arguments = call.drop(1)
 			if #taken != #arguments { arguments_refused(type, text(call#1), taken) }
-			parameters_written(body, taken.map(each => text(parameter_name(each))), (1 to #taken).map(at => argument_given(taken#at, arguments#at, text(call#1))))
+			parameters_written(body, taken.map(each => text(parameter_name(each))), (1 to #taken).map(at => argument_given(taken#at, arguments#at, text(call#1), scope)))
 		}
 		_ => ø
 	}
@@ -295,7 +295,12 @@ names_applied_type(definition: Definition) as bool := fact_of(definition.definer
 applied_written(type: Node, scope: Scope) as Node? := with_fact(applied_type(type, scope) ?? return ø, WRITTEN, Text("${type}"))
 /* an argument as a type's parameter takes it: a type parameter (bare, or `T: Type`) only a written type, a value
    parameter any value, which its condition reads as written in */
-argument_given(parameter: Node, argument: Node, name: text) as Node := if declared_type(parameter) != ø and universe_written(declared_type(parameter)!) == ø or is_type_written(argument) or argument is symbol then argument else refused(argument, "${name}'s ${text(parameter_name(parameter))} is a type, and this is a value")
+argument_given(parameter: Node, argument: Node, name: text, scope: Scope) as Node := if declared_type(parameter) != ø and universe_written(declared_type(parameter)!) == ø or is_type_written(argument) or argument is symbol or returns_type(argument, scope) then argument else refused(argument, "${name}'s ${text(parameter_name(parameter))} is a type, and this is a value")
+returns_type(n: Node, scope: Scope) as bool := match n {
+	Call(called, arguments) => definitions_meant(text(called), scope).any(definition => definition.types)
+	List(items, Round, separator) => #items == 1 and returns_type(items#1, scope)
+	_ => no
+}
 arguments_refused(at: Node, name: text, parameters: list) := refused(at, "${name} takes ${#parameters} arguments, ${parameters.map(parameter => text(parameter_name(parameter))).join(", ")}")
 # A parameter is written in where the body names it, never as a field name after a dot, `it.n`.
 parameter_written(n: Node, name: text, value: Node) as Node := parameters_written(n, [name], [value])

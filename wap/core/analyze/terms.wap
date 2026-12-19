@@ -261,7 +261,7 @@ truths_of(given: Term, wanted: Term, c: Checker, under: list<Local> = []) as Ter
 /* a family applied to values as the kernel reads it: each value typed in the frame and read as a term
    (`Even(nat.zero)`), a word as typing holds it, each type as a value's is, as made where the family takes values of it,
    `Equal(int, 1 + 1, 2)` of `Equal(nat, 1 + 1, 2)` */
-family_term(call: list<Node>, frame: TypeFrame, reading: () -> Entering, s: TypingState) as Term? := lettered_parents(family_read(call, item => word_given(item) ?? value_term(item, frame, reading, s), item => kernel_type(if own_valued(family_type(call#1)) then parent_type(type_term(item)) else type_term(item))!, (item, read) => type_of(reading().c, read)) ?? return ø, reading())
+family_term(call: list<Node>, frame: TypeFrame, reading: () -> Entering, s: TypingState) as Term? := lettered_parents(family_read(call, item => word_given(item) ?? value_term(item, frame, reading, s), item => { read_item = if is_family_call(item) then family_term(call_written(item)!, frame, reading, s) ?? type_term(item) else if item is Call and not is_type_written(item) then value_term(item, frame, reading, s) ?? type_term(item) else type_term(item); kernel_type(if own_valued(family_type(call#1)) then parent_type(read_item) else read_item)! }, (item, read) => type_of(reading().c, read)) ?? return ø, reading())
 /* a family's value at a place of its own letter, `a` of `Equal(T, a: T, b: T)`, fitted into the letter's type as made
    (type_notation.wap as_made), as an argument is fitted into its parameter's: `twice(2)` of `Equal(nat, twice(2), 4)`
    read out of nat, `3` of `Equal(int?, 3, 3)` its some */
@@ -308,7 +308,7 @@ nearest_function(name: text, s: TypingState) as Signature? := definitions_named(
    (wiki/proposition.md `Even(2 + 2)` is `Even(4)`); any other type as written */
 type_read(written: Node, frame: TypeFrame, s: TypingState) as Term := if is_family_call(written) then family_term(call_written(written)!, frame, () => frame_reading(frame, s), s) ?? refused(written, ACTING_TYPE) else type_term(written)
 # values read under the parameters of the function the frame types; at the top level under the variables they read
-frame_reading(frame: TypeFrame, s: TypingState, read: list<Node> = []) as Entering := if frame.typed_function == ø then top_reading(globals_read(read), instances_keyed(s.functions), s) else parameters_reading(frame.typed_function!, instances_keyed(s.functions), s)
+frame_reading(frame: TypeFrame, s: TypingState, read: list<Node> = []) as Entering := frame.gamma ?? (if frame.typed_function == ø then top_reading(globals_read(read), instances_keyed(s.functions), s) else parameters_reading(frame.typed_function!, instances_keyed(s.functions), s))
 # the top level's frame: its Γ binds each global where it is given, a function's parameters it has none of
 top_frame(s: TypingState) as TypeFrame := {
 	frame = TypeFrame()
@@ -508,7 +508,8 @@ binder_place(x: Entering, key: text) as int := {
    reads it; one holding a value the reading does not bind, `Even(n)` of a law over `n`, is no term here */
 denoted_term(n: Node, x: Entering) as Term? := {
 	type = fact_type(fact_of(n, DENOTES)) ?? return ø
-	if free_variables(kernel_type(type) ?? return ø) is empty then entered_type(type, kernel_type, x.c, x.s) else ø
+	read = renamed(kernel_type(type) ?? return ø, x.entered, x.variables)
+	if free_variables(read).all(id => x.variables.any(variable => variable_id(variable) == id)) then entered_type(read, as_written, x.c, x.s) else ø
 }
 /* A typed node's term is ø if the node is not pure. Where the term maker reads (TermMaker reads), it is the one typing
    wrote; else one typing wrote (with_term_of, with_binder_made) is put into the subtype typing gave it, `2` of a nat,
@@ -950,7 +951,8 @@ proof_by(statement: Term, laws: list<Node>, x: Entering, quiet: bool = no) as Te
 	prover = TYPES.prove ?? return ø
 	given = after_changes(x)
 	read = anew(given) ?? return ø
-	found = prover(ByHole(x.c, scope_closed(x.c, read.variables.filter(variable => variable_id(variable) != 0)), renamed(statement, given.variables, read.variables), laws, name => function_named(name, x), quiet)) ?? return ø
+	values = laws.map(law => match law { Get(subject, _) => { t = term_of(subject, given) ?? return ø; renamed(t, given.variables, read.variables) }; _ => ø })
+	found = prover(ByHole(x.c, scope_closed(x.c, read.variables.filter(variable => variable_id(variable) != 0)), renamed(statement, given.variables, read.variables), laws, name => function_named(name, x), quiet, values)) ?? return ø
 	renamed(found, read.variables, given.variables)
 }
 /* variables in scope, each after the variables its type reads: a premise a match carries reads the bound of the
@@ -1034,17 +1036,23 @@ minor_of(id: int, given_names: list<Node>?, r: Recursed, riding: (Term) -> Term?
 	fields = case.fields
 	names = given_names ?? fields.map(field => symbol(NO_BINDER))
 	if #names != #fields or names.any(name => not name is symbol or pattern_constructor(name) != ø) { return ø }
+	field_locals: list<Local> = []
+	field_types: list<Term> = []
+	for at in 1 to #fields {
+		field_type = field_locals.reverse.fold(fields#at, (acc: Term, earlier: Local) => instantiated(acc, earlier.variable))
+		field_types += [field_type]
+		field_locals += [entered(x.c, text(names#at), field_type)]
+	}
 	# a field of a type of the block, the kernel's sameness deciding, whichever names typing and the kernel give it
-	recursive = (1 to #fields).list().filter(at => place_held(fields#at, r.types, x) > 0)
-	field_locals = (1 to #fields).list().map(at => entered(x.c, text(names#at), fields#at))
+	recursive = (1 to #field_types).list().filter(at => place_held(field_types#at, r.types, x) > 0)
 	value = apply_all(case.value, variables(field_locals))
-	hypothesis_locals = recursive.map(at => entered(x.c, NO_BINDER, motive_at(r.motives#place_held(fields#at, r.types, x), field_locals#at.variable, r.blocks#place_held(fields#at, r.types, x), x.c)))
+	hypothesis_locals = recursive.map(at => entered(x.c, NO_BINDER, motive_at(r.motives#place_held(field_types#at, r.types, x), field_locals#at.variable, r.blocks#place_held(field_types#at, r.types, x), x.c)))
 	below = riding(value)
 	below_locals = if below == ø then [] else [entered(x.c, NO_BINDER, below!)]
 	locals = field_locals + hypothesis_locals + below_locals
-	keys = names.map(name => if fact_of(name, DEFINER) == ø then NO_BINDER else place_key(name)) + recursive.map(at => NO_BINDER) + (if below == ø then [] else [BELOW_BINDER])
+	keys = names.map(name => if text(name) == NO_BINDER then NO_BINDER else binding_key(name)) + recursive.map(at => NO_BINDER) + (if below == ø then [] else [BELOW_BINDER])
 	standing = (1 to #fields).list().map(at => made_standing(field_locals#at, names#at)) + variables(hypothesis_locals + below_locals)
-	result = body(x.under(locals, keys, standing), value, fields) ?? return ø
+	result = body(x.under(locals, keys, standing), value, field_types) ?? return ø
 	lambdas(locals, result)
 }
 # The kernel's equality finds a type's place among the block's types, or 0 if there is none.

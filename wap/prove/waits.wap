@@ -21,7 +21,18 @@ PENDING_NAME := "·pending"
 # a node that waits holds its fresh local, applied to the let locals around it (core/analyze/terms.wap Pending)
 postponed(n: Node, x: Entering, s: TypingState, f: TypeFrame) as Node := {
 	# the let locals: the variables Γ's lets unfold to their values
-	over = x.entered.filter(variable => variable_id(variable) != 0 and variable_id(x.lets_unfolded(variable)) != variable_id(variable))
+	params = if f.typed_function == ø then [] else variables(f.typed_function!.locals)
+	over = if not asks_proof(n) then x.entered.filter(variable => variable_id(variable) != 0 and variable_id(x.lets_unfolded(variable)) != variable_id(variable)) else (1 to #x.entered).list().filter(at => {
+		v = x.entered#at
+		id = variable_id(v)
+		if id == 0 or binder_place(x, x.binders#at) != at or params.contains(v) { return no }
+		name = hypothesis_of(x.c, id).binder
+		if variable_id(x.lets_unfolded(v)) != id { return yes }
+		if name == PENDING_NAME { return no }
+		if name.starts_with("·") { return no }
+		last_at = (1 to #x.entered).list().reverse.find(i => variable_id(x.entered#i) != 0 and hypothesis_of(x.c, variable_id(x.entered#i)).binder == name) ?? at
+		last_at == at
+	}).map(at => x.entered#at)
 	local = entered(x.c, PENDING_NAME, closed_over(x.c, value_headed(n, x) ?? return n, over, no))
 	waits = Pending(n, local, x, over)
 	# a statement outside every function waits with the late ones, for the end of typing
@@ -77,7 +88,9 @@ entry_resumed(term: Term, x: Entering) as Term := {
 	for id in free_variables(opened).filter(id => not x.typing and x.s.at_entry.has(id)) {
 		p = x.s.at_entry[id]
 		x.s.at_entry.remove(id)
-		read = try answered_read(p.node, proving_reading(p.gamma, x.by_key), x.s) catch (e: text) { x.s.resumed[id] = error(e.message); ø }
+		allowed = x.entered + p.over
+		gamma = if asks_proof(p.node) then scoped_gamma(p.gamma, allowed) else p.gamma
+		read = try answered_read(p.node, proving_reading(gamma, x.by_key), x.s) catch (e: text) { x.s.resumed[id] = error(e.message); ø }
 		if read != ø { x.s.resumed[id] = pending_filled(p, entry_resumed(read!, x)) }
 	}
 	for id in free_variables(opened) { kept_refusal_raised(x.s.resumed.get(id), x) }
@@ -92,3 +105,8 @@ never_settled(p: Pending) as Node := {
 }
 # a term whose pending locals stand for the terms their functions' closes read, a fill holding locals read before them resumed too
 resumed_in(term: Term, s: TypingState) as Term := free_variables(term).filter(id => fact_type(s.resumed.get(id)) != ø).fold(term, (t, id) => replaced_by(t, id, resumed_in(fact_type(s.resumed[id])!, s)))
+
+scoped_gamma(g: Entering, keep: list<Term>) as Entering := {
+	places = (1 to #g.entered).list().filter(at => keep.contains(g.entered#at))
+	Entering(places.map(at => g.binders#at), places.map(at => g.variables#at), places.map(at => g.entered#at), g.c, g.by_key, g.s, g.lets_unfolded, g.typing, g.whose)
+}
