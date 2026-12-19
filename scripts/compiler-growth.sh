@@ -32,7 +32,7 @@ if [ "${1:-}" = "--help" ]; then sed -n '2,/^set /p' "$0" | sed '$d; s/^# \{0,1\
 if [ "${1:-}" = "--measures" ]; then
 	since=${2:-$DEFAULT_SINCE}
 	cd "${3:-.}" || exit 2
-	lines=$(git ls-files "${PLAN_PARTS[@]}" | grep '\.wap$' | xargs cat | wc -l | tr -d ' ')
+	lines=$(git -c core.quotepath=off ls-files "${PLAN_PARTS[@]}" | grep '\.wap$' | xargs cat | wc -l | tr -d ' ')
 	echo "compiler: $lines lines by the plan's count, ballpark $BALLPARK_LINES ($((lines - BALLPARK_LINES)) over)"
 	for ceiling in "${CEILINGS[@]}"; do
 		IFS=: read -r name file start <<<"$ceiling"

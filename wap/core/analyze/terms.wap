@@ -17,6 +17,7 @@ use core.rules.typed
 use core.rules.lowering
 use core.analyze.calls
 use core.analyze.function_values
+use core.analyze.letters
 use kernel.terms
 use kernel.environment
 use kernel.typing
@@ -526,8 +527,36 @@ form_term(n: Node, x: Entering) as Term? := match n {
 	Key(head, Op.None, List(items, Bracket.Curly, separator)) => instance_term(n, items, x)
 	Call(called, arguments) => body_form(n, x, no) ?? kernel_called(n, called, arguments, x, argument => term_of(argument, x)) ?? binder_called(called, arguments, x, argument => term_of(argument, x)) ?? called_term(n, called, arguments, x, argument => term_of(argument, x)) ?? case_term(n, constructor_called(called), arguments, x)
 	Prim(operation, arguments) => prim_term(n, operation, arguments, x)
+	Fn(parameters, body) => body_form(n, x, no) ?? fn_term(n, x)
 	Case(subject, arms) => choice_term(n, subject, truth_arm(arms, yes), truth_arm(arms, no), x) ?? body_form(n, x, no)
 	_ => body_form(n, x, no) ?? literal_term(n)
+}
+# a body's one value, ø for a body of several statements
+single_value(body: Node) as Node? := match unwrapped(body) { Block(statements) => if #statements == 1 then statements#1 else ø; _ => body }
+# a lambda in a type, `(k: int) => …` of `Exists`, read when no term maker is loaded
+fn_term(n: Node, x: Entering) as Term? := {
+	own = fact_type(fact_of(n, FUNCTION_VALUE)) ?? value_type(n)
+	typed = one_typed([function_value_key(own) ?? return ø], x) ?? fn_typed_now(n, own, x.s) ?? return ø
+	match typed.define {
+		Define(name, parameters, body) => {
+			names = parameter_nodes(typed).drop(1)
+			own_locals = parameters_locals(typed, x.s, x.by_key).drop(1)
+			locals = (1 to #names).list().map(at => entered(x.c, text(names#at), entered_type(typed.arguments#(at + 1), kernel_type, x.c, x.s)))
+			value = single_value(body) ?? return ø
+			lambdas(locals, term_of(value, x.under(locals, names.map(place_key), standing: variables(own_locals))) ?? return ø)
+		}
+		_ => ø
+	}
+}
+fn_typed_now(n: Node, own: Term?, s: TypingState) as TypedFunction? := match n {
+	Fn(parameters, body) => {
+		types = items_of(parameters).map(parameter => declared_type(parameter))
+		if types.any(type => type == ø) { return ø }
+		typed = value_function_typed(types.map(type => type_term(type!)), own, s) ?? return ø
+		if typed.define is Define { TYPE_ONLY_LAMBDAS[function_key(typed.define)] = yes }
+		typed
+	}
+	_ => ø
 }
 # a host operation's term: a value found of its own subtype, or its row's constant applied
 prim_term(n: Node, operation: Node, arguments: list<Node>, x: Entering) as Term? := (OPERATION_TERMS.get(text(operation)) ?? return row_term(n, text(operation), arguments, x))(n, arguments, x)
@@ -674,7 +703,7 @@ class Pending { node: Node; local: Local; gamma: Entering; over: list<Term> }
    into its result where its callees are entered, and one narrowed into a subtype result read itself, entering the
    subtype there */
 value_closed(typed: TypedFunction, body: Node, given: Term, wanted: Term, x: Entering) as Term? := {
-	value = match unwrapped(body) { Block(statements) => if #statements == 1 then statements#1 else return ø; _ => body }
+	value = single_value(body) ?? return ø
 	narrowed = typed.result != ø and subset_condition(typed.result) != ø
 	fitted = if narrowed then fitted_to(term_of(settled_node(value) ?? value, x) ?? return ø, wanted, x) else fitted_into(term_of(value, x) ?? return ø, given, wanted, x)
 	term = lambdas(typed.locals, fitted ?? return ø)

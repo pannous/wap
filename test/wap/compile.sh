@@ -25,12 +25,12 @@ warm_state="$tree/$WAP_WARM"
 library_module="$tree/$WAP_LIBRARY_MODULE"
 # the term maker's files of the prover, wap/prove/bodies.wap and the files it reads a body's term with
 # (notes/audit/prover-detach.md "What the prover holds")
-TERM_MAKER=(bodies waits matches statements recursion courses loops)
+TERM_MAKER=(bodies waits matches statements recursion courses loops proof_steps)
 # the compiler's own source files, listed from the tree's root, which the census walks, the term maker's after them:
 # the census loads it, so its meters read the prover's own bodies too. The theory's door and its provers, the rest of
 # wap/prove, stay outside the build until the switch (S3); test_theory and test_theory_verify cover them; wap usage
 # (wap/extensions/usage) reads the theory's front, so it stays out too
-compiler_sources() { git ls-files 'wap/*.wap' ':!wap/prove' ':!wap/extensions/usage'; printf 'wap/prove/%s.wap\n' "${TERM_MAKER[@]}"; }
+compiler_sources() { git -c core.quotepath=off ls-files 'wap/*.wap' ':!wap/prove' ':!wap/proofs' ':!wap/extensions/usage'; printf 'wap/prove/%s.wap\n' "${TERM_MAKER[@]}"; }
 compiler_built() {
 	local folder=$1 last=$2 said
 	# (what the build says is printed only when it fails: a notice of a build that went on is no part of the path)

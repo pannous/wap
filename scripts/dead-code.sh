@@ -23,7 +23,7 @@ tree = pathlib.Path(sys.argv[1])
 reported = tuple(folder.rstrip("/") + "/" for folder in sys.argv[2:]) or ("wap/",)
 
 def tracked(*patterns):
-    return subprocess.run(["git", "-C", str(tree), "ls-files", *patterns], capture_output=True, text=True, check=True).stdout.split()
+    return subprocess.run(["git", "-C", str(tree), "-c", "core.quotepath=off", "ls-files", *patterns], capture_output=True, text=True, check=True).stdout.split()
 
 def words(text):
     return set(WORD.findall(uncommented(text)))

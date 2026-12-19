@@ -14,7 +14,28 @@ use types.effects
 /* What erasure knows of the whole program: each definition's type parameters its body never reads, and the
    definitions that may fail. */
 class Erasing { unread: map<text, list<int>>; failing: list<text> }
-erased_program(program: Block) as Node := erased_code(program, Erasing(unread_types(program), failing_keys(program)))
+erased_program(program: Block) as Node := {
+	erased = erased_code(program, Erasing(unread_types(program), failing_keys(program)))
+	without_unused_axioms(erased, called_keys(statements_in(erased).filter(statement => not droppable(statement))))
+}
+without_unused_axioms(n: Node, used: list<text>) as Node := match n {
+	Block(statements) => refitted(Block(statements.filter(statement => not droppable(statement) or used.contains(function_key(statement))).map(statement => without_unused_axioms(statement, used))), n)
+	_ => n
+}
+# An axiom, or a lambda typed only for a type's term (an axiom's Exists, core/analyze/terms.wap fn_term), leaves when no kept code names it.
+droppable(statement: Node) as bool := is_axiom(statement) or statement is Define and TYPE_ONLY_LAMBDAS.has(function_key(statement))
+# The definition keys called by non-axiom code after proof erasure, so proof-only axioms leave before emission.
+called_keys(statements: list<Node>) as list<text> := {
+	keys: list<text> = []
+	for statement in statements {
+		anywhere(statement, node => {
+			at = fact_of(node, DEFINED_AT)
+			if at != ø { keys.add(place_key(at!)) }
+			no
+		})
+	}
+	keys
+}
 erased_code(n: Node, known: Erasing) as Node := if is_proof_only(n, known) then Empty else match n {
 	Block(statements) => {
 		statements_kept = statements.filter(statement => not proves(statement) or acts(statement, known.failing))

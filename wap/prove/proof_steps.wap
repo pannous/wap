@@ -51,26 +51,27 @@ phrase_rebuilt(node: Node, head: Node, args: list<Node>) as Node := match node {
 }
 
 # Desugar paper-style proof steps and `∃` quantifiers across a program's top-level statements.
-proof_steps_desugared(code: Node) as Node := {
-	UNNAMED_LAWS.labels = {}
-	UNNAMED_LAWS.count = 0
-	match code {
+unnamed_laws_reset() := { UNNAMED_LAWS.labels = {}; UNNAMED_LAWS.count = 0 }
+
+proof_steps_desugared(code: Node) as Node := match code {
 		List(items, bracket, separator) => if separator == Separator.Space then statement_desugared(code) else refitted(List(items.map(statement_desugared), bracket, separator), code)
-		_ => statement_desugared(code)
-	}
+	_ => statement_desugared(code)
 }
+
+LAW_HEAD_WORDS := ["law", "theorem", "lemma", "corollary", "conjecture", "claim"]
+AXIOM_HEAD_WORDS := ["axiom", "postulate"]
 
 statement_desugared(statement: Node) as Node := {
 	parts = phrase_parts(statement) ?? return statement
 	word = text(parts#1)
 	if word == ":=" and #parts == 3 { return defined_desugared(statement, parts#1, parts#2, parts#3) }
-	if (word == "law" or word == "theorem") and #parts == 2 {
+	if LAW_HEAD_WORDS.contains(word) and #parts == 2 {
 		inner = phrase_parts(parts#2)
 		if inner != ø and text((inner!)#1) == ":=" and #(inner!) == 3 {
 			return phrase_rebuilt(statement, parts#1, [law_body_desugared(parts#2, (inner!)#1, (inner!)#2, (inner!)#3)])
 		}
 	}
-	if word == "axiom" and #parts == 2 {
+	if AXIOM_HEAD_WORDS.contains(word) and #parts == 2 {
 		return phrase_rebuilt(statement, parts#1, [axiom_head_desugared(parts#2)])
 	}
 	statement
@@ -89,7 +90,7 @@ is_colon_key(node: Node) as bool := match node { Key(_, Op.Colon, _) => yes; _ =
 peel_law_prefix(node: Node) as list<Node>? := {
 	parts = phrase_parts(node) ?? return ø
 	w = text(parts#1)
-	if (w == "law" or w == "theorem") and #parts == 2 { return [parts#1, parts#2] }
+	if LAW_HEAD_WORDS.contains(w) and #parts == 2 { return [parts#1, parts#2] }
 	if #parts == 3 {
 		left = peel_law_prefix(parts#2) ?? return ø
 		return [left#1, phrase_rebuilt(node, parts#1, [left#2, parts#3])]
@@ -112,8 +113,14 @@ defined_desugared(statement: Node, defines: Node, head: Node, body: Node) as Nod
 			return phrase_rebuilt(statement, defines, [phrase_rebuilt(named_head, (named_parts!)#1, [top!#1]), top!#2])
 		}
 	}
-	phrase_rebuilt(statement, defines, [named_head, steps_lowered(lines!, 1)])
+	rebuilt_step_def(statement, defines, named_head, lines!)
 }
+
+rebuilt_step_def(statement: Node, defines: Node, named_head: Node, lines: list<Node>) as Node := phrase_rebuilt(statement, defines, [named_head, steps_lowered(lines, 1)])
+
+without_qed(raw_lines: list<Node>) as list<Node> := if #raw_lines > 1 and is_qed_line(raw_lines.last) then raw_lines.take(#raw_lines - 1) else raw_lines
+
+assumption_param(stmt_a: Node) as list<Node> := [Key(symbol(ASSUMPTION_WORD), Op.Colon, stmt_a)]
 
 law_body_desugared(statement: Node, defines: Node, head: Node, body: Node) as Node := {
 	named_head = if not is_colon_key(head) then refitted(Key(symbol(unnamed_law_id(head)), Op.Colon, head), head) else head
@@ -121,20 +128,20 @@ law_body_desugared(statement: Node, defines: Node, head: Node, body: Node) as No
 	if lines == ø or not is_step_block(lines!) { return phrase_rebuilt(statement, defines, [named_head, body]) }
 	top = top_contradiction_split(named_head, lines!)
 	if top != ø { return phrase_rebuilt(statement, defines, [top!#1, top!#2]) }
-	phrase_rebuilt(statement, defines, [named_head, steps_lowered(lines!, 1)])
+	rebuilt_step_def(statement, defines, named_head, lines!)
 }
 
 # If a law's body is `assume A; ...; contradiction of assumption A [; ☑]` and its head has no parameters,
 # introduce `assumption: A` as the law's parameter with result `False` (definitionally `not A` = `A -> False`).
 top_contradiction_split(named_head: Node, raw_lines: list<Node>) as list<Node>? := {
-	lines = if #raw_lines > 1 and is_qed_line(raw_lines.last) then raw_lines.take(#raw_lines - 1) else raw_lines
+	lines = without_qed(raw_lines)
 	if #lines < 2 or not is_assume_line(lines#1) or not is_contradiction_line(lines.last) { return ø }
 	match named_head {
 		Key(name_node, Op.Colon, result) => {
 			if not (name_node is Symbol) { return ø }
 			stmt_a = match assumed_statement(lines#1) { Call(called, args) => if text(called) == "in" then call_node("in", args, called) else Call(called, args); other => other }
 			middle = lines.drop(1).take(#lines - 2)
-			new_head = refitted(Key(refitted(Key(name_node, Op.None, List([Key(symbol(ASSUMPTION_WORD), Op.Colon, stmt_a)], Bracket.Round, Separator.None)), name_node), Op.Colon, symbol(FALSE_TYPE_WORD)), named_head)
+			new_head = refitted(Key(refitted(Key(name_node, Op.None, List(assumption_param(stmt_a), Bracket.Round, Separator.None)), name_node), Op.Colon, symbol(FALSE_TYPE_WORD)), named_head)
 			[new_head, steps_lowered(middle, 2)]
 		}
 		_ => ø
@@ -184,23 +191,24 @@ is_contradiction_line(line: Node) as bool := {
 
 # Lower a sequence of paper-style proof steps into nested lets, matches, lambdas, and `by` calls.
 steps_lowered(raw_lines: list<Node>, index: int) as Node := {
-	lines = if #raw_lines > 1 and is_qed_line(raw_lines.last) then raw_lines.take(#raw_lines - 1) else raw_lines
+	lines = without_qed(raw_lines)
 	if lines is empty or (#lines == 1 and is_qed_line(lines#1)) { return Call(symbol(BY_WORD), [symbol(AUTO_WORD)]) }
 	first = lines#1
 	rest = lines.drop(1)
 	if is_assume_line(first) {
 		stmt_a = assumed_statement(first)
+		params = List(assumption_param(stmt_a), Bracket.Round, Separator.Comma)
 		at = rest.index_where(is_contradiction_line)
 		if at > 0 {
 			middle = rest.take(at - 1)
 			after = rest.drop(at)
 			body = steps_lowered(middle, index + 1)
-			proof = refitted(Call(symbol("=>"), [List([Key(symbol(ASSUMPTION_WORD), Op.Colon, stmt_a)], Bracket.Round, Separator.Comma), body]), first)
+			proof = refitted(Call(symbol("=>"), [params, body]), first)
 			if after is empty or (#after == 1 and not is_step_line(after#1)) { return proof }
 			step_name = symbol("step_${index}")
 			return refitted(List([Call(symbol("="), [step_name, proof]), steps_lowered(after, index + 1)], Bracket.Curly, Separator.Newline), first)
 		}
-		return refitted(Call(symbol("=>"), [List([Key(symbol(ASSUMPTION_WORD), Op.Colon, stmt_a)], Bracket.Round, Separator.Comma), steps_lowered(rest, index + 1)]), first)
+		return refitted(Call(symbol("=>"), [params, steps_lowered(rest, index + 1)]), first)
 	}
 	split = split_by(first)
 	if split != ø {
@@ -346,8 +354,7 @@ exists_split(node: Node) as ExistsParts? := match node {
 		args = parts.drop(1)
 		if text(head) == "=" and #args == 2 {
 			left_ex = exists_split(args#1) ?? return ø
-			rebuilt = refitted(Call(head, [left_ex.body, args#2]), node)
-			return ExistsParts(left_ex.binders, left_ex.type, eq_fixed(rebuilt))
+			return exists_eq_lifted(left_ex, head, args#2, node)
 		}
 		if text(head) == AND_WORD and #args == 2 {
 			left_ex = exists_split(args#1) ?? return ø
@@ -358,14 +365,17 @@ exists_split(node: Node) as ExistsParts? := match node {
 		match head {
 			Key(k_node, Op.Colon, type) => {
 				binder = exists_glued(k_node) ?? return ø
-				body = if #args == 1 then args#1 else List(args, Bracket.None, Separator.Space)
-				return ExistsParts([binder], type, body)
+				return ExistsParts([binder], type, args_body(args))
 			}
 			_ => {}
 		}
 		ø
 	}
 }
+
+exists_eq_lifted(left_ex: ExistsParts, head: Node, rhs: Node, node: Node) as ExistsParts := ExistsParts(left_ex.binders, left_ex.type, eq_fixed(refitted(Call(head, [left_ex.body, rhs]), node)))
+
+args_body(args: list<Node>) as Node := if #args == 1 then args#1 else List(args, Bracket.None, Separator.Space)
 
 # Split `b: int P` or `(Call = (b: int lhs) rhs)` into binder `b`, type `int`, and body `P`.
 typed_binder_split(node: Node) as ExistsParts? := match node {
@@ -379,14 +389,10 @@ typed_binder_split(node: Node) as ExistsParts? := match node {
 		args = parts.drop(1)
 		if text(head) == "=" and #args == 2 {
 			left_ex = typed_binder_split(args#1) ?? return ø
-			rebuilt = refitted(Call(head, [left_ex.body, args#2]), node)
-			return ExistsParts(left_ex.binders, left_ex.type, eq_fixed(rebuilt))
+			return exists_eq_lifted(left_ex, head, args#2, node)
 		}
 		match head {
-			Key(b_node, Op.Colon, type) => {
-				body = if #args == 1 then args#1 else List(args, Bracket.None, Separator.Space)
-				ExistsParts([b_node], type, body)
-			}
+			Key(b_node, Op.Colon, type) => ExistsParts([b_node], type, args_body(args))
 			_ => ø
 		}
 	}

@@ -29,7 +29,7 @@ repeats() {
 shown() { awk -F'\t' -v file="$1" '{ printf "%s:%d repeats line %d: %s\n", file, $1, $2, substr($3, 1, 100) }'; }
 if [ "${2-}" = --report ]; then
 	mkdir -p "$(dirname "$REPORT")"
-	for file in $(git ls-files "${REPORTED[@]}"); do repeats "$file" | shown "$file"; done >"$REPORT"
+	for file in $(git -c core.quotepath=off ls-files "${REPORTED[@]}"); do repeats "$file" | shown "$file"; done >"$REPORT"
 	echo "repeated-code: $(wc -l <"$REPORT" | tr -d ' ') repeats in $tree/$REPORT"
 	exit 0
 fi
