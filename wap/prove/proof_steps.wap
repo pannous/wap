@@ -8,6 +8,7 @@ use core.stage
 use core.bindings
 use core.errors
 use core.format
+use core.language
 
 ASSUME_WORD := "assume"
 EXISTS_WORD := "exists"
@@ -16,13 +17,21 @@ ASSUMPTION_WORD := "assumption"
 OF_WORD := "of"
 AND_WORD := "and"
 BY_CONTRADICTION_WORD := "by_contradiction"
-BOOL_OPS := ["==", "!=", "<", "<=", ">", ">=", "∣", "even"]
+# A comparison or an equality states a bool (types/operators.wap). A declaration that writes bool does too.
+COMPARISON_GROUP := "comparison"
+EQUALITY_GROUP := "equality"
+BOOL_TYPE_WORD := "bool"
+PROP_TYPE_WORD := "Prop"
 AND_TYPE_WORD := "And"
 EXISTS_TYPE_WORD := "Exists"
 WITNESS_WORD := "witness"
 FALSE_TYPE_WORD := "False"
 AUTO_WORD := "auto"
 MATCH_WORD := "match"
+
+# Names whose declaration writes bool, and names whose declaration writes Prop, for the program being desugared.
+class StatementHeads { bools: list<text> = []; props: list<text> = [] }
+STATEMENT_HEADS := StatementHeads()
 
 class SplitStep { statement: Node; reason: Node }
 class ExistsParts { binders: list<Node>; type: Node; body: Node }
@@ -53,10 +62,60 @@ phrase_rebuilt(node: Node, head: Node, args: list<Node>) as Node := match node {
 # Desugar paper-style proof steps and `∃` quantifiers across a program's top-level statements.
 unnamed_laws_reset() := { UNNAMED_LAWS.labels = {}; UNNAMED_LAWS.count = 0 }
 
-proof_steps_desugared(code: Node) as Node := match code {
-		List(items, bracket, separator) => if separator == Separator.Space then statement_desugared(code) else refitted(List(items.map(statement_desugared), bracket, separator), code)
-	_ => statement_desugared(code)
+proof_steps_desugared(language: Language, code: Node) as Node := {
+	heads_read(language, code)
+	match code {
+			List(items, bracket, separator) => if separator == Separator.Space then statement_desugared(code) else refitted(List(items.map(statement_desugared), bracket, separator), code)
+		_ => statement_desugared(code)
+	}
 }
+
+# A call's name: `even` of `even(n)`, `∣` of `∣(d, n)`.
+called_name(node: Node) as text := match node {
+	Call(called, _) => match called { Symbol(name) => name; _ => "" }
+	_ => ""
+}
+
+symbol_text(node: Node) as text := match node { Symbol(spelling) => spelling; _ => "" }
+
+# `even(n: int) as bool` and `∣(d, n): bool` write a result on a call. A bare `x: bool` is a parameter, not a head.
+declaration_noted(node: Node) := match node {
+	Call(called, args) => if text(called) == RESULT_WORD and #args == 2 { result_noted(called_name(args#1), symbol_text(args#2)) }
+	Key(left, Op.Colon, type) => result_noted(called_name(left), symbol_text(type))
+	_ => ø
+}
+
+result_noted(name: text, result: text) := {
+	if name == "" { return }
+	if result == PROP_TYPE_WORD {
+		if not STATEMENT_HEADS.props.contains(name) { STATEMENT_HEADS.props.add(name) }
+		STATEMENT_HEADS.bools = STATEMENT_HEADS.bools.filter(held => held != name)
+		return
+	}
+	if result == BOOL_TYPE_WORD and not STATEMENT_HEADS.props.contains(name) and not STATEMENT_HEADS.bools.contains(name) {
+		STATEMENT_HEADS.bools.add(name)
+	}
+}
+
+bool_group(group: text) as bool := group == COMPARISON_GROUP or group == EQUALITY_GROUP
+
+# Read bool and Prop heads from the program and from every file already operated (the types module holds `even`).
+# A comparison or equality is bool unless a declaration writes Prop for that spelling (`in` as a proposition).
+heads_read(language: Language, code: Node) := {
+	STATEMENT_HEADS.bools = []
+	STATEMENT_HEADS.props = []
+	for operated in language.operated.values() { heads_in(operated.code); if operated.rest != ø { heads_in(operated.rest!) } }
+	heads_in(code)
+	for operator in language.grammar.operators {
+		if bool_group(operator.infix) or bool_group(operator.prefix) {
+			if not STATEMENT_HEADS.props.contains(operator.spelling) and not STATEMENT_HEADS.bools.contains(operator.spelling) {
+				STATEMENT_HEADS.bools.add(operator.spelling)
+			}
+		}
+	}
+}
+
+heads_in(node: Node) := { for n in nodes_in(node) { declaration_noted(n) } }
 
 LAW_HEAD_WORDS := ["law", "theorem", "lemma", "corollary", "conjecture", "claim"]
 AXIOM_HEAD_WORDS := ["axiom", "postulate"]
@@ -139,7 +198,7 @@ top_contradiction_split(named_head: Node, raw_lines: list<Node>) as list<Node>? 
 	match named_head {
 		Key(name_node, Op.Colon, result) => {
 			if not (name_node is Symbol) { return ø }
-			stmt_a = match assumed_statement(lines#1) { Call(called, args) => if text(called) == "in" then call_node("in", args, called) else Call(called, args); other => other }
+			stmt_a = match assumed_statement(lines#1) { Call(called, args) => if STATEMENT_HEADS.props.contains(text(called)) then call_node(text(called), args, called) else Call(called, args); other => other }
 			middle = lines.drop(1).take(#lines - 2)
 			new_head = refitted(Key(refitted(Key(name_node, Op.None, List(assumption_param(stmt_a), Bracket.Round, Separator.None)), name_node), Op.Colon, symbol(FALSE_TYPE_WORD)), named_head)
 			[new_head, steps_lowered(middle, 2)]
@@ -290,9 +349,10 @@ eq_fixed(node: Node) as Node := {
 
 call_node(name: text, args: list<Node>, at: Node) as Node := refitted(Key(symbol(name), Op.None, List(args, Bracket.Round, if #args > 1 then Separator.Comma else Separator.None)), at)
 
+# A bool statement is a proposition as Equal(bool, s, yes). The head's declaration writes bool, or the head is a comparison or an equality.
 as_prop(node: Node) as Node := {
 	parts = phrase_parts(node)
-	if parts != ø and BOOL_OPS.contains(text((parts!)#1)) {
+	if parts != ø and STATEMENT_HEADS.bools.contains(text((parts!)#1)) {
 		return call_node("Equal", [symbol("bool"), node, symbol("yes")], node)
 	}
 	node
