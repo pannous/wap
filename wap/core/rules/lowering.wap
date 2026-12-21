@@ -429,15 +429,20 @@ field_lowered(language: Language, field: Node, n: Node) as Node := match field {
 linked(language: Language, n: Node) as Node? := {
 	chains = tag_chains(n, [])
 	named = (name: text) => chains.filter(chain => text(tag_head(chain.last)) == name)
-	used = data_names(n).filter(name => named(name) is not empty).unique()
+	leaves = data_leaves(n)
+	used = leaves.flat_map(names_used).filter(name => named(name) is not empty).unique()
 	if used is empty { return ø }
-	for name in used {
+	# a name of several nodes is the list of them, `li#2`, `li where it.n == 2`; alone it reads as any of them
+	for name in leaves.filter(leaf => leaf is symbol).map(leaf => text(leaf)) {
 		twins = named(name)
-		if #twins > 1 { refused(n, "${name} names ${#twins} nodes of this data, ${twins.map(chain => chain.map(tag => text(tag_head(tag))).join(".")).join(" and ")}: write ${name}#1 … ${name}#${#twins}, or pick one by a field, ${name}[name='…']") }
+		if #twins > 1 { refused(n, "${name} names ${#twins} nodes of this data, ${twins.map(chain => chain.map(tag => text(tag_head(tag))).join(".")).join(" and ")}: write ${name}#1 … ${name}#${#twins}, or pick one by a field, ${name} where it.name == …") }
 	}
 	fresh = chains.map(chain => placed_like(fresh_symbol(text(tag_head(chain.last))), chain.last))
 	names: map<text, Node> = {}
-	for name in used { names[name] = fresh#((1 to #chains).find(at => text(tag_head(chains#at.last)) == name)!) }
+	for name in used {
+		twins = (1 to #chains).filter(at => text(tag_head(chains#at.last)) == name).map(at => fresh#at)
+		names[name] = if #twins == 1 then twins#1 else List(twins, Square, Comma)
+	}
 	wired = (part: Node) => tag_wired(part, chains.map(chain => chain.last), fresh, names)
 	made = (1 to #chains).map(at => {
 		head = tag_head(chains#at.last)
@@ -461,10 +466,10 @@ tag_chains(n: Node, above: list<Node>) as list<list<Node>> := match n {
 		[here] + items.flat_map(item => tag_chains(item, here))
 	}
 }
-# the names data's values use, its nodes' names and keys left out
-data_names(n: Node) as list<text> := match n {
-	Key(name, Colon, value) => data_names(value)
-	_ => (tag_items(n) ?? return names_used(n)).flat_map(data_names)
+# data's values, its nodes and keys left out
+data_leaves(n: Node) as list<Node> := match n {
+	Key(name, Colon, value) => data_leaves(value)
+	_ => (tag_items(n) ?? return [n]).flat_map(data_leaves)
 }
 # a value of data with its nodes standing as their fresh names, and the names of nodes too
 tag_wired(n: Node, tags: list<Node>, fresh: list<Node>, names: map<text, Node>) as Node := match n {
