@@ -54,6 +54,8 @@ COUNT_WORD := "count"
 UNEQUAL_SIGN := "!="
 JOIN_SIGN := "+"
 CHOICE_FORM := "If"
+# data whose nodes name each other is built empty first, then filled (wap/types/tags.wap)
+FILLED_WORD := "filled"
 fresh_count = [0]
 
 # The program becomes one Block containing its statements.
@@ -131,7 +133,7 @@ lowered_form(language: Language, n: Node) as Node := match n {
 	Symbol(name) => n
 	Call(called, arguments) => operator_lowered(language, n, text(called), arguments)
 	Key(head, Op.None, List(items, Curly, separator)) => {
-		if head is symbol then Key(head, Op.None, fields_lowered(language, items, separator, n))
+		if head is symbol then linked(language, n) ?? Key(head, Op.None, fields_lowered(language, items, separator, n))
 		else block_given(language, head, List(items, Curly, separator), n)
 	}
 	# A type written with its parts, `list<Node>`, stays as written in a named argument or a case's field.
@@ -391,6 +393,56 @@ field_lowered(language: Language, field: Node, n: Node) as Node := match field {
 	# a tag's other items, `cat{x: 1, "t", c{d: 3}}`, are values (wiki/data.md)
 	_ => lowered(language, field)
 }
+/* data whose values name one of its own nodes (wiki/data.md), `a{ b: 2, c{ parent: a } }`: each node is made empty,
+   then filled, the names its nodes have standing for them, so the data holds the same node there: a graph, here a cycle */
+linked(language: Language, n: Node) as Node? := {
+	chains = tag_chains(n, [])
+	named = (name: text) => chains.filter(chain => text(tag_head(chain.last)) == name)
+	used = data_names(n).filter(name => named(name) is not empty).unique()
+	if used is empty { return ø }
+	for name in used {
+		twins = named(name)
+		if #twins > 1 { refused(n, "${name} names ${#twins} nodes of this data, ${twins.map(chain => chain.map(tag => text(tag_head(tag))).join(".")).join(" and ")}: write ${name}#1 … ${name}#${#twins}, or pick one by a field, ${name}[name='…']") }
+	}
+	fresh = chains.map(chain => placed_like(fresh_symbol(text(tag_head(chain.last))), chain.last))
+	names: map<text, Node> = {}
+	for name in used { names[name] = fresh#((1 to #chains).find(at => text(tag_head(chains#at.last)) == name)!) }
+	wired = (part: Node) => tag_wired(part, chains.map(chain => chain.last), fresh, names)
+	made = (1 to #chains).map(at => {
+		head = tag_head(chains#at.last)
+		making = placed_like(Set(fresh#at, Key(head, Op.None, List([], Curly, Comma))), n)
+		if used.contains(text(head)) then with_fact(making, DATA_NODE, head) else making
+	})
+	filled = (1 to #chains).map(at => {
+		items = tag_items(chains#at.last)!.flat_map(written_fields)
+		entries = fields_lowered(language, items.filter(is_fields).map(wired), Comma, n)
+		others = List(all_lowered(language, items.filter(item => not is_fields(item)).map(wired)), Square, Comma)
+		placed_like(Call(symbol(FILLED_WORD), [fresh#at, entries, others]), n)
+	})
+	Block(made + filled + [fresh#1])
+}
+# the nodes written in data, each with the nodes it stands in, the outermost first
+tag_chains(n: Node, above: list<Node>) as list<list<Node>> := match n {
+	Key(name, Colon, value) => tag_chains(value, above)
+	_ => {
+		items = tag_items(n) ?? return []
+		here = above + [n]
+		[here] + items.flat_map(item => tag_chains(item, here))
+	}
+}
+# the names data's values use, its nodes' names and keys left out
+data_names(n: Node) as list<text> := match n {
+	Key(name, Colon, value) => data_names(value)
+	_ => (tag_items(n) ?? return names_used(n)).flat_map(data_names)
+}
+# a value of data with its nodes standing as their fresh names, and the names of nodes too
+tag_wired(n: Node, tags: list<Node>, fresh: list<Node>, names: map<text, Node>) as Node := match n {
+	Key(name, Colon, value) => refitted(Key(name, Colon, tag_wired(value, tags, fresh, names)), n)
+	_ => if tag_items(n) != ø then fresh#((1 to #tags).find(at => same_object(tags#at, n))!) else substituted(n, names)
+}
+# the items of a node written with a name, `c{d: 3}`, else ø
+tag_items(n: Node) as list? := match n { Key(head, Op.None, List(items, Curly, separator)) => if head is symbol then items else ø; _ => ø }
+tag_head(n: Node) as Node := match n { Key(head, op, value) => head; _ => n }
 arguments_of(group: Node) as list := match group {
 	Empty => []
 	List(items, Round, Comma) => items
