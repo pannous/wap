@@ -23,6 +23,7 @@ use kernel.typing
 use kernel.terms
 use kernel.equality
 use kernel.logic
+use kernel.primitives
 use core.parse.operator_table
 
 # An item selected by place calls this word on a value that is not a list: `r#2` is `#(r, 2)`.
@@ -647,11 +648,15 @@ chosen_definition(n: Node, called: Node, scopes: list, given: list, expected: Te
 	dispatcher = dispatching(called, counted, given, built, s, f)
 	if dispatcher != ø { return dispatcher }
 	fitting = counted.filter(definition => takes_fitting(definition, given, s, written) and not reads_all_nodes(definition, given, s))
+	# a machine word expected picks the operation: `x: i64 = a + b` adds words (wiki/number.md)
+	if #fitting > 1 and refines_int(expected) { fitting = preferred(fitting, definition => definition.result == expected) }
 	if #fitting > 1 { fitting = most_specific(fitting, types, s, written) }
 	if #fitting > 1 { fitting = innermost(fitting, scopes) }
 	if #fitting > 1 and wants_value(expected) {
 		fitting = fitting.filter(definition => definition.result != ø and definition.result == expected!)
 	}
+	# where the arguments read both ways, as a word and an int beside one another do, the call is int's, exact
+	if #fitting > 1 { fitting = preferred(fitting, definition => definition.result == INT_TERM) }
 	if fitting is empty {
 		lacking = words_missing(candidates, types, s, written)
 		why = if lacking is empty then "no ${called} takes (${types_text(types)}); the nearest:${candidates_text(nearest(candidates, given, s), s)}\ndefine ${called}(${parameters_proposed(types)}) to take them" else lacks_text(lacking, "${called}")
@@ -664,14 +669,20 @@ chosen_definition(n: Node, called: Node, scopes: list, given: list, expected: Te
 	}
 	fitting#1
 }
-/* a whole numeral beside a refinement of int, among only that type's values, is chosen for as that type's
-   (wiki/number.md): `a + 1` of an i64 a is the i64 sum, which wraps; the numeral passed is checked as any argument is */
+/* a whole numeral beside a machine word or a refinement of int, among only that type's values, is chosen for as that
+   type's (wiki/number.md): `a + 1` of an i64 a is the i64 sum, which wraps; the numeral passed is checked as any
+   argument is */
 numerals_beside(given: list<Node>) as list<Node> := {
 	word = value_type(given.find(argument => refines_int(value_type(argument))) ?? return given)!
 	if not given.all(argument => value_type(argument) == word or argument is Number) { return given }
 	given.map(argument => if argument is Number and value_type(argument) == INT_TERM then with_type_of(argument, word) else argument)
 }
-refines_int(type: Term?) as bool := type != ø and type != INT_TERM and INT_TERM in refined_from(type!)
+refines_int(type: Term?) as bool := type != ø and type != INT_TERM and (WHOLE_BITS.has(type_word(type!)) or INT_TERM in refined_from(type!))
+# the definitions that pass a test where some do, else all of them
+preferred(definitions: list<Signature>, test: (Signature) -> bool) as list<Signature> := {
+	passing = definitions.filter(test)
+	if passing is empty then definitions else passing
+}
 # A call passes arguments with these types.
 passed_types(given: list) as list<Term> := given.map(argument => value_of(argument, "to pass"))
 candidates_of(called: Node, scopes: list, s: TypingState) as list<Signature> := owned(scopes.flat_map(scope => scope).map(definition => reached(definition, s)), called, s)
