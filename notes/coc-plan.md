@@ -886,8 +886,7 @@ by the second opinion, not by a test.
 
 ### 10.5 Risks that are wap's own  
 
-- **Speed.** The kernel is the first large pure program in wap, and every compile runs it. Measured (milestone K0,  
-  data/k0): a small allocation takes 12 ns, a `match` over a dozen cases 16 to 19 ns, a recursion 100,000 deep is  
+- **Speed.** The kernel is the first large pure program in wap, and every compile runs it. Measured: a small allocation takes 12 ns, a `match` over a dozen cases 16 to 19 ns, a recursion 100,000 deep is  
   fine and one a million deep is not. A value has no identity, `==` on a program's own recursive enum doubles its  
   work with every level, and a map hashes an enum by its case name alone. So a term carries its own hash, terms are  
   compared by `same`, never by `==`, caches are keyed by the hash, and long chains of applications and binders are  
