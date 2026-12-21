@@ -24,63 +24,39 @@ Small items first (low risk, do now), then big ones. Within each block the best 
 
 | id | what | net | risk | size | owner |  
 |---|---|---|---|---|---|  
-| S1 | dead functions, constants and exact twins in analyze and prove | −45 | none | small | wap-worker-4 |  
-| S46 | kernel twins: one name for one fold | −20 kernel | low | small |  |  
-| S2 | "converts without a run step" is one predicate | +2 | low | small | wap-worker-4 |  
-| S3 | one "made once" helper for six generated functions | −10 | low | small | wap-worker-4 |  
-| S8 | one per-layout table in the emitter | −12 | low | small | wap-int-split |  
-| S9 | one "get or build and keep" in emit | −8 | low | small | wap-int-split |  
-| S10 | constants written twice | −8 | low | small | wap-worker-4 |  
-| S11 | hex and base parsing once | −8 | low | small |  |  
+| S46 | kernel twins: one name for one fold | −6 kernel | low | small |  |  
+| S11 | hex and base parsing once | −5 | low | small |  |  
 | S12 | one escape table, read both ways | −3 | low | small |  |  
-| S13 | the standard-input path from the types module | −3 | low | small | wap-worker-4 |  
 | S14 | one definer / several candidates, one helper | +2 | low | dropped | |  
-| S51 | module-format constants once | −8 | low | small | wap-t4e-port, done on module-format-once |  
-| S52 | rename's edits are fix's edits | −8 | low | small | wap-t4e-port, done on module-format-once |  
 | S50 | helpers only the provers use leave the kernel | −9 kernel | low | small |  |  
 | S53 | types words written again in lib | −5 | low | small |  |  
 | S15 | Scope copied by one helper | 0 | low | small |  |  
-| S16 | typing-state set-up: constants and a wrapper | −4 | low | small | wap-worker-4 |  
-| S17 | `with_type` takes a term | −1 | low | small | wap-worker-4 |  
-| S18 | small duplicates in typing | 0 | low | small | wap-worker-4 |  
-| S19 | the compiler's options through `option_taken` | −3 | low | small | wap-worker-5, done on simplify-rules |  
-| S20 | rule-engine small copies | −16 | low | small | wap-worker-5, holes_filled + SHAPES done on simplify-rules; True/False/Empty templates need the declared Records first (DEBT note); the unwrap variants save nothing |  
-| S21 | dead Node and Op cases, dead emit names | −15 | low | small | wap-int-split |  
+| S20 | rule-engine small copies | −2 | low | small |  |  
 | S22 | brackets and separators spelled once | −15 | med | small |  |  
-| S23 | two readers of a module's custom sections | −20 | low | small | wap-t4e-port, done on module-format-once (extensions/wasm/sections.wap reads both) |  
-| S24 | LEB128 once | −6 | med | small | wap-t4e-port, done on module-format-once; the dwarf reader's own LEB is left |  
 | S25 | one address cast word | −4 | low | small | wap-t4e-port, partly done on module-format-once: the native duplicates only |  
 | S26 | prover twins over Building and Sums | −17 | med | small | wap-int-split |  
-| S27 | one reach over the call graph | −15 | med | small | wap-int-split |  
 | S28 | measured recursion and `for` share the count walk | −20 | med | small, waits for the roadmap's fact-in-scope step |  |  
 | S29 | going under a binder once | −6 | med | dropped: 0 net, kernel +2 |  |  
-| S47 | `instantiated` is `instantiated_all` of one value | −14 kernel | med | small |  |  
 | S48 | one way into a function type's binders | −15 kernel | med | small |  |  
 | S56 | one recursor call builder | −8 kernel | med | small |  |  
 | S49 | the judgement cache is a Memory | −7 kernel | med | small |  |  
 | S55 | Numbers reads the literals' truth | −6 kernel | med | small |  |  
 | S54 | WASI calls declared one way | −9 types | med | small |  |  
 | S30 | the function being typed, held once | −6 | med | small | wap-int-split |  
-| S31 | call-scoped letters and levels are parameters | −3 | med | small | wap-int-split (with C18) |  
 | S32 | one trial of typing that leaves nothing behind | −3 | med | small | dropped |  
 | S33 | `where script` is an annotation guard | −10 | med | small | wap-worker-5 |  
 | S34 | sugar a plain word replaces | −8 sugar | low-med | small | skipped: one rule for `type of`/`effects of`/`axioms of` would match any `word of`; `to`/`..` as functions risk loops and the compiler's own source. trait/reflexivity aliases done on simplify-sugar (−4) |  
 | S35 | enum helper rules with twin arms | −5 | med | small | skipped: −1 net at medium risk |  
 | S36 | `circumfix` is a row of the declaring table | −4 | low-med | small | wap-worker-5, after a seed refresh: needs Fixity.Circumfix in the types module |  
-| S37 | typed lists in the cascade | −2 | low-med | small | wap-worker-5, done on simplify-rules |  
 | S38 | the grammar is a parameter of the read | −5 | low | small | skipped: language.grammar is read engine-wide, so passing it down is not small |  
 | S39 | the script's shown value is a fact, not a Prim | −5 | low | small | skipped: the `@shown` annotation is lost on the compiled-module path, and it saves 0 lines |  
 | S40 | same name, two meanings: renames | 0 | low | small |  |  
 | S41 | comments that tell history, orphans, stale markers | −20 | none | small | wap-worker-4 |  
 | S42 | scripts: dead ones, `.warp` names, warp paths | −80 scripts | low | small |  |  
 | S43 | test harness: one program runner, one tree path | −45 | low | small |  |  
-| S44 | lib: a stale twin, an unused file, words defined twice | −15 lib | low | small |  |  
-| S45 | notes: the retired stage note, warp-era notes | −770 notes | low | small |  |  
-| B1 | lib's `.warp` leftovers | up to −3,900 lib | med | big, a decision | wap-worker-4 |  
-| B2 | a subtype's condition is one named function | −95 core | low-med | big (card condition-function) | wap-worker |  
+| S45 | notes: counts and dead names | −70 notes | low | small |  |  
+| B1 | lib's `.warp` leftovers | up to −260 lib | low | small, a decision | wap-worker-4 |  
 | B3 | elaboration and effects are pulled | +5 (the plan's own −10, +15) | dropped as a shrink: it grows the core; only a measured compile-time win could bring it back |  |  
-| B4 | one way a proved condition reaches a build (OTW 4) | −85 | med | big |  |  
-| B5 | one unifier, one type reading (OTW, r1-one-unifier) | −350 | high | big |  |  
 | B6 | records are blocks when declared (OTW 6) | −60 | med | big |  |  
 | B7 | the GC list runtime in plain wap | ≈−5 to −10 | dropped: the raw helpers are 25 lines (lists.wap add, pop, slice, item get and set), their wap twin is as long; equality.wap's record, enum and list walks are per type, which plain wap could write only with a deriving mechanism it lacks |  |  
 | B8 | the emitter reads types | −150 to −250 | med | big, not audited |  |  
@@ -88,102 +64,33 @@ Small items first (low risk, do now), then big ones. Within each block the best 
 | B10 | typing in one pass | −90 to −120 | high | big |  |  
 | B11 | a persistent environment instead of take-backs | −86 | dropped: ids are log places never given twice, so a take-back marks, never drops; layering keeps taken_back and adds layered access to six maps (≈0 net, slower); the holes' trail has the same shape |  |  
 | B12 | one compile value; hooks in one place | −40 | dropped: ≈0 net, the fields are read where no Language or Build is held (typing, errors' 12 callers) |  |  
-| B13 | no prover in the build | 0 | closed: a build believes, verify proves | none |  |  
 | B14 | law and proof handling leaves the rule stage | 0 (core −35, extensions +35) | dropped: a move, no shrink, and it needs B12's hook, dropped |  |  
-| B15 | conversions are declared functions | −5 (core −25, types +20) | dropped: under −10 by the plan's own figure, and it needs S2 and the subset structure |  |  
+| B15 | conversions are declared functions | −5 (core −25, types +20) | dropped: under −10 by the plan's own figure, and it needs the subset structure |  |  
 | B16 | one lookup for primitives | −20 | dropped: ≈−3, each `if` becomes one row; the builders are emitter functions the kernel cannot name |  |  
 | B17 | int's operators declared once | −30 | med | big, waits for exact-int-run (after one-type-world) |  |  
-| B18 | fact names are an enum | 0, speed | low | big, not audited |  |  
+| B18 | facts are looked up by number | 0, speed | low | big, not audited |  |  
 | B19 | identity by number from bind on | −60 to −90 | high | big |  |  
 | B20 | one runner for tests | ≈−8 scripts | dropped: compile.sh ran, test_self.sh self_built_ran and test_native.sh native_ran are 3 lines each, one runner with a compiler or native option saves ≈8; the in-process `wap test` is a feature, no shrink |  |  
-| B21 | the unifier and the kernel's equality share one walk | measured: core −57, kernel +8 (≈−49) | high | big, interviewer: alike_made (44 lines, a Quoted arm the kernel lacks), bodies_unified and eta_made go into kernel alike, bodies_equal and eta taking the part, level and domain comparers |  |  
 | B26 | one rebuild of a term's parts in the kernel | measured: kernel ≈−14 | high | big, interviewer: placed_all, bound_from, with_levels lose their 5 rebuild arms each, rebuilt +9; contained and replaced enter a hypothesis per binder, a second shape (≈−8 with its own helper); a closure per part in the hottest walk |  |  
 | B27 | the kernel names no library word | −45 kernel | high | big, interviewer |  |  
 | B28 | the built-in types are enums of the types module | large | high | big, interviewer |  |  
 | B22 | sum normal forms once | −40 | high | big, not audited |  |  
 | B23 | core names no library word | 0 to −30 | high | big, not audited |  |  
 | B24 | raw words and `use` read from declarations | −15 | med | big, not audited |  |  
-| B25 | step notes of finished theory work | up to −3,800 notes | med | big, a decision |  |  
+| B25 | step notes of finished theory work | up to −280 notes | low | small, a decision |  |  
 
 ## Small items  
 
-### S1. Dead functions, constants and exact twins in analyze and prove  
-- **Now**, never called: `condition_proof` (prove/prove.wap:25); `named(el, name)`  
-  (core/analyze/holes.wap:84); `FAILED_EXIT` in prove/check.wap:13 (and one constant written in  
-  verify.wap:18, usage/fix.wap:26, usage/usage.wap:20); `CODEPOINT_TERM` (core/type_notation.wap:128, used once S17  
-  lands); the theorem `·yes_is_not_no` (kernel/logic.wap:20, :57-63).  
-- One function under two names: `parameter_words` (core/analyze/effects.wap:142) and `parameter_nodes`  
-  (terms.wap:171); `domains_of` (inductives.wap:232) and `field_types` (terms.wap:754); in prove/lean.wap  
-  `parameters_dropped` (:107) is kernel/recursors.wap:128 `peeled`, `field_count` (:111) is kernel/terms.wap:258  
-  `binders_counted`. A wrapper with one caller: `arm_minor` (terms.wap:698, from recursion.wap:51). Parameters never  
-  given: `products_declared(e, pair_word, unit_word)` (courses.wap:32; type_notation.wap:177 passes neither).  
-  `use kernel.inductive` twice in prove/induction.wap:14, :26; `use core.analyze.dispatch` twice in  
-  compiler.wap:28, :41; an orphan comment at goals.wap:178.  
-- **Becomes**: deleted; each twin keeps the kernel's or the older name. `enums_shown` stays (the census calls it).  
-- **Net**: core −20, extensions −17, kernel −8. **Needs**: nothing. **Tests**: theory, theory_induction,  
-  lean_export, hello. **Size**: small.  
-
-### S2. "Converts without a run step" is one predicate  
-- **Now**: `conversion(…) in STATIC_CONVERSIONS` written 11 times: core/analyze/fits.wap:49, :78; calls.wap:574,  
-  :650, :775, :839; dispatch.wap:269; letters.wap:291, :312; data.wap:121; function_values.wap:110.  
-- **Becomes**: `converts_freely(given, wanted, s)` beside the list in fits.wap.  
-- **Net**: core +2 (the 11 calls change in place); the gain is one name. **Needs**: nothing; B15 then changes one  
-  place. **Tests**: conversion, overloading, functions.  
-  **Size**: small.  
-
-### S3. One "made once" helper for six generated functions  
-- **Now**: name, "already made?", `parameters_of`, `dispatcher_made`, six times: core/analyze/data.wap:43-50  
-  `instance_from_map`; dispatch.wap:75-77 `dispatching_named`, :211-217 `field_dispatching`, :294-301  
-  `narrowed_call`, :324-331 `unfailed_call`; function_values.wap:168-171 `shape_taking`. "Already made" is asked by  
-  key in two of them and by name in four.  
-- **Becomes**: `made_once(name, types, results, body, s) as Signature`, asked by name: `name_once` names the  
-  function anew under a fresh key at each place that asks, so a key finds nothing. Its body is a `list<Node>`.  
-- **Net**: core −10. **Tests**: conversion, data, subtype, errors, dynamic. **Size**: small.  
-
-### S8. One per-layout table in the emitter  
-- **As built**: about core −8, kernel +6 (a row class, four rows, a finder); f32 gets a zero (bug 5).  
-- **Now**: the i32/i64/f32/f64 choice by hand in core/emit/equality.wap:27-31, wasm.wap:111-116 `default_of`,  
-  primitives.wap:37 `item_access`, values.wap:25, :49, host.wap:85, extensions/c/functions.wap:33.  
-- **Becomes**: one table in kernel/opcodes.wap, a row per layout: its type byte, eq, load, store, zero, const.  
-- **Net**: core −14, kernel +4, extensions −2. **Needs**: the interviewer (kernel file). **Tests**: equality,  
-  primitive_page, native. **Size**: small. See "Bugs to probe" 5.  
-
-### S9. One "get or build and keep" in emit  
-- **Now**: core/emit/wasm.wap:146 `type_kept`, primitives.wap:147 `helper`, emitter.wap:118 `constant_global`,  
-  equality.wap:39 `parts_compared` (a copy of `helper`).  
-- **Becomes**: one keyed keeper the four call. **Net**: core −8. **Tests**: equality, lists. **Size**: small.  
-
-### S10. Constants written twice  
-- **Now**: `LARGEST_INT` (core/parse/atoms.wap:34), `LAST_INT` (types/prelude.wap:207), `WHOLE_LARGEST`  
-  (kernel/primitives.wap:86); `TYPE_REST` (parse/layout.wap:17) and `REST_MARK` (stage.wap:352);  
-  `DEFINE_SPELLING` (format.wap:15), `ASSIGNMENT` (parse/operator_table.wap:12), `DEFINITION`  
-  (rules/stages.wap:37) and the literals `":="`, `"="` at analyze/declarations.wap:61, :211, definers.wap:14, all  
-  `Op.Define`/`Op.Assign` as text; `TEXT_WORD` (parse/atoms.wap:26) and `TEXT_TYPE` (type_notation.wap:78);  
-  `SLOT_TYPE` (emit/values.wap:107) is `INT_TYPE`; "Prop"/"Type" literal in kernel/show.wap:103 beside  
-  stage.wap:166-167; `',' or ';'` in parse/reader.wap:97 beside `SEPARATOR_CHARS`; the blanks in  
-  parse/layout.wap:129 beside `BLANKS` (parse/raw.wap:13).  
-- **Becomes**: the one constant of the lowest layer every reader sees: `DEFINE_SPELLING` and `ASSIGNMENT` in  
-  core/stage.wap. Left: `TEXT_WORD` (parse/ sits below type_notation), `LARGEST_INT` (the text form), the kernel's  
-  "Prop"/"Type" (the lowest layer has no constant to read).  
-- **Net**: core −8. **Tests**: reader, operators, hello. **Size**: small.  
-
 ### S11. Hex and base parsing once  
-- **Now**: core/parse/atoms.wap:233-237 `hex_number`; lib/text.wap:186 `hex_value`; lib/xml.wap:76 `hex_number`;  
-  lib/math.wap:147 `from_base` (lib/color.wap:55 already calls it).  
+- **Now**: core/parse/atoms.wap `digits_value`, lib/text.wap `hex_value`, lib/math.wap `from_base`.  
 - **Becomes**: `from_base(t, base)` in types/numbers.wap; lib calls it now, the reader after a seed refresh.  
-- **Net**: lib −6, core −2, types +0. **Tests**: hex_page, numbers_written. **Size**: small, two landings.  
+- **Net**: lib −3, core −2, types +0. **Tests**: hex_page, numbers_written. **Size**: small, two landings.  
 
 ### S12. One escape table, read both ways  
 - **Now**: the reader reads `\e \0 \x.. \u{..}` (core/parse/atoms.wap:15-17, :214-231); `escaped` in  
   types/texts.wap:417 writes back only `\\ \" \n \t \r`.  
 - **Becomes**: one letter-to-character table in texts.wap that both read.  
 - **Net**: −3. **Tests**: string_page, interpolation, reader. **Size**: small. See "Bugs to probe" 6.  
-
-### S13. The standard-input path from the types module  
-- **Now**: core/errors.wap:86-88 keeps `STANDARD_INPUT_FILE = "-"` behind a TODO waiting for the seed to hold  
-  types/system.wap:7 `STANDARD_INPUT_PATH`, which it holds.  
-- **Becomes**: errors.wap reads `STANDARD_INPUT_PATH`; the TODO becomes DONE.  
-- **Net**: core −3. **Tests**: hello, errors. **Size**: small.  
 
 ### S14. One definer or several candidates, one helper  
 - **Dropped**: built, the sites differ more than they share and the helper nets core +2.  
@@ -196,62 +103,11 @@ Small items first (low risk, do now), then big ones. Within each block the best 
 - **Now**: `Scope` rebuilt field by field in core/analyze/names.wap:26 `within`, scope.wap:366 `declaring`, :437  
   `lettered`, and :350 `looped_scope`, which passes four of the five fields.  
 - **Becomes**: one copy-with on `Scope` the four use.  
-- **Net**: 0. **Tests**: letters, loops. **Size**: small. See "Bugs to probe" 1: probe first.  
-
-### S16. Typing-state set-up: constants and a wrapper  
-- **Now**: `ids`' default `Definers(".")` is always overwritten (core/analyze/types.wap:244); `kind_rules` and  
-  `library_scopes` are assigned straight after construction (:242-243); `typed_program` (:237) is a one-line wrapper  
-  of `typed_among`, its only caller, so the defaulted parameters are always given.  
-- **Becomes**: constructor arguments; one function. **Net**: core −4. **Tests**: hello, then the suite.  
-  **Size**: small.  
-
-### S17. `with_type` takes a term  
-- **Now**: core/analyze/types.wap:351 `with_type(n, text)` beside `with_type_of(n, Term)`; its 13 callers pass a  
-  `*_TYPE` text that has a `*_TERM` twin.  
-- **Becomes**: callers pass the term; `whole_type` (:353) gives a term. **Net**: core −1.  
-  **Tests**: char_page, number_page. **Size**: small.  
-
-### S18. Small duplicates in typing  
-- "Letters no parameter names": core/analyze/types.wap:421-422 `letters_fixed`, calls.wap:979-980 `levelled_type`,  
-  and `parameter_names_of` (calls.wap:737): one `unnamed_letters(definition, s)`. −2.  
-- "Is this name its variable's first definition": variables.wap:128-129 `same_place` by line and column,  
-  types.wap:745 `is_definer` by id: keep the id. −1.  
-- "This field holds a letter of its record", four times: types.wap:546, calls.wap:319, fits.wap:163,  
-  matching.wap:225: `letter_field(field, record)`. 0.  
-- `#` reached three ways in data.wap:148, :155, :167: all through `item_got`. −2.  
-- "Is this the Error type": dispatch.wap `is_error` asks the Node case that narrows to Node, type_notation.wap:397  
-  builds the bare word: two terms, left apart (bug 29).  
-  −2.  
-- `name_typed` computes `expected_case` twice (types.wap:652, :660); "names a variable" three times in  
-  matching.wap:68, :111, :225; `map_word`/`any_word` (calls.wap:307-309) differ by one test; `tested_places`  
-  computed three times per definition in dispatch.wap:116-117 (a speedup). −5.  
-- Word lists that contain each other, built apart: `COLLECTION_WORDS` (type_notation.wap:88), `CONTAINER_KINDS`  
-  (calls.wap:778), `BARE_KINDS` (:780), `TYPE_WORDS` (type_notation.wap:147); `LEXICAL_KINDS` (calls.wap:42) in  
-  `VALUE_KINDS` (names.wap:68): each built from the smaller.  
-- **Net**: core 0 as built (the parameter-names bullet nets 0, `tested_places` left: no partition word); the gain is  
-  one name per test. **Tests**: records, enum_page, indexing_page, maps_page, errors, binding, universe_wanted.  
-  **Size**: small; one commit per bullet.  
-
-### S19. The compiler's options through `option_taken`  
-- **Now**: compiler.wap:60-65 reads `--proved` and `-g` by index; prove/options.wap:15 has  
-  `option_taken`.  
-- **Becomes**: `option_taken` in extensions/options.wap, used by both. **Net**: −3. **Needs**: B4 removes  
-  `--proved` altogether. **Tests**: hello, check. **Size**: small.  
+- **Net**: 0. **Tests**: letters, loops. **Size**: small.  
 
 ### S20. Rule-engine small copies  
-- `holes_filled` (core/rules/patterns.wap:223-227) is `substituted` (stage.wap:86). −5.  
-- The Node case names listed three times: rules/patterns.wap:32, matcher.wap:133-143, templates.wap:23. −7.  
-- Unwrapping a one-item group, five variants: `ungrouped`, `grouped_item`, `call_ungrouped`, `alone`, and the test  
-  at rules/patterns.wap:108. −4.  
 - `True()`, `False()`, `Empty()` spelled beside types/nodes.wap in rules/templates.wap:164-170.  
-- **Net**: core −16. **Tests**: rules, reader, operators. **Size**: small.  
-
-### S21. Dead Node and Op cases, dead emit names  
-- **Now**: the Node case `Alias(name, body)` is never built (nodes.wap:17-18, :115, :165; extensions/packed.wap:22,  
-  :113, :124, :173); `Op.Arrow` and `Op.Other` have no use (nodes.wap:27, :30-33); `TEXT_CASE`  
-  (core/emit/patterns.wap:13) and `map_key`, `map_value`, `NO_MAP_TYPE` (emit/lists.wap:16, :89-90) are never read.  
-- **Becomes**: deleted. **Net**: types −8, extensions −4, core −3. **Needs**: lands alone, right after a seed  
-  refresh (a Node case changes what the packed warm state holds). **Tests**: hello, self, nodes. **Size**: small.  
+- **Net**: core −2. **Tests**: rules, reader, operators. **Size**: small.  
 
 ### S22. Brackets and separators spelled once  
 - **Now**: nodes.wap:132-153 `opening`, `closing`, `separator_text` as three matches; `OPENERS`/`CLOSERS` in  
@@ -262,18 +118,6 @@ Small items first (low risk, do now), then big ones. Within each block the best 
   spelling); one `BRACKET_PAIRS` text indexed by case.  
 - **Net**: types −8, core −5, extensions −2. **Needs**: lands alone after a seed refresh (enum order).  
   **Tests**: reader, nodes, format through operators. **Size**: small.  
-
-### S23. Two readers of a module's custom sections  
-- **Now**: extensions/native/linking.wap:58-72 `section_of`, `section_text`; extensions/wasm/modules.wap:78  
-  `custom_text`; both use core/sections.wap for constants only.  
-- **Becomes**: one reader in core/sections.wap. **Net**: extensions −20. **Tests**: modules, native.  
-  **Size**: small.  
-
-### S24. LEB128 once  
-- **Now**: core/emit/wasm.wap:125, extensions/packed.wap:184, extensions/debug/dwarf.wap:58,  
-  extensions/native/linking.wap:91.  
-- **Becomes**: the emitter's, used by the three extensions. **Net**: extensions −6. **Tests**: native, debug, self.  
-  **Size**: small.  
 
 ### S25. One address cast word  
 - **Now**: `prim i32.wrap_i64` declared as a word of its own in types/memory_lists.wap:22, :87, memory_texts.wap:14,  
@@ -289,15 +133,6 @@ Small items first (low risk, do now), then big ones. Within each block the best 
 - **Becomes**: `Sums` holds a `Building` and uses lean_int's words; one `monoid_of`.  
 - **Net**: extensions −17. **Needs**: check first that the two `zero_of` are the same term, not only equal after  
   computing (`normal` and `same_sum` compare by `same`). **Tests**: theory_arithmetic, theory_verify. **Size**: small.  
-
-### S27. One reach over the call graph  
-- **Now**: "does this function or anything it calls have property P" three ways: core/analyze/statements.wap:246  
-  `has_state`; loops.wap:76-99 `sets_captured`, `calls_setting`, `sets_itself` with its own memo `x.sets`;  
-  effects.wap:93 `effects_of_group`. `changes_in_place` (statements.wap:239) is an effects question living in  
-  statements.wap.  
-- **Becomes**: one memoised `reaches(key, x, test)` in effects.wap.  
-- **Net**: core −15. **Needs**: `sets_itself` ignores a callee's writes to globals and `has_state` counts them; the  
-  merge must keep the loop's verdict. **Tests**: effects, theory_effects, loops, theory_measures. **Size**: small.  
 
 ### S28. Measured recursion and `for` share the count walk  
 - **Now**: core/analyze/recursion.wap:176-198 `measured_defined` and statements.wap:178-203 `walked_keeping` build  
@@ -324,13 +159,6 @@ Small items first (low risk, do now), then big ones. Within each block the best 
   (types.wap:220), `f.function` (types.wap:218; set at calls.wap:884), which only ever means "inside a function".  
 - **Becomes**: `f.typed_function` alone; `obliged` (dispatch.wap:338) takes the frame.  
 - **Net**: core −6. **Tests**: check, global_write, theory_statements. **Size**: small.  
-
-### S31. Call-scoped letters and levels are parameters  
-- **As built**: folded into C18: dropping the two state fields alone threads levels and letters through seven signatures; C18's Candidate takes the written levels and letters where it binds them.  
-- **Now**: `s.levels_written` and `s.letters_given` are written under `text(called)` at core/analyze/calls.wap:188-189,  
-  removed at :196-197, and read under `definition.name` at letters.wap:142, :172.  
-- **Becomes**: parameters of `letters_bound` and `level_letters`, beside `denoted`; two state fields go.  
-- **Net**: core −3. **Tests**: universe_wanted, theory. **Size**: small. See "Bugs to probe" 3.  
 
 ### S32. One trial of typing that leaves nothing behind  
 - **As built**: measured +1: `tried(s, step)` folds `trial_taken` and `trial_undone`, but the Trial class stays and `conforms` sets its key inside the step. Dropped.  
@@ -374,12 +202,6 @@ Small items first (low risk, do now), then big ones. Within each block the best 
   :93) hard-code the length of `precedence_above`.  
 - **Becomes**: a `Declaring` row with `Fixity.Circumfix`; lengths read from the list. **Net**: core −4.  
   **Tests**: operator_page, operators. **Size**: small.  
-
-### S37. Typed lists in the cascade  
-- **Now**: bare `list` parameters at core/parse/cascade.wap:109-186 are why `token_at` and `last_of` exist  
-  (parse/lexemes.wap:28-29, 26 call sites).  
-- **Becomes**: `list<Lexeme>` and `list<list<Lexeme>>`, as `pieces_between` has; both helpers go.  
-- **Net**: core −2. **Tests**: reader, operators. **Size**: small.  
 
 ### S38. The grammar is a parameter of the read  
 - **Now**: core/pipeline.wap:140-146 `read_in` saves and restores `language.grammar` outside any `try`.  
@@ -448,41 +270,18 @@ Small items first (low risk, do now), then big ones. Within each block the best 
   `tree` set once in checks.sh, which moves into test/wap/.  
 - **Net**: test scripts −45. **Tests**: drawing, sound, guarded, job_slot. **Size**: small. B20 is the large form.  
 
-### S44. lib: a stale twin, an unused file, words defined twice  
-- lib/webview.warp (5 lines) has its wap twin lib/host/native/webview.wap: delete.  
-- lib/fast_math.wap (10 lines): no `use`, no test, no wiki page.  
-- The three name clashes of S40.  
-- **Net**: lib −15. **Size**: small.  
-
-### S45. Notes: the retired stage note, warp-era notes  
-- The stage contract is the stage list at the head of wap/compiler.wap; AGENTS.md:39 cites a note that is retired  
-  (the user's file, the user's edit).  
-- notes/OLD/wiki_pages.md is the wiki workers' list that notes/agents/lead.md:8 and supervisor.md:86 send them to; it  
-  goes when those two lines name its successor.  
-- notes/agents/wap-owner.md has no row for analyze's effects, recursion, courses, unify, flow, inductives, sizes or  
-  the kernel's magnitude and counting, and lists parked files at :204.  
-- notes/coc-plan.md 5.3 and notes/kernel-length.md carry counts far from the tree.  
-- **Net**: notes about −770. **Size**: small; each deletion is the note owner's call.  
+### S45. Notes: counts and dead names  
+- notes/agents/lead.md and supervisor.md send the wiki workers to notes/OLD/wiki_pages.md, which is gone: those two  
+  lines name its successor.  
+- notes/kernel-length.md carries counts far from the tree.  
+- **Net**: notes about −70. **Size**: small; each deletion is the note owner's call.  
 
 ### S46. Kernel twins: one name for one fold  
-- `peeled` (kernel/recursors.wap:128-131) is `body_under` (kernel/terms.wap:265-268); callers at  
-  core/analyze/terms.wap:184, :219, :541, :718, :866 and core/type_notation.wap:775 (and S1's `parameters_dropped`).  
-- `pis`/`lambdas` (recursors.wap:32-33) and `closed_typed` (environment.wap:416-423) are one fold of `abstracted`.  
-- `list_count_declared` (counting.wap:89-93) spells out the call `listed` (:118-122) builds.  
 - Equal's header and refl terms (equality.wap:23-24) typed again in inductive.wap:248-254 `equality_checked`: one  
   `equal_shape(level, equality)`.  
-- `levels_same` (terms.wap:314) is `pairwise(a, b, level_same)` once `pairwise` moves from equal.wap to terms.wap.  
-- `!=(a: text, b: text)` (types/prelude.wap:110) is covered by the generic one at :114. `NOT_EXPLICIT`  
-  (environment.wap:42) is read by parked code only.  
-- **Net**: kernel −18, types −1, core −1. **Needs**: the interviewer's nod (pure shrinks of the kernel).  
+- `!=(a: text, b: text)` (types/prelude.wap:110) is covered by the generic one at :114.  
+- **Net**: kernel −6, types −1. **Needs**: the interviewer's nod (pure shrinks of the kernel).  
   **Tests**: theory, theory_nested, theory_recursors_wanted. **Size**: small.  
-
-### S47. `instantiated` is `instantiated_all` of one value  
-- **Now**: kernel/terms.wap:215-232 `instantiated`/`placed` beside `placed_all` (:238), which gives the same for  
-  one value.  
-- **Becomes**: `instantiated(body, value) := instantiated_all(body, [value])`. **Net**: kernel −14.  
-  **Needs**: the self-compile and verify measures before and after (the hottest path). **Tests**: theory wide.  
-  **Size**: small.  
 
 ### S48. One way into a function type's binders  
 - **Now**: kernel/inductive.wap:212-231 `Entered`, `Binders`, `binder_entered`, `binders_entered`, `binder_domain`,  
@@ -501,23 +300,6 @@ Small items first (low risk, do now), then big ones. Within each block the best 
 - **Now**: kernel/counting.wap `told` (:321), `told_equal` (:332), `ints_equal` (:319), `product_counts` (:305-308)  
   are called from prove/integers/ alone.  
 - **Becomes**: they live in prove/integers. **Net**: kernel −9, extensions +9. **Tests**: theory_arithmetic.  
-  **Size**: small.  
-
-### S51. Module-format constants once  
-- **Now**: `LIBRARY_SECTION` (extensions/wasm/modules.wap:43, native/linking.wap:28); `CUSTOM_SECTION`  
-  (kernel/opcodes.wap, linking.wap:25); `PREAMBLE_BYTES` (modules.wap:31) and `WASM_HEADER_BYTES` (linking.wap:24);  
-  `MORE_BYTES` and `LEB_PAYLOAD`; `HELD_HASH_SIZE` (modules.wap:59) and `HASH_RANGE` (native/compiler.wap:16); the  
-  law-stamp line `"law "`/`": "` in prove/laws.wap:406, native/driver.wap:57, :60, modules.wap:51-53; `FAILED_EXIT`  
-  in four files beside the kernel's `REFUSED_EXIT` (environment.wap:18).  
-- **Becomes**: one home in core/sections.wap. **Net**: extensions −8. **Needs**: do with S23 and S24 (the same  
-  files; the LEB readers are packed.wap:174 `number_unpacked`, modules.wap:312 `unsigned_read`,  
-  linking.wap:105-106, the writer linking.wap:84-91 beside core/emit/wasm.wap:317, :72). **Tests**: modules,  
-  native, debug. **Size**: small.  
-
-### S52. rename's edits are fix's edits  
-- **Now**: extensions/usage/usage.wap:52-60 `renamed_text` is usage/fix.wap:216-224 `fixed_text` (the same  
-  last-first order, the same sort key).  
-- **Becomes**: rename makes `Fix` records and calls `fixed_text`. **Net**: extensions −8. **Tests**: usage, cli.  
   **Size**: small.  
 
 ### S53. types words written again in lib  
@@ -553,23 +335,9 @@ Small items first (low risk, do now), then big ones. Within each block the best 
   dropping the fact.  
 
 ### B1. lib's `.warp` leftovers  
-- **Now**: 17 files without a wap twin, 3,900 lines: lib/shaders.warp (1,097), lib/markup.warp (916), lib/fix/*.warp  
-  (five, 951), lib/repl.warp (244), lib/symbolic.warp (203), lib/lsp/lsp.warp (200), lib/dev/command.warp (96),  
-  lib/app/command.warp (86), lib/powershell.warp (53), lib/agent.warp (30), lib/english.warp (19), lib/wasm.warp  
-  (14), lib/interpret.warp (6). No wap compile reads them.  
-- **Becomes**: each is ported in plain wap, or deleted (git keeps it). A decision per file for the user; ports of  
-  markup, shaders, agent, english and symbolic exist on the tag archive/fable-gaps.  
-- **Net**: lib up to −3,900. **Size**: big, a decision.  
-
-### B2. A subtype's condition is one named function  
-- **Now**: `T where c` keeps `c` as a Node that is lowered, wrapped and bound again at every reader: the run check  
-  (core/analyze/shapes.wap through core/rules/typed.wap `written_bound`, `lambda_body`), flow narrowing  
-  (conditions.wap), typing it as a function value and entering it in the kernel under a second name (terms.wap  
-  `conditions_typed`, `condition_entered`), its effects check (effects.wap), the law matcher (analyze/laws.wap).  
-- **Becomes**: lowering hoists every `T where c` to one function beside the type; a check is a call of it.  
-- **Net**: core −120, +25 in lowering. **Needs**: nothing. **Covered**: the roadmap's condition-function step;  
-  OTW 3 (a subtype whose condition reads another value) builds on it. **Tests**: subtype, subtype_laws,  
-  theory_subtypes, check. **Size**: big.  
+- **Now**: three files without a wap twin: lib/repl.warp, lib/wasm.warp, lib/interpret.warp. No wap compile reads them.  
+- **Becomes**: each is ported in plain wap, or deleted (git keeps it). A decision per file for the user.  
+- **Net**: lib up to −260. **Size**: small, a decision.  
 
 ### B3. Elaboration and effects are pulled  
 - **Now**: typing ends with eager passes over every typed function (core/analyze/types.wap `instances_entered`,  
@@ -579,31 +347,6 @@ Small items first (low risk, do now), then big ones. Within each block the best 
   written module's exports. The entry is already recursive by key (terms.wap `callee_entered`).  
 - **Net**: core −10, +15; the gain is compile time. **Needs**: nothing. **Tests**: effects,  
   theory_effects, modules, check, and the self-compile measure. **Size**: big.  
-
-### B4. One way a proved condition reaches a build (OTW 4)  
-- **Now**: four channels: the kernel in process; `--proved` text lines matched by line text (compiler.wap,  
-  dispatch.wap `obligations`, `proved_lines`, `proved_met`, prove/check.wap, options.wap); a module's law  
-  matched as a rule pattern per candidate call (core/analyze/laws.wap, 65 lines); carried kernel declarations.  
-- **Becomes**: carried declarations alone; an obligation's statement is closed by `unified` against a carried  
-  theorem.  
-- **Net**: core −85, a core file goes. **Needs**: B2 and the roadmap's condition-proved-once. **Size**: big.  
-
-### B5. One unifier, one type reading (OTW; r1-one-unifier steps 2 and 3, OTW 1, 2, 8)  
-- **Now**: letters.wap `bound_into`/`bound_as` walk types beside unify.wap `unified`, sharing the holes;  
-  typing's type, `kernel_type` and `place_type` read one type three ways; `is_proposition` is asked three ways  
-  (conditions.wap:130, terms.wap:825, type_notation.wap:698); a function type is an and-list for typing and a  
-  curried Π for the kernel (type_notation.wap:428-444, :493 `kernel_pi`, `kernel_pis`, `parameters_pied`;  
-  terms.wap:230-261 `kernel_headed`); `STATEMENT_TERM` stands in for a statement (type_notation.wap:134).  
-- **Becomes**: `bound_into` decides the conversion and hands every hole and plain pair to `unified`; typing writes  
-  the curried Π; a proposition is the kernel's sort.  
-- **Net**: core about −350 over the steps. **Tests**: the typing areas wide (universe, type, trait_wanted,  
-  records_used, overloading, theory). **Size**: big, the roadmap's lane.  
-- **Step 3 follow-ups**: `bound_into` is `adapted`, then `unified`: the part-by-part walk only chooses conversions  
-  (boxing, Read, an optional's wrap, a subtype as its parent, a letter answered already widened), taking the wanted  
-  part where one applies, and the unifier answers every letter and unknown, universes and a constant's levels  
-  included (branch otw-bound-unify). Dropped: `narrowed_type` reading `kernel_type` (net ≥ 0:  
-  a shape's narrowing has no kernel declaration, so `TYPES.narrows` stays); one undo regime without the `kept` flag  
-  (≈ −1: the flag is four small pieces, and a store of settled unknowns outside the trail costs as many).  
 
 ### B6. Records are blocks when declared (OTW 6)  
 - **Now**: a record's word is an axiom filled later through `Fill` and `declared_together`  
@@ -640,7 +383,7 @@ Small items first (low risk, do now), then big ones. Within each block the best 
   (analyze/dispatch.wap:162-200, debts at :90, :92, :167).  
 - **Becomes**: the environment knows its modules; a recursive function's header is typed first; overloads are  
   instances.  
-- **Net**: core −90 to −120. **Needs**: B5 (OTW 8 folds dispatch). **Size**: big, high risk.  
+- **Net**: core −90 to −120. **Size**: big, high risk.  
 
 ### B11. A persistent environment instead of take-backs  
 - **Now**: the kernel's `mark`, `back_to`, `kept_if_given` (kernel/environment.wap:310-345); `taken_back`,  
@@ -662,10 +405,6 @@ Small items first (low risk, do now), then big ones. Within each block the best 
   are a function field of the state (S41's debt).  
 - **Net**: core −40. **Tests**: the suite, census. **Size**: big, low risk, many files.  
 
-### B13. No prover in the build  
-- **Closed**: a build believes a loop of the counting shape ends and verify proves it (wiki/effect.md, Div;  
-  test_effects.wap pins both doors). core/analyze/loops.wap stays in the build; nothing is removed.  
-
 ### B14. Law and proof handling leaves the rule stage  
 - **Now**: core/rules/stages.wap:156-194 `proofs_attached`, `law_proved`, `PROOF_WORD`, `LAW_WORD`.  
 - **Becomes**: a module under prove/ that the stage calls through the hook of B12.  
@@ -675,7 +414,7 @@ Small items first (low risk, do now), then big ones. Within each block the best 
 - **Now**: built into `conversion` (core/analyze/fits.wap:184-240): bool to int (`COUNTING`, `counted`,  
   fits.wap:180-181, :261, calls.wap:379), the Subtyped, Narrowed, Boxed and Wrapped arms.  
 - **Becomes**: each a declared function the typer finds by type and writes as a call.  
-- **Net**: core −25, types +20. **Needs**: S2; the subset structure for the subtype arms. **Tests**: conversion,  
+- **Net**: core −25, types +20. **Needs**: the subset structure for the subtype arms. **Tests**: conversion,  
   subtype, optional. **Size**: big.  
 
 ### B16. One lookup for primitives  
@@ -683,7 +422,7 @@ Small items first (low risk, do now), then big ones. Within each block the best 
   TEXT_ROWS, MAP_FIELDS, TYPED_HELPERS, PRIMITIVES, ITEM_*, text operations); emitter.wap:176 tests FOREIGN and  
   DATA_ADDRESS_PRIM before it.  
 - **Becomes**: one row per operation in kernel/primitives.wap, each with its builder.  
-- **Net**: core −20. **Needs**: S8 (the layout table); the interviewer. **Tests**: primitive_page, texts, lists,  
+- **Net**: core −20. **Needs**: the interviewer. **Tests**: primitive_page, texts, lists,  
   maps, native. **Size**: big.  
 
 ### B17. int's operators declared once  
@@ -695,18 +434,18 @@ Small items first (low risk, do now), then big ones. Within each block the best 
 - **Becomes**: one declaration per word carrying its run row (`@runs`, which the reader attaches).  
 - **Net**: kernel and types −30. **Needs**: the exact-int run work, its own topic. **Size**: big.  
 
-### B18. Fact names are an enum  
-- **Now**: about 49 text constants (core/stage.wap:99-346); `with_fact` and `fact_of` (:132-142) scan a Key list  
-  comparing texts.  
-- **Becomes**: `enum Fact`, a slot by number. **Net**: 0, about 65 lines touched; a speed win (facts cost about 7%  
-  of a compile). **Needs**: a seed refresh after. **Tests**: the suite, the self-compile measure. **Size**: big.  
+### B18. Facts are looked up by number  
+- **Now**: `enum Fact` (core/bindings.wap) names the facts, and `with_fact` and `fact_of` pass its text on to a scan of  
+  a Key list comparing texts (core/stage.wap).  
+- **Becomes**: a slot by the case's number. **Net**: 0; a speed win (facts cost about 7% of a compile). **Needs**: a  
+  seed refresh after. **Tests**: the suite, the self-compile measure. **Size**: big.  
 
 ### B19. Identity by number from bind on  
 - **Now**: `place_key` rebuilds a text (core/stage.wap:264), `definer_id` is a text (:274), `record_named` has 35  
   callers, a rule's identity is its printed text (rules/stages.wap:124, language.wap:98), the `·` name marks appear  
   40 times in the kernel.  
 - **Becomes**: definer numbers; the core's own declarations as a record apart; rules keyed by id.  
-- **Net**: core and kernel −60 to −90, about 500 lines touched. **Needs**: B18, B5. **Size**: big, high risk.  
+- **Net**: core and kernel −60 to −90, about 500 lines touched. **Needs**: B18. **Size**: big, high risk.  
 
 ### B20. One runner for tests  
 - **Now**: compile and run written five ways: test/wap/compile.sh:97 `ran`, run.sh:154 `one_run`,  
@@ -714,13 +453,6 @@ Small items first (low risk, do now), then big ones. Within each block the best 
   test/wap/scripted.wap; `wap test` only calls run.sh (extensions/native/commands.wap:34).  
 - **Becomes**: one runner; in the end `wap test` in process against a baseline.  
 - **Net**: scripts −40 now, about −150 with the in-process runner. **Needs**: S43. **Size**: big.  
-
-### B21. The unifier and the kernel's equality share one walk  
-- **Now**: core/analyze/unify.wap `alike_made` (:89-131), `bodies_unified`, `eta_made`, `made_equal` (:36-52)  
-  mirror kernel/equal.wap `alike` (:59-97), `bodies_equal`, `eta`, `equal_by_rules` (:22-33).  
-- **Becomes**: one kernel walk taking the part comparer, the level comparer and the unfolding step.  
-- **Net**: −40. **Needs**: the interviewer: it puts answering inside the trusted comparison's code path, which the  
-  copy avoids on purpose. Take it only with "Bugs to probe" 7 in hand. **Size**: big, high risk.  
 
 ### B22. Sum normal forms once  
 - **Now**: prove/linear.wap:372-445 (`normal`, `sum_normal`, `minus_normal`, `negated_sum`,  
@@ -748,17 +480,16 @@ Small items first (low risk, do now), then big ones. Within each block the best 
 - **Net**: core −15. **Tests**: dsl, modules, reader. **Size**: big.  
 
 ### B25. Step notes of finished theory work  
-- **Now**: 36 notes/coc-*.md, about 3,800 lines beside notes/coc-plan.md (1,807); per-step hand-offs  
-  (coc-t6a12, t6a2-run, t6a3-cases, t6a3-header, t6a5, t6a6, t6a7), re-reads (t8, v1, v2, v3, unify-axioms).  
+- **Now**: notes/coc-t5.md, coc-t5c-measures.md and coc-t6a4.md beside notes/coc-plan.md, about 280 lines.  
 - **Becomes**: what a step decided lives in the wiki or in notes/theory.md; the step note goes.  
-- **Net**: notes up to −3,800. **Needs**: the supervisor names the closed steps. **Size**: big, a decision.  
+- **Net**: notes up to −280. **Needs**: the supervisor names the closed steps. **Size**: small, a decision.  
 
 ### B26. One rebuild of a term's parts in the kernel  
 - **Now**: six walkers repeat the Apply/Lambda/Pi/LetIn/Projection rebuild: kernel/terms.wap `placed_all` (:238),  
   `bound_from` (:275), `with_levels` (:290); recursors.wap `contained`, `contained_under` (:206-221); nested.wap  
   `replaced`, `body_replaced` (:59-74). The last two pairs have no LetIn arm.  
 - **Becomes**: `rebuilt(t, depth, f)` maps a term's parts, one deeper under a binder; each walker keeps its leaf arm.  
-- **Net**: kernel −30. **Needs**: the interviewer; the speed measures (a closure in the hottest loop); S29 and S47  
+- **Net**: kernel −30. **Needs**: the interviewer; the speed measures (a closure in the hottest loop); S29  
   are its small forms. **Tests**: theory wide. **Size**: big.  
 
 ### B27. The kernel names no library word  
@@ -768,7 +499,7 @@ Small items first (low risk, do now), then big ones. Within each block the best 
   kernel/primitives.wap `RUNTIME_WORDS` names `equal(text, text)` and others, `WORD_LAYOUTS`/`WHOLE_BITS` name type  
   words; kernel/show.wap recognises Equal and int's cases by name where inductive.wap `is_equality` goes by shape.  
 - **Becomes**: the functions are plain wap in types, entered by the ordinary path; `show` asks the environment.  
-- **Net**: kernel −45. **Needs**: the interviewer; B5. **Tests**: theory_prelude_checked, theory_elaborate.  
+- **Net**: kernel −45. **Needs**: the interviewer. **Tests**: theory_prelude_checked, theory_elaborate.  
   **Size**: big.  
 
 ### B28. The built-in types are enums of the types module  
@@ -787,61 +518,48 @@ unless its line says so.
 | id | what | net core | risk | size | owner |  
 |---|---|---|---|---|---|  
 | C38 | count's and int's functions and laws are wap source | kernel −150, types +80 | high | big, approved | wap-fable-match (after C64's match) |  
-| C18 | one candidate table per call | −35 to −45 | high | big, approved, parked until C19 and B4 | |  
+| C18 | one candidate table per call | −35 to −45 | high | big, approved, parked until C19 | |  
 | C11 | a Fn is a Define with an internal name | −30 to −50 | high | big, approved, with C2's binder marks | define-lambda (card) |  
-| C27 | a family's values are read once, no stand-in words | −30 to −40 | high | big (with B5) |  |  
-| C39 | binding a shortcut checks nothing twice (with C62: kernel −80 to −87) | kernel −35 | high | small, decided |  |  
+| C27 | a family's values are read once, no stand-in words | −30 to −40 | high | big |  |  
 | C10 | an If is a Case of two arms on a bool | −25 to −40 | high | big, approved | wap-miner |  
 | C40 | one function-value representation | −45 to −65 | med-high | big, a decision |  |  
-| C19 | a lone narrowing goes through `converted` | −25 | med | small to big |  |  
-| C41 | the integer fold of rows cannot fire | kernel −25 | med | small, probe first | wap-worker |  
-| C28 | the kernel judges sorts; one "is a proposition" | −20 to −25 | med-high | big (B5, OTW 2) |  |  
-| C1 | plain arms of bind and the definitions walk are the walker's default | −17 | low-med | small | wap-worker-4 |  
+| C19 | a lone narrowing goes through `converted` | −15 | med | small |  |  
+| C28 | the kernel judges sorts; one "is a proposition" | −20 to −25 | med-high | big |  |  
 | C2 | binding positions declared once per form | dropped: core +5, kernel +6 | — | dropped | — |  
 | C29 | type accessors that are the kernel's | −14 | low | small | wap-worker-5 |  
-| C42 | `small_value` is `whole_value` | kernel −15 | high | small |  |  
 | C30 | types compared as terms, not as printed text | −10 to −15 | med | big, site by site |  |  
 | C20 | enum case calls through the chooser | −10 to −15 | high | big, interviewer |  |  
 | C3 | one path state for narrowings and rebindings | −12 | med | small | wap-worker-4 |  
 | C4 | `x[k]` is one word of the types module | −12, types +5 | med | small | wap-worker-4 |  
 | C5 | one unit of compile state per file | −10 | med | big |  |  
-| C31 | `type_text` is `show` with a naming hook | −10, kernel +3 | med | big (after B5) |  |  
+| C31 | `type_text` is `show` with a naming hook | −10, kernel +3 | med | big |  |  
 | C14 | refusals of forms that cannot arrive | 0 (probe: no) | low | small | parked |  
-| C43 | one "held in any" in the emitter | −8 | low | small | wap-int-split |  
 | C6 | refusals: one text per condition, a place on each | −8 | low | small | wap-worker-4 |  
 | C7 | a Definition holds its Signature | −8 | med | big, low gain |  |  
 | C44 | a class is a one-case enum in the emitter | −5 to −10 | med | big |  |  
-| C12 | one walk over the places a form hands its value on | −7 | med | small | wap-worker-4 |  
-| C13 | TYPES tables the kernel's key already holds | −6 | med | small |  |  
+| C13 | TYPES counters the environment already holds | −4 | med | small |  |  
 | C32 | verify mode is one value; refusals kept once | −6, extensions −3 | low | small |  |  
-| C45 | "last place" is a parameter of `code` | −6 | low | small | wap-int-split |  
 | C8 | the program's signature lists are one record | −6 | low | small | wap-worker-4 |  
 | C21 | the candidates counted once per call | none (measured −0.03%) | low-med | small |  |  
-| C33 | a bool choice built once; the typed function a call names | −10 | low | small | wap-worker-5 |  
 | C34 | `by_key` is the state's, not a parameter | −5 | med | big touch |  |  
-| C9 | `with_part` is `substituted` | −5 | low | small | wap-worker-4 |  
 | C15 | small dead clauses and twins | −5 | low | small | wap-worker-4 |  
-| C46 | emit small copies | −17 | low | small | wap-int-split |  
 | C22 | arity, placement, ranking and level filters once | −13 | low-med | small | wap-worker-5 |  
 | C35 | Entering's two lists are one | −4 | low-med | small | wap-worker-5 |  
 | C36 | ids kept, not found again by text | −3 | low | small | wap-worker-5 |  
 | C54 | match patterns lowered to tests and binds once | −30 to −50, kernel +2 | high | big, after C10 | wap-miner |  
-| C62 | the kernel's texts statement is dead; state set once is no part of a take-back (with C39) | kernel −45 to −52 | low | small, decided |  |  
 | C64 | the kernel's bool and Equal theorems are laws in wap/types | kernel −90, types +25 | high | big, approved | wap-fable-match |  
 | C66 | `embedded` is a library word with a wiki section | −4, types +2 | low | small |  |  
 | C67 | every currency symbol is read one way | −2 | low | small |  |  
 | C65 | library words core names: small moves | blocked (B27, S54, C4, bug 27, seed) | low-med | small |  |  
 | C63 | typer small shrinks | −20 | low-med | small |  |  
-| C59 | a `while` round is read as statements.wap reads a block | −25 to −30 | high | big |  |  
 | C60 | effects, flow, scope and recursion small shrinks | −45 | low-med | small |  |  
 | C61 | holes, inductives, dispatch and the machinery: small shrinks | −40, types +4, extensions −2 | low-med | small | wap-integrator-2 (simplify-safe; the dead bullets on dead-code) |  
-| C55 | the `word {map}` retry goes | −12 | low | small, approved | wap-worker-4 |  
 | C56 | reader small copies | −10 | low | small |  |  
 | C57 | the file is part of the position | −6, one walk less per file | med | small |  |  
-| C58 | rule engine small shrinks | −22 | low-med | small | wap-integrator-2 (simplify-safe; Fired on dead-code) |  
+| C58 | rule engine small shrinks | −19 | low-med | small | wap-integrator-2 (simplify-safe; Fired on dead-code) |  
 | C47 | one lookup of a type's inductive facts | kernel −8, core −6, extensions −3 | low | small |  |  
 | C48 | one "restore, even on a raise" word | kernel −9, core −10, types +5 | low-med | small, measure |  |  
-| C50 | `alike` falls back to `same` | kernel −7, core −11 | low-med | small |  |  
+| C50 | `alike` falls back to `same` | kernel −7 | low-med | small |  |  
 | C51 | one map and one sides reader for levels | kernel −4, core −6 | low | small, measure |  |  
 | C49 | positivity and the hypothesis walk one telescope | kernel −6 | med-high | small, careful review |  |  
 | C52 | kernel small shrinks | kernel −17, core −3 | low | small |  |  
@@ -849,18 +567,6 @@ unless its line says so.
 | C16 | kernel primitive rows no `prim` writes | −3 kernel | low | small |  |  
 | C17 | `s.fixed` is read off the definer | −2 | med | small |  |  
 | C23 | an argument typed once | 0, speed | low | small | wap-worker-5 |  
-
-### C1. Plain arms of bind and the definitions walk are the walker's default  
-- **Now**: `form_bound` (core/analyze/scope.wap:76) has arms that only recurse: If (:94), Return (:99), Break and  
-  Continue (:100-101), Item (:103), `List[…]` (:104), five atom arms (:110-114); seven of the 13 arms of  
-  `definitions_made_by` (variables.wap:37-45) are `defined_in(<parts>)`. core/stage.wap:72-94 has the generic walker  
-  (`rebuilt`, `with_parts`, `direct_parts`, `nodes_in`), which `definers_identified`, `erased_code` and `effects_in`  
-  already end in.  
-- **Becomes**: `form_parts(n)` and `form_rebuilt(n, f)` in stage.wap, a form's parts without its head symbol, as the  
-  default arm; Prim, For, Case, Get and Call keep their own in `form_bound`. In `definitions_made_by` For and Case  
-  fall to the default too: a binder position holds only names and patterns, never a definition. Try has no arm  
-  there, so the default walks its body and handler: a Set in a try's body is the block's.  
-- **Net**: core −17, +3 in stage.wap. **Tests**: binding, letters, loops, hello. **Size**: small.  
 
 ### C2. Binding positions declared once per form  
 - **Now**: five walks each hard-code which parts of a form bind a name or open a scope: `definers_identified`  
@@ -872,7 +578,7 @@ unless its line says so.
 - **Dropped**: each walk does its own thing at the binder positions (Define's type body and depth, Set's global  
   scope, For's looped scope, Arm's pattern variables, Fn's own id), so a table of positions beside each pattern's  
   holes is a second list plus a dispatch in every walk: estimated core +5, kernel +6. Binder marks in hole types go  
-  with C11 (define-lambda); C2's two `definitions_made_by` arms went to C1.  
+  with C11 (define-lambda); `definitions_made_by` ends in the walker's default arm.  
 
 ### C3. One path state for narrowings and rebindings  
 - **Now**: core/analyze/flow.wap:61-92 `parts_met`/`met` saves, restores and meets `f.bound`;  
@@ -889,7 +595,7 @@ unless its line says so.
   (types/maps.wap:110).  
 - **Becomes**: overloads `item(xs: list<T>, k: int)`, the text one, `item(m: map<K, V>, k: K)`, the slice, an `any`  
   one for keys known at run time; `item_typed` is one `word_called`.  
-- **Net**: core −12, types +5. **Needs**: S18's `item_got`; part of B23's direction. **Tests**: indexing_page,  
+- **Net**: core −12, types +5. Part of B23's direction. **Tests**: indexing_page,  
   maps_page, ranges, string_page, the speed measure. **Size**: small.  
 
 ### C5. One unit of compile state per file  
@@ -923,11 +629,7 @@ unless its line says so.
 - **Now**: `typed_by_rules` (core/rules/typed.wap:31), `typed_program` (analyze/types.wap:237) and `typed_among`  
   (:240) pass up to six `list<Signature>` by position under names that change on the way.  
 - **Becomes**: `Program { library, own, written, runs }`, built once in the pipeline. **Net**: core −6.  
-  **Needs**: with S16. **Tests**: hello, modules. **Size**: small.  
-
-### C9. `with_part` is `substituted`  
-- **Now**: core/analyze/shapes.wap:129-134 `with_part(taken, hole, part)` copies core/stage.wap:80 `substituted`.  
-- **Net**: core −5. **Needs**: with S20. **Tests**: pattern_page, subtype. **Size**: small.  
+  **Tests**: hello, modules. **Size**: small.  
 
 ### C10. An If is a Case of two arms on a bool  
 - **Now**: If and Case each have an arm in nine walks: core/analyze/scope.wap:94, :98; variables.wap:39, :42;  
@@ -943,25 +645,11 @@ unless its line says so.
 - **Becomes**: Define alone: lowering writes a function value as a Define under an internal name (Lambda).  
 - **Net**: core −30 to −50. **Needs**: binder marks in hole types, C2's dropped table folded in (the card is define-lambda). **Tests**: the suite. **Size**: big.  
 
-### C12. One walk over the places a form hands its value on  
-- **Now**: four functions each rebuild their own subset of the forms whose value is a part's value: `truth_of`  
-  (core/analyze/conditions.wap:148-156: If, Block), `arms_converted` (fits.wap:245-250: Case, If), `empty_as`  
-  (fits.wap:297-303: Block, If, Try), `function_converted` (function_values.wap:133: Block).  
-- **Becomes**: `at_tails(n, f)` over a Block's last, an If's parts, a Case's arms, a Try's body and handler; each  
-  of the four is one line, and the siblings they miss today (a `match` arm giving ø into an optional, a `match` as  
-  a condition) come with it.  
-- **Net**: core −7. **Tests**: optional, conversion, matching, try_wanted. **Size**: small.  
-
-### C13. TYPES tables the kernel's key already holds  
-- **Now**: `TYPES.letters` (core/type_notation.wap:527, :531) holds exactly the words keyed `"letter X"` (:530);  
-  `TYPES.functions` (:561, :566, :488) exactly the words keyed by the function-value mark and a key, its value that  
-  key's tail; `TYPES.words` (:251, :404) the spelling where it differs from the key, which is `word <place>` at  
-  every `word_keyed` caller but `function_word` (:719) and `subset_term` (:326). `TYPES.defined`, `assumed` and  
-  `effects` are written by core (terms.wap:104, :109; effects.wap:72) and read by the census alone.  
-- **Becomes**: reads of `declared_at(TYPES.environment, id).name`, as `type_text` reads it at :488; the three  
-  counters counted by the census from the environment.  
-- **Net**: core −6 and three fields of B12. **Needs**: after r1-one-unifier step 3, which gives typing the one word  
-  table (OTW touches the same lines). **Tests**: letters, function values, subtype_page, census. **Size**: small.  
+### C13. TYPES counters the environment already holds  
+- **Now**: `TYPES.defined`, `assumed` and `effects` are written by core (analyze/terms.wap, analyze/effects.wap) and  
+  read by the census alone; `TYPES.words` keeps the spelling of a word whose key differs from it.  
+- **Becomes**: the three counters counted by the census from the environment.  
+- **Net**: core −4. **Tests**: census, effects. **Size**: small.  
 
 ### C14. Refusals of forms that cannot arrive  
 - **Now**: lowering refuses any `{…}` item that is not `Key(name, Op.Colon, value)` (core/rules/lowering.wap:197-200  
@@ -982,8 +670,8 @@ unless its line says so.
 - `pattern_of` (matching.wap:199) and `arm_pattern` (terms.wap:694) are one function.  
 - `dotted_text` (terms.wap:496-499) and `dotted_words` (declarations.wap:117) read one dotted name.  
 - `definitions_made_by` (variables.wap:30-46) has no Try arm, against its own rule that a Set inside another form  
-  is the Block's: C1's default arm gives it.  
-- **Net**: core −5. **Tests**: binding, calls, matching, modules. **Size**: small; with S1.  
+  is the Block's.  
+- **Net**: core −5. **Tests**: binding, calls, matching, modules. **Size**: small.  
 
 ### C16. Kernel primitive rows no `prim` writes  
 - **Now**: kernel/primitives.wap:20 `f64.abs`, :25 `i32.eqz`, :28 `unreachable`, :32 `memory.size`: no `prim` in  
@@ -1021,20 +709,17 @@ before it. What repeats is around it.
   Fitting, ranking and converting read it. The static choice is the top candidate whose ways are all static; the  
   dispatcher is the ranked candidates whose other ways are Checked or Narrowed, tested at exactly those places, each  
   branch calling its definition directly.  
-- **Net**: core −35 to −45, and compile time. **Needs**: S31, S32, C19; it is additional to B5 (which changes what  
+- **Net**: core −35 to −45, and compile time. **Needs**: C19; it is additional to the one unifier (which changes what  
   `letters_bound` calls, not how often) and to B10 (the rounds). Function values are still fitted after the plain  
   arguments (:504-507). **Tests**: overloading, calls, functions_calls, trait_page, lambda_page, check, subtype,  
   theory_overloads. **Size**: big.  
 
 ### C19. A lone narrowing goes through `converted`  
-- **Now**: a call of the one definition taking a subtype has a path of its own: core/analyze/laws.wap:23-34  
-  `proved_given`, dispatch.wap:315-321 `lone_narrowing`, calls.wap:199-216 `settled_directly` (a second  
-  `function_typed`). `converted` already does `law_closes` (fits.wap:263) and `narrowed_call`. Direct calls convert  
-  by `as_wanted` (never checks), cases and function-type calls by `converted`.  
+- **Now**: a call of the one definition taking a subtype has a path of its own: `lone_narrowing` (dispatch.wap) and  
+  `settled_directly` (calls.wap, a second `function_typed`), though `converted` already does `narrowed_call`.  
 - **Becomes**: where one definition takes the count, the choice accepts Narrowed ways and `arguments_fitted` uses  
   `converted` there.  
-- **Net**: core −25. **Needs**: B4 edits laws.wap (OTW 4): after it or with it. **Tests**: check, subtype,  
-  subtype_laws, laws_page. **Size**: small to big.  
+- **Net**: core −15. **Tests**: check, subtype, subtype_laws, laws_page. **Size**: small.  
 
 ### C20. Enum case calls through the chooser  
 - **Now**: `case_call_typed` (types.wap:749) has its own typing loop (:767), `case_made`/`case_bound`  
@@ -1084,21 +769,21 @@ before it. What repeats is around it.
   `instances_keyed` builds a whole map per call.  
 - **Becomes**: typing reads each value argument once into a kernel term under the parameters' Locals  
   (`parameters_locals`).  
-- **Net**: core −30 to −40. **Needs**: B5 underneath (its text does not name this). **Tests**: theory_elaborate,  
+- **Net**: core −30 to −40. **Tests**: theory_elaborate,  
   theory_values, proposition_page, quotient_page. **Size**: big.  
 
-### C28. The kernel judges sorts; one "is a proposition" (B5, OTW 2, widened)  
+### C28. The kernel judges sorts; one "is a proposition"  
 - **Now**: type_notation.wap:754-785 `universe_of`, `constant_sort`, `applied_universe`, `binders_of`,  
-  `judged_universe`, `judged_type`, `in_prop`, `is_proposition_type` are a second judge of sorts beside the kernel's  
+  `judged_universe`, `judged_type`, `in_prop` are a second judge of sorts beside the kernel's  
   `level_of` and `is_proposition` (kernel/typing.wap:147); with conditions.wap:130 and terms.wap:847 the question  
   has five forms. Callers of `universe_of`: calls.wap:164, :965, types.wap:370, emit/erasure.wap:29, :55, :56.  
-- **Becomes**: the kernel's two answer all. **Net**: core −20 to −25. **Needs**: B5. **Tests**: universe_page,  
+- **Becomes**: the kernel's two answer all. **Net**: core −20 to −25. **Tests**: universe_page,  
   proposition_page, theory_logic, theory_layouts. **Size**: big.  
 
 ### C29. Type accessors that are the kernel's  
-- **Now**: `head_of` (type_notation.wap:408) is the kernel's `head` (kernel/terms.wap:168); `parts_of` (:413) is  
+- **Now**: `parts_of` (:413) is  
   `arguments`, `spine` (:389) `[head] + arguments`; `word_id` (:308) is `constant_id`; `binders_of` (:780) is  
-  `binders_counted`; `arrow_parts` (:675) a third copy beside S1's `domains_of` and `field_types`; `base_of` and  
+  `binders_counted`; `arrow_parts` (:675) a second copy beside `domains_of`; `base_of` and  
   `base_or_self` (:452-453) one function over an optional; `named_constant` (terms.wap:638) is `constant_of`;  
   `kernel_header` (:288) is `kernel_type(type)!`; `as_written` (terms.wap:232) an identity passed once.  
 - **Net**: core −14. **Needs**: a `wap rename` told to the fleet. **Tests**: theory, letters, subtype_page, hello.  
@@ -1114,7 +799,7 @@ before it. What repeats is around it.
   `instance_term` (:428, :436), `items_called` (recursion.wap:253).  
 - **Becomes**: terms or word ids compared; letters keyed by their word's id; the `X_TYPE` texts kept only for these  
   fold into the `CORE_WORDS` rows.  
-- **Net**: core −10 to −15, compile time. **Needs**: S17, S18, C13. **Tests**: records, enum_page, letters,  
+- **Net**: core −10 to −15, compile time. **Needs**: C13. **Tests**: records, enum_page, letters,  
   conversion, errors, native. **Size**: big, each site small.  
 
 ### C31. `type_text` is `show` with a naming hook  
@@ -1123,7 +808,7 @@ before it. What repeats is around it.
   (type_notation.wap:482-507, :611-614, :650-655, :752), which falls back to `shown` twice.  
 - **Becomes**: `Showing` takes `named: (Term) -> text?`, tried first on each subterm; `type_text` is that hook. The  
   whole-text mode stays stable: it is a key (`signature_key`, stage.wap:277) carried modules read.  
-- **Net**: core −10, kernel +3. **Needs**: B5 (the curried Π); the interviewer. **Tests**: every error text.  
+- **Net**: core −10, kernel +3. **Needs**: the interviewer. **Tests**: every error text.  
   **Size**: big.  
 
 ### C32. Verify mode is one value; refusals kept once  
@@ -1135,14 +820,6 @@ before it. What repeats is around it.
   `proof_by`'s own ø at :599).  
 - **Net**: core −6, extensions −3. **Needs**: with B12. **Tests**: theory_verify, laws_page, theory_effects.  
   **Size**: small.  
-
-### C33. A bool choice built once; the typed function a call names  
-- `literals_term` (terms.wap:791) writes the bool recursor `arms_chosen` (:586) writes; `inverses_term` (:802-804)  
-  rebuilds `premised_arms` (:840-844): one `bool_chosen(condition, at_no, at_yes, type, premised)`. −5.  
-- `x.by_key.get(place_key(fact_of(…, DEFINED_AT) ?? return ø))` at terms.wap:387, :490, :503, :812;  
-  `pattern_constructor` (:696) is `constructor_called(case_name(p))`; `place_key(fact_of(n, DEFINED_AT)…)` 13 times  
-  beside `local_key` (effects.wap:352) and `binding_key` (terms.wap:336): one `typed_called(n, x)`. −5.  
-- **Net**: core −10. **Tests**: theory, theory_measures, theory_induction, pattern_page. **Size**: small.  
 
 ### C34. `by_key` is the state's, not a parameter  
 - **Now**: 16 signatures, `Entering.by_key` and `Joining.by_key` (effects.wap:52) carry a map derived from  
@@ -1158,7 +835,7 @@ before it. What repeats is around it.
 
 ### C36. Ids kept, not found again by text  
 - `condition_name` (terms.wap:1016) rebuilds "<key> holds" for `named_id` (:931, :983) where `subset_assumed`  
-  (type_notation.wap:336) had the id: `Subtype.holds: int` (B2 then absorbs it).  
+  (type_notation.wap:336) had the id: `Subtype.holds: int`.  
 - `taken_apart` (recursion.wap:102, :108) goes id, key text, `declaration(name)`: `declared_at(env,  
   constant_id(head(domain)))`.  
 - **Net**: core −3. **Size**: small.  
@@ -1175,16 +852,6 @@ before it. What repeats is around it.
 - **Net**: kernel −150, types +80. **Needs**: B28, B27, B6; the interviewer; the Lean export reads Int.add by  
   cases. It absorbs S50 and S56. **Tests**: theory_arithmetic, theory_measures, int_page, proof_page. **Size**: big.  
 
-### C39. Binding a shortcut checks nothing twice  
-- **Now**: `numbers_declared` (kernel/numbers.wap:68-81), `shortcut_bound`, `shortcut_declared` (:126-150),  
-  `axiom_free`, `theorem_fixes`, `computes_as`, `needed` (:155-178), called from counting.wap alone, check again a  
-  statement `shortcut_fixed` declared from that same statement, after `declared()` has checked the proofs.  
-- **Becomes**: binding a shortcut after its theorems is one append.  
-- **Net**: kernel −35. **Decided**: no program writes `numbers(…)` or `shortcut(…)`; the prelude declares  
-  numbers itself. The lines of test/wap/test_theory_numbers_wanted.wap that write them go with their  
-  test/reds.txt entries, and notes/theory.md's paragraphs on them follow. **Tests**: theory, theory_arithmetic.  
-  **Size**: small.  
-
 ### C40. One function-value representation  
 - **Now**: two, each with a GC and a memory-build branch: a value of its own type, a struct of its captures called  
   directly (`function_value_index` emit/values.wap:143; `closure_of`, `closure_of_type`  
@@ -1194,29 +861,6 @@ before it. What repeats is around it.
 - **Net**: core −45 to −65 (emit −25, typing −20 to −40). **Needs**: a decision: direct calls and specialization go,  
   so the speed benchmarks decide. **Tests**: closure_page, lambda_page, functions, native. **Size**: big.  
 
-### C41. The integer fold of rows cannot fire  
-- **Now**: `row_step` (kernel/compute.wap:71-82) folds through `literal()`, which fires on a bare `Numeral`; int  
-  literals enter as `natural(Numeral)` (core/analyze/terms.wap:347) and a row constant on ints is a `Defined` int  
-  meaning (:559-560), a `Row` only for machine words. So `folded`, `Folded`, `WHOLE_SMALLEST`, `truncated`,  
-  `FOLDED_ARITHMETIC` (kernel/primitives.wap:84-106) and `ROW_OVERFLOW` look unreachable, and their overflow refusal  
-  contradicts `axiom i64_add_wraps` (types/words.wap). The text rows (`texts_folded`) stay.  
-- **Net**: kernel −25. **Needs**: a probe (a law over i64 literals by `refl`, one past the largest); B17 names this  
-  fold and waits on the exact-int work, this can land before. **Tests**: theory_arithmetic, int_page. **Size**: small.  
-
-### C42. `small_value` is `whole_value`  
-- **Now**: kernel/numbers.wap:249-259 and :262-276 are two nine-arm matches over `Shortcut`, picked between by  
-  `shortcut_value` (:241-247); `shortcut_fired` (:311) and `equation_fired` (:329) repeat one  
-  `n.shortcuts.find(…)`.  
-- **Becomes**: `whole_of`, then `whole_value`; one `bound_of(n, t)`. **Net**: kernel −15. **Needs**: the verify  
-  wall time (a magnitude allocates); the interviewer. **Tests**: theory_arithmetic. **Size**: small.  
-
-### C43. One "held in any" in the emitter  
-- **As built**: done, −13.  
-- **Now**: `AnyHeld { test, taken }` with `any_held` (emit/emitter.wap:294-300) and `Held { type_index, taken }`  
-  with `held_in_any`, `held_value` (emit/functions.wap:71-86); "a box's field 0" inline at emitter.wap:299,  
-  functions.wap:78, equality.wap:87, primitives.wap:111 beside `box_opened`.  
-- **Net**: core −8; a part of B8 that lands alone. **Tests**: optional_page, equality, errors, native. **Size**: small.  
-
 ### C44. A class is a one-case enum in the emitter  
 - **Now**: two constructors (`instance_code` emit/places.wap:60-64, `case_value_code` patterns.wap:150-158), two  
   field equalities (`records_compared` equality.wap:63-67, `fields_compared` :55-61), two tag schemes (`class_tag`  
@@ -1224,25 +868,6 @@ before it. What repeats is around it.
 - **Becomes**: one tagged-struct constructor, one equality, one tag scheme.  
 - **Net**: core −5 to −10. **Needs**: B6; `case_numbered` (primitives.wap:63) wants consecutive tags.  
   **Tests**: enum_page, class_page, equality, matching, modules. **Size**: big. See "Bugs to probe" 12.  
-
-### C45. "Last place" is a parameter of `code`  
-- **As built**: done, −9.  
-- **Now**: `Frame.last_place` (emit/emitter.wap:133-135), read and reset at :150-151, and `code_at` (:245-248);  
-  `block_code`, `call_code`, `arm_code`, `return_code` and functions.wap:52 already pass `last`.  
-- **Net**: core −6. **Tests**: functions_returns, loops, self. **Size**: small.  
-
-### C46. Emit small copies  
-- **As built**: `passes` is live (`supertype_passes` recurses through it, `cast_down` calls that) and folds into the recursion; the section helpers (+1) and the field read by build (0) are dropped; `m, records` cannot be an Emission (values.wap sits below emitter.wap); the loop is done, −5.  
-- `passes` (emit/functions.wap:122-124) has no caller but `supertype_passes`' own recursion (:126-129). −4.  
-- The import entry written four times (emit/wasm.wap:209, :243, :264, :301), the tag type twice (:259, :264), three  
-  sections as `[id] + bytes_vector(bytes)` (:302, :303, :317): `raw_section`, `import_entry`, `tag_type`. −4.  
-- A struct field read branches by build at places.wap:25-27, function_values.wap:25, :81 where `struct_made`  
-  (places.wap:42) is the one maker. −3.  
-- 18 signatures of emit/values.wap take `m, records`, always `p.m, p.records`; `known_layout(type, p)`  
-  (emitter.wap:116) and `layout(n, p)` (places.wap:17) are wrappers; `record_layouts` (places.wap:35),  
-  `field_layouts` (values.wap:239) and patterns.wap:64 map one thing. −3.  
-- `while` and `for` (emitter.wap:258-273) build one loop: a label pair, an exit test, the body, a jump back. −3.  
-- **Net**: core −17. **Tests**: class_page, modules, native, loops, hello. **Size**: small, a commit per bullet.  
 
 Already one path, left: the emitter's structured blocks (`labelled`, `if_code`, `looped`, `jump`); boxing (one box  
 per type word, shared by `any` and optionals); maps over lists; `section(id, items)`; compute.wap (no rule fires on  
@@ -1284,12 +909,10 @@ each hold other data.
   theory_recursors_wanted, theory. **Size**: small.  
 
 ### C50. `alike` falls back to `same`  
-- **Now**: `equal_by_rules` tries `same` before `alike` (kernel/equal.wap:25), so `alike`'s Numeral (:64-67) and  
-  Free (:68-71) arms repeat it; the unifier's `alike_made` (core/analyze/unify.wap:94-105: Numeral, Quoted, Free)  
-  does too.  
-- **Becomes**: `_ => same(a, b)` in both.  
-- **Net**: kernel −7, core −11. **Needs**: nothing; a step of B21. **Tests**: theory, theory_elaborate.  
-  **Size**: small.  
+- **Now**: `equal_by_rules` tries `same` before `alike` (kernel/equal.wap), so `alike`'s Numeral and Free arms  
+  repeat it.  
+- **Becomes**: `_ => same(a, b)`.  
+- **Net**: kernel −7. **Tests**: theory, theory_elaborate. **Size**: small.  
 
 ### C51. One map and one sides reader for levels  
 - **Now**: `level_with` (kernel/terms.wap:71-77) and `level_filled` (core/analyze/holes.wap:111-120) are one  
@@ -1342,15 +965,6 @@ that stay: `recursors_made` types each recursor again, written cases are typed a
   same patterns; do this with it. **Tests**: matching, matching_lists, pattern_matching_page, enum, theory.  
   **Size**: big. The `fits_any` twin (−1) goes at once.  
 
-### C55. The `word {map}` retry goes  
-- **Now**: a word followed by a map is tried again as one call in `parted_rewritten` (core/rules/typed.wap:63-71),  
-  `parted_map` (core/analyze/lowering.wap:91, :119-121), `PARTED` (bindings.wap:16-18) and types.wap:336.  
-  wiki/significant-whitespace.md:7 reads `style {a: 1}` as two items; test/test_typed_rules.wap:22 wants  
-  `size_of {"a": 1}` as one call of a typed rule.  
-- **Becomes**: the wiki's reading alone; the test line is written `size_of({"a": 1})`.  
-- **Net**: core −12. **Needs**: nothing (approved; the test line is written with parentheses). **Tests**: typed_rules,  
-  significant_whitespace_page. **Size**: small.  
-
 ### C56. Reader small copies  
 - A comment's start is tested at core/parse/reader.wap:63-64, layout.wap:133 and raw.wap:75: `comment_at`.  
 - `r.line += 1; r.line_start = …` at layout.wap:106-107, reader.wap:133, atoms.wap:161-162, raw.wap:43:  
@@ -1358,9 +972,7 @@ that stay: `recursors_made` types each recursor again, written cases are typed a
 - The bracket depth scan of `bracket_end` (lexemes.wap:35-47) is written again in `phrase_text` (raw.wap:60-64):  
   one scan taking a stop test.  
 - `written_fields` (core/analyze/lowering.wap:157) is `row_items` (core/stage.wap:492) applied to its items.  
-- `hex_read`, `hex_number` (atoms.wap:123-128, :233) read `0x` alone: a table of prefix and base with S11 reads  
-  `0b101` too (test_hex_wanted.wap:10). 0 lines.  
-- **Net**: core −10. **Needs**: S10, S37. **Tests**: reader, comments_page, significant_whitespace_page,  
+- **Net**: core −10. **Tests**: reader, comments_page, significant_whitespace_page,  
   interpolation. **Size**: small.  
 
 ### C57. The file is part of the position  
@@ -1372,23 +984,19 @@ that stay: `recursors_made` types each recursor again, written cases are typed a
   file on purpose. **Tests**: errors, modules, reader, hello. **Size**: small.  
 
 ### C58. Rule engine small shrinks  
-- On branch dead-code: `class Fired` and `FIRED` are gone, `rewritten_by` gives a Node, so the  
-  `.code ?? Block([])` at stages.wap and declared.wap goes with them. −5.  
 - A hole's kind is compared by spelling 11 times while matching (matcher.wap:53, :55, :127, :128, :145, :154,  
   :162, :177; patterns.wap:95, :98; templates.wap:65): an `enum HoleKind` in the Matcher, decided when the  
   pattern is compiled; faster on `of_shape`. −5. Needs S20.  
-- Six leaf arms of lowering (core/analyze/lowering.wap:68-73) each give `n`: one default arm, as C1. −5.  
+- Six leaf arms of lowering (core/analyze/lowering.wap:68-73) each give `n`: one default arm. −5.  
 - `PATTERN_HOLES` is the `$` holes of `PATTERN_TAKEN` (patterns.wap:199, read :217, scope.wap:296);  
-  `DEPENDS_AT` is each `DEPENDS` item's place among the parameters (bindings.wap:88, type_notation.wap:354-355). −4.  
-- Twins for S10: `CASE_DOT` (patterns.wap:38) and `CASE_MARK` (type_notation.wap:107); `"=>"` as `RULE_ARROW`  
-  (stages.wap:30), `FUNCTION_ARROWS` (lowering.wap:182) and `ALIAS_ARROWS#1` (operator_table.wap:17);  
-  `PROOF_WORD` (stages.wap:160) and `PROOF_ANNOTATION` (stage.wap:112); the comment at lowering.wap:17-18 says  
-  `->` writes a function value. −3.  
+  one table is enough. −2.  
+- Twins: `CASE_DOT` (patterns.wap:38) and `CASE_MARK` (type_notation.wap:107); `"=>"` as `RULE_ARROW`  
+  (stages.wap:30), `FUNCTION_ARROWS` (lowering.wap) and `ALIAS_ARROWS#1` (operator_table.wap:17). −2.  
 - Six "until nothing changes" loops (stages.wap:304, declared.wap:23, letters.wap:81, dispatch.wap:172,  
   effects.wap:231): one `until_settled(step, limit)` with one refusal. −3, and every loop has a limit.  
 - `Matcher.declarations` is the language's list captured at compile and changed in place by  
   `declared_rewritten` (declared.wap:18): `matches` takes the language. 0.  
-- **Net**: core −22. **Tests**: rules, typed_rules, declaration_page, pattern_page, hello. **Size**: small, a  
+- **Net**: core −19. **Tests**: rules, typed_rules, declaration_page, pattern_page, hello. **Size**: small, a  
   commit per bullet.  
 
 Already one path, left: the three rule stages (one walker, one `rule_applied`, one matcher, one termination check;  
@@ -1398,17 +1006,6 @@ the copies at sugar/definitions.wap:31-34, :59-60 and sugar/records.wap:134), a 
 hole asking a compiler predicate. A hole whose type is a hole, `($v: $name)`, is what sugar/types.wap:9-10 lacks.  
 
 ### Effects, flow, scope and recursion  
-
-### C59. A `while` round is read as statements.wap reads a block  
-- **Now**: core/analyze/loops.wap:115-163 (`Round`, `now_of`, `round_read`, `guarded`, `variables_set`,  
-  `ROUND_FACT`) reads a body of assignments as facts; statements.wap:54-71 `block_term` reads assignments as lets  
-  with if and jump paths, break and continue, and `kept_given` (:152-163) proves a condition at each path's end.  
-- **Becomes**: `loop_ends` calls `block_term`: the round's end and `continue` prove the measure falls, `break` is an  
-  end. `block_term` takes one option (+3): a value the kernel has no term of is a fresh variable of its type  
-  (`round_read`:134-135). A loop with `continue` is read too.  
-- **Net**: core −25 to −30. **Needs**: S28, S5, S27. **Tests**: loops, effects, theory_measures,  
-  theory_statements. **Size**: big. A counting loop's measure (`b - i`) is no case of recursion's (a sum of  
-  sizes); the two stay.  
 
 ### C60. Effects, flow, scope and recursion small shrinks  
 - `enum Way { Through(course); Without(reason) }` (courses.wap:48): no payload is read, both callers  
@@ -1423,15 +1020,12 @@ hole asking a compiler predicate. A hole whose type is a hole, `($v: $name)`, is
   `Making`. −6.  
 - Walks that are the walker's: `late_reads_of` (variables.wap:136-137), `parts_named_bound` (scope.wap:217-220),  
   `captured_definers` (scope.wap:473-476), emit/host.wap:70 `globals_named` (a second meaning of the name at  
-  variables.wap:145). −7. Needs C1.  
+  variables.wap:145). −7.  
 - `read_bound`, `bound_place`, `bound_named` (flow.wap:32-38) are one `bound_named(place, name, definer)`;  
   `rebound_definer` (:23-28) is a `find`. −6.  
-- The typed function a call names is computed at effects.wap:195-197 and `callee_of` (:333-336);  
-  loops.wap:72 and `names_itself` (recursion.wap:238-241) redo `instances_named` (effects.wap:359): one  
-  `callee_key`. −4. Needs S27.  
 - `first_argument_type` (conditions.wap:84-88) is `value_type(first_argument(tested))` (:128). −4.  
 - `parameter_written` (scope.wap:264-267) is `substituted`; the folds at :251, :375, :399 become one  
-  `substituted(n, map)` that keeps facts. −3. Needs C9; ends bug 19.  
+  `substituted(n, map)` that keeps facts. −3.  
 - variables.wap:100 copies the Set half of `globals_named` (:148); `named_variable` (:15-16) and `globals_named`  
   each read `Key(name, Op.Colon, kind)`. −3.  
 - `makes_record` (effects.wap:343-346) finds records by name where the binding says `DefinitionKind.Record`. −3,  
@@ -1462,10 +1056,7 @@ recursion.wap alone; `block_scope` calls variables.wap's `defined_in`; `groups_o
 - `declaration_of(s) != ø and …declaration_name(declaration_of(s)!)` five times (declarations.wap:69, :195;  
   extensions/wasm/modules.wap:159, :185, :256): `declared_name_of(statement)`; `defining_statement` asks  
   `same_place` as compiler.wap:112 does. core −1, extensions −2.  
-- On branch dead-code: `only` (stage.wap) without a caller, `fact_name` as nodes.wap `attribute_name`, the `""`  
-  branch of `with_facts_of`, declarations.wap's second `use core.type_notation`. Left: `LINES_JOINED`  
-  (dispatch.wap:306-312) joins lines a fact list holds; `binders_opened`/`Opening` (inductives.wap:279) is S48's  
-  fourth copy. Stay: holes.wap:239's trailing `instance` (typing refuses a function giving a LawInstance when only  
+- `binders_opened`/`Opening` (inductives.wap) is S48's fourth copy. Stay: holes.wap:239's trailing `instance` (typing refuses a function giving a LawInstance when only  
   its loop's return gives one) and CaseTyped `result`, `result_open` (read by `is_open`, inductives.wap:236, :242).  
   −8.  
 - For C6: "cannot tell which … it means" at fits.wap:150 and inductives.wap:303. For S40: `is_value`  
@@ -1478,32 +1069,13 @@ call's ranked candidates (C18); `Signature` is the record every stage after decl
 head of compiler.wap:14 says declare reads operated code where pipeline.wap:88 declares shaped code;  
 declarations.wap:6-7 names `declares`/`declarations` facts nothing writes.  
 
-### C62. The kernel's texts statement is dead; state set once is no part of a take-back  
-- **Now**: `texts_declared` (kernel/numbers.wap:91-114) has no caller, so `e.texts` is never set: the class `Texts`  
-  and `POINTS_LEVEL` (:85-87), `text_opened` (:116-121, always refusing), `as_case`'s Quoted arm (:368),  
-  `Environment.texts` (environment.wap:188-189), its place in `Reach`, `mark` and `back_to` (:303, :310, :324),  
-  `TEXTS` (:44) and two copies of "no numbers are declared" (:92, :117) serve nothing. `numbers`, `products` and  
-  `quotients` are set once at setup (counting.wap:126, core/type_notation.wap:177, :182), yet `Reach` saves and  
-  `back_to` restores them (environment.wap:302-306, :323-326).  
-- **Becomes**: the texts statement goes; `Reach` holds only what a trial can change (shrinks bug 16).  
-- **Net**: kernel −45 to −52. **Decided**: the texts statement goes, with C39; notes/theory.md's texts paragraph follows. **Tests**:  
-  theory_values, theory_prelude_numbers, theory_quotients_wanted, law_runs, hello. **Size**: small.  
-
 ### C63. Typer small shrinks  
-- `case_made` (core/analyze/fits.wap:118-127) loops to turn a `list<Term>` into a `list<Term?>`, which  
-  `held_as_it_is` (:75) lets stand: two lines. −7; build with the seed's compiler first. C20 takes `case_made` later.  
-- `distinct_instances` (letters.wap:95-110) resets and fills `s.functions` and `s.instances`; its caller  
-  (types.wap:267-269) builds the same index again. It takes no list and gives nothing; `instance_indexed`  
-  (types.wap:148) joins `instance_added`. −4, a pure shrink.  
-- `type_keyed` (types.wap:737-740) is a `find`; `found_type` (:742) builds a Binding per Finding to call it. −3.  
 - `walked_keeping` calls `given_held(given, kept, x)` three times (statements.wap:180, :188, :192) and makes three  
   fresh `ROUNDS_BINDER` locals (:190, :200, :228). −3 with S28; probe that one Local may stand in two abstractions.  
-- `given_to` (statements.wap:130) has no caller; `is_hole` (rules/patterns.wap:76) is `is_hole_word`, written by  
+- `is_hole` (rules/patterns.wap:76) is `is_hole_word`, written by  
   hand at shapes.wap:89, :140; shapes.wap:112 is `holes_in`. −2.  
 - A source place is spelled four ways (shapes.wap:114, :172; emit/emitter.wap:304 `place_of_code`; errors.wap:84  
   and `declaration_place`): `place_text` in stage.wap. −1.  
-- terms.wap:955 empties the obligations by popping: the types word `clear`. For S18: `"the field holds"` four  
-  times (calls.wap:320, fits.wap:162, :163, types.wap:547) beside `NAME_HOLDS`.  
 - For S40, one name with two meanings: `type_held` (fits.wap:89, declarations.wap:231), `item_type`  
   (recursion.wap:264, type_notation.wap:550), `walked`, `valued`, `ended`, `chosen`, `kept`, `held_keys`,  
   `checked_cast`, `shape_taken`, `case_bound`, `parameter_type` (calls.wap:936, erasure.wap:31, functions.wap:94).  
@@ -1537,8 +1109,7 @@ declarations.wap:6-7 names `declares`/`declarations` facts nothing writes.
   (stage.wap's TODO). The same road serves B23's `MISSING_WORD`, `NOT_WORD`, `TRUTHY`, `SET_WORD`, `GETTER_WORD`,  
   `PLUS`, `SLICE`, `RAISE_WORD`.  
 - `INIT_EXPORT` (core/emit/functions.wap) and `TABLE_EXPORT` (kernel/opcodes.wap) written again in  
-  extensions/native/run.wap: S51 (module-format-once).  
-- Stale: `LIST_SLICE` and `NO_ITEM_LAYOUT` (core/emit/lists.wap) have readers; `SHAPES` is gone.  
+  extensions/native/run.wap.  
 - **Size**: small, a commit per bullet, each once its blocker is gone.  
 
 ### C66. `embedded` is a library word with a wiki section  
@@ -1566,7 +1137,7 @@ head); the typer's state (41 fields, each read); emit/memory.wap's layout.
 
 ## Library (read once; outside the core focus)  
 
-- **L1. One scanner in lib/text.wap.** `Cursor` (lib/text.wap:100-155, used by nothing) and `Scan` do one job;  
+- **L1. One scanner in lib/text.wap.** `Cursor` (lib/text.wap, used by json and toml) and `Scan` do one job;  
   lib/xml.wap:14, :26-45 and lib/regex.wap:47-56 each keep a `Reader`; lib/ini.wap:23, toml.wap:15, yaml.wap:26  
   each define a "line N: why" raiser. One `Scanner` with `fail(message)` by line and column. lib −55. Tests: xml,  
   regex, json. Small to big.  
@@ -1592,9 +1163,6 @@ head); the typer's state (41 fields, each read); emit/memory.wap's layout.
   and compiler.wap:38-43; `host_block(8)` then `file_read` six times; the compiler module read and hashed twice on a  
   miss; copies in run.wap and linking.wap (export names twice, the imports walked four times, `PATH_BYTES` twice);  
   host wrappers types/system.wap already has (`file_read`, `written`, `byte`, `getenv("HOME")`). −44.  
-- **N4. One option parser.** `option_taken` sits in prove/options.wap behind core.pipeline, so the driver  
-  parses `--strict`, `--lean`, `--at`, `--since` by hand (driver.wap:139-142, :177, :320); it moves beside  
-  `CommandOption` in extensions/options.wap (with S19). −10.  
 - **N5. warp left in the driver.** `is_program_file` takes `.warp` names (driver.wap:110-112); comments cite warp's  
   files (commands.wap:2, :22, :90; driver.wap:452; editing.wap:1; run.wap:32; c.wap:77); orphan comments at  
   driver.wap:35, :44-46, :53-54, :58-59. −12.  
@@ -1619,15 +1187,10 @@ head); the typer's state (41 fields, each read); emit/memory.wap's layout.
 
 Owner: wap-worker probes 1, 5, 6, 9, 12, 13, 19, 23 and 27; the others are open.  
 
-1. core/analyze/scope.wap:350 `looped_scope` drops `scope.letters`: a letter used as a value inside a `while` or  
-   `for` of a generic function may be refused as undefined. Fixed by S15.  
 2. `Trial` (core/analyze/calls.wap:709) restores neither `deferred`, `dispatchers`, `boxed`, `lambdas` nor  
    `unknowns`: a failed trial may leave a dispatcher or a deferred call behind. Fixed by S32.  
-3. `s.levels_written`/`s.letters_given` are written under the word called and read under the definition's name  
-   (`xs.length` writes "length", its definitions are `count`), and stay when `chosen_definition` raises. Fixed by S31.  
 4. `Found` (core/analyze/holes.wap:187) keeps neither `el.holes` nor the checker's levels: every level hole made in  
    a trial that is taken back stays; the provers try once per law per goal.  
-5. `default_of` (core/emit/wasm.wap:111) has no F32 case: a float32 global gets a null reference as its start value.  
 6. `wap format` writes a raw ESC or NUL into the file for `\e`, `\0` (types/texts.wap:417 `escaped`). Fixed by S12.  
 7. The unifier lacks three of the kernel's equality rules (`proofs_equal`, `literal_opened`, `structure_eta`); only  
    closed terms fall back to the kernel (core/analyze/unify.wap:26), so an open numeral against its successor form,  
@@ -1636,7 +1199,6 @@ Owner: wap-worker probes 1, 5, 6, 9, 12, 13, 19, 23 and 27; the others are open.
    `include "…"` lines only: after an edit of a module used as `use math`, `wap prog.wap` may run the stale module.  
 10. extensions/c/functions.wap writes a `warp.c_functions` section the native wap never reads (about 25 lines); only  
     the playground's host script may. Remove once that is checked.  
-11. Closed: a build believes a counting loop ends and verify proves it; that is the rule (wiki/effect.md).  
 12. An enum case's tag is an index over every enum (core/emit/patterns.wap:170-173): a case made in a compiled  
     module and matched in the program that uses it may get two numbers.  
 13. `x.f` without parentheses enters at `call_chosen` (core/analyze/calls.wap:341) and skips `own_words`: `p.show`  
@@ -1647,12 +1209,8 @@ Owner: wap-worker probes 1, 5, 6, 9, 12, 13, 19, 23 and 27; the others are open.
     terms at every `equation_of`.  
 15. `field_of` (kernel/compute.wap:134-140) computes outside `deeper`: a deep chain of projections may overflow the  
     stack where iota says "gave up".  
-16. `back_to` restores `numbers`, `texts`, `products` and `quotients`, not `integers`, `literals` or `bridges`:  
-    right only while those are set outside a trial.  
 17. A block comment alone on a deeper line may open an empty block (core/parse/layout.wap:133 skips no `/*`).  
 18. `declared_rewritten` (core/rules/declared.wap:23) repeats while names grow, with no round limit.  
-19. `applied_type` (core/analyze/scope.wap:251) writes the arguments in one parameter at a time: an argument naming  
-    a later parameter is substituted again (`t(A, B)` used as `t(B, int)`).  
 20. A structural recursion that gets no course drops `course_of`'s reason and falls to the measured reading, or is  
     reported Div, without saying why.  
 21. A lowercase letter works in a parameter's condition (scope.wap:409) and not as a value letter (:188, :437).  
@@ -1662,8 +1220,6 @@ Owner: wap-worker probes 1, 5, 6, 9, 12, 13, 19, 23 and 27; the others are open.
     `s.dispatchers`: a shaped lambda or dispatcher may be placed unshaped.  
 24. inductives.wap:243 raises plainly inside the `try`: a case giving another enum's type stops the compile where  
     the kernel's own refusal (kernel/inductive.wap:162) leaves the enum assumed.  
-25. A text literal reaching `as_case` (kernel/numbers.wap:368) is always refused "no texts are declared": probe a law  
-    whose list recursor's subject is a text literal under `wap verify` (C62 decides the arm).  
 26. recursion.wap:259's `item_type` takes the one argument of any type: a family of one index, `Even(n)`, may be  
     read as a list of `n` in a measured recursion.  
 27. `is_plain` (core/analyze/fits.wap:359) misses i32, i64 and float32, which `BOXED_WORDS` holds: probe  
