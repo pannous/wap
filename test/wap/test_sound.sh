@@ -47,6 +47,13 @@ save(sound(), "tone.wav")' >/dev/null; wc -c <"$stage/tone.wav" | tr -d ' ')" "2
 check "a saved sound reads back as a sample of its rate, channels and frames" "$(muted reading 'use sound
 tone = sample("tone.wav")
 print "${tone.rate} ${tone.channels} ${#tone.frames}"')" "22050 1 11025"
+check "a list of notes plays one after the other, a chord at once" "$(muted sequence 'use sound
+print play([C4, D4, E4], 0.1)
+print play(C4 + E4 + G4, 0.1)')" "♪ 0.3 s
+♪ 0.1 s"
+check "a list of notes held as an any sounds all their pitches" "$(muted pitches 'use sound
+held: any = [A4, A5]
+print pitches_of(held)')" "[440, 880]"
 check "the MIDI outputs are listed, none sounding" "$(muted ports 'use sound
 print #midi_outputs() >= 0')" "yes"
 check "--muted is --mute, said" "$(cd "$stage" && $wap --muted --no-window ports.wap 2>&1)" "got it: --muted is --mute
