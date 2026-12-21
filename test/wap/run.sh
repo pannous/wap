@@ -33,6 +33,8 @@ cores=$(test_runners "$here")
 # a _wanted program compiles without at most this many of its statements, each red, and how much of one names its red
 WANTED_REFUSALS=60
 RED_NAME_LENGTH=120
+# the name a check statement gives, up to its closing quote and without its escapes, as the check prints it when it runs
+CHECK_NAMED='/^check\("/{s/^check\("(([^"\\]|\\.)*)".*/\1/;s/\\(.)/\1/g;}'
 # a _wanted program's run ends in seconds; one alive past this cap runs away (a form built wrong loops), so its
 # statement is red and the test goes on, never waiting out the native wap's own cap at each step of the search
 WANTED_RUN_SECONDS=60
@@ -139,7 +141,7 @@ wanted_ran() {
 			wanted="it runs"
 		fi
 		[ -n "$start" ] && [ $((dropped += 1)) -le $WANTED_REFUSALS ] || { echo "$said"; return 1; }
-		echo "✗ $(sed -n "${start}p" "$program" | sed 's/^check("\([^"]*\)".*/\1/' | cut -c1-$RED_NAME_LENGTH): got $said, expected $wanted"
+		echo "✗ $(sed -n "${start}p" "$program" | sed -E -e "$CHECK_NAMED" | cut -c1-$RED_NAME_LENGTH): got $said, expected $wanted"
 		awk -v start="$start" -v statement="$STATEMENT_START" 'NR > start && $0 ~ statement { start = 0 } start && NR >= start { $0 = "" } 1' "$program" >"$program.blanked" && mv "$program.blanked" "$program"
 	done
 }
