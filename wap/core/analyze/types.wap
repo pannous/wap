@@ -352,7 +352,7 @@ typed_program(program: Block, from: Library, rules: KindRules, declared: list<Si
 	if memory_of(s) == ø { exported_dispatchers(kept, s) }
 	dispatches_completed(s)
 	slow_words_typed(defines, typed, s)
-	statements = values_read(library_typed, [typed] + s.functions.map(function => function.define)) + statements_in(typed)
+	statements = values_read(library_typed, typed_code(typed, s)) + statements_in(typed)
 	s.typed_all = yes
 	distinct_instances(s)
 	# the instances kept distinct are joined anew
@@ -394,20 +394,15 @@ runtime_typed(library: list, s: TypingState, words: list<text>) := for definitio
 }
 /* the slow words of the int rows the typed code holds, typed until their own code wants no other: none in a fast build,
    whose rows wrap (kernel/primitives.wap INT_ROWS) */
-slow_words_typed(library: list, program: Node, s: TypingState) := {
-	typed: list<text> = []
-	wanted = slow_words_wanted(program, s)
-	while wanted is not empty {
+slow_words_typed(library: list, program: Node, s: TypingState, typed: list<text> = []) := {
+	wanted = if fast_of(s) then [] else typed_code(program, s).flat_map(nodes_in).flat_map(runtime_words_held).unique.filter(word => not typed.contains(word))
+	if wanted is not empty {
 		runtime_typed(library, s, wanted)
-		typed = typed + wanted
-		wanted = slow_words_wanted(program, s).filter(word => not typed.contains(word))
+		slow_words_typed(library, program, s, typed + wanted)
 	}
 }
-slow_words_wanted(program: Node, s: TypingState) as list<text> := {
-	if fast_of(s) { return [] }
-	code = [program] + s.functions.map(function => function.define)
-	code.flat_map(nodes_in).flat_map(runtime_words_held).unique
-}
+# the typed program and every function typed for it
+typed_code(program: Node, s: TypingState) as list<Node> := [program] + s.functions.map(function => function.define)
 # the runtime words a node's code calls: a checked int row's slow word, int_of_digits for a literal of a big int
 runtime_words_held(n: Node) as list<text> := match n {
 	Prim(operation, arguments) => if INT_ROWS.has(text(operation)) then [INT_ROWS[text(operation)].slow] else []
@@ -421,7 +416,7 @@ values_read(values: list, code: list<Node>) as list := {
 	for value in values { read[text(declared_name(value))] = no }
 	reading = code
 	while reading is not empty {
-		found = reading.flat_map(nodes_in).filter(n => n is symbol and read.get(text(n)) == no).map(n => text(n)).unique
+		found = reading.flat_map(names_used).filter(name => read.get(name) == no).unique
 		for name in found { read[name] = yes }
 		reading = values.filter(value => found.contains(text(declared_name(value))))
 	}
