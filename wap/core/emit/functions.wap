@@ -11,6 +11,7 @@ use core.type_notation
 use kernel.forms
 use types.effects
 use core.analyze.effects
+use core.emit.erasure
 
 # Every module exports these names alongside its functions.
 MAIN_EXPORT := "main"
@@ -193,6 +194,27 @@ functions_exported(statements: list<Node>, exports: list<text>, p: Emission) := 
 		# The header line comes last; a backtrace shows it as the name.
 		for name in export_names(definition, own) { if not named.contains(name) { exported(p.m, name, FUNCTION_KIND, placed.index); named += [name] } }
 	}
+}
+/* a program without the definitions nothing reaches: from the statements that run, the functions exported and the
+   runtime words the emitter may call, through the definitions each one's code names, so a module holds only what may run */
+reached_only(program: Node, exports: list<text>) as Node := {
+	statements = statements_in(program)
+	defines: map<text, list<Node>> = {}
+	for define in statements.filter(statement => statement is Define) { defines[function_key(define)] = (defines.get(function_key(define)) ?? []) + [define] }
+	waiting = statements.filter(statement => rooted(statement, exports))
+	reached: map<text, bool> = {}
+	for define in waiting.filter(statement => statement is Define) { reached[function_key(define)] = yes }
+	while waiting is not empty {
+		keys = called_keys(waiting).unique.filter(key => not reached.has(key))
+		for key in keys { reached[key] = yes }
+		waiting = keys.flat_map(key => defines.get(key) ?? [])
+	}
+	refitted(Block(statements.filter(statement => not statement is Define or reached.has(function_key(statement)))), program)
+}
+# whether a statement runs or its definition is a root: exported, or a runtime word; never an axiom or a type-only lambda
+rooted(statement: Node, exports: list<text>) as bool := match statement {
+	Define(name, parameters, body) => not droppable(statement) and (is_exported(statement, exports) or runtime_named(text(declared_name(name))))
+	_ => yes
 }
 is_exported(statement: Node, exports: list<text>) as bool := statement is Define and (exports.contains(export_key(defined_name(statement))) or has_fact(defined_name(statement), EXPORTED_AS))
 # The native console reads these names back apart: extensions/native/run.wap replaced_word.
