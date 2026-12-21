@@ -548,6 +548,10 @@ Small items first (low risk, do now), then big ones. Within each block the best 
 
 ## Big items  
 
+- Roadmap: typed literals by fact rules: the reader marks a literal, a sugar rule types it, so core names no types word  
+  (TEXT_WORD, PATH_WORD); needs NO_HEAD for a lone typed hole, fact rules exempt from termination, a rule's output  
+  dropping the fact.  
+
 ### B1. lib's `.warp` leftovers  
 - **Now**: 17 files without a wap twin, 3,900 lines: lib/shaders.warp (1,097), lib/markup.warp (916), lib/fix/*.warp  
   (five, 951), lib/repl.warp (244), lib/symbolic.warp (203), lib/lsp/lsp.warp (200), lib/dev/command.warp (96),  
