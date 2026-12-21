@@ -22,7 +22,9 @@ class Element {
 	serial: int = 0
 }
 # what an element does when an event reaches it
-class Handler { event: PageEvent, act: (any) -> any }
+class Handler { event: PageEvent, act: (Happening) -> any }
+# what happened: a sent form's named fields, an edited field's value
+class Happening { fields: map<text, any> = {}, value: any = ø }
 # the events of a page's elements; mount as an element enters the page, cleanup as it leaves
 enum PageEvent { click, submit, edit, focus, blur, enter, escape, mount, cleanup }
 # a page: its facts and the block that draws it; root is the page as drawn last
@@ -113,9 +115,11 @@ chosen(choice: Element, bound: Signal) := {
 serials(items: list<any>) as list<int> := items.filter(item => item is Element).map(item => item.serial)
 
 # `on click { … }` in an element's block: the element's handler of the event
-on(event: PageEvent, handler: block) := {
+on(event: PageEvent, handler: block) := on(event, (event: Happening) => handler())
+# a handler naming `event` is given what happened: `on submit { guests += [event.fields.name] }`
+on(event: PageEvent, handler: (event: Happening) -> any) := {
 	if open is empty { raise "on ${event}: a page event's handler stands in an element's block" }
-	open.last.handlers.add(Handler(event, (data: any) => handler()))
+	open.last.handlers.add(Handler(event, handler))
 	ø
 }
 
@@ -216,7 +220,7 @@ value_of(field: text) as any := typed.get(field)
 focus(made: Element) := { focused = "${made.attributes.get("id") ?? ""}" }
 
 # the event reaches the element: its handlers of the event run with the data, then the page is drawn anew
-fire(page: Page, at: Element, event: PageEvent, data: any) := {
+fire(page: Page, at: Element, event: PageEvent, data: Happening) := {
 	for handler in at.handlers.filter(handler => handler.event == event) { handler.act(data) }
 	drawn(page)
 	ø
@@ -225,20 +229,20 @@ fire(page: Page, at: Element, event: PageEvent, data: any) := {
 press(page: Page, label: text) := {
 	hit = elements(page.root).filter(made => made.handlers.any(handler => handler.event == click) and words(made) == label)
 	if hit is empty { raise "nothing to click shows ${label}" }
-	fire(page, hit[0], click, ø)
+	fire(page, hit[0], click, Happening())
 }
 # a visitor types into the field of that id, name or label; a bound field's value takes it
 fill(page: Page, field: text, value: any) := {
 	typed[field] = value
 	for made in elements(page.root).filter(made => names_of(made).contains(field)) {
 		if made.attributes.has("bind") { set(value, made.attributes["bind"]) }
-		fire(page, made, edit, value)
+		fire(page, made, edit, Happening(value: value))
 	}
 	drawn(page)
 	ø
 }
 names_of(made: Element) as list<text> := ["id", "name", "aria_label"].filter(name => made.attributes.has(name)).map(name => "${made.attributes[name]}")
-# a visitor sends the page's form: its handler gets the named fields with what was typed, else their values
+# a visitor sends the page's form: its handler gets the named fields with what was typed, else their values, as event.fields
 submit(page: Page) := {
 	for form in elements(page.root).filter(made => made.tag == "form") {
 		fields: map<text, any> = {}
@@ -246,7 +250,7 @@ submit(page: Page) := {
 			name = "${field.attributes["name"]}"
 			fields[name] = typed.get(name) ?? field.attributes.get("value")
 		}
-		fire(page, form, submit, fields)
+		fire(page, form, submit, Happening(fields: fields))
 	}
 }
 

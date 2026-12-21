@@ -318,10 +318,16 @@ call_arguments_lowered(language: Language, head: Node, arguments: list) as list<
 	argument = arguments#at
 	count = #arguments
 	run_later = is_deferred(argument) and takes_code(language, head, at, count, 0, is_code_block(argument))
-	if run_later then Fn(parameter_list(language, Empty), caller_written(lowered(language, argument)))
+	named = if is_code_block(argument) then named_in(language, head, at, count, argument) else []
+	if named is not empty then Fn(parameter_list(language, List(named.map(symbol), Round, Comma)), caller_written(lowered(language, argument)))
+	else if run_later then Fn(parameter_list(language, Empty), caller_written(lowered(language, argument)))
 	else if names_it(argument) and takes_code(language, head, at, count, 1, no) then it_function(language, argument)
 	else argument_lowered(language, argument)
 })
+/* the names a declaration's function type gives its parameters at this place, `on(press: Press, body: (key: Key) ->
+   any)`, where the block names one: it is a function of them, as code naming `it` is of it (wiki/block.md) */
+named_in(language: Language, head: Node, at: int, count: int, block: Node) as list<text> := declared_taking(language, head, count).map(signature => parameters_named(signature.parameters#at)).find(names => names_used(block).any(name => names.contains(name))) ?? []
+parameters_named(type: Term?) as list<text> := (function_parts(type) ?? return []).names.filter(name => name != UNNAMED_PARAMETER)
 # a block given as an argument writes the caller's names (wiki/variable.md): its assignments say so, a function's in it not
 caller_written(n: Node) as Node := match n {
 	Set(place, value) => with_fact(rebuilt(n, caller_written), Fact.CallerWritten, True)
@@ -340,11 +346,11 @@ is_deferred(n: Node) as bool := is_code_block(n) or not (n is symbol or match n 
 /* whether every declaration of a word taking at least this many arguments takes code at this place: a block, or a
    function of that many parameters; for code written in braces one such declaration is enough, typing then chooses it */
 takes_code(language: Language, head: Node, at: int, count: int, taking: int, braced: bool) as bool := {
-	signatures = if head is symbol then language.declarations.by_name.get(text(head)) ?? [] else []
-	declared = signatures.filter(signature => #signature.parameters >= count)
+	declared = declared_taking(language, head, count)
 	wanting = declared.filter(signature => wants_code(signature.parameters#at, taking))
 	wanting is not empty and (braced or #wanting == #declared)
 }
+declared_taking(language: Language, head: Node, count: int) as list<Signature> := (if head is symbol then language.declarations.by_name.get(text(head)) ?? [] else []).filter(signature => #signature.parameters >= count)
 wants_code(type: Term?, taking: int) as bool := {
 	block_wanted = taking == 0 and type == BLOCK_TERM
 	block_wanted or #((function_parts(type) ?? return no).parameters) == taking
