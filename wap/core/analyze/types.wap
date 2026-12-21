@@ -327,7 +327,7 @@ typed_program(program: Block, from: Library, rules: KindRules, declared: list<Si
 	globals_declared(library, s)
 	s.changed_globals = (library + statements_in(program)).flat_map(statement => global_changes(statement, no)).map(change => change.name)
 	overloads_checked(defined, declared, words, s)
-	runtime_typed(defines, s, TEXT_WORDS + (if fast_of(s) then [] else [INT_OF_DIGITS]))
+	runtime_typed(defines, s, TEXT_WORDS)
 	# the declared subtypes' conditions enter before the code, so a function entered while typing reads them (terms.wap obligation_statement);
 	# they may call the program's own records and definitions, held first
 	definitions_held(defines_in(statements_in(program)), s)
@@ -349,10 +349,10 @@ typed_program(program: Block, from: Library, rules: KindRules, declared: list<Si
 	conditions = conditions_typed(s)
 	if s.refusals { refusals_kept(s) }
 	for retyping in s.retypings { hint(retyping) }
-	statements = library_typed + statements_in(typed)
 	if memory_of(s) == ø { exported_dispatchers(kept, s) }
 	dispatches_completed(s)
 	slow_words_typed(defines, typed, s)
+	statements = values_read(library_typed, [typed] + s.functions.map(function => function.define)) + statements_in(typed)
 	s.typed_all = yes
 	distinct_instances(s)
 	# the instances kept distinct are joined anew
@@ -406,10 +406,29 @@ slow_words_typed(library: list, program: Node, s: TypingState) := {
 slow_words_wanted(program: Node, s: TypingState) as list<text> := {
 	if fast_of(s) { return [] }
 	code = [program] + s.functions.map(function => function.define)
-	code.flat_map(nodes_in).flat_map(n => match n { Prim(operation, arguments) => [text(operation)]; _ => [] }).filter(row => INT_ROWS.has(row)).unique.map(row => INT_ROWS[row].slow)
+	code.flat_map(nodes_in).flat_map(runtime_words_held).unique
+}
+# the runtime words a node's code calls: a checked int row's slow word, int_of_digits for a literal of a big int
+runtime_words_held(n: Node) as list<text> := match n {
+	Prim(operation, arguments) => if INT_ROWS.has(text(operation)) then [INT_ROWS[text(operation)].slow] else []
+	_ => if big_written(n) != ø then [INT_OF_DIGITS] else []
+}
+/* the values of these the code reads, and those their own values read in turn, in the library's order: a global no
+   code reads never runs */
+values_read(values: list, code: list<Node>) as list := {
+	# each value's name, yes once some code read it
+	read: map<text, bool> = {}
+	for value in values { read[text(declared_name(value))] = no }
+	reading = code
+	while reading is not empty {
+		found = reading.flat_map(nodes_in).filter(n => n is symbol and read.get(text(n)) == no).map(n => text(n)).unique
+		for name in found { read[name] = yes }
+		reading = values.filter(value => found.contains(text(declared_name(value))))
+	}
+	values.filter(value => read[text(declared_name(value))])
 }
 /* the globals of a compiled library declared with their type, a host value `c_outs: int = prim foreign(…)` or a table
-   the library keeps (types/big.wap kept_bigs): typed before the program and its first statements, so the program
+   the library keeps (types/big.wap kept_bigs): typed before the program, and those its code reads run before its first statements, so the program
    imports each as it imports a used module's, and they hold before it reads one */
 library_values(library: list) as list := library.filter(statement => match statement {
 	Set(place, value) => declared_type(place) != ø
