@@ -161,4 +161,13 @@ mkdir -p "$scratch/bin" "$scratch/compiler"
 printf '#!/usr/bin/env bash\necho compile >>"%s"; echo "passed the memory cap" >&2; exit 1\n' "$scratch/log" >"$scratch/bin/wap" && chmod +x "$scratch/bin/wap"
 for name in A B; do "${tools_asked[@]}" $name "$scratch/built" 0 2>"$scratch/said.$name"; done
 check "a tool that failed to compile is compiled once, the next run fails with its error" "$(grep -c compile "$scratch/log") $(grep -c 'passed the memory cap' "$scratch/said.B")" "1 1"
+
+# a run that waits for a full slot, its output captured, carries nothing but its own output
+fresh_store 1
+hold_slot
+WARP_COMPILER_STORE=$scratch "$job_slot" bash -c 'echo ran' >"$scratch/captured" 2>&1 &
+arrived $!
+release_slots
+wait
+check "a run that waited for its slot captures no wait line" "$(cat "$scratch/captured")" "ran"
 exit $((failures > 0))

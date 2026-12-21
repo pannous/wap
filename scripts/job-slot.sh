@@ -34,7 +34,8 @@ waited=
 holders_said=
 # says once that the run waits, and once more, after a long wait, what holds the slots
 say_waiting() {
-	[ -n "$waited" ] || { echo "job-slot.sh: all $(job_slots) job slots taken, waiting" >&2; waited=$SECONDS; }
+	# on a terminal only: a captured run's output (a check's, a census's) carries no wait line
+	[ -n "$waited" ] || { [ -t 2 ] && echo "job-slot.sh: all $(job_slots) job slots taken, waiting" >&2; waited=$SECONDS; }
 	[ -n "$holders_said" ] || [ $((SECONDS - waited)) -lt $HOLDERS_SAID_AFTER_SECONDS ] || { slot_holders >&2; holders_said=1; }
 }
 # each slot taken and the innermost commands of its process tree: what the slot's run is doing or waiting in
