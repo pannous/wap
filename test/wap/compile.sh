@@ -52,10 +52,12 @@ folder_built() {
 # is the one before's, holding the library and warm state that one writes beside the source (scripts/lib/wap-beside.sh)
 steps_built() {
 	local n seeded compiler
+	n=0
 	seeded=$(wap_seed_linked "$seed" .) && compiler=$seeded || return 1
-	for ((n = 0; n <= $1; n++)); do
+	while [ "$n" -le "$1" ]; do
 		{ wap_stage_prepared "$compiler" "$seeded" . && wap_stage_compiled "$compiler" "$seeded" . "wap$n.wasm"; } 2>&1 || return 1
 		compiler=wap$n.wasm
+	n=$((n + 1))
 	done
 }
 # machine_code_written <compiler>: its machine code written beside it (wap/extensions/native/compiler.wap module_loaded)
