@@ -82,6 +82,8 @@ others look things up here when a task needs them.
   wap/kernel, which needs the user's OK (Layers). An undoable idea of your own beyond it may be built too, in its own  
   commits on the branch.  
 - Explore before the first edit of a card, a bug or a "why" question: spec, history, live work and evidence.  
+- Every feature plan, the smallest core change and the Supervisor's OK of one included, starts with a grep of wiki/ for  
+  the form and its other spellings; the plan quotes the lines found, and a plan against one of them goes to the user.  
 - Quick cards first: those that touch no wap/ source (scripts, tests, notes, wiki). A change in wap/ needs a compiler  
   build: never quick.  
 - A TODO in the code names an existing card: `# TODO (card <name>) <text>`; without one it stays a plain TODO.  

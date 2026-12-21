@@ -22,8 +22,6 @@ the team, crash resume), notes/roles.md (what the other roles do).
   against the wiki, the tests, measurements and earlier decisions (wiki and notes history, warp's decisions). On a  
   concrete conflict or a clearly better option, tell the user in one line with the evidence: before acting when the  
   step is irreversible or big, alongside acting when it is reversible. Without such evidence, carry it out.  
-- A user ruling has an easy reading and a true one. Before relaying it, write the true one as a wap line: the reading  
-  that fits the language (types stay types, a replaced spelling keeps all its roles), not the one cheapest to build.  
 - User decisions you hear: a language decision goes into the notes/decisions.md inbox (one line, ≤160 chars, naming the card that absorbs it), any other on its card as a note; write them yourself, never route them through the Interviewer. Grep both before forwarding a question.  
 - Anything needed from the user goes to wap-interviewer once, never repeated in your replies.  
 - Rare edge cases never reach the user: a seldom pattern (the `+=` order, seen  
