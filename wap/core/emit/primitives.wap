@@ -9,6 +9,7 @@ use folder
 use kernel.opcodes
 use kernel.forms
 use kernel.primitives
+use kernel.magnitude
 use core.errors
 use core.stage
 use core.type_notation
@@ -277,26 +278,38 @@ big_literal(n: Node, p: Emission) as Code? := {
 	written = big_digits(n, p.m) ?? return ø
 	Code(I64, text_literal(written, p.m).instructions + runtime_call(p, INT_OF_DIGITS))
 }
-# factors smaller than this in size multiply to a small int (kernel/magnitude.wap SMALL_LIMIT): 2^30
-FACTOR_LIMIT := 1073741824
-# the scratch locals an int row keeps its operands and result in, i64s each function adds once
+# factors smaller than this in size multiply to a small int: the root of kernel/magnitude.wap SMALL_LIMIT
+FACTOR_LIMIT := 1 << (SMALL_BITS ÷ 2)
+# a shift count the machine takes as it is lies below this
+WORD_BITS := 64
+# the scratch locals an int row keeps its operands and result in, each function once per type, keyed apart from any
+# place's key (core/stage.wap place_key), which leads with its definer's id
 enum Scratch { Left, Right, Result }
-scratch(f: Frame, kind: Scratch) as int := (f.slots.find(slot => slot.key == text(kind)) ?? slotted(f, text(kind), I64)).index
+scratch(f: Frame, kind: Scratch, type: list<int> = I64) as int := {
+	key = "int row ${kind} ${type}"
+	(f.slots.find(slot => slot.key == key) ?? slotted(f, key, type)).index
+}
 # the instructions of a machine row
 machine_row(name: text) as list<int> := PRIMITIVES[name].code
-/* an int row on its two operands (kernel/primitives.wap INT_ROWS): its machine instruction where its guard holds,
+/* an int row on its two operands (kernel/primitives.wap INT_ROWS): its machine instruction where all its guards hold,
    else a call of its slow word with both operands */
 checked_int(row: CheckedRow, p: Emission, f: Frame) as list<int> := {
 	operands = [Scratch.Left, Scratch.Right].map(kind => scratch(f, kind))
+	result = scratch(f, Scratch.Result, PRIMITIVES[row.machine].gives#1)
 	taken = local_set(operands#2) + local_set(operands#1)
 	given = operands.flat_map(local_get)
-	machine = given + machine_row(row.machine)
-	type = IF + PRIMITIVES[row.machine].gives#1
-	slow = given + runtime_call(p, row.slow)
-	if row.guard == Guard.Factors { return taken + large_factors(operands) + type + slow + ELSE + machine + END }
-	if row.guard == Guard.Operands { return taken + not_small(operands) + type + slow + ELSE + machine + END }
-	result = scratch(f, Scratch.Result)
-	taken + machine + local_set(result) + not_small(operands + [result]) + type + slow + ELSE + local_get(result) + END
+	computed = given + machine_row(row.machine) + local_set(result)
+	failing = row.guards.map(guard => guard_failing(guard, operands, result))
+	tested = failing.drop(1).fold(failing#1, (joined, next) => joined + next + I32_OR)
+	taken + computed + tested + IF + PRIMITIVES[row.machine].gives#1 + given + runtime_call(p, row.slow) + ELSE + local_get(result) + END
+}
+# whether a guard fails on the row's operands and the machine's result: an i32
+guard_failing(guard: Guard, operands: list<int>, result: int) as list<int> := match guard {
+	Guard.Operands => not_small(operands)
+	Guard.Result => not_small([result])
+	Guard.Factors => large_factors(operands)
+	Guard.Count => local_get(operands#2) + i64_const(WORD_BITS) + machine_row("i64.ge_u")
+	Guard.Reversible => local_get(result) + local_get(operands#2) + machine_row("i64.shr_s") + local_get(operands#1) + machine_row("i64.ne")
 }
 # whether any of these locals holds no small int (kernel/magnitude.wap SMALL_LIMIT): its top two bits differ, so it flipped by itself doubled is negative
 not_small(locals: list<int>) as list<int> := {

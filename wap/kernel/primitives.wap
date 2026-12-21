@@ -15,6 +15,7 @@ PRIMITIVES = rows_of([
 		"i64.mul": [0x7E]
 		"i64.div_s": [0x7F]
 		"i64.rem_s": [0x81]
+		"i64.rem_u": [0x82]
 		"i64.and": [0x83]
 		"i64.or": [0x84]
 		"i64.xor": [0x85]
@@ -31,6 +32,7 @@ PRIMITIVES = rows_of([
 		"i64.gt_s": [0x55]
 		"i64.le_s": [0x57]
 		"i64.ge_s": I64_GE_S
+		"i64.ge_u": [0x5A]
 	}),
 	Operations([I64], [I64], { "i64.clz": [0x79], "i64.ctz": [0x7A], "i64.popcnt": [0x7B] }),
 	Operations([F64, F64], [F64], { "f64.add": [0xA0], "f64.sub": [0xA1], "f64.mul": [0xA2], "f64.div": [0xA3] }),
@@ -114,27 +116,40 @@ TEXT_JOINING := "joined(text, text)"
 TEXT_WRITING := "write(text, int, bool)"
 # an int written past the small ints, made from its digits when the program runs
 INT_OF_DIGITS := "int_of_digits(text)"
-/* int's rows (wiki/int.md: an int is exact): each runs its machine instruction where its guard holds, else calls its
+/* int's rows (wiki/int.md: an int is exact): each runs its machine instruction where all its guards hold, else calls its
    slow word, which carries the value into a big int (types/big.wap); `wap fast` builds each as its machine instruction */
 enum Guard {
-	# the operands and the machine's result are small ints
-	Result,
 	# the operands are small ints
 	Operands,
+	# the machine's result is a small int
+	Result,
 	# both factors lie below FACTOR_LIMIT in size, so their product is a small int
-	Factors
+	Factors,
+	# the shift count lies in 0 ..< 64, which the machine takes as it is, not modulo 64
+	Count,
+	# the result shifted back right gives the left operand: no bit was shifted out
+	Reversible
 }
-class CheckedRow { machine: text; slow: text; guard: Guard }
+class CheckedRow { machine: text; slow: text; guards: list<Guard> }
+# a sum's or a quotient's guards; a comparison's and a remainder's, whose results never grow
+EXACT_WHERE_SMALL := [Guard.Operands, Guard.Result]
+SMALL_OPERANDS := [Guard.Operands]
 INT_ROWS = {
-	"int.add": CheckedRow("i64.add", "carried_sum(int, int)", Guard.Result)
-	"int.sub": CheckedRow("i64.sub", "carried_difference(int, int)", Guard.Result)
-	"int.mul": CheckedRow("i64.mul", "carried_product(int, int)", Guard.Factors)
-	"int.div": CheckedRow("i64.div_s", "carried_quotient(int, int)", Guard.Result)
-	"int.rem": CheckedRow("i64.rem_s", "carried_remainder(int, int)", Guard.Operands)
-	"int.lt": CheckedRow("i64.lt_s", "carried_below(int, int)", Guard.Operands)
-	"int.le": CheckedRow("i64.le_s", "carried_not_above(int, int)", Guard.Operands)
-	"int.gt": CheckedRow("i64.gt_s", "carried_above(int, int)", Guard.Operands)
-	"int.ge": CheckedRow("i64.ge_s", "carried_not_below(int, int)", Guard.Operands)
+	"int.add": CheckedRow("i64.add", "carried_sum(int, int)", EXACT_WHERE_SMALL)
+	"int.sub": CheckedRow("i64.sub", "carried_difference(int, int)", EXACT_WHERE_SMALL)
+	"int.mul": CheckedRow("i64.mul", "carried_product(int, int)", [Guard.Factors])
+	"int.div": CheckedRow("i64.div_s", "carried_quotient(int, int)", EXACT_WHERE_SMALL)
+	"int.rem": CheckedRow("i64.rem_s", "carried_remainder(int, int)", SMALL_OPERANDS)
+	"int.lt": CheckedRow("i64.lt_s", "carried_below(int, int)", SMALL_OPERANDS)
+	"int.le": CheckedRow("i64.le_s", "carried_not_above(int, int)", SMALL_OPERANDS)
+	"int.gt": CheckedRow("i64.gt_s", "carried_above(int, int)", SMALL_OPERANDS)
+	"int.ge": CheckedRow("i64.ge_s", "carried_not_below(int, int)", SMALL_OPERANDS)
+	"int.and": CheckedRow("i64.and", "carried_and(int, int)", SMALL_OPERANDS)
+	"int.or": CheckedRow("i64.or", "carried_or(int, int)", SMALL_OPERANDS)
+	"int.xor": CheckedRow("i64.xor", "carried_xor(int, int)", SMALL_OPERANDS)
+	"int.shl": CheckedRow("i64.shl", "carried_shifted(int, int)", [Guard.Operands, Guard.Count, Guard.Result, Guard.Reversible])
+	"int.shr": CheckedRow("i64.shr_s", "carried_shifted_right(int, int)", [Guard.Operands, Guard.Count])
+	"int.shr_u": CheckedRow("i64.shr_u", "carried_unsigned_shifted(int, int)", [Guard.Operands, Guard.Count, Guard.Result])
 }
 RUNTIME_WORDS := [TEXT_EQUALITY, TEXT_JOINING, TEXT_WRITING, INT_OF_DIGITS] + INT_ROWS.values().map(row => row.slow)
 # Each row on two texts calls its runtime word; the kernel computes it for two literal texts.
