@@ -141,6 +141,7 @@ when a task needs it: in wiki/. After a context swap, these files beat the hando
 - Emptiness is tested loosely: `is empty`, `if no x`, `if x`; `x is ø` only tests missing.  
 - JSON5 or wap notation for anything people or agents write; strict JSON only where a tool requires it.  
 - NO environment variables as an interface, configure exclusively via command-line options.  
+- Even under constraints, build the cleanest general form; Extra budget should be granted  
 
 ## Talking  
 - One name per session, `wap-<role>`: claude.ai title, SendMessage address, tmux session. Address peers by it.  
