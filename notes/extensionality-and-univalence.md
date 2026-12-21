@@ -49,7 +49,7 @@ Univalence therefore cannot be added as an axiom without breaking the intended m
   function; timing and the carrier footprint of a quotient value are invisible to equality.  
 - The strict kernel/runtime split (`notes/coc-plan.md` §6.8, §10.1) plus the classical set model leave an  
   executable-correctness gap: a proof about mathematical `int` does not by itself establish that a wrapping machine  
-  word obeys the same equation until T8 lands (`wap/proofs/soundness.md`; T8 in `notes/coc-plan.md`).  
+  word obeys the same equation: a law over words speaks of its wrapping (`notes/coc-plan.md` T8).  
 - Resource bounds are outside the types. `decreasing m` proves termination by a falling measure, not cost (9.3;  
   `notes/coc-t5c-measures.md`). `Allocation` is inferred (`wap/types/effects.wap`) but is no effect of the theory:  
   building a value is pure (9.1). The native bump-style linear memory never frees texts or lists  
@@ -80,8 +80,8 @@ rule.
 
 ## 4 Concrete paths forward (layered ecosystem beside the small kernel)  
 
-1. **Close the machine-semantics gap.** Land T8: wrapping `i64` / `i32` machine words beside exact and  
-   range-checked `int` (`notes/coc-plan.md` T8). Add fixed-layout systems structs (offsets, alignment, bitfields,  
+1. **Close the machine-semantics gap.** Wrapping `i64` / `i32` machine words stand beside the exact  
+   `int` (`notes/coc-plan.md` T8). Add fixed-layout systems structs (offsets, alignment, bitfields,  
    volatile / MMIO) checked by SMT and bit-vector provers.  
 
 2. **Make memory and resource effects enforceable.** Stop treating `Allocation` as pure for systems and embedded  
