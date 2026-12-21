@@ -151,6 +151,14 @@ primitive_code(form: Node, operation: Node, arguments: list<Code>, p: Emission, 
 	if SameObject == name { return ending(identity(known_layout(first_operand_type(form), p), p)) }
 	if ListCount == name { return ending(counted_items(p)) }
 	if TEXT_ROWS.has(name) { return ending(runtime_call(p, TEXT_ROWS[name])) }
+	if INT_ROWS.has(name) {
+		row = INT_ROWS[name]
+		return if p.m.fast then wasm_called(form, arguments, PRIMITIVES[row.machine], p) else ending(checked_int(row, p, f))
+	}
+	if Primitive.Small == name {
+		word = scratch(f, Scratch.Left)
+		return ending(local_set(word) + (if p.m.fast then i32_const(1) else not_small([word]) + I32_EQZ))
+	}
 	if MAP_FIELDS.has(name) {
 		return ending(instruction(STRUCT_GET, [map_struct(first_operand_type(form), p), MAP_FIELDS[name]]))
 	}
@@ -263,6 +271,42 @@ helper(p: Emission, operation: text, build: (Emission) -> int) as int := made_on
 # This calls the operation's helper function.
 helper_call(p: Emission, operation: text, build: (Emission) -> int) as list<int> := {
 	instruction(CALL, [helper(p, operation, build)])
+}
+# a literal of a big int, made from its digits when the program runs; ø for any other node
+big_literal(n: Node, p: Emission) as Code? := {
+	written = big_digits(n, p.m) ?? return ø
+	Code(I64, text_literal(written, p.m).instructions + runtime_call(p, INT_OF_DIGITS))
+}
+# factors smaller than this in size multiply to a small int (kernel/magnitude.wap SMALL_LIMIT): 2^30
+FACTOR_LIMIT := 1073741824
+# the scratch locals an int row keeps its operands and result in, i64s each function adds once
+enum Scratch { Left, Right, Result }
+scratch(f: Frame, kind: Scratch) as int := (f.slots.find(slot => slot.key == text(kind)) ?? slotted(f, text(kind), I64)).index
+# the instructions of a machine row
+machine_row(name: text) as list<int> := PRIMITIVES[name].code
+/* an int row on its two operands (kernel/primitives.wap INT_ROWS): its machine instruction where its guard holds,
+   else a call of its slow word with both operands */
+checked_int(row: CheckedRow, p: Emission, f: Frame) as list<int> := {
+	operands = [Scratch.Left, Scratch.Right].map(kind => scratch(f, kind))
+	taken = local_set(operands#2) + local_set(operands#1)
+	given = operands.flat_map(local_get)
+	machine = given + machine_row(row.machine)
+	type = IF + PRIMITIVES[row.machine].gives#1
+	slow = given + runtime_call(p, row.slow)
+	if row.guard == Guard.Factors { return taken + large_factors(operands) + type + slow + ELSE + machine + END }
+	if row.guard == Guard.Operands { return taken + not_small(operands) + type + slow + ELSE + machine + END }
+	result = scratch(f, Scratch.Result)
+	taken + machine + local_set(result) + not_small(operands + [result]) + type + slow + ELSE + local_get(result) + END
+}
+# whether any of these locals holds no small int (kernel/magnitude.wap SMALL_LIMIT): its top two bits differ, so it flipped by itself doubled is negative
+not_small(locals: list<int>) as list<int> := {
+	flipped = locals.map(local => local_get(local) + local_get(local) + i64_const(1) + machine_row("i64.shl") + machine_row("i64.xor"))
+	flipped.drop(1).fold(flipped#1, (joined, next) => joined + next + machine_row("i64.or")) + i64_const(0) + machine_row("i64.lt_s")
+}
+# whether either factor reaches FACTOR_LIMIT in size: its bits flipped where it is negative
+large_factors(locals: list<int>) as list<int> := {
+	sizes = locals.map(local => local_get(local) + local_get(local) + i64_const(63) + machine_row("i64.shr_s") + machine_row("i64.xor"))
+	sizes#1 + sizes#2 + machine_row("i64.or") + i64_const(FACTOR_LIMIT) + I64_GE_S
 }
 # This calls one of the types library's functions that the emitter calls itself (kernel/primitives.wap RUNTIME_WORDS).
 runtime_call(p: Emission, word: text) as list<int> := {

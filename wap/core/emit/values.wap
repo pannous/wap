@@ -10,6 +10,7 @@
 use core.emit.wasm
 use kernel.opcodes
 use kernel.primitives
+use kernel.magnitude
 use kernel.terms
 use kernel.forms
 use core.stage
@@ -59,12 +60,21 @@ literal(n: Node, m: WasmModule) as Code? := match n {
 	Text(value) => text_literal(value, m)
 	_ => constant(n, m)
 }
-# A whole literal past the largest int does not fit in an i64.
+# A whole literal past the largest int does not fit in an i64, which `wap fast` and a machine word hold it in.
 too_big(n: Node, digits: text) := refused(n, "${digits} is too big for an i64: a law states it, or a float holds it nearly: ${digits}.0")
+# the digits of an int literal past the small ints (kernel/magnitude.wap SMALL_LIMIT), which runs as a big int; else ø
+big_digits(n: Node, m: WasmModule) as text? := match n {
+	Number(value) => {
+		if valued_type(n) != INT_TERM or m.fast { return ø }
+		text_of(fact_of(n, WHOLE_DIGITS)) ?? (if value is int and (value < -SMALL_LIMIT or value >= SMALL_LIMIT) then "${value}" else ø)
+	}
+	_ => ø
+}
 # a literal's code where it is a constant expression, which a global may start with: all but a text's
 constant(n: Node, m: WasmModule) as Code? := match n {
 	Number(value) => {
-		if has_fact(n, WHOLE_DIGITS) then too_big(n, text_of(fact_of(n, WHOLE_DIGITS))!)
+		if big_digits(n, m) != ø then ø
+		else if has_fact(n, WHOLE_DIGITS) then too_big(n, text_of(fact_of(n, WHOLE_DIGITS))!)
 		else if not value is int then Code(F64, f64_const(value))
 		else if valued_type(n) != ø and WORD_LAYOUTS.get(type_text(type_of(n))) == I32 then Code(I32, i32_const(value))
 		else Code(I64, i64_const(value))

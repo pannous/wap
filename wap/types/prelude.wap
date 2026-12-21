@@ -7,6 +7,7 @@
 
 use types.floats
 use types.host
+use types.big
 
 /* `a ≈ b` holds within RELATIVE_TOLERANCE of either side, the looser `a ~ b` within ROUGH_TOLERANCE, both within
    ABSOLUTE_TOLERANCE near zero */
@@ -44,9 +45,22 @@ assert(holds: bool): holds := assert(holds, "assertion failed")
    arguments' types fit
    DEBT: an int and a float mixed are refused: `1 + 2.5` finds no `+` taking (int, float), since overloads are chosen
      by exact types and no int-to-float conversion exists. Fix: that conversion, in typing, not mixed overloads. */
-+(a: int, b: int) as int := prim i64.add(a, b)
--(a: int, b: int) as int := prim i64.sub(a, b)
-*(a: int, b: int) as int := prim i64.mul(a, b)
++(a: int, b: int) as int := prim int.add(a, b)
+-(a: int, b: int) as int := prim int.sub(a, b)
+*(a: int, b: int) as int := prim int.mul(a, b)
+/* the slow words of int's rows, called where an operand or the result is no small int: they compute on big ints
+   (types/big.wap), and the result is small again wherever it fits */
+carried_sum(a: int, b: int) as int := int_of(added(big(a), big(b)))
+carried_difference(a: int, b: int) as int := int_of(added(big(a), negated(big(b))))
+carried_product(a: int, b: int) as int := int_of(multiplied(big(a), big(b)))
+carried_quotient(a: int, b: int) as int := int_of(truncated(big(a), big(b))#1)
+carried_remainder(a: int, b: int) as int := int_of(truncated(big(a), big(b))#2)
+carried_below(a: int, b: int) as bool := order(big(a), big(b)) < 0
+carried_not_above(a: int, b: int) as bool := order(big(a), big(b)) <= 0
+carried_above(a: int, b: int) as bool := order(big(a), big(b)) > 0
+carried_not_below(a: int, b: int) as bool := order(big(a), big(b)) >= 0
+# an int written past the small ints, made from its digits when the program runs (core/emit/values.wap)
+int_of_digits(written: text) as int := int_of_text(written)
 <<(a: int, b: int) as int := prim i64.shl(a, b)
 # a shift right keeps the sign; >>> shifts zeros in, the bits read as unsigned: `-1 >>> 60` is 15
 >>(a: int, b: int) as int := prim i64.shr_s(a, b)
@@ -85,10 +99,10 @@ euclidean(r: int, b: int, kept: int, at_positive: int, at_negative: int) as int 
 rem(a: int, b: int) as int := truncated_remainder(a, b)
 ==(a: int, b: int) as bool := prim i64.eq(a, b)
 !=(a: int, b: int) as bool := prim i64.ne(a, b)
-<(a: int, b: int) as bool := prim i64.lt_s(a, b)
->(a: int, b: int) as bool := prim i64.gt_s(a, b)
-<=(a: int, b: int) as bool := prim i64.le_s(a, b)
->=(a: int, b: int) as bool := prim i64.ge_s(a, b)
+<(a: int, b: int) as bool := prim int.lt(a, b)
+>(a: int, b: int) as bool := prim int.gt(a, b)
+<=(a: int, b: int) as bool := prim int.le(a, b)
+>=(a: int, b: int) as bool := prim int.ge(a, b)
 +(a: float, b: float) as float := prim f64.add(a, b)
 -(a: float, b: float) as float := prim f64.sub(a, b)
 *(a: float, b: float) as float := prim f64.mul(a, b)
@@ -217,12 +231,15 @@ slice_end(xs: list<T>, r: Range) as int := if r.last < #xs then r.last + 1 else 
 list(xs: list<T>) as list<U> := xs.map(x => U(x))
 # a value as an any, the maker `x as any` calls as every type's: the value held boxed
 any(value: T) as any := value
-# the largest int, where a range left open ends: `xs[2 ..]` is Range(2, LAST_INT), every item from the place 2 on
-LAST_INT := 0x7FFFFFFFFFFFFFFF
+# the largest index an open range reaches, the largest small int (kernel/magnitude.wap SMALL_LIMIT), where a range left open ends: `xs[2 ..]` is Range(2, LAST_INT), every item from the place 2 on
+LAST_INT := 0x3FFFFFFFFFFFFFFF
 
 # a float's 64 bits as an int and back, and a code point's number: `ord('a')` is 97
-float_bits(x: float) as int := prim i64.reinterpret_f64(x)
-bits_float(bits: int) as float := prim f64.reinterpret_i64(bits)
+float_bits(x: float) as int := word_int(bits_of(x))
+bits_float(bits: int) as float := float_of_bits(int_word(bits))
+# a float's bits as the machine word they are, and back (types/big.wap word_int)
+bits_of(x: float) as int := prim i64.reinterpret_f64(x)
+float_of_bits(word: int) as float := prim f64.reinterpret_i64(word)
 ord(c: codepoint) as int := prim i64.extend_i32_u(c)
 # a float's sign turned, its whole parts, an int as a float
 -(x: float) as float := prim f64.neg(x)
@@ -253,10 +270,11 @@ nearest_on_grid(x: float, scale: float) as float := {
 	if above - x <= x - below then above else below
 }
 # an int is read as a float wherever a float is wanted, a new value, so no any's test for a float passes an int
-@read float(n: int) as float := prim f64.convert_i64_s(n)
-/* a float's whole part, toward zero: `int(2.7)` and `2.7 as int` are 2, `int(-2.7)` is -2; a float an int's 64 bits
-   cannot hold (2^63 on, NaN, infinity) raises */
-int(x: float) as int := if abs(x) < 9.223372036854775808e18 then trunc(x) else raise("${x} has no int of 64 bits")
+@read float(n: int) as float := if small(n) then word_float(n) else float(big_text(n))
+word_float(n: int) as float := prim f64.convert_i64_s(n)
+/* a float's whole part, toward zero: `int(2.7)` and `2.7 as int` are 2, `int(-2.7)` is -2, `int(1e30)` the int 10^30
+   is nearest; NaN and infinity have none and raise */
+int(x: float) as int := if abs(x) < SMALL_FLOAT then trunc(x) else if x - x == 0.0 then int_of_float(x) else raise("${x} has no int")
 # a number at a narrower width and back, as a list<float32> or a C float holds one: a float32 the float's nearest
 float32(x: float) as float32 := prim f32.demote_f64(x)
 float(x: float32) as float := prim f64.promote_f32(x)

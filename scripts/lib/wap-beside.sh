@@ -302,9 +302,9 @@ wap_stage_prepared() {
 	wap_ran "$(cd "$folder" && pwd -P)/${1##*/}" --sources warm "$warm"
 }
 # wap_stage_compiled <compiler> <seed> <wap folder> <output>: wap's compiler compiled from the folder's source, which a
-# compiler built from the tree reads as sources and the seed as a program
+# compiler built from the tree reads as sources, built fast, its ints wrapping i64s (wiki/fast.md), and the seed as a program
 wap_stage_compiled() {
-	local sources=(--sources)
+	local sources=(--sources --fast)
 	[ "$1" != "$2" ] || sources=()
 	wap_ran "$1" ${sources[@]+"${sources[@]}"} "$(wap_file "$3" compiler.wap)" "$4"
 }
