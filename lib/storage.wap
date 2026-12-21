@@ -79,21 +79,60 @@ rule stored $name default $value => $name = Kept("$name", $value); $name.value =
 
 # a database table of a class's instances, `stored people: [Person]` (wiki/keyword.md), made where it is new: it reads as
 # the list of its rows, each a value of the class, `count(people)`, and an instance added is kept as a row
-class Table<T> { name: text, columns: list<text>, made: ((text) -> any) -> T, cells: (T) -> list<any> }
-get(of: Table<T>): list<T> := rows(values_database(), "select rowid, ${of.columns.join(", ")} from ${of.name}").map(row => known(of.made(column => row#(of.columns.index_of(column) + 1)), of.name, row#1 as int))
-opened_table(table: Table<T>): Table<T> := {
+class Table<T> { name: text, class_name: text, columns: list<text>, made: ((text) -> any) -> T, cells: (T) -> list<any> }
+get(of: Table<T>): list<T> := rows_read(of, "", [])
+# the rows of a table a condition picks, each an instance known as its row
+rows_read(of: Table<T>, condition: text, values: list<any>): list<T> := rows(values_database(), "select rowid, ${of.columns.join(", ")} from ${of.name}${condition}", values).map(row => known(of.made(column => row#(of.columns.index_of(column) + 1)), of.name, row#1 as int))
+opened_table(table: Table<T>, types: map<text, text>): Table<T> := {
 	run(values_database(), "create table if not exists ${table.name} (${table.columns.join(", ")})")
+	stored_classes.add(Stored(table.class_name, table.name, types, id => rows_read(table, " where rowid = ?", [id])#1 as any, (field, id) => rows_read(table, " where ${field} = ?", [id]) as any))
 	table
 }
 add(table: Table<T>, item: T) := {
 	run(values_database(), "insert into ${table.name} values (${table.columns.map(column => "?").join(", ")})", table.cells(item))
 	known(item, table.name, int(sqlite3_last_insert_rowid(values_database())))
 }
-rule stored $table: [$class: class] => $table = opened_table(table_of "$table" $class); row_fields $class
-rule table_of $name Record($class, [$fields...], $cases) => Table($name, [(column_named $fields)...], (cell: (text) -> any) => $class{(column_read $fields)...}, (item: $class) => [(column_value $fields)...])
+rule stored $table: [$class: class] => $table = opened_table(table_of "$table" $class, field_types $class); row_fields $class
+rule table_of $name Record($class, [$fields...], $cases) => Table($name, "$class", [(column_named $fields)...], (cell: (text) -> any) => $class{(column_read $fields)...}, (item: $class) => [(column_value $fields)...])
+rule field_types Record($class, [$fields...], $cases) => {(field_type $fields)...}
+rule field_type ($field: $type) => "$field": "$type"
+# a field listing a stored class is no column: it reads the rows pointing back
+rule column_named ($field: [$type]) => ()
 rule column_named ($field: $type) => "$field"
-rule column_read ($field: $type) => $field: (cell("$field") as $type)
-rule column_value ($field: $type) => item.$field as any
+rule column_read ($field: [$type]) => $field: ([] as list<$type>)
+rule column_read ($field: $type) => $field: (cell_read(cell("$field"), "$type") as $type)
+rule column_value ($field: [$type]) => ()
+rule column_value ($field: $type) => cell_of(item.$field)
+
+/* a stored class: its table, its fields' types as written, its row with an id and the list of its rows whose field holds
+   an id; a field typed with a stored class holds the id of that row, a field listing one gives the rows whose cell holds
+   this row's id */
+class Stored { class_name: text, table: text, types: map<text, text>, found: (any) -> any, pointing: (text, any) -> any }
+stored_classes: list<Stored> = []
+stored_named(class_name: text): Stored? := stored_classes.find(stored => stored.class_name == class_name)
+OPTIONAL_MARK := "?"
+LIST_OPEN := "["
+LIST_CLOSE := "]"
+# a row in a cell is its id
+cell_of(value: any): any := (row_of(value) ?? return value).id
+# a cell of a field of this type: the row with its id where the type is a stored class's, else the cell itself
+cell_read(cell: any, type: text): any := {
+	stored = stored_named(type.replace(OPTIONAL_MARK, "")) ?? return cell
+	if cell == ø then ø else stored.found(cell)
+}
+# the rows of a stored class whose one field of this row's class holds this row's id
+pointing_back(row: Row, class_name: text): any := {
+	from = stored_named(class_name) ?? raise "${class_name} is no stored class"
+	target = stored_classes.find(stored => stored.table == row.table)!.class_name
+	fields = from.types.keys.filter(field => from.types[field].replace(OPTIONAL_MARK, "") == target)
+	if #fields != 1 { raise "${class_name} has ${#fields} fields of ${target}: the rows pointing back are not known" }
+	from.pointing(fields#1, row.id)
+}
+# a stored row's field: the rows pointing back where it lists a stored class, else its cell
+row_field(row: Row, field: text): any := {
+	type = stored_classes.find(stored => stored.table == row.table)!.types[field]
+	if type.starts_with(LIST_OPEN) then pointing_back(row, type.replace(LIST_OPEN, "").replace(LIST_CLOSE, "")) else cell_read(row_cell(row, field), type)
+}
 
 # a row of a stored table: an instance read from it or added to it, known by its id there; its fields are its table's
 # cells, so a field written is written to the table and a transaction undone undoes it (wiki/property.md)
@@ -111,7 +150,8 @@ remove(table: Table<T>, item: T) := {
 	known_rows.remove_at(known_rows.index_of(row) - 1)
 }
 row_cell(row: Row, field: text): any := rows(values_database(), "select ${field} from ${row.table} where rowid = ?", [row.id])#1#1
-written(row: Row, field: text, value: any) := run(values_database(), "update ${row.table} set ${field} = ? where rowid = ?", [value, row.id])
-rule row_fields Record($class, [$fields...], $cases) => (get(item: $class, field: text): any := { row = row_of(item); if row == ø { return {(field_entry $fields)...}#field }; row_cell(row!, field) }); (set(value: any, item: $class, field: text) := { row = row_of(item); if row != ø { written(row!, field, value) } else { (field_put $fields)...; ø } })
+written(row: Row, field: text, value: any) := run(values_database(), "update ${row.table} set ${field} = ? where rowid = ?", [cell_of(value), row.id])
+rule row_fields Record($class, [$fields...], $cases) => (get(item: $class, field: text): any := { row = row_of(item); if row == ø { return {(field_entry $fields)...}#field }; row_field(row!, field) }); (set(value: any, item: $class, field: text) := { row = row_of(item); if row != ø { written(row!, field, value) } else { (field_put $fields)...; ø } })
 rule field_entry ($field: $type) => "$field": (item.$field as any)
+rule field_put ($field: [$type]) => if field == "$field" { item.$field = value as list<$type> }
 rule field_put ($field: $type) => if field == "$field" { item.$field = value as $type }
