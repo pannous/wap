@@ -547,4 +547,8 @@ check "a run past its GC heap names the heap and its option" "$( (cd "$stage" &&
 # wap --stage-costs compiles the program anew, its machine code kept from an earlier run or not, and says what each
 # stage of that compile cost, or that the host has no instructions clock to count them
 check "wap --stage-costs says what each stage of the program's compile cost" "$(cd "$stage" && "$native_wap" hello.wap >/dev/null 2>&1; "$native_wap" --stage-costs hello.wap 2>&1 | grep -cE '^type and typed rules: [0-9]|^stage costs: unavailable|^Hello$')" "2"
+# a plain wasm module, compiled by no wap (here written byte by byte: square(x: i32) → i32), is used by its exports' types
+printf '\x00asm\x01\x00\x00\x00\x01\x06\x01\x60\x01\x7f\x01\x7f\x03\x02\x01\x00\x07\x0a\x01\x06square\x00\x00\x0a\x09\x01\x07\x00\x20\x00\x20\x00\x6c\x0b' >"$stage/plain.wasm"
+check "a program uses a plain wasm module's exported function" "$("$native_wap" "use \"$stage/plain.wasm\"
+print square(7)" 2>&1)" "49"
 exit $((failures > 0))
