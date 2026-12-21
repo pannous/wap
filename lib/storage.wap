@@ -73,3 +73,18 @@ class Kept<T> { name: text, value: T }
 get(of: Kept<T>): T := of.value
 set(to: T, of: Kept<T>) := { of.value = to; storage[of.name] = to }
 rule stored $name default $value => $name = Kept("$name", $value); $name.value = stored_value("$name", $value)
+
+# a database table of a class's instances, `stored people: [Person]` (wiki/keyword.md), made where it is new: it reads as
+# the list of its rows, each a value of the class, `count(people)`, and an instance added is kept as a row
+class Table<T> { name: text, columns: list<text>, made: ((text) -> any) -> T, cells: (T) -> list<any> }
+get(of: Table<T>): list<T> := rows(values_database(), "select ${of.columns.join(", ")} from ${of.name}").map(row => of.made(column => row#(of.columns.index_of(column))))
+opened_table(table: Table<T>): Table<T> := {
+	run(values_database(), "create table if not exists ${table.name} (${table.columns.join(", ")})")
+	table
+}
+add(table: Table<T>, item: T) := run(values_database(), "insert into ${table.name} values (${table.columns.map(column => "?").join(", ")})", table.cells(item))
+rule stored $table: [$class: class] => $table = opened_table(table_of "$table" $class)
+rule table_of $name Record($class, [$fields...], $cases) => Table($name, [(column_named $fields)...], (cell: (text) -> any) => $class{(column_read $fields)...}, (item: $class) => [(column_value $fields)...])
+rule column_named ($field: $type) => "$field"
+rule column_read ($field: $type) => $field: (cell("$field") as $type)
+rule column_value ($field: $type) => item.$field as any
