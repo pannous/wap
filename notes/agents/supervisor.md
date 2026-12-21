@@ -22,6 +22,10 @@ the team, crash resume), notes/roles.md (what the other roles do).
   against the wiki, the tests, measurements and earlier decisions (wiki and notes history, warp's decisions). On a  
   concrete conflict or a clearly better option, tell the user in one line with the evidence: before acting when the  
   step is irreversible or big, alongside acting when it is reversible. Without such evidence, carry it out.  
+- Before OKing a form's meaning, a worker's shape or a wiki line, grep the wiki for the form and each of its spellings  
+  (`n * int`: `3⋅int`, `int[n]`, `vector(int, n)`). A line already there wins: a new reading that contradicts one goes  
+  to the user with both lines. Words on types build types (`n * T`, `T?`, `T | U`); a reading that turns one into a  
+  value is a meaning change, never mine to OK.  
 - User decisions you hear: a language decision goes into the notes/decisions.md inbox (one line, ≤160 chars, naming the card that absorbs it), any other on its card as a note; write them yourself, never route them through the Interviewer. Grep both before forwarding a question.  
 - Anything needed from the user goes to wap-interviewer once, never repeated in your replies.  
 - Rare edge cases never reach the user: a seldom pattern (the `+=` order, seen  
