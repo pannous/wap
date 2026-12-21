@@ -551,4 +551,9 @@ check "wap --stage-costs says what each stage of the program's compile cost" "$(
 printf '\x00asm\x01\x00\x00\x00\x01\x06\x01\x60\x01\x7f\x01\x7f\x03\x02\x01\x00\x07\x0a\x01\x06square\x00\x00\x0a\x09\x01\x07\x00\x20\x00\x20\x00\x6c\x0b' >"$stage/plain.wasm"
 check "a program uses a plain wasm module's exported function" "$("$native_wap" "use \"$stage/plain.wasm\"
 print square(7)" 2>&1)" "49"
+# parse reads a text by wap's own reader, parse.wasm beside the compiler (lib/code.wap); a text it cannot read raises
+check "parse reads a text as code, and raises where it cannot" "$(cd "$stage" && "$native_wap" 'use code
+print parse("1 + 2 * x")
+print try parse("(1 2") else "bad"' 2>&1)" "1 + 2 * x
+bad"
 exit $((failures > 0))
