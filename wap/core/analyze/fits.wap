@@ -106,8 +106,9 @@ letters_unified(el: Elaboration, held: Term, wanted: Term) as bool := {
 type_held(n: Node) as Term? := fact_type(fact_of(n, TYPE)) ?? fact_type(fact_of(fact_of(n, DEFINED_AT) ?? return ø, SIGNATURE))
 # Every field writes its type.
 field_type(field: Node) as Term := written_type(declared_type(field)) ?? refused(field, "a field has a type")
-# a field's type in a value of its record's type: its constructor's Π applied to the type's parts, `item: T` of a Boxed<int> an int
-field_type_in(field: Node, holder: Term, record: Node) as Term := case_kernel(record, case_holding(record, field), letters_filled(record, holder))#field_place(record, field)
+/* a field's type in a value of its record's type: its constructor's Π applied to the type's parts, `item: T` of a
+   Boxed<int> an int; in a Boxed<any>, which every Boxed fits as it is, `items: list<T>` is the any it is held as */
+field_type_in(field: Node, holder: Term, record: Node) as Term := if is_any_instance(holder) and letter_field(field, record) then ANY_TERM else case_kernel(record, case_holding(record, field), letters_filled(record, holder))#field_place(record, field)
 /* the type a field's value is typed for before its holder is known: its type in its constructor's Π, ø where that
    names a letter of its record or one its case finds (`item: T`, `e: Even(n)`) or an earlier field */
 field_wanted(field: Node, record: Node) as Term? := {
@@ -197,7 +198,13 @@ opened_letters(type: Term, count: int, given: list<Binding>) as Term := (binders
 # a case's field types and its result in the member its letters are bound to: its constructor's Π applied to them
 case_in(made: Signature, bound: list<Binding>, s: TypingState) as list<Term?> := case_kernel(made.record!, made.member, bound)
 # (a record of no letters whose case writes no result binds none)
-case_bound(made: Signature, typed: list<Node>, called: Node, s: TypingState) as list<Binding> := if record_letters(record_declared(made.record!)) is empty and (made.member == ø or case_result(made.member!) == ø) then [] else taken_back(s.el, () => letters_bound(made, typed.map(value_type), s)) ?? refused(called, "${called}'s values give one letter two types")
+case_bound(made: Signature, typed: list<Node>, called: Node, s: TypingState) as list<Binding> := if record_letters(record_declared(made.record!)) is empty and (made.member == ø or case_result(made.member!) == ø) then [] else taken_back(s.el, () => letters_bound(made, types_binding(made, typed.map(value_type)), s)) ?? refused(called, "${called}'s values give one letter two types")
+# the types a case's values bind its letters by: an any, given to `items: list<T>`, holds a list of any
+types_binding(made: Signature, given: list<Term?>) as list<Term?> := {
+	record = made.record!
+	anys = case_kernel(record, made.member, letters_filled(record, any_instance(head(record_term(record)))))
+	(1 to #given).map(at => if given#at == ANY_TERM then anys#at else given#at)
+}
 /* a letter no value gives is given by the member of the family wanted, which the kernel checks (inductives.wap
    found_solved): `r: Anywhere(0) := Anywhere.here` */
 holder_bound(record: Node, case: Node?, made: Signature, bound: list<Binding>, called: Node, s: TypingState, expected: Term? = ø) as Term := {
@@ -211,11 +218,11 @@ holder_bound(record: Node, case: Node?, made: Signature, bound: list<Binding>, c
 	}
 	filled(s.el, result)
 }
-# A field can have one of its record's letters as its type, `item: T`.
-letter_field(field: Node, record: Node) as bool := is_parameter_of(written_type(declared_type(field)), record)
+# A field's type can vary with its record's letters, `item: T`, `items: list<T>`.
+letter_field(field: Node, record: Node) as bool := varies_with(written_type(declared_type(field)), record)
 /* a value given to a field as the field's type has it in its holder, refused when it cannot get there; value is the
    code that gave it
-   a field of a parameter's type holds any value, `item: T`, its value boxed once it fits its type in the holder */
+   a field varying with a parameter holds any value, `item: T`, its value boxed once it fits its type in the holder */
 field_checked(given: Node, field: Node, holder: Term, record: Node, value: Node, s: TypingState, f: TypeFrame?, wanted: Term? = ø) as Node := {
 	fitting = converted(given, wanted ?? field_type_in(field, holder, record) ?? field_type(field), s, value, FIELD_HOLDS, f)
 	if letter_field(field, record) then converted(fitting, ANY_TERM, s, value, FIELD_HOLDS, f) else fitting
