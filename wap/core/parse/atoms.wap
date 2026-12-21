@@ -77,14 +77,15 @@ glyphs_read(r: Reader, c: text) := {
 	symbol_token(r, end)
 }
 
-# `12`, `-3`, `1_000`, `3.5`, `3.`, `1e-3`, `0xFF`: an int, or a float when it has a point or a negative exponent
+# `12`, `-3`, `1_000`, `3.5`, `3.`, `1e-3`, `0xFF`, `0b101`: an int, or a float when it has a point or a negative exponent
 # DEBT: a decimal literal is a binary float (f64), not exact: `0.1 + 0.2` is 0.30000000000000004, and `1e21` shows 1e21
 #   where warp gives 1000000000000000000000. Fix: an exact number kind (see types/floats.wap).
 number_read(r: Reader) := {
 	end = r.at
 	sign = ""
 	if r.code[end] == '-' or r.code[end] == '+' { sign = slice_of(r, end, end + 1); end += 1 }
-	if r.code[end] == '0' and peek_at(r, end + 1).lower() == 'x' { return hex_read(r, sign, end + 2) }
+	base = radix(peek_at(r, end + 1).lower())
+	if r.code[end] == '0' and base > 0 { return radix_read(r, sign, end + 2, base) }
 	digits = digits_end(r, end)
 	written = if digits > end then slice_of(r, end, digits) else "0"
 	end = digits
@@ -129,10 +130,12 @@ digits_end(r: Reader, at: int) as int := {
 	at
 }
 
-hex_read(r: Reader, sign: text, from: int) := {
+# the base the letter after a leading 0 writes an int in, `0xFF` and `0b101` (wiki/hex.md); 0 for any other letter
+radix(letter: text) as int := if letter == 'x' then 16 else if letter == 'b' then 2 else 0
+radix_read(r: Reader, sign: text, from: int, base: int) := {
 	end = from
 	while end < r.n and (is_hex_digit(r.code[end]) or r.code[end] == '_') { end += 1 }
-	value = hex_number(slice_of(r, from, end).replace("_", ""))
+	value = digits_value(slice_of(r, from, end).replace("_", ""), base)
 	number_token(r, Number(if sign == "-" then 0 - value else value), end)
 }
 
@@ -232,13 +235,13 @@ escaped(r: Reader, at: int) as Escape? := {
 	if LATER_ESCAPES.contains(c) { return Escape("\\" + c, 2) }
 	if c == ':' { return entity_escaped(r, at) }
 	if c == 'x' and at + 3 < r.n and is_hex_digit(r.code[at + 2]) and is_hex_digit(r.code[at + 3]) {
-		return Escape(text(hex_number(slice_of(r, at + 2, at + 4)) as codepoint), 4)
+		return Escape(text(digits_value(slice_of(r, at + 2, at + 4)) as codepoint), 4)
 	}
 	if c == 'u' and peek_at(r, at + 2) == '{' {
 		end = at + 3
 		while end < r.n and is_hex_digit(r.code[end]) { end += 1 }
 		if end > at + 3 and peek_at(r, end) == '}' {
-			return Escape(text(hex_number(slice_of(r, at + 3, end)) as codepoint), end + 1 - at)
+			return Escape(text(digits_value(slice_of(r, at + 3, end)) as codepoint), end + 1 - at)
 		}
 	}
 	ø
@@ -255,9 +258,9 @@ entity_escaped(r: Reader, at: int) as Escape? := {
 	Escape(entities[name], end - at)
 }
 
-hex_number(digits: text) as int := {
+digits_value(digits: text, base: int = 16) as int := {
 	value = 0
-	for digit in digits { value = value * 16 + "0123456789abcdef".find(digit.lower()) - 1 }
+	for digit in digits { value = value * base + "0123456789abcdef".find(digit.lower()) - 1 }
 	value
 }
 
