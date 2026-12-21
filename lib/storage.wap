@@ -80,14 +80,32 @@ rule stored $name default $value => $name = Kept("$name", $value); $name.value =
 # a database table of a class's instances, `stored people: [Person]` (wiki/keyword.md), made where it is new: it reads as
 # the list of its rows, each a value of the class, `count(people)`, and an instance added is kept as a row
 class Table<T> { name: text, columns: list<text>, made: ((text) -> any) -> T, cells: (T) -> list<any> }
-get(of: Table<T>): list<T> := rows(values_database(), "select ${of.columns.join(", ")} from ${of.name}").map(row => of.made(column => row#(of.columns.index_of(column))))
+get(of: Table<T>): list<T> := rows(values_database(), "select rowid, ${of.columns.join(", ")} from ${of.name}").map(row => known(of.made(column => row#(of.columns.index_of(column) + 1)), of.name, row#1 as int))
 opened_table(table: Table<T>): Table<T> := {
 	run(values_database(), "create table if not exists ${table.name} (${table.columns.join(", ")})")
 	table
 }
-add(table: Table<T>, item: T) := run(values_database(), "insert into ${table.name} values (${table.columns.map(column => "?").join(", ")})", table.cells(item))
-rule stored $table: [$class: class] => $table = opened_table(table_of "$table" $class)
+add(table: Table<T>, item: T) := {
+	run(values_database(), "insert into ${table.name} values (${table.columns.map(column => "?").join(", ")})", table.cells(item))
+	known(item, table.name, int(sqlite3_last_insert_rowid(values_database())))
+}
+rule stored $table: [$class: class] => $table = opened_table(table_of "$table" $class); row_fields $class
 rule table_of $name Record($class, [$fields...], $cases) => Table($name, [(column_named $fields)...], (cell: (text) -> any) => $class{(column_read $fields)...}, (item: $class) => [(column_value $fields)...])
 rule column_named ($field: $type) => "$field"
 rule column_read ($field: $type) => $field: (cell("$field") as $type)
 rule column_value ($field: $type) => item.$field as any
+
+# a row of a stored table: an instance read from it or added to it, known by its id there; its fields are its table's
+# cells, so a field written is written to the table and a transaction undone undoes it (wiki/property.md)
+class Row { item: any, table: text, id: int }
+known_rows: list<Row> = []
+known(item: T, table: text, id: int): T := {
+	known_rows.add(Row(item, table, id))
+	item
+}
+row_of(item: any): Row? := known_rows.find(row => same_object(row.item, item))
+row_cell(row: Row, field: text): any := rows(values_database(), "select ${field} from ${row.table} where rowid = ?", [row.id])#1#1
+written(row: Row, field: text, value: any) := run(values_database(), "update ${row.table} set ${field} = ? where rowid = ?", [value, row.id])
+rule row_fields Record($class, [$fields...], $cases) => (get(item: $class, field: text): any := { row = row_of(item); if row == ø { return {(field_entry $fields)...}#field }; row_cell(row!, field) }); (set(value: any, item: $class, field: text) := { row = row_of(item); if row != ø { written(row!, field, value) } else { (field_put $fields)...; ø } })
+rule field_entry ($field: $type) => "$field": (item.$field as any)
+rule field_put ($field: $type) => if field == "$field" { item.$field = value as $type }
