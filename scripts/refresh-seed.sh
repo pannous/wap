@@ -117,7 +117,7 @@ mkdir -p "$staged/lib" && cp -p "$native/lib/libwarp_wasmtime".* "$staged/lib/" 
 	cp "$chosen" "$staged/wap-seed/wap.wasm" && stamped "$staged/wap-seed/wap.wasm" "$source_commit" &&
 	wap_beside_mirrored "$tree" "$staged/wap-seed" && wap_tools_built "$tree" "$staged/wap-seed/wap.wasm" || { echo "refresh-seed: the seed was not staged; the seed stays" >&2; exit 1; }
 wap_linked "$native"
-"$tree/wap/extensions/native/build.sh" "$staged/wap-seed/wap.wasm" "$tree/wap/extensions/native/driver.wap" "$staged/wap" "${WAP_LINKED[@]}" || { echo "refresh-seed: the native wap was not built; the seed stays" >&2; exit 1; }
+"$tree/wap/extensions/native/build.sh" --fast "$staged/wap-seed/wap.wasm" "$tree/wap/extensions/native/driver.wap" "$staged/wap" "${WAP_LINKED[@]}" || { echo "refresh-seed: the native wap was not built; the seed stays" >&2; exit 1; }
 # the staged wap checked as it will be used (scripts/lib/wap-beside.sh wap_staged_checked); the seed's folder keeps the
 # library's source, as a native program's build reads types/host.wap, which no warm state holds yet
 failed=$(wap_staged_checked "$staged/wap" "$tree" "$scratch") || { echo "refresh-seed: the staged wap $failed; the seed stays" >&2; exit 1; }

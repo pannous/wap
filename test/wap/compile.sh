@@ -123,7 +123,7 @@ native_wap_built() {
 	wap_linked "$1"
 	seed_folder_built && mkdir -p "$1/lib" && cloned "$seed_folder" "$1/wap-seed" \
 		&& cp "$(cd -P "$(dirname "$wap")/lib" && pwd -P)"/libwarp_wasmtime.* "$1/lib/" \
-		&& "$tree/wap/extensions/native/build.sh" ${2-} "$1/wap-seed/wap.wasm" "$tree/wap/extensions/native/driver.wap" "$1/wap" "${WAP_LINKED[@]}" >"$1/build.log" 2>&1 \
+		&& "$tree/wap/extensions/native/build.sh" --fast ${2-} "$1/wap-seed/wap.wasm" "$tree/wap/extensions/native/driver.wap" "$1/wap" "${WAP_LINKED[@]}" >"$1/build.log" 2>&1 \
 		|| { echo "the tree's native wap did not build: $(tail -3 "$1/build.log")" >&2; return 1; }
 	echo "$1/wap"
 }

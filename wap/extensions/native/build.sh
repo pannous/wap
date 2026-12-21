@@ -6,11 +6,13 @@
 # types/memory_lists.wap in the place of types/text_bytes.wap and types/list_items.wap; an uncaught raise is written to
 # stderr. Maps and catches of a text are in its memory too; `any`, `number` and the enum cases holding them stay GC
 # values it cannot use.
-#   wap/extensions/native/build.sh [--standalone] [--wap <executable>] <compiler.wasm> <program.wap> <executable> [<C compiler arguments>…]
+#   wap/extensions/native/build.sh [--standalone] [--fast] [--wap <executable>] <compiler.wasm> <program.wap> <executable> [<C compiler arguments>…]
 # --standalone: the parts of the compiler's seed folder (scripts/lib/wap-beside.sh WAP_PARTS) built into the executable,
 # which the native wap unpacks once into its cache folder (main.c wap_seed, linking.wap seed_folder_found) in place of
 # a wap-seed/ folder beside it; and each library -l<name> whose static library lib<name>.a is in a -L folder linked
 # whole into it (its functions are found by name, so no reference pulls them in): one file, needing only the system's
+# --fast: the program's ints are machine words (wiki/fast.md), as the native wap's own are: it carries C's 64 bits as they
+# are, a double's among them
 # the arguments after the executable are the C compiler's, the libraries the program's C functions are in:
 # scripts/lib/wap-beside.sh wap_linked's for the native wap (driver.wap)
 # The compiler runs on the native wap given by --wap (`wap build` passes itself, so it works from any folder, from
@@ -26,6 +28,8 @@ MODULE_NAME=program
 WASM2C_RUNTIME=share/wabt/wasm2c
 WABT_HEADERS=include
 STANDALONE_OPTION=--standalone
+# spelled the same in extensions/options.wap CommandOption.Fast, which the compiler reads
+FAST_OPTION=--fast
 # the seed's name: the first digits of its parts' contents hashed, so a seed built again unchanged finds its unpacked folder
 SEED_NAME_DIGITS=12
 # the main thread's stack, 256 MB (lib/native/wasi.c PROGRAM_STACK_BYTES, the thread it gives elsewhere)
@@ -33,15 +37,16 @@ MAIN_STACK_BYTES=0x10000000
 
 # spelled the same in wap/extensions/native/driver.wap WAP_OPTION, which passes it
 WAP_OPTION=--wap
-standalone="" wap_executable=""
+standalone="" wap_executable="" fast=()
 while true; do
 	case ${1-} in
 		"$STANDALONE_OPTION") standalone=1; shift ;;
+		"$FAST_OPTION") fast=("$FAST_OPTION"); shift ;;
 		"$WAP_OPTION") wap_executable=${2-}; shift $(($# > 1 ? 2 : 1)) ;;
 		*) break ;;
 	esac
 done
-[ $# -ge 3 ] || { echo "usage: $0 [$STANDALONE_OPTION] [$WAP_OPTION <executable>] <compiler.wasm> <program.wap> <executable> [<C compiler arguments>…]" >&2; exit 2; }
+[ $# -ge 3 ] || { echo "usage: $0 [$STANDALONE_OPTION] [$FAST_OPTION] [$WAP_OPTION <executable>] <compiler.wasm> <program.wap> <executable> [<C compiler arguments>…]" >&2; exit 2; }
 compiler=$1 program=$2 executable=$3
 shift 3
 # whole_archive <static library>: the linker's arguments that link all of it
@@ -95,7 +100,7 @@ mkdir -p "$building" && building="$(cd -P "$building" && pwd -P)"
 [ -z "$standalone" ] || source "$here/../../../scripts/lib/wap-beside.sh" || { echo "--standalone needs wap's tree" >&2; exit 1; }
 # (the library the compiler compiled once, types.wasm, is the GC one: a native build compiles the types module's files
 # anew, from their code in the warm state, its own files for texts and lists among them)
-wap_compiled "$compiler" native "$program" "$building/$MODULE_NAME.wasm"
+wap_compiled "$compiler" ${fast[@]+"${fast[@]}"} native "$program" "$building/$MODULE_NAME.wasm"
 "$wasm2c" "$building/$MODULE_NAME.wasm" -n "$MODULE_NAME" -o "$building/$MODULE_NAME.c"
 seed=()
 if [ -n "$standalone" ]; then
