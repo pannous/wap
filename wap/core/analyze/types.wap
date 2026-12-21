@@ -327,7 +327,7 @@ typed_program(program: Block, from: Library, rules: KindRules, declared: list<Si
 	globals_declared(library, s)
 	s.changed_globals = (library + statements_in(program)).flat_map(statement => global_changes(statement, no)).map(change => change.name)
 	overloads_checked(defined, declared, words, s)
-	runtime_typed(defines, s)
+	runtime_typed(defines, s, TEXT_WORDS + (if fast_of(s) then [] else [INT_OF_DIGITS]))
 	# the declared subtypes' conditions enter before the code, so a function entered while typing reads them (terms.wap obligation_statement);
 	# they may call the program's own records and definitions, held first
 	definitions_held(defines_in(statements_in(program)), s)
@@ -352,6 +352,7 @@ typed_program(program: Block, from: Library, rules: KindRules, declared: list<Si
 	statements = library_typed + statements_in(typed)
 	if memory_of(s) == ø { exported_dispatchers(kept, s) }
 	dispatches_completed(s)
+	slow_words_typed(defines, typed, s)
 	s.typed_all = yes
 	distinct_instances(s)
 	# the instances kept distinct are joined anew
@@ -388,8 +389,24 @@ uncalled_left(program: Node, s: TypingState) as Node := {
 	uncalled_left(refitted(Block(statements_in(program).filter(statement => not unused(statement))), program), s)
 }
 # the library's functions the emitter calls itself (kernel/primitives.wap RUNTIME_WORDS), typed as a call would
-runtime_typed(library: list, s: TypingState) := for definition in library.filter(define => runtime_named(text(defined_name(define)))).map(define => held_function(define, s)).filter(held => runtime_word(held.name, held.parameters) != ø) {
+runtime_typed(library: list, s: TypingState, words: list<text>) := for definition in library.filter(define => runtime_named(text(defined_name(define)))).map(define => held_function(define, s)).filter(held => words.contains(runtime_word(held.name, held.parameters) ?? "")) {
 	function_typed(definition, definition.parameters, s, define_of(definition, s))
+}
+/* the slow words of the int rows the typed code holds, typed until their own code wants no other: none in a fast build,
+   whose rows wrap (kernel/primitives.wap INT_ROWS) */
+slow_words_typed(library: list, program: Node, s: TypingState) := {
+	typed: list<text> = []
+	wanted = slow_words_wanted(program, s)
+	while wanted is not empty {
+		runtime_typed(library, s, wanted)
+		typed = typed + wanted
+		wanted = slow_words_wanted(program, s).filter(word => not typed.contains(word))
+	}
+}
+slow_words_wanted(program: Node, s: TypingState) as list<text> := {
+	if fast_of(s) { return [] }
+	code = [program] + s.functions.map(function => function.define)
+	code.flat_map(nodes_in).flat_map(n => match n { Prim(operation, arguments) => [text(operation)]; _ => [] }).filter(row => INT_ROWS.has(row)).unique.map(row => INT_ROWS[row].slow)
 }
 /* the globals of a compiled library declared with their type, a host value `c_outs: int = prim foreign(…)` or a table
    the library keeps (types/big.wap kept_bigs): typed before the program and its first statements, so the program
