@@ -147,7 +147,7 @@ wanted_ran() {
 			echo "$said"
 			return
 		else
-			start=$(failing_statement "$program" "$(ended_stops "$program" '$' && echo ended_stops || echo cut_stops)")
+			start=$(failing_statement "$program" "$(ended_stops "$program" '$' && ! ended_stops "$program" 1 && echo ended_stops || echo cut_stops)")
 			said=$(echo "$said" | grep -m1 -o 'wasm trap: .*' || echo "$said" | tail -1)
 			wanted="it runs"
 		fi
@@ -191,7 +191,8 @@ cut_refused() {
 }
 # whether the program cut before a line compiles and its run stops, for a stop past its last statement, in an event
 cut_stops() { part_stops cut_compiled "$@"; }
-# whether the whole program, its run ended before a line ($ its end), stops ahead of it
+# whether the whole program, its run ended before a line ($ its end), stops ahead of it; one ended before its first line
+# stops where its module does not load, which a cut finds
 ended_stops() { part_stops ended_compiled "$@"; }
 part_stops() {
 	"$1" "$2" "$3" >/dev/null || return $UNTOLD
