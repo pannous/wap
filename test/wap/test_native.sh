@@ -557,4 +557,14 @@ check "parse reads a text as code, and raises where it cannot" "$(cd "$stage" &&
 print parse("1 + 2 * x")
 print try parse("(1 2") else "bad"' 2>&1)" "1 + 2 * x
 bad"
+# parsed code prints as the code it stands for, brackets only where precedence needs them, however it is printed
+# (wiki/node.md); each a run of `n = parse("(1 + 2) * x")` and the line
+code_printed() { (cd "$stage" && "$native_wap" "use code
+n = parse(\"(1 + 2) * x\")
+$1" 2>&1); }
+check "print shows parsed code as code" "$(code_printed 'print n')" "(1 + 2) * x"
+check "a list shows the code it holds as code" "$(code_printed 'print [n]')" "[(1 + 2) * x]"
+check "a text shows the code in its hole as code" "$(code_printed 'print "${n}"')" "(1 + 2) * x"
+check "a program's last line shows its code as code" "$(code_printed 'n')" "(1 + 2) * x"
+check "parsed code is the same code however it is spaced" "$(code_printed 'print parse("n * 1") == parse("n*1")')" "yes"
 exit $((failures > 0))
