@@ -1,6 +1,6 @@
 /* Definitions that read like English (wiki/matching.md "The rule", wiki/assignment.md): `to square a number: number * number`
-   is `square(number) := number * number`, and `to greet a Person guest { … }` is `greet(guest: Person) := { … }`. After
-   the function's name the last word names the parameter, the words before it its type, an article left out. */
+   is `square(number) := number * number`, and `to greet a Person guest as text { … }` is `greet(guest: Person): text := { … }`.
+   After the function's name the last word names the parameter, a type before it its type, an article left out. */
 use kernel.forms
 use core.stage
 use core.bindings
@@ -9,18 +9,24 @@ use core.language
 use core.parse.cascade
 use core.analyze.declarations
 use core.rules.stages
+use core.type_notation
+use core.analyze.scope
+use extensions.names
 
 PHRASE_WORD := "to"
 ARTICLES := ["a", "an", "the"]
 
-class Phrase { words: list<Node>; body: Node }
+# the words after `to`, a result type among them, and the body after them
+class Worded { words: list<Node>; body: Node }
 
 # The language reads phrases before its other rules, which then see plain definitions.
-phrases_shaped(language: Language) := language.build.shapers.add(phrases_defined)
+phrases_shaped(language: Language) := language.build.shapers.add(program => phrases_defined(language, program))
 
-phrases_defined(program: Node) as Node := {
+phrases_defined(language: Language, program: Node) as Node := {
 	statements = top_level_statements(program)
-	if statements.any(is_worded) then rebuilt_statements(program, statements.map(statement => if is_worded(statement) then phrase_defined(statement) else statement)) else program
+	if not statements.any(is_worded) { return program }
+	types = types_known(language, program)
+	rebuilt_statements(program, statements.map(statement => if is_worded(statement) then phrase_defined(statement, types) else statement))
 }
 # whether a statement starts with `to` and another word; an operator among its words stands above them
 is_worded(statement: Node) as bool := match statement {
@@ -28,28 +34,42 @@ is_worded(statement: Node) as bool := match statement {
 	Call(called, parts) => parts is not empty and is_worded(parts#1)
 	_ => no
 }
-phrase_defined(statement: Node) as Node := {
-	phrase = phrase_of(statement)
-	if phrase == ø or phrase!.words is empty or not phrase!.words.all(word => word is symbol) {
-		refused(statement, "after `to` stand a function's name, the words of one parameter and the body: write any other head with brackets, `name(a, b) := …`")
-	}
-	words = phrase!.words
-	head = Key(words#1, Op.None, List(parameters_worded(words[1 ..]), Round, Comma))
-	refitted(Call(symbol(text(Op.Define)), [head, phrase!.body]), statement)
+phrase_defined(statement: Node, types: list<text>) as Node := {
+	worded = worded_of(statement) ?? return unreadable(statement)
+	result = named_result(worded.words)
+	words = if result == ø then worded.words else worded.words[0 .. #worded.words - 1] + [resulting(worded.words.last)]
+	if words is empty or not words.all(word => word is symbol) { return unreadable(statement) }
+	head = Key(words#1, Op.None, List(parameters_worded(words[1 ..], types), Round, Comma))
+	refitted(Call(symbol(text(Op.Define)), [if result == ø then head else Key(head, Colon, result!), worded.body]), statement)
 }
-# the words after `to` and the body after them, which follows `:=`, a colon or nothing
-phrase_of(statement: Node) as Phrase? := match statement {
-	Call(called, parts) => if text(called) == text(Op.Define) and is_phrase(parts#1) then Phrase(items_of(parts#1)[1 ..], parts#2) else ø
+unreadable(statement: Node) := refused(statement, "after `to` stand a function's name, the words of one parameter, `as` and a result type if you like, and the body: write any other head with brackets, `name(a, b) := …`")
+# the body follows `:=`, a colon after the last word or nothing
+worded_of(statement: Node) as Worded? := match statement {
+	Call(called, parts) => if text(called) == text(Op.Define) and is_phrase(parts#1) then Worded(items_of(parts#1)[1 ..], parts#2) else ø
 	List(items, Bracket.None, Space) => match items.last {
-		Key(last, Colon, body) => Phrase(items[1 .. #items - 1] + [last], body)
-		List(body, Curly, separator) => Phrase(items[1 .. #items - 1], items.last)
+		Key(last, Colon, body) => Worded(items[1 .. #items - 1] + [last], body)
+		List(body, Curly, separator) => Worded(items[1 .. #items - 1], items.last)
+		Call(called, parts) => match parts.last {
+			Key(type, Colon, body) => Worded(items[1 .. #items - 1] + [placed_like(Call(called, [parts#1, type]), items.last)], body)
+			_ => ø
+		}
 		_ => ø
 	}
 	_ => ø
 }
-parameters_worded(words: list<Node>) as list<Node> := {
+# the type of `text as pdf`, the last of the words
+named_result(words: list<Node>) as Node? := if words is empty then ø else match words.last {
+	Call(called, parts) => if text(called) == RESULT_WORD then parts#2 else ø
+	_ => ø
+}
+# the word before `as`
+resulting(typed: Node) as Node := match typed { Call(called, parts) => parts#1; _ => typed }
+# The last word names the parameter, a type before it is its type, `a Person guest`; other words before it only describe it.
+parameters_worded(words: list<Node>, types: list<text>) as list<Node> := {
 	named = if #words > 1 and ARTICLES.contains(text(words#1)) then words[1 ..] else words
 	if #named < 2 { return named }
-	if #named > 2 { refused(named#1, "a parameter is its type and its name, two words: write ${named.last}: and its type in brackets") }
-	[placed_like(Key(named#2, Colon, named#1), named#2)]
+	type = named[0 .. #named - 1].last
+	[if names_known(text(type), types) then placed_like(Key(named.last, Colon, type), named.last) else named.last]
 }
+# a type's name or its plural, `numbers` a list of number; a big word nothing declares is refused where the type is read
+names_known(word: text, types: list<text>) as bool := types.contains(word) or small_name(word) != word or word.ends_with(PLURAL_ENDING) and types.contains(word[0 .. #word - 1])
