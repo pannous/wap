@@ -9,9 +9,8 @@ const LIBC_LIST = "web/playground/lib/build_libc.sh lists libc.wasm's functions"
 const C_FAILED = -1; // a C file call's answer when it failed (unlink, rename, rmdir)
 const MODULE_PATH = /\.(wasm|wat)$/; // src/modules/wasm_modules.rs MODULE_EXTENSIONS
 const SETTER_PREFIX = "set "; // src/modules/wasm_modules.rs SETTER_PREFIX: the import that sets a mutable global
-// the C functions a module calls, one line each: import module, library, name, parameter kinds (comma-separated),
-// result register, what the result crosses as, an out-pointer's pointee, -, how a failure shows
-// (core/emitter/c_functions.warp, read as core/native/driver.warp foreign_of reads it)
+// the C functions a module calls, one line each (wap/extensions/c/functions.wap): import module, library, name,
+// parameter kinds (comma-separated), result register
 const C_FUNCTIONS_SECTION = "warp.c_functions";
 const IMPORTED_MEMORY_PAGES = 1; // src/wasm_emitter/mod.rs MEMORY: one page at least
 // JSPI: a run whose module waits for promises runs main through WebAssembly.promising, and foreign_await suspends it
@@ -145,116 +144,81 @@ function cText(memory, address) {
 }
 
 // the C functions by "module\tname" (C_FUNCTIONS_SECTION) of the program and of the modules it links (a prebuilt
-// sound.wasm calls C too: host.js compiledLibraries), as driver.warp reads each instance's section
+// sound.wasm calls C too: host.js compiledLibraries)
 function cCalls(run) {
 	if (!run.cCalls) {
 		const modules = [run.module, ...[...compiledLibraries.values()].map(library => library.module)];
 		const lines = modules.flatMap(module => WebAssembly.Module.customSections(module, C_FUNCTIONS_SECTION)).flatMap(section => decode(new Uint8Array(section)).split("\n"));
-		run.cCalls = new Map(lines.filter(Boolean).map(line => line.split("\t")).map(([module, , name, parameters, register, crossing, pointee, , failure]) =>
-			[`${module}\t${name}`, { parameters: parameters ? parameters.split(",") : [], register, crossing, pointee, failure }]));
+		run.cCalls = new Map(lines.filter(Boolean).map(line => line.split("\t")).map(([module, , name, parameters, register]) =>
+			[`${module}\t${name}`, { parameters: parameters ? parameters.split(",") : [], register }]));
 	}
 	return run.cCalls;
 }
 
-// a C function of a module, called with the program's values as driver.warp c_called calls one: each text (ptr) a
-// NUL-terminated copy in a block of the module's malloc, a list of texts (texts) a NULL-terminated array of them, a
-// text or list of bytes (bytes) its bytes and their count for a following length, the first out-pointer a NULL slot
-// there, all freed after the call; a text result (text, owned_text) is read back as a text of the program (NULL is ø)
-const NULL_POINTER = 0;
-// the length a call adds after bytes, a size_t: an i64 of a library natively shared (libc.wasm takes it so), an i32 of
-// a wasm32 module the program imports (driver.warp c_called and wasm_called)
-const SHARED_LIBRARY_LENGTH = BigInt;
-const WASM_MODULE_LENGTH = Number;
-function callC(holder, exports, member, call, values, what, lengthOf) {
-	const program = holder.exports;
-	const blocks = [];
-	const malloc = bytes => {
-		if (!exports.malloc) throw new Error(`${what} takes a text or out-pointer, but its module exports no malloc(size)`);
-		const block = exports.malloc(bytes.length);
-		new Uint8Array(exports.memory.buffer).set(bytes, block);
-		blocks.push(block);
-		return block;
-	};
-	const textBlock = value => malloc([...utf8.encode(guestText(program, value)), 0]);
-	const memory = () => new DataView(exports.memory.buffer);
-	let out, bytesLength = 0;
-	const remaining = [...values];
-	const moduleArguments = (call?.parameters ?? values.map(() => "i64")).map(kind => {
-		if (kind === "out") return out === undefined ? out = malloc(new Uint8Array(4)) : NULL_POINTER; // a later out-pointer NULL
-		if (kind === "length") return lengthOf(bytesLength);
-		const value = remaining.shift();
-		if (kind === "ptr") return textBlock(value);
-		if (kind === "texts") {
-			const pointers = new Uint32Array([...guestItems(program, value).map(textBlock), 0]);
-			return malloc(new Uint8Array(pointers.buffer));
-		}
-		if (kind === "bytes" || kind in CELL_ARRAYS) {
-			const bytes = kind === "bytes" ? guestBytes(program, value) : CELL_ARRAYS[kind](program, value);
-			bytesLength = bytes.length;
-			return malloc(bytes);
-		}
-		return value;
-	});
-	let returned = member(...moduleArguments);
-	const asNumber = Number(returned ?? 0);
-	if ((call?.failure === "not_null" && asNumber !== 0) || (call?.failure === "false" && (asNumber & 0xff) === 0)) throw new Error(`${what} failed, C result ${returned}`);
-	if (call?.pointee) {
-		returned = out === undefined ? 0 : memory().getUint32(out, true);
-		if (returned === 0) throw new Error(`${what} gave no ${call.pointee}, C status ${asNumber}`);
-	}
-	const result = call?.crossing === "bytes" ? bytesResult(program, exports.memory, Number(returned ?? 0))
-		: crossedResult(program, call, returned, address => utf8Decoder.decode(cText(exports.memory, Number(address))));
-	if (call?.crossing === "bytes" && returned) blocks.push(returned);
-	if (exports.free) blocks.forEach(block => exports.free(block));
-	return result;
+// A C call of the program (lib/foreign.wap): an i32 is an address in the program's memory, an i64 a number or a pointer
+// of C. The program's texts, structs and slots for results stand together at the memory's end, so a library with a
+// memory of its own gets that end copied whole, from the first address given, and gives it back once it returned. The
+// copy stays till the next call, as a result may point into it (strchr)
+const ADDRESS = "address";
+const programBytes = (holder, from = 0, count) => new Uint8Array(holder.exports.memory.buffer, Number(from), count);
+function callC(holder, library, member, call, values) {
+	if (library.lent) library.free?.(library.lent);
+	library.lent = undefined;
+	const addresses = values.filter((value, index) => call.parameters[index] === ADDRESS && value !== 0);
+	if (!addresses.length) return calledBy(holder, library, call, member(...values));
+	if (!library.malloc) throw new Error("the C function takes a text, but its module exports no malloc(size)");
+	const first = Math.min(...addresses);
+	const count = programBytes(holder, first).length;
+	const lent = library.lent = library.malloc(count);
+	const inLibrary = () => new Uint8Array(library.memory.buffer, lent, count);
+	inLibrary().set(programBytes(holder, first));
+	const returned = member(...values.map((value, index) => call.parameters[index] === ADDRESS && value !== 0 ? value - first + lent : value));
+	programBytes(holder, first, count).set(inLibrary());
+	return calledBy(holder, library, call, returned);
 }
 
-// a `bytes` result, {i64 length, the bytes} in the library's memory (driver.warp c_result): those bytes as a text of
-// the program, each byte kept (byte_at reads one); NULL is ø
-function bytesResult(program, memory, address) {
-	if (!address) return program.new_empty();
-	const length = Number(new DataView(memory.buffer).getBigInt64(address, true));
-	const bytes = new Uint8Array(memory.buffer, address + 8, length).slice();
-	return program.new_text(placedBytes(program, bytes), bytes.length);
-}
-
-// a list of numbers as a C array of 4-byte cells, f32 or int32 (driver.warp c_cells), its byte count the length after it
-const cellBytes = cells => new Uint8Array(cells.buffer);
-const CELL_ARRAYS = {
-	f32s: (program, list) => cellBytes(Float32Array.from(guestFloats(program, list))),
-	i32s: (program, list) => cellBytes(Int32Array.from(guestInts(program, list))),
-};
-
-// a C function's result as the program takes it (driver.warp c_result): a text (NULL is ø, textOf reads it), a
-// handle's id, a yes/no, an i32, an unsigned u32 as the i64 it means, or an i64
-function crossedResult(program, call, returned, textOf) {
-	if (call?.crossing === "text" || call?.crossing === "owned_text") return !returned ? program.new_empty() : newGuestText(program, textOf(returned));
-	if (call?.crossing === "handle" || call?.register === "i32") return Number(returned ?? 0) | 0;
-	if (call?.crossing === "u32") return BigInt(Number(returned ?? 0) >>> 0);
-	if (call?.register === "bool") return Number(returned) & 0xff ? 1 : 0;
-	if (call?.register === "i64") return BigInt(returned ?? 0);
+// a C function's result as the program takes it: an i64 of a 32-bit one is unsigned, as its pointers and sizes are. A
+// pointer the program reads next (memcpy, strnlen, free) is one of the library called last
+function calledBy(holder, library, call, returned) {
+	holder.pointedInto = library;
+	if (call.register === "i64") return typeof returned === "bigint" ? returned : BigInt(typeof returned === "number" ? returned >>> 0 : 0);
+	if (call.register === "i32") return Number(returned ?? 0) | 0;
 	return returned;
 }
 
-// a text or bytes argument crosses to a JavaScript C function as a string, any other as it is
-const jsArgument = (program, kind, value) => kind === "ptr" ? guestText(program, value)
-	: kind === "bytes" ? valueDecoder.decode(guestBytes(program, value)) : value;
+// C's words that read and free what a call pointed to, answered between the two memories
+const pointerWords = holder => ({
+	strnlen: (pointer, limit) => BigInt(Math.min(cText(holder.pointedInto.memory, Number(pointer)).length, Number(limit))),
+	memcpy: (into, pointer, count) => {
+		programBytes(holder, into).set(new Uint8Array(holder.pointedInto.memory.buffer, Number(pointer), Number(count)));
+		return BigInt(into);
+	},
+	memmove: (into, from, count) => {
+		programBytes(holder).copyWithin(into, from, from + Number(count));
+		return BigInt(into);
+	},
+	free: pointer => { holder.pointedInto.free?.(Number(pointer)); },
+});
 
 // a C library the page answers in JavaScript (natively a shared library): `functions(name)` gives a C function as a
-// JavaScript one, which takes a text as a string and gives one so, its numbers and handles' ids as they cross
+// JavaScript one, which takes a text as a string and its numbers as such, and gives one so: a text it gives is written
+// into a memory of its own, where the program reads it
 function libraryInJs(holder, library, functions) {
 	return new Proxy({}, {
 		get: (_, name) => (...values) => {
 			const member = functions(name);
 			if (!member) throw new Error(`${library}.${name} is not available in the browser`);
 			const call = cCalls(holder.run).get(`${library}\t${name}`);
-			const program = holder.exports;
-			const remaining = [...values];
-			const given = (call?.parameters ?? []).filter(kind => kind !== "out" && kind !== "length")
-				.map(kind => jsArgument(program, kind, remaining.shift()));
-			return crossedResult(program, call, member(...given), text => text);
+			const returned = member(...values.map((value, index) => call.parameters[index] === ADDRESS ? textOfProgram(holder, value) : Number(value)));
+			return typeof returned === "string" ? calledBy(holder, ...writtenText(call, returned)) : calledBy(holder, {}, call, returned ?? 0);
 		},
 	});
+}
+const textOfProgram = (holder, address) => address === 0 ? null : utf8Decoder.decode(cText(holder.exports.memory, address));
+const TEXT_AT = 8; // past NULL
+function writtenText(call, text) {
+	const memory = { buffer: new Uint8Array([...new Uint8Array(TEXT_AT), ...utf8.encode(text), 0]).buffer };
+	return [{ memory }, call, TEXT_AT];
 }
 
 // the C functions of stdio a program reaches without a file (lib/sound.warp said: fdopen(2, "w"), fputs, fflush): a
@@ -299,8 +263,9 @@ function pythonLibrary(holder) {
 let libc;
 function libcExports() {
 	const refused = name => () => { throw new Error(`libc.wasm called WASI ${name}`); };
-	libc ??= new WebAssembly.Instance(new WebAssembly.Module(getSync(LIBC_URL, 0, true)),
-		{ wasi_snapshot_preview1: new Proxy({}, { get: (_, name) => refused(String(name)) }) }).exports;
+	const bytes = libc ? undefined : new Uint8Array(getSync(LIBC_URL, 0, true));
+	libc ??= typedExports(bytes, new WebAssembly.Instance(new WebAssembly.Module(bytes),
+		{ wasi_snapshot_preview1: new Proxy({}, { get: (_, name) => refused(String(name)) }) }).exports);
 	return libc;
 }
 
@@ -308,7 +273,8 @@ function libcExports() {
 function libcImports(holder, hooks) {
 	const stdio = libraryInJs(holder, "c", name => pageStdio(holder, hooks)[name]);
 	const libc = wasmLibraryImports(holder, "c", libcExports, LIBC_LIST);
-	return new Proxy({}, { get: (_, name) => name in pageStdio(holder, hooks) ? stdio[name] : libc[name] });
+	const pointers = pointerWords(holder);
+	return new Proxy({}, { get: (_, name) => pointers[name] ?? (name in pageStdio(holder, hooks) ? stdio[name] : libc[name]) });
 }
 const environmentValue = (environment, name) => environment.find(entry => entry.startsWith(`${name}=`))?.slice(name.length + 1) ?? null;
 
@@ -326,7 +292,7 @@ function wasmLibraryImports(holder, library, exportsOf, missing = "") {
 			const exports = exportsOf();
 			const member = exports[name];
 			if (typeof member !== "function") throw new Error(`${library}.${name} is not available in the browser${missing && ` (${missing})`}`);
-			return callC(holder, exports, member, cCalls(holder.run).get(`${library}\t${name}`), values, `${library}.${name}`, SHARED_LIBRARY_LENGTH);
+			return callC(holder, exports, member, cCalls(holder.run).get(`${library}\t${name}`), values);
 		},
 	});
 }
@@ -418,7 +384,7 @@ function moduleImports(holder, hooks, path) {
 			if (member instanceof WebAssembly.Global) return member.value;
 			if (!member) throw new Error(`${path} exports no ${name}`);
 			const call = cCalls(holder.run).get(`${path}\t${name}`);
-			if (call) return callC(holder, exports, member, call, values, `${path} ${name}`, WASM_MODULE_LENGTH);
+			if (call) return callC(holder, exports, member, call, values);
 			return member(...values);
 		},
 	});
