@@ -53,6 +53,9 @@ class Window {
 	closed_by_user: bool = no
 	width: int = DEFAULT_WIDTH
 	height: int = DEFAULT_HEIGHT
+	# the size the window has: a width or height the program wrote differs from it until the window takes it (size_kept)
+	taken_width: int = DEFAULT_WIDTH
+	taken_height: int = DEFAULT_HEIGHT
 	# the last painting's size in points: the pointer is told in them
 	painted_width: int = 0
 	painted_height: int = 0
@@ -83,6 +86,7 @@ class Window {
 	high_cell: int = 0
 }
 global window = Window()
+host_window(): Window := window
 
 # no window under --no-window, nor without SDL3
 windows_refused() := windowless() or not sdl_present()
@@ -124,10 +128,17 @@ display_now(): Display := {
 	free(bounds)
 	Display(sides[0], sides[1], CSS_DPI * SDL_GetDisplayContentScale(display))
 }
-# a window the program gave no size takes its painting's
-painting_size_taken(painting_width: int, painting_height: int) := {
-	window.width = painting_width
-	window.height = painting_height
+# the window's size as it is now: its painting's, where the program gave it none, or the one its user dragged it to
+size_taken(width: int, height: int) := {
+	window.width = width
+	window.height = height
+	window.taken_width = width
+	window.taken_height = height
+}
+# `window.width = 800` resizes the window, and the fields follow a window its user drags
+size_kept() := {
+	if window.width != window.taken_width or window.height != window.taken_height { window_size_set(window.width, window.height) }
+	else if window.open_now { size_taken(window_side(yes), window_side(no)) }
 }
 # a window that does not open raises SDL's reason
 window_opened() := {
@@ -201,6 +212,7 @@ events_taken() := {
 	# a window out of sight has no refresh to wait for: its frames idle instead of spinning
 	out_of_sight = SDL_WINDOW_HIDDEN + SDL_WINDOW_MINIMIZED + SDL_WINDOW_OCCLUDED
 	if window.open_now and (SDL_GetWindowFlags(window.sdl_window) & out_of_sight) != 0 { SDL_Delay(OUT_OF_SIGHT_MS) }
+	size_kept()
 }
 event_taken(type: int) := {
 	if type == SDL_EVENT_QUIT or type == SDL_EVENT_WINDOW_CLOSE_REQUESTED {
@@ -269,8 +281,7 @@ window_open_set(open: bool) := if open then window_opened() else window_closed()
 window_fullscreen_set(full: bool) := { if window.open_now { SDL_SetWindowFullscreen(window.sdl_window, full) } }
 # the window's size as the program sets it, which a painting then does not change
 window_size_set(width: int, height: int) := {
-	window.width = width
-	window.height = height
+	size_taken(width, height)
 	window.sized_by_program = yes
 	if window.open_now { SDL_SetWindowSize(window.sdl_window, width, height) }
 }
@@ -289,8 +300,9 @@ window_layer(pixels_wide: int, pixels_high: int): int := {
 	painting_height = pixels_high ÷ window.paint_scale
 	window.paint_scale = 1
 	run_ended_if_closed()
+	size_kept()
 	if not window.open_now {
-		if not window.sized_by_program { painting_size_taken(painting_width, painting_height) }
+		if not window.sized_by_program { size_taken(painting_width, painting_height) }
 		window_opened()
 	}
 	if not window.open_now or window.view == 0 { return 0 }
@@ -300,7 +312,7 @@ window_layer(pixels_wide: int, pixels_high: int): int := {
 	window.painted_width = painting_width
 	window.painted_height = painting_height
 	if not window.sized_by_program and window.frames == 1 and (painting_width != window.width or painting_height != window.height) {
-		painting_size_taken(painting_width, painting_height)
+		size_taken(painting_width, painting_height)
 		sides = enlarged_sides()
 		SDL_SetWindowSize(window.sdl_window, sides[0], sides[1])
 	}
