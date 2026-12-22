@@ -205,6 +205,7 @@ all_run() {
 	printf '%s\n' "$@" | xargs -P "$cores" -I{} "$job_slot" bash "${BASH_SOURCE[0]}" one_run {} "$module"
 	for test in "$@"; do ended "$test"; done
 	summed "$@" >"$SUMMARY"
+	python3 "$here/coverage/reached.py" "$(cd -P "$(dirname "$(command -v wap)")/.." && pwd -P)" >"$results/wap/test_zz_coverage.txt"
 	compared "$@" >>"$SUMMARY"; status=$?
 	cat "$SUMMARY"
 	[ "$all" = no ] || cp "$SUMMARY" "$FULL_SUMMARY"
@@ -287,6 +288,10 @@ if [ -n "$built" ]; then
 	module=$(compiler_built "$results/stage" "$built") || { echo "wap$built: $module"; exit 1; }
 	compiler=$module
 fi
+# COVERAGE BRANCH, never to land: the compiler under test and its tools say the functions they enter (test/wap/coverage)
+coverage=$(cd -P "$(dirname "$wap")/.." && pwd -P)
+[ -d "$tree/samples" ] || git clone -q --depth 1 https://github.com/pannous/samples "$tree/samples" || echo "no samples: the clone failed"
+[ -f "$coverage/bin/wap.real" ] || { tools_built >/dev/null && bash "$here/coverage/instrument.sh" "$coverage"; } || { echo "coverage: not instrumented"; exit 1; }
 # the first signal: wap's compiler compiles and runs, reading an empty program
 said=$(ran empty '') || { echo "wap compiler: $said"; exit 1; }
 echo "wap compiler OK; the checks of $# tests run$( [ $wait = yes ] || echo " in the background: summary in $SUMMARY")"

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+echo "coverage branch: its compiler is instrumented, never packed" >&2; exit 1
 # scripts/compiler-build.sh: a tree's built compiler carried from one machine to another, so a run there for the same
 # tree builds only what is its own system's (the native wap, the machine code *.cwasm): the cloud's landing run packs
 # it, the Mac's landing places it before its smoke test
