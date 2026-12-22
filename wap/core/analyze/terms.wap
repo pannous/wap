@@ -500,20 +500,23 @@ form_term(n: Node, x: Entering) as Term? := match n {
 single_value(body: Node) as Node? := match unwrapped(body) { Block(statements) => if #statements == 1 then statements#1 else ø; _ => body }
 # a lambda in a type, `(k: int) => …` of `Exists`, read when no term maker is loaded
 fn_term(n: Node, x: Entering) as Term? := {
+	read = lambda_read(n, x) ?? return ø
+	value = single_value(read.body) ?? return ø
+	lambda_over(read, x, under => term_of(value, under))
+}
+# a function value as typing made it: its typed function, its parameters past the closure's, and its body
+class LambdaRead { typed: TypedFunction; names: list<Node>; body: Node }
+lambda_read(n: Node, x: Entering) as LambdaRead? := {
+	# its own type names it, kept apart where the value converts to a signature
 	own = fact_type(fact_of(n, FUNCTION_VALUE)) ?? value_type(n)
-	typed = one_typed([function_value_key(own) ?? return ø], x) ?? fn_typed_now(n, own, x.s) ?? return ø
+	typed = one_typed([function_value_key(own) ?? return ø], x) ?? lambda_typed_now(n, own, x.s) ?? return ø
 	match typed.define {
-		Define(name, parameters, body) => {
-			names = parameter_nodes(typed).drop(1)
-			own_locals = parameters_locals(typed, x.s, x.by_key).drop(1)
-			locals = (1 to #names).list().map(at => entered(x.c, text(names#at), entered_type(typed.arguments#(at + 1), kernel_type, x.c, x.s)))
-			value = single_value(body) ?? return ø
-			lambdas(locals, term_of(value, x.under(locals, names.map(place_key), standing: variables(own_locals))) ?? return ø)
-		}
+		Define(name, parameters, body) => LambdaRead(typed, parameter_nodes(typed).drop(1), body)
 		_ => ø
 	}
 }
-fn_typed_now(n: Node, own: Term?, s: TypingState) as TypedFunction? := match n {
+# a function value with written parameter types, `(k: int) => …`, typed when a type's term reads it before any call does
+lambda_typed_now(n: Node, own: Term?, s: TypingState) as TypedFunction? := match n {
 	Fn(parameters, body) => {
 		types = items_of(parameters).map(parameter => declared_type(parameter))
 		if types.any(type => type == ø) { return ø }
@@ -522,6 +525,12 @@ fn_typed_now(n: Node, own: Term?, s: TypingState) as TypedFunction? := match n {
 		typed
 	}
 	_ => ø
+}
+# a function value's lambda over its parameters at their types, its body read under them, each standing for the local its own function entered it as
+lambda_over(read: LambdaRead, x: Entering, body: (Entering) -> Term?) as Term? := {
+	own = parameters_locals(read.typed, x.s, x.by_key).drop(1)
+	locals = (1 to #read.names).list().map(at => entered(x.c, text(read.names#at), entered_type(read.typed.arguments#(at + 1), kernel_type, x.c, x.s)))
+	lambdas(locals, body(x.under(locals, read.names.map(place_key), standing: variables(own))) ?? return ø)
 }
 # a host operation's term: a value found of its own subtype, or its row's constant applied
 prim_term(n: Node, operation: Node, arguments: list<Node>, x: Entering) as Term? := (OPERATION_TERMS.get(text(operation)) ?? return row_term(n, text(operation), arguments, x))(n, arguments, x)
