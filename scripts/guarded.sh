@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/guarded.sh [--memory-gb <n>] [--seconds <n>] <command…>: the command run, its output and exit status its own,
+# scripts/guarded.sh [--memory-gb <n>] [--seconds <n>] [--restartable <mark>] <command…>: the command run, its output and exit status its own,
 # unless it runs away: its processes together past the memory cap, or one of them, which waits on none of the others,
 # past the time cap in CPU seconds, or alive WALL_FACTOR times that long (a hang that spends no CPU), every one of them is
 # killed, and stderr names the cap and the culprit's command line (the input it was given). The time cap is a process's
@@ -8,8 +8,11 @@
 # no memory rlimit (`ulimit -v` and `-d` are refused), so a watcher samples the command's process tree. Every job slot
 # runs its command through it (scripts/job-slot.sh): on 2026-11-22 one runaway wap reached 90 GB on this 32 GB Mac
 # and the out-of-memory killer took the terminal down with it
+# --restartable: the run is stopped too when the machine's memory runs low and it is the newest such run, its mark saying
+# so (scripts/lib/slots.sh slot_run_to_stop)
 set -uo pipefail
 source "$(dirname "$0")/lib/platform.sh"
+source "$(dirname "$0")/lib/slots.sh"
 MEMORY_CAP_GB=$SLOT_MEMORY_CAP_GB
 TIME_CAP_SECONDS=1800   # one process's CPU seconds: the longest, wap1 compiling wap's compiler, takes about two minutes
 WALL_FACTOR=4           # a process alive this many times the time cap is hung, whatever CPU it used
@@ -18,14 +21,16 @@ RUNAWAY_STATUS=137      # as if killed by SIGKILL, which it was
 MIN_BASH_MAJOR=5        # `wait -n -p` is bash 5's; macOS's /bin/bash is 3.2, found first on a bare PATH (cron's holds /opt/homebrew/bin)
 [ "${BASH_VERSINFO[0]}" -ge "$MIN_BASH_MAJOR" ] || { echo "guarded.sh needs bash $MIN_BASH_MAJOR (brew install bash), found $BASH_VERSION" >&2; exit 2; }
 
+restartable=
 while [ $# -gt 0 ]; do
 	case $1 in
+		--restartable) restartable=$2; shift 2 ;;
 		--memory-gb) MEMORY_CAP_GB=$2; shift 2 ;;
 		--seconds) TIME_CAP_SECONDS=$2; shift 2 ;;
 		*) break ;;
 	esac
 done
-[ $# -gt 0 ] || { echo "usage: guarded.sh [--memory-gb <n>] [--seconds <n>] <command…>" >&2; exit 2; }
+[ $# -gt 0 ] || { echo "usage: guarded.sh [--memory-gb <n>] [--seconds <n>] [--restartable <mark>] <command…>" >&2; exit 2; }
 
 # the process tree under <root>, four lines: its resident kilobytes in all, the CPU seconds of its busiest process that
 # waits on none of the others, the seconds alive of its oldest such process, its pids; the largest one's command line;
@@ -79,9 +84,13 @@ while :; do
 	[ "${kilobytes:-0}" -gt $((MEMORY_CAP_GB * 1024 * 1024)) ] && runaway="took $(gigabytes "$kilobytes") GB, past the cap of $MEMORY_CAP_GB GB. $(memory_holder)"
 	[ "${busiest_seconds:-0}" -gt "$TIME_CAP_SECONDS" ] && runaway="ran a process's CPU time past the cap of $TIME_CAP_SECONDS s: $busiest"
 	[ "${oldest_seconds:-0}" -gt $((WALL_FACTOR * TIME_CAP_SECONDS)) ] && runaway="kept a process alive $WALL_FACTOR times past the cap of $TIME_CAP_SECONDS s: $oldest"
-	[ -n "$runaway" ] || continue
+	if [ -z "$runaway" ]; then
+		[ -n "$restartable" ] && memory_below $MEMORY_TO_STOP && slot_run_to_stop "$restartable" || continue
+		echo $RUN_STOPPED >"$restartable"
+		date +%s >"${restartable%/*}/$RUN_STOPPED"
+	fi
 	kill -9 "${pids[@]}" 2>/dev/null
-	echo "guarded.sh: killed a runaway: it $runaway" >&2
+	[ -z "$runaway" ] || echo "guarded.sh: killed a runaway: it $runaway" >&2
 	wait "$command_pid" 2>/dev/null
 	exit $RUNAWAY_STATUS
 done

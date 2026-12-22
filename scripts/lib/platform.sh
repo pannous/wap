@@ -87,6 +87,21 @@ slot_compiles() {
 }
 # by full path: cron's PATH has no /usr/sbin
 memory_bytes() { /usr/sbin/sysctl -n hw.memsize 2>/dev/null || awk '$1 == "MemTotal:" { print $2 * 1024 }' /proc/meminfo; }
+# the memory free now: none while macOS calls the pressure critical, or <store>/job-slots/memory-free when present
+CRITICAL_PRESSURE=4
+memory_free_bytes() {
+	cat "$slot_store/job-slots/memory-free" 2>/dev/null && return
+	local level  # the pressure, then the percentage free
+	level=($(/usr/sbin/sysctl -n kern.memorystatus_vm_pressure_level kern.memorystatus_level 2>/dev/null))
+	if [ ${#level[@]} = 2 ]; then
+		[ "${level[0]}" -lt $CRITICAL_PRESSURE ] && echo $(( $(memory_bytes) / 100 * level[1] )) || echo 0
+	else awk '$1 == "MemAvailable:" { print $2 * 1024 }' /proc/meminfo; fi
+}
+# a run starts beside others only where a whole job fits before the reserve; past MEMORY_TO_STOP the newest one that can
+# start again is stopped (scripts/job-slot.sh --restartable)
+MEMORY_TO_START=$((MEMORY_RESERVED + JOB_PEAK_MEMORY))
+MEMORY_TO_STOP=$JOB_PEAK_MEMORY
+memory_below() { [ "$(memory_free_bytes)" -lt "$1" ]; }
 job_slots() {
 	cat "$slot_store/job-slots/count" 2>/dev/null && return
 	local by_cores=$(( $(getconf _NPROCESSORS_ONLN) - FREE_CORES )) by_memory=$(( ($(memory_bytes) - MEMORY_RESERVED) / JOB_PEAK_MEMORY ))

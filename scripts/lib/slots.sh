@@ -67,3 +67,18 @@ slot_tried() {
 	slot_held=no
 	return $LOCK_HELD_ELSEWHERE
 }
+# a restartable run's mark, <folder>/restartable.<start>.<pid>, holding RUN_STOPPED once the run was stopped for memory
+RUN_STOPPED=stopped
+STOP_PAUSE_SECONDS=5  # what a stopped run held is free by then, so the next is stopped only where that was not enough
+# slot_run_to_stop <mark>: whether the marked run is the one to stop now: the newest restartable one, beside another run,
+# none stopped just before
+slot_run_to_stop() {
+	local folder=${1%/*} mark newest='' running=0
+	for mark in "$folder"/started.*; do [ -e "$mark" ] && alive "$(cut -d. -f2 <<<"${mark##*/}")" && running=$((running + 1)); done
+	for mark in "$folder"/restartable.*; do
+		[ -e "$mark" ] || continue
+		alive "${mark##*.}" && newest=$mark || rm -f "$mark"
+	done
+	[ "$running" -gt 1 ] && [ "$newest" = "$1" ] &&
+		[ $(( $(date +%s) - $(cat "$folder/$RUN_STOPPED" 2>/dev/null || echo 0) )) -ge $STOP_PAUSE_SECONDS ]
+}

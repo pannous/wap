@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
-# scripts/job-slot.sh [--measure] [--alone] <command…>: the command run in one of the machine's job slots, niced, its output and exit status
+# scripts/job-slot.sh [--measure] [--restartable] [--alone] <command…>: the command run in one of the machine's job slots, niced, its output and exit status
 # its own. Every wap test script and census run goes through it, from every worktree (test/wap/run.sh,
 # ratchet_census.sh, vitals.py): it takes the first free slot of <store>/job-slots, job_slots() of them
 # (scripts/lib/platform.sh), and waits for one when all are taken, saying so once. --measure: a run that only measures
 # (typed-once, the census, vitals) takes a ticket like any other: its instruction counts do not depend on the load
+# --restartable: a command that may be stopped anywhere and run again from its start: while others run and the machine's
+# memory runs low, the newest such run is stopped and waits again in its old place. No run starts beside others while
+# memory is low (scripts/lib/platform.sh MEMORY_TO_START)
 set -uo pipefail
 RETRY_SECONDS=1
 # an --alone run that, the oldest in the queue, found no idle machine within this time gives up loudly, freeing the slots it held meanwhile
@@ -12,9 +15,12 @@ ALONE_WAIT_SECONDS=1800
 HOLDERS_SAID_AFTER_SECONDS=600
 source "$(dirname "$0")/lib/platform.sh"
 source "$(dirname "$0")/lib/slots.sh"
-[ $# -gt 0 ] || { echo "usage: job-slot.sh [--measure] [--alone] <command…>" >&2; exit 2; }
+[ $# -gt 0 ] || { echo "usage: job-slot.sh [--measure] [--restartable] [--alone] <command…>" >&2; exit 2; }
 slot_class=ticket
+STOPPED_LOG=stopped.log  # in the slots' folder: when each run was stopped for memory, and its command
 [ "$1" != --measure ] || shift
+restartable=
+[ "$1" != --restartable ] || { restartable=1; shift; }
 # a runaway command, past the memory or time cap, is killed and named (scripts/guarded.sh)
 guarded="$(dirname "$0")/guarded.sh"
 # without a lock command there are no slots: every command runs at once, an --alone one too
@@ -35,7 +41,7 @@ holders_said=
 # says once that the run waits, and once more, after a long wait, what holds the slots
 say_waiting() {
 	# on a terminal only: a captured run's output (a check's, a census's) carries no wait line
-	[ -n "$waited" ] || { [ -t 2 ] && echo "job-slot.sh: all $(job_slots) job slots taken, waiting" >&2; waited=$SECONDS; }
+	[ -n "$waited" ] || { [ -t 2 ] && echo "job-slot.sh: all $(job_slots) job slots taken or memory low, waiting" >&2; waited=$SECONDS; }
 	[ -n "$holders_said" ] || [ $((SECONDS - waited)) -lt $HOLDERS_SAID_AFTER_SECONDS ] || { slot_holders >&2; holders_said=1; }
 }
 # each slot taken and the innermost commands of its process tree: what the slot's run is doing or waiting in
@@ -53,17 +59,23 @@ slot_holders() {
 			}
 		}' | sort
 }
-# the command run in the slot that frees for the oldest waiter, its status; a landing run not yet the oldest tries its
+# whether memory allows a start: enough of it, or no other run going, so one always goes on
+memory_to_start() { ! memory_below $MEMORY_TO_START || [ "$(slots_busy)" -eq 0 ]; }
+# the command run guarded in the slot that frees for the oldest waiter, its status; a landing run not yet the oldest tries its
 # extra slot only
 slot_waited() {
 	slot_ticket_take "$jobs_folder"
 	while :; do
 		slots_read
 		if slot_ticket_oldest "$jobs_folder"; then slot_from=1; elif [ -n "$landing" ]; then slot_from=$slots; else slot_from=; fi
-		if [ -n "$slot_from" ]; then
-			slot_tried "$jobs_folder" "$slots" "$@"
+		if [ -n "$slot_from" ] && memory_to_start; then
+			[ -z "$restartable" ] || { mark=$jobs_folder/restartable.$(date +%s).$$; : >"$mark"; }
+			slot_tried "$jobs_folder" "$slots" nice -n 19 "$guarded" ${restartable:+--restartable "$mark"} "$@"
 			status=$?
-			[ $slot_held = no ] || return $status
+			stopped=
+			[ -z "$restartable" ] || { stopped=$(cat "$mark"); rm -f "$mark"; }
+			[ $slot_held = no ] || [ -n "$stopped" ] || return $status
+			[ -z "$stopped" ] || { echo "$(date '+%F %T') $*" >>"$jobs_folder/$STOPPED_LOG"; : >"$slot_ticket"; }
 		fi
 		say_waiting
 		sleep $RETRY_SECONDS
@@ -110,4 +122,4 @@ case $1 in
 esac
 # a run inside one that holds a slot runs in that slot
 ! slot_above || exec nice -n 19 "$guarded" "$@"
-slot_waited nice -n 19 "$guarded" "$@"
+slot_waited "$@"

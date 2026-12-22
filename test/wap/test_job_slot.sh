@@ -170,4 +170,50 @@ arrived $!
 release_slots
 wait
 check "a run that waited for its slot captures no wait line" "$(cat "$scratch/captured")" "ran"
+
+# memory_free <gigabytes>: what the test's store says the machine has free
+memory_free() { echo $(($1 << 30)) >"$scratch/job-slots/memory-free"; }
+# log_waited <line> <count>: wait until the log holds the line that many times
+log_waited() { for poll in $(seq 400); do [ "$(grep -c "$1" "$scratch/log")" -ge "$2" ] && return; sleep $POLL_SECONDS; done; }
+
+fresh_store 3
+memory_free 6
+hold_slot
+job_slot_run A
+sleep $HOLD_SECONDS
+echo "memory back" >>"$scratch/log"
+memory_free 30
+
+wait $waiter_pid
+release_slots
+wait
+check "a run waits beside a running one while memory is low, a slot free" "$(log_line)" "memory back start A end A "
+
+fresh_store 3
+memory_free 6
+job_slot_run A
+wait
+check "with no other run going, one starts though memory is low" "$(log_line)" "start A end A "
+
+fresh_store 3
+memory_free 30
+hold_slot
+restartable_run() {
+	WARP_COMPILER_STORE=$scratch "$job_slot" --restartable bash -c 'echo "start $0" >>"$1"; while [ -e "$2" ]; do sleep 0.05; done; echo "end $0" >>"$1"; exit 3' "$1" "$scratch/log" "$scratch/gate" &
+	restartable_pid=$!
+	log_waited "start $1" 1
+}
+restartable_run OLD; old=$restartable_pid
+sleep 1.1
+restartable_run NEW; new=$restartable_pid
+memory_free 1
+for poll in $(seq 200); do [ -s "$scratch/job-slots/stopped.log" ] && break; sleep $POLL_SECONDS; done
+memory_free 30
+log_waited "start NEW" 2
+release_slots
+wait $old; old_status=$?
+wait $new; new_status=$?
+wait
+check "when memory runs out the newest restartable run is stopped and run again, the older ones go on" \
+	"$(grep -c 'start OLD' "$scratch/log") $(grep -c 'start NEW' "$scratch/log") $(grep -c 'end' "$scratch/log") $old_status $new_status" "1 2 2 3 3"
 exit $((failures > 0))

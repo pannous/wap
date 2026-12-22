@@ -202,7 +202,7 @@ all_run() {
 	local module=$1 all=$2 record=$3 status
 	shift 3
 	started=$(date +%s)
-	printf '%s\n' "$@" | xargs -P "$cores" -I{} "$job_slot" bash "${BASH_SOURCE[0]}" one_run {} "$module"
+	printf '%s\n' "$@" | xargs -P "$cores" -I{} "$job_slot" --restartable bash "${BASH_SOURCE[0]}" one_run {} "$module"
 	for test in "$@"; do ended "$test"; done
 	summed "$@" >"$SUMMARY"
 	compared "$@" >>"$SUMMARY"; status=$?

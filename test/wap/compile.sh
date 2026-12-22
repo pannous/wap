@@ -42,7 +42,7 @@ folder_built() {
 	local building=$1.$$
 	# each step run in the folder on relative paths, as a module names the files it was compiled from: two builds of one
 	# source are the same bytes wherever they ran; a failed build takes its own folder away
-	mkdir -p "$building" && wap_beside_copied "$tree" "$building" && (cd "$tree/wap" && cp -R "${WAP_SOURCE[@]}" "$building/") && "$tree/scripts/job-slot.sh" bash "$tree/test/wap/compile.sh" "$building" "$2" "$1" || { rm -rf "$building"; return 1; }
+	mkdir -p "$building" && wap_beside_copied "$tree" "$building" && (cd "$tree/wap" && cp -R "${WAP_SOURCE[@]}" "$building/") && "$tree/scripts/job-slot.sh" --restartable bash "$tree/test/wap/compile.sh" "$building" "$2" "$1" || { rm -rf "$building"; return 1; }
 	placed "$building" "$1" "wap$2.wasm" || return 1
 	# the store's old compilers go once a build is in (scripts/lib/platform.sh); the folder just placed is the newest
 	wap_store_pruned >/dev/null || true
