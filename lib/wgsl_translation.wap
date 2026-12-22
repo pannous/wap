@@ -167,12 +167,10 @@ WGSL_WORDS := {sine: Word("sin"), cosine: Word("cos"), tangent: Word("tan"), sin
 # zero, WGSL's to even; % is never negative, WGSL's takes the sign of the left number
 WGSL_MEANINGS := {round: "sign($1) * floor(abs($1) + 0.5)", rem: "$1 - $2 * trunc($1 / $2)",
 	"%": "$1 - abs($2) * floor($1 / abs($2))", "÷": "floor($1 / $2)", hypot: "sqrt($1 * $1 + $2 * $2)",
-	cbrt: "sign($1) * exp(log(abs($1)) / 3.0)", log10: "log($1) * 0.4342944819"}
+	int: "trunc($1)", float: "$1", cbrt: "sign($1) * exp(log(abs($1)) / 3.0)", log10: "log($1) * 0.4342944819"}
 ARITHMETIC := ["+", "-", "*", "/"]
 COMPARISONS := ["<", ">", "<=", ">=", "==", "!="]
 ELEMENT_WISE := {".+": "+", ".-": "-", ".*": "*", "./": "/", ".^": "^"}
-# every number of a shader is a float
-SAME_VALUE_WORDS := ["float", "int"]
 COUNTING_WORDS := ["length", "count", "size", "#"]
 # functions the shader defines where it calls them
 COMPLEX_TIMES := "complex_times"
@@ -233,6 +231,10 @@ expression(code: Code, scope: Scope) as Wgsl := match code {
 		if statements is empty { raise refusal(scope, "an empty block gives no value") }
 		for each in statements.take(#statements - 1) { statement(each, scope) }
 		expression(statements.last, scope)
+	}
+	Assigned(Named(name), value) => {
+		plain_statement(code, scope)
+		named(name, scope)
 	}
 	Unknown(form) => raise refusal(scope, "WGSL has nothing for ${form}")
 	_ => raise refusal(scope, "a statement where a value belongs")
@@ -311,9 +313,9 @@ item(of: Wgsl, at: Code, first: int, scope: Scope) as Wgsl := {
 
 applied(word: text, arguments: list<Code>, scope: Scope) as Wgsl := {
 	if word == "^" or word == ".^" { return power(expression(arguments#1, scope), arguments#2, scope) }
+	if word == "is" { return typed(expression(arguments#1, scope), arguments#2, scope) }
 	values = arguments.map(argument => expression(argument, scope))
 	if word == "not" { return Wgsl("!(${condition(arguments#1, scope)})", Flag) }
-	if word in SAME_VALUE_WORDS and #values == 1 { return values#1 }
 	if word == "-" and #values == 1 { return negated(values#1, scope) }
 	if ELEMENT_WISE.has(word) { return infix(values, ELEMENT_WISE[word], scope) }
 	if word in COMPARISONS { return compared(values, word, scope) }
@@ -325,6 +327,12 @@ applied(word: text, arguments: list<Code>, scope: Scope) as Wgsl := {
 	if word == "Complex" { return Wgsl("${COMPLEX_TYPE}(${codes(values)})", ComplexNumber) }
 	if word in COUNTING_WORDS { raise refusal(scope, "${word}(v) counts the numbers of v; a vector's magnitude is norm(v)") }
 	raise refusal(scope, "WGSL has no word ${word}")
+}
+# `x is float`, `x is int`: every number of a shader is a float, a whole one an int
+typed(value: Wgsl, type: Code, scope: Scope) as Wgsl := match type {
+	Named("float") => Wgsl("true", Flag)
+	Named("int") => Wgsl("(${value.code} == trunc(${value.code}))", Flag)
+	_ => raise refusal(scope, "a test of another type than float and int")
 }
 negated(value: Wgsl, scope: Scope) as Wgsl := {
 	if value.shape != NUMBER and value.shape != ComplexNumber { raise refusal(scope, "- negates a number; a vector's opposite is v .* -1") }
