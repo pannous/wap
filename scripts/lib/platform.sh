@@ -38,7 +38,7 @@ WAP_STORE_KEPT_HOURS=4
 wap_store_pruned() {
 	local dry= store folder name index=0 protected
 	[ "${1-}" = --dry-run ] && { dry=1; shift; }
-	store=$(cd -P "${1:-$(wap_store_found)}" && pwd -P) || return 1 # lsof names real paths
+	store=${1:-$(wap_store_found)} && store=$(cd -P "$store" && pwd -P) || return 1 # lsof names real paths
 	protected=$({
 		lsof -w -nP -Fn 2>/dev/null | awk -v store="$store/" 'index(substr($0, 2), store) == 1 { split(substr($0, 2 + length(store)), part, "/"); print part[1] }'
 		for folder in "$(command -v wap)" "$(wap_seed_found)"; do readlink -f "$folder"; done | awk -v store="$store/" 'index($0, store) == 1 { split(substr($0, 1 + length(store)), part, "/"); print part[1] }'
