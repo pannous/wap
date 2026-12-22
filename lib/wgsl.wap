@@ -1,24 +1,46 @@
-/* The standard module wgsl (wiki/graphics.md "Shaders written in wap"): a function `f(x, y)` of the program giving a color
-   [r, g, b] is a fragment shader. `paint(f, width, height)` paints it, on the CPU where no graphics card can, and
+/* The standard module wgsl (wiki/graphics.md "Shaders written in wap"): a function `f(x, y)` of the program giving a color,
+   three numbers [r, g, b] from 0 to 1 or a Color, is a fragment shader. `paint(f, width, height)` paints it, on the CPU where no graphics card can, and
    `shader_of(f)` is its WGSL. */
 use shaders
 use color
 use math
-use vector_parts
+use image
 use wgsl_translation
 
+# a vector's parts, `p.x` and `p.xy`, or `color.r` and `color.rgb` those of a color, as a shader names them
+x(v: list<T>) as T := v#1
+y(v: list<T>) as T := v#2
+z(v: list<T>) as T := v#3
+w(v: list<T>) as T := v#4
+r(v: list<T>) as T := v#1
+g(v: list<T>) as T := v#2
+b(v: list<T>) as T := v#3
+a(v: list<T>) as T := v#4
+xy(v: list<T>) as list<T> := [v#1, v#2]
+xz(v: list<T>) as list<T> := [v#1, v#3]
+yx(v: list<T>) as list<T> := [v#2, v#1]
+yz(v: list<T>) as list<T> := [v#2, v#3]
+zw(v: list<T>) as list<T> := [v#3, v#4]
+xyz(v: list<T>) as list<T> := [v#1, v#2, v#3]
+rgb(v: list<T>) as list<T> := [v#1, v#2, v#3]
+
+# the shader word hash on the CPU; the graphics card, rounding to f32, gives the cell another number
+hash(cell: list<float>) as float := fract(sin((cell.map(c => c - HASH_WRAP * floor(c / HASH_WRAP)) .* HASH_DIRECTION).sum()) * HASH_SCALE)
+
 # a function of the program as a shader, translated once, with the program's values it reads as they are now
-rule shader_of($f: function) => translated_shader($f.kernel, named_values($f.reads)).code
-rule paint($f: function, $width, $height) => paint($f, translated_shader($f.kernel, named_values($f.reads)), $width, $height)
+rule shader_of($f: function) => translated_shader($f.kernel, $f.reads).code
+rule paint($f: function, $width, $height) => paint($f, translated_shader($f.kernel, $f.reads), $width, $height)
 global translations: map<text, Translated> = {}
-translated_shader(kernel: text, values: map<text, any>) as Shader := {
+translated_shader(kernel: text, reads: map<K, V>) as Shader := {
+	values = named_values(reads)
 	if not translations.has(kernel) { translations[kernel] = translated(kernel, values) }
 	made = translations[kernel]
 	Shader(hash_known(made.wgsl), values_read(made, values))
 }
-paint(f: (float, float) -> list<float>, shown: Shader, width: int, height: int) := if gpu_paints() then paint(shown, width, height) else paint(rendered(f, width, height), width, height)
+paint(f: (float, float) -> T, shown: Shader, width: int, height: int) := if gpu_paints() then paint(shown, width, height) else paint(rendered(f, width, height), width, height)
 # the pixels of f computed without a graphics card, 0xAARRGGBB row by row
-rendered(f: (float, float) -> list<float>, width: int, height: int) as list<int> := [pixel(f(float(i % width), float(i ÷ width))) for i in 0 upto width * height]
+rendered(f: (float, float) -> T, width: int, height: int) as list<int> := [pixel(f(float(i % width), float(i ÷ width))) for i in 0 upto width * height]
+pixel(color: Color) as int := color.argb
 pixel(color: list<float>) as int := {
 	levels = color.map(level => clamp(level, 0.0, 1.0) * BRIGHTEST)
 	rgb(levels#1, levels#2, levels#3).argb
