@@ -8,12 +8,9 @@
    Fields: `paint({ink: stroke, blur: spread}, show)` draws each field with its shader in the order written, then shows
    the last shader; a shader reads a field as `$ink(at)`, the latest drawn this frame, else last frame's.
    `hash(cell)` in any shader is a number from 0 to below 1 that stays the same for a cell, unless the block defines its own.
-   `computed(kernel, arrays, workgroups)` runs a compute shader over lists of numbers and gives them back.
-   A function `f(x, y)` of the program giving a color [r, g, b] is a shader too (lib/wgsl.wap translates it):
-   `paint(f, width, height)` paints it, on the CPU where no graphics card can, and `shader_of(f)` is its WGSL. */
+   `computed(kernel, arrays, workgroups)` runs a compute shader over lists of numbers and gives them back. */
 use color
 use math
-use wgsl
 use gpu_passes
 use lib.host.native.gpu
 use lib.host.native.window
@@ -31,13 +28,13 @@ BODY := "BODY"
 FRAGMENT_OF_BODY := "@fragment fn main(@builtin(position) at: vec4f) -> @location(0) vec4f {\nBODY\n}"
 
 # a number from 0 to below 1 that stays the same for a cell; the cell taken modulo HASH_WRAP keeps the sine's argument
-# small enough for f32. A shader may call it without defining it
+# small enough for f32. A shader may call it without defining it; rounded to f32 it gives a cell another number than here
 HASH_WRAP := 289.0
 HASH_DIRECTION := [127.1, 311.7]
 HASH_SCALE := 43758.5453
 hash(cell: list<float>) as float := fract(sin((cell.map(c => c - HASH_WRAP * floor(c / HASH_WRAP)) .* HASH_DIRECTION).sum()) * HASH_SCALE)
 HASH_CALL := "hash("
-HASH_FUNCTION := "\nfn hash(cell: vec2f) -> f32 {\n\tlet wrapped = cell - ${float_literal(HASH_WRAP)} * floor(cell / ${float_literal(HASH_WRAP)});\n\treturn fract(sin(dot(wrapped, vec2f(${HASH_DIRECTION.map(float_literal).join(", ")}))) * ${float_literal(HASH_SCALE)});\n}\n"
+HASH_FUNCTION := "\nfn hash(cell: vec2f) -> f32 {\n\tlet wrapped = cell - ${HASH_WRAP} * floor(cell / ${HASH_WRAP});\n\treturn fract(sin(dot(wrapped, vec2f(${HASH_DIRECTION.join(", ")}))) * ${HASH_SCALE});\n}\n"
 
 shader(wgsl: raw, named: Named = {}) as Shader := Shader(hash_known(holes_read(if wgsl.contains(ENTRY_WORD) then wgsl else FRAGMENT_OF_BODY.replace(BODY, wgsl))), {}, named)
 # the shader with `hash` defined after it where it calls one it lacks, so its own lines keep their numbers
@@ -45,10 +42,15 @@ hash_known(wgsl: text) as text := if wgsl.contains(HASH_CALL) and not wgsl.conta
 # each `$name` as the read of the value of that name
 holes_read(wgsl: text) as text := wgsl.replace(HOLE, VALUES_NAME + ".")
 
+# the values by their names, whatever they are
+named_values(values: map<K, V>) as map<text, any> := {
+	all: map<text, any> = {}
+	for name in values.keys { all["${name}"] = values[name] }
+	all
+}
 # the first map's values with the second's, which win
 joined(kept: map<text, any>, given: map<text, any>) as map<text, any> := {
-	all: map<text, any> = {}
-	for name in kept.keys { all[name] = kept[name] }
+	all = named_values(kept)
 	for name in given.keys { all[name] = given[name] }
 	all
 }
@@ -63,23 +65,6 @@ values_now(shown: Shader) as map<text, any> := {
 
 paint(shown: Shader, width: int, height: int, values: map<text, any> = {}) := paint(shown.code, width, height, joined(values_now(shown), values))
 paint(shown: Shader, values: map<text, any> = {}) := paint(shown, window_width(), window_height(), values)
-
-# a function of the program as a shader, translated once, with the program's values it reads as they are now
-rule shader_of($f: function) => translated_shader($f.kernel, $f.reads).code
-rule paint($f: function, $width, $height) => paint($f, translated_shader($f.kernel, $f.reads), $width, $height)
-global translations: map<text, Translated> = {}
-translated_shader(kernel: text, values: map<text, any>) as Shader := {
-	if not translations.has(kernel) { translations[kernel] = translated(kernel, values) }
-	made = translations[kernel]
-	Shader(hash_known(made.wgsl), values_read(made, values))
-}
-paint(f: (float, float) -> list<float>, shown: Shader, width: int, height: int) := if gpu_paints() then paint(shown, width, height) else paint(rendered(f, width, height), width, height)
-# the pixels of f computed without a graphics card, 0xAARRGGBB row by row
-rendered(f: (float, float) -> list<float>, width: int, height: int) as list<int> := [pixel(f(float(i % width), float(i ÷ width))) for i in 0 upto width * height]
-pixel(color: list<float>) as int := {
-	levels = color.map(level => clamp(level, 0.0, 1.0) * BRIGHTEST)
-	rgb(levels#1, levels#2, levels#3).argb
-}
 
 # each field drawn by its shader in the order written, then the last shader shown
 paint(fields: map<text, Shader>, shown: Shader, width: int, height: int) := paint(fields.keys.map(name => pass_of(name, fields[name])) + [pass_of("", shown)], width, height)
