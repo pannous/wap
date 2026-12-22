@@ -528,8 +528,14 @@ def browser(*arguments):
 
 
 # shows an example or sample (%s: its name as JSON) and waits until its run finished
-RUN_EXAMPLE = """await playground.chooseExample(%s);
-		while (document.getElementById("status").textContent === "running…") await new Promise(done => setTimeout(done, 50));"""
+# what the page shows as the value of an animation stopped (playground.js ANIMATION_STOPPED)
+ANIMATION_STOPPED = "animation stopped"
+# an example still animating after its `wait`, `on frame` or `on every` without an end, is stopped
+RUN_EXAMPLE = """{ const example = %s, chosen = playground.chooseExample(example);
+		const stopping = setInterval(() => playground.stopAnimation(), EXAMPLES[example]?.wait ?? 1e9);
+		await chosen;
+		while (document.getElementById("status").textContent === "running…") await new Promise(done => setTimeout(done, 50));
+		clearInterval(stopping); }"""
 # a window sample (WIN) still animating this long after it started (a raylib window's loop, natively until Escape) is
 # stopped and judged by the frames it showed (playground.js stopAnimation); other samples run to their end
 WINDOW_ANIMATION_SECONDS = 5
@@ -1395,7 +1401,7 @@ def completion_keys_wrong():
 	return [f"{code!r} then {' '.join(keys)}: {result!r}, expected {expected!r}" for (code, keys, expected), result in zip(COMPLETIONS, results) if result != expected]
 
 
-def show_example(name):
+def show_example(name, after=""):
 	"""the playground's value and printed text once it showed the example, and its timers ran `wait` milliseconds; with
 	`typed` (into the first input) and `clicks` also the value after typing and clicking those buttons or links, whether every element shown stayed (`kept`), kept its key (`keyed`) and whether anything animated (`animated`) and the address bar's path (`address`)"""
 	script = f"""(async () => {{
@@ -1434,7 +1440,7 @@ def show_example(name):
 		return JSON.stringify({{ ...shown, clicked: shownValue(), clickedPrinted, kept, keyed, animated: animations > 0, address: shownAddress() }});
 	}})()"""
 	shown = browser("eval", script)
-	return wap_shown(json.loads(json.loads(shown))) if shown.startswith('"') else {"value": f"(page gave no answer: {shown or browser_complaint})", "printed": ""}
+	return wap_shown(json.loads(json.loads(shown)), after) if shown.startswith('"') else {"value": f"(page gave no answer: {shown or browser_complaint})", "printed": ""}
 
 
 def wait_for_isolation():
@@ -1549,14 +1555,16 @@ def recover_playground(page_url):
 	return True
 
 
-def wap_shown(shown):
+def wap_shown(shown, after=""):
 	"""the value and printed text of a wap program as the page shows them: wap prints a script's value itself, as its
 	last line (wap/sugar/calls.wap: a script's last value shown by print), so with the value line empty that line is
-	its value and the lines before what it printed"""
-	if shown.get("value") or not shown.get("printed"):
+	its value and the lines before what it printed; `after`: what the example says its timers, tasks and `on exit` print
+	once the program is done, after its value"""
+	if shown.get("value", "") not in ("", ANIMATION_STOPPED) or not shown.get("printed"):
 		return shown
-	lines = shown["printed"].rstrip("\n").split("\n")
-	return {**shown, "value": lines[-1], "printed": "".join(line + "\n" for line in lines[:-1])}
+	before = shown["printed"].removesuffix(after)
+	lines = before.rstrip("\n").split("\n")
+	return {**shown, "after": shown["printed"][len(before):], "value": lines[-1], "printed": "".join(line + "\n" for line in lines[:-1])}
 
 
 def snippet_wrong(code, value, printed, page_url=None):
@@ -1626,11 +1634,11 @@ def check_examples(names, page_url=None, site=None):
 		if sample:
 			verdict(f"samples/{name}", run_sample(name))
 		else:
-			expected, shown = examples[name], show_example(name)
+			expected, shown = examples[name], show_example(name, examples[name].get("after", ""))
 			if NO_GPU in str(shown.get("value")):
 				print(f"skip {name}: this browser {NO_GPU}")
 				shown = {**shown, "value": expected.get("value"), "canvases": expected.get("canvases")}
-			verdict(name, [f"{part}: {shown.get(part)!r}, expected {expected[part]!r}" for part in ("value", "printed", "canvases", "clicked", "clickedPrinted", "kept", "keyed", "animated", "address") if part in expected and shown.get(part) != expected[part]] + [f"status: {shown.get('failed')}"] * bool(shown.get("failed")))
+			verdict(name, [f"{part}: {shown.get(part)!r}, expected {expected[part]!r}" for part in ("value", "printed", "after", "canvases", "clicked", "clickedPrinted", "kept", "keyed", "animated", "address") if part in expected and shown.get(part) != expected[part]] + [f"status: {shown.get('failed')}"] * bool(shown.get("failed")))
 	snippets = guide_snippets() if GUIDE in names else []
 	for line, code, value, printed in snippets:
 		verdict(f"{GUIDE_FILE}:{line}", snippet_wrong(code, value, printed, page_url))
