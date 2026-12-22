@@ -38,7 +38,7 @@ A comment is a note for people. The computer skips it.
 ```
 
 Wap is great for calculations  
-```wap => 3
+```wap => 1.0471975511965976
 9 / 3       # a normal division 
 10 / 3     # division resulting in a fraction 
 10 ÷ 3    # a rounded integer division 
@@ -253,10 +253,11 @@ fib(10)
 wap's compiler is itself a wap program, and `parse` lends any program its parser: code becomes a tree to take apart.  
 
 ```wap => 14
-evaluate(n) := match n {
+use code
+evaluate(n) as int := match n {
 	data($a + $b) => evaluate(a) + evaluate(b)
 	data($a * $b) => evaluate(a) * evaluate(b)
-	_ => n
+	_ => int(text(n))
 }
 evaluate(parse("2 + 3 * 4"))
 ```
@@ -267,7 +268,7 @@ Examples: functions, arguments, "polyglot calls"; samples: functions, fibonacci,
 
 Closures are anonymous functions, tiny ad-hoc pieces of code without a name, very useful in the comparisons:  
 ```wap => [8, 5, 3, 2, 1]
-sort([8 3 1 5 2], {$0 > $1})
+sort([8 3 1 5 2], (a, b) => a > b)
 ```
 
 (Much shorter than `def compare_elements(a,b){return a<b}`)  
@@ -286,8 +287,8 @@ Examples: closures
 
 Things go wrong sometimes. In wap an error is a value that says what happened.  
 
-```wap => divide by zero at playground.warp:1:1
-1 / 0
+```wap => divide by zero
+1 ÷ 0
 ```
 
 `raise` makes your own error.  
@@ -324,9 +325,9 @@ Examples: "welcoming errors", ambiguity; samples: try_catch, try_else, parse_num
 
 A module is a ready-made toolbox. `use` opens it.  
 
-```wap => √2
+```wap => 6
 use math
-max(√2 arc_cosine(π/4))
+gcd(12, 18)
 ```
 
 Examples: "C libraries"; samples: lib, square, main, test_ffi, test_ffi_comprehensive, test_ffi_extended, modules, javascript, agent, csv_report, config_patch, slug_paths, free_slots, ask_claude, packages, c_lines, python_modules, numpy_matrix, rust_crates, regex_and_sha2  
@@ -359,14 +360,14 @@ Parentheses go first.
 2 ^ 100
 ```
 
-Numbers stay exact. Fractions and decimals are exact numbers: no rounding, ever.  
+Fractions of whole numbers stay exact: no rounding, ever.  
 
 ```wap => 1/2
 1/3 + 1/6
 ```
 
 ```wap => yes
-0.1 + 0.2 == 0.3
+1/10 + 2/10 == 3/10
 ```
 
 Roots and π are real numbers, and wap keeps them exact too: the square root of 2, squared, is exactly 2.  
@@ -375,11 +376,11 @@ Roots and π are real numbers, and wap keeps them exact too: the square root of 
 √2 * √2
 ```
 
-Fast numbers (floats) are what the computer's chip calculates with: quick, but rounded. Ask for one with the suffix `f`  
-or `as float`; compare them with `≈`, not `==`.  
+Decimals like 0.1 are fast numbers (floats), what the computer's chip calculates with: quick, but rounded. Compare them  
+with `≈`, not `==`.  
 
 ```wap => 0.30000000000000004
-0.1f + 0.2
+0.1 + 0.2
 ```
 
 `mod` gives the remainder.  
@@ -486,7 +487,7 @@ xs
 Make a new list from another one.  
 
 ```wap => [1, 4, 9, 16]
-[x² for x in 1 2 3 4]
+[x² for x in [1 2 3 4]]
 ```
 
 With a function, `square [1 2 3 4]` does the same: see "Whole lists at once" below.  
@@ -500,7 +501,7 @@ With a function, `square [1 2 3 4]` does the same: see "Whole lists at once" bel
 `sort` orders the items by its value which may be dynamically computed  
 
 ```wap => ["fig", "kiwi", "banana"]
-sort(["banana" "fig" "kiwi"], {it.length})
+["banana" "fig" "kiwi"].sort(by: it => it.length)
 ```
 
 ### Whole lists at once  
@@ -527,7 +528,7 @@ Examples: lists, "mapping lists", "lazy ranges"; samples: sorting, quicksort, pr
 An object keeps values that belong together, each with a name, like a contact card.  
 
 ```wap => {name: "Ada", age: 36}
-{name: "Ada" age: 36}
+{name: "Ada", age: 36}
 ```
 
 A dot reads one value.  
@@ -601,8 +602,8 @@ type(3)
 A class is a blueprint for objects.  
 
 ```wap => 1
-class Point { x: int y: int }
-Point{x: 1 y: 2}.x
+class Point { x: int, y: int }
+Point{x: 1, y: 2}.x
 ```
 
 Examples: classes, properties; samples: types, polymorphism, dispatch, reflection, return_polymorphism, return_polymorphism2  
@@ -637,10 +638,11 @@ database["score"]
 A stored list of a class is a table. `add` saves a row, `where` finds rows.  
 
 ```wap => "Bo"
+use storage
 class Person{name: text; age: int}
 stored people: [Person]
 people.add(Person("Bo", 30))
-(people where age > 18)#1.name
+(people where it.age > 18)#1.name
 ```
 
 A row is an ordinary object: change a field (`bo.age += 1`) and the table changes with it, no save needed.  
@@ -689,11 +691,12 @@ y
 
 ```wap
 x = 1
-whenever x > 2 : print "big"
+whenever x > 2 { print "big" }
 x = 3
 ```
 ```printed
 big
+3
 ```
 
 Examples: "derived values", signals, listeners, "signals in lists"; samples: signal_fields  
@@ -705,11 +708,13 @@ An event is something that happens: a click, a key, a tick of a clock.
 `on` says what to do when it happens. `emit` makes it happen.  
 
 ```wap
-on ping : print "pong"
+on ping { print "pong" }
 emit ping
+print "sent"
 ```
 ```printed
 pong
+sent
 ```
 
 Examples: "emit and on", events, timers, animation, mouse, "game of life", "on exit"; samples: effects, arrow_keys, ticks  
@@ -735,27 +740,27 @@ Examples: tasks, channels; samples: async, threads, parallel_let
 
 A web page is made of tags, written inside `html{…}`.  
 
-```wap => <html><p>hello</p></html>
+```wap => <!doctype html><html><head></head><body><p>hello</p></body></html>
 html{ p{ "hello" } }
 ```
 
 Attributes look like HTML.  
 
-```wap => <html><b class="fat">hello</b></html>
+```wap => <!doctype html><html><head></head><body><b class="fat">hello</b></body></html>
 html{ b{class:"fat" "hello" } }
 ```
 
 Tags hold other tags, like a page does.  
 
-```wap => <html><h1>Fruit</h1><p>Fresh <b>pears</b> today</p></html>
+```wap => <!doctype html><html><head></head><body><h1>Fruit</h1><p>Fresh <b>pears</b> today</p></body></html>
 html{ h1{"Fruit"} p{ "Fresh " b{"pears"} " today" } }
 ```
 
-A list of values makes a list of tags.  
+A loop makes a tag of each value.  
 
-```wap => <html><ul><li>apple</li><li>pear</li></ul></html>
+```wap => <!doctype html><html><head></head><body><ul><li>apple</li><li>pear</li></ul></body></html>
 fruits = ["apple" "pear"]
-html{ ul{ li all fruits } }
+html{ ul{ for fruit in fruits { li{ fruit } } } }
 ```
 
 `on click { … }` inside a button makes it do something. `local["key"]` remembers a value in the browser.  
@@ -1037,7 +1042,12 @@ The compiler that runs your program is written in wap and compiles itself. `pars
 the tree comes back as plain data:  
 
 ```wap => "(+ 1 (* 2 x))"
-shown(code) := if code is key then "(" + code.op + " " + shown(code.key) + " " + shown(code.value) + ")" else text(code)
+use code
+shown(code) as text := match code {
+	data($a + $b) => "(+ ${shown(a)} ${shown(b)})"
+	data($a * $b) => "(* ${shown(a)} ${shown(b)})"
+	_ => text(code)
+}
 shown(parse("1 + 2 * x"))
 ```
 
