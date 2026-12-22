@@ -41,7 +41,7 @@ heredoc_programs() {
 	awk -v dir="$folder" -v base="$(basename "$script" .sh)" '/<<.?EOF.?$/ {n++; out=sprintf("%s/%s-%d.wap", dir, base, n); next} /^EOF$/ {out=""; next} out {print > out}' "$script"
 }
 # the laws' verdicts in what a verify run said: each law with its verdict's word, never what it rests on
-verdicts() { { grep -oE "^[^ :]+: ($VERDICT_WORDS|refused by .*)" || true; } <<<"$1"; }
+verdicts() { { grep -oE "^[^:]+: ($VERDICT_WORDS|refused by .*)" || true; } <<<"$1"; }
 # the line saying that a verify run ended at a limit, none where it ran to its end
 limit_of() { grep -E "$LIMIT_ENDED" <<<"$1" || true; }
 indented() { sed 's/^/    /'; }
