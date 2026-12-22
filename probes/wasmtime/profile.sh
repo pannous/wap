@@ -7,6 +7,8 @@ name=$1 settings=${2#-} what=$3
 lab=$tree/data/lab wap=$tree/data/lab/$name/bin/wap seed=$tree/data/lab/$name/bin/wap-seed
 out=$lab/profile/$name-$(basename "$what" .wap); mkdir -p "$out"
 source=$lab/$name/source/compiler.wap; [ -f "$source" ] || source=$lab/source/compiler.wap
+# a self-compile runs minutes, each sample stopping it a moment; a program about a second
+if [ "$what" = self ]; then milliseconds=10; else milliseconds=1; fi
 if [ "$what" = self ]; then run=("$wap" --heap-mb 4096 "$seed/wap.wasm" "$source" "$out/out.wasm")
 else run=("$wap" --no-window "$what"); fi
 # the machine code built and kept first, so the sample is of the run alone
@@ -15,7 +17,7 @@ echo 'print "hello"' >"$out/hello.wap"
 if [ "$what" = self ]; then "$wap" "$out/hello.wap"; else "${run[@]}"; fi >/dev/null 2>&1
 "${run[@]}" >"$out/said.txt" 2>&1 &
 pid=$!
-/usr/bin/sample "$pid" 3600 1 -mayDie -file "$out/sample.txt" >/dev/null 2>&1 || true
+/usr/bin/sample "$pid" 3600 "$milliseconds" -mayDie -file "$out/sample.txt" >/dev/null 2>&1 || true
 wait "$pid"
 mv "/tmp/perf-$pid.map" "$out/perf.map"
 python3 -I "$tree/scripts/profile_self.py" "$out/sample.txt" "$out/perf.map" >"$out.txt"

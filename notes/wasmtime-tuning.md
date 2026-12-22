@@ -39,6 +39,16 @@ An uncached hello takes 3.64 G, 2.67 G with those together; a cached hello 0.08 
 - A cast to a final type is one comparison; to an open one a lookup in the store's subtype display.  
 - An object's header is 12 bytes of data in 16; wasmtime aligns objects to 16. Most of wap's objects are small nodes and  
   texts, so four bytes less and an alignment of 8 save a fifth of the memory a compile allocates.  
-- In a self-compile 17% of the time is the collector's and 10% the comparison of two texts.  
-- In a run-heavy program (`samples/numbers/collatz.wap`) two thirds of the time is in helpers of a few instructions  
-  (`list_item`, `position_of_index`, `#(xs, at)`), yet inlining across functions gives it nothing.  
+- In a self-compile (12-byte headers) about 12% of the time is the collector's with the memory it moves, so no change to  
+  the collector gains more than that; with 16-byte headers it is 17%.  
+- The comparison of two texts is 10% of a self-compile, the library's byte by byte (`equal`, types/texts.wap), and the  
+  hash of a text 2.5%. The callers are the lever, not wasmtime: a fact looked up by its name (`fact_of`) is 8% of all with  
+  what it calls, and `unique` in `reached_only` (core/emit/functions.wap), which searches the list so far for each name,  
+  is 3.1%.  
+- `probes/wasmtime/callers.py` names who calls a hot function in a sampled run, past the helpers named.  
+- In a run-heavy program (`samples/numbers/collatz.wap`) seven tenths of the time is in helpers of a few instructions  
+  (`list_item`, `#(xs, at)`, `position_of_index`, `list_add`, `%`), yet inlining across functions gives it nothing.  
+- wasmtime's own command starts with a small GC heap that grows, and collects so often meanwhile that a build of wap's  
+  compiler takes seven times as long as with 4 GB from the start (1085 s and 155 s on GitHub's runner). A run on that  
+  command gets the native wap's heap (`scripts/lib/wap-host.sh` WASMTIME_HEAP_MB); warp's command starts with 128 MB  
+  and takes half as long again.  
