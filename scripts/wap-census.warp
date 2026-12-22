@@ -42,7 +42,11 @@ use "../wap/prove/bodies.wap"
 WAP_FOLDER = "wap"
 TYPES_FOLDER = WAP_FOLDER + "/types/"
 SUGAR_FOLDER = WAP_FOLDER + "/sugar/"
+# the compiler whose files a use falls back to is the source counted, so each file has one path
+program.folder = WAP_FOLDER
 language = base_language()
+# built as the compiler is, its ints wrapping (scripts/lib/wap-beside.sh wap_stage_compiled)
+language.build.fast = yes
 # the kernel judges every function typed, so the census counts what it holds defined and what it refuses
 TYPES.judged_all = yes
 terms_made()
@@ -80,6 +84,9 @@ modules_of(file: text) as list<Module> := {
 	code = operated_file(language, file)
 	(modules_used(code, used => operated_file(language, used)) + [code]).map(declared_once).map(module_declared)
 }
+# a file with the modules it uses but those the types module uses, which are the library's (core/pipeline.wap typed_modules)
+library_held = used_modules(language, types.code).map(module => module.file)
+program_modules(file: text) as list<Module> := modules_of(file).filter(module => not module.file in library_held)
 prepared_once(module: Module, modules: list<Module>) as list := {
 	global shared
 	key = module.file
@@ -99,7 +106,7 @@ run = Run(typing_state(library_code), TypeFrame())
 typing_joined(modules: list<Module>) := {
 	global run
 	keys = files_of(modules)
-	joining = keys.filter(key => not run.joined.has(key))
+	joining = keys.filter(key => not run.joined.has(key) and not key in library_held)
 	for module in modules.filter(module => module.file in joining) {
 		key = module.file
 		run.refusals[key] = []
@@ -108,8 +115,11 @@ typing_joined(modules: list<Module>) := {
 		run.joined[key] = statements
 		definitions_held(defines_in(statements), run.state)
 	}
-	# the records of all of them added at once, as the compiler adds a program's, so each is shaped knowing the others
-	records_added(joining.flat_map(key => run.joined[key]), run.state)
+	# the records and the globals' written types of all of them added at once, as the compiler adds a program's, so each is shaped knowing the others
+	joined = joining.flat_map(key => run.joined[key])
+	records_added(joined, run.state)
+	globals_declared(joined, run.state)
+	run.state.changed_globals += joined.flat_map(statement => global_changes(statement, no)).map(change => change.name)
 	for key in joining {
 		for statement in run.joined[key].filter(statement => not (statement is Define) and not (statement is Record)) {
 			before = copied(run.state)
@@ -157,12 +167,12 @@ closures: map<text, Outcome> = {}
 refused_names: map<text, text> = {}
 whole_once(file: text) as Outcome := {
 	global closures
-	keys = files_of(modules_of(file))
+	keys = files_of(program_modules(file))
 	key = keys.sorted().join(" ")
 	if closures.has(key) { return closures[key] }
 	for inner in keys {
-		held = files_of(modules_of(inner))
-		if #held < #keys and held.all(each => each in keys) {
+		inside = files_of(program_modules(inner))
+		if #inside < #keys and inside.all(each => each in keys) {
 			refused = whole_once(inner)
 			if not refused.typed {
 				closures[key] = Outcome(no, no, "as ${inner}, which it holds: " + refused.refusal)
@@ -180,8 +190,9 @@ whole_once(file: text) as Outcome := {
 # the file typed whole with the modules it uses, as typed_file types it
 typed_whole(file: text) as Block := {
 	modules = modules_of(file)
-	whole = Block(modules.flat_map(module => prepared_once(module, modules)))
-	typed_by_rules(language, whole, types.signatures, library_code, modules.flat_map(module => module.signatures), modules.last.signatures, runs_statements(modules.last.code), files_used(modules))
+	own = program_modules(file)
+	whole = Block(own.flat_map(module => prepared_once(module, modules)))
+	typed_by_rules(language, whole, types.signatures, library_code, own.flat_map(module => module.signatures), modules.last.signatures, runs_statements(modules.last.code), files_used(own))
 }
 
 report(stage: text, message: text) := {
@@ -306,7 +317,7 @@ functions_probe(file: text) as Probed := {
 	try modules = modules_of(file) catch e { report("declare", e.message); return Probed() }
 	if in_types(file) { return module_probed(file, functions_in(library).filter(function => function.module == file)) }
 	typing_joined(modules)
-	for module in modules {
+	for module in modules.filter(module => not module.file in library_held) {
 		key = module.file
 		module_probed(key, functions_in(run.joined[key]))
 	}
@@ -318,9 +329,12 @@ typing_state(library: Library) as TypingState := {
 	definitions_held(defines_in(statements_in(library.code)), s)
 	records_added(statements_in(library.code), s)
 	globals_declared(statements_in(library.code), s)
+	s.changed_globals = statements_in(library.code).flat_map(statement => global_changes(statement, no)).map(change => change.name)
 	s.library_scopes = library.scopes
 	# the typed rules, as the compiler types with them: a subtype's condition is read through them
 	s.kind_rules = KindRules(language, scope_around(types.signatures, []))
+	# the library's values run before any program's statement
+	for value in library_values(statements_in(library.code)) { typed_form(value, s, top_frame(s), ø) }
 	s
 }
 # The state rolled back to one taken before a refused form: its lists are the prefixes they were, so their indexes,
@@ -337,39 +351,47 @@ rolled_back(before: TypingState) as TypingState := {
 	# what was refused stays known: a function refused once is refused to every caller after it, as the typing says
 	for refusal in run.state.refusals.filter(each => not refused_names.has(each.key)) { refused_names[refusal.key] = named_in(refusal, run.state) }
 	before.refusals = run.state.refusals
-	truncated(before.definition_names, #before.definitions)
-	truncated(before.definition_keys, #before.definitions)
-	truncated(before.records.names, #before.records.items)
+	before.definition_names = NameIndex()
+	before.definition_keys = NameIndex()
 	before
 }
-truncated(index: NameIndex, count: int) := {
-	if index.count > count {
-		for name in index.places.keys { index.places[name] = index.places[name].filter(place => place < count) }
-		index.count = count
-	}
-}
-# a typing state that starts where another stands, its lists its own: what one function's typing adds stays its own
+/* a typing state that starts where another stands, the lists and maps typing fills its own: what one function's typing
+   adds stays its own; all else shared, as one typing round shares it (core/analyze/types.wap typed_among) */
 copied(base: TypingState) as TypingState := {
-	s = TypingState()
-	s.definitions = base.definitions + []
-	s.defines = base.defines
-	s.definition_names = base.definition_names
-	s.definition_keys = base.definition_keys
-	s.records = base.records
-	s.functions = base.functions + []
-	for key in base.instances.keys { s.instances[key] = base.instances[key] + [] }
-	s.globals = base.globals + []
-	s.lambdas = base.lambdas.copy()
-	s.captured = base.captured + []
-	# shared as one typing round shares them (core/analyze/types.wap typed_among): the unknowns and the elaboration that
-	# answers them
-	s.unknowns = base.unknowns
-	s.el = base.el
-	s.deferred = base.deferred + []
-	s.unset = base.unset + []
-	s.dispatchers = base.dispatchers + []
-	s.refusals = base.refusals + []
-	s.library_scopes = base.library_scopes
+	s = copy(base, shallow: true)
+	s.instances = {}
+	for key in base.instances.keys { s.instances[key] = copy(base.instances[key]) }
+	s.definitions = copy(base.definitions)
+	s.functions = copy(base.functions)
+	s.globals = copy(base.globals)
+	s.lambdas = copy(base.lambdas)
+	s.captured = copy(base.captured)
+	s.deferred = copy(base.deferred)
+	s.unset = copy(base.unset)
+	s.dispatchers = copy(base.dispatchers)
+	s.refusals = copy(base.refusals)
+	s.lambdas_at = copy(base.lambdas_at)
+	s.around_of = copy(base.around_of)
+	s.letters_in = copy(base.letters_in)
+	s.found_in = copy(base.found_in)
+	s.gamma_at = copy(base.gamma_at)
+	s.conditions_made = copy(base.conditions_made)
+	s.holds_of = copy(base.holds_of)
+	s.global_values = copy(base.global_values)
+	s.global_terms = copy(base.global_terms)
+	s.settled_calls = copy(base.settled_calls)
+	s.members = copy(base.members)
+	s.entering = copy(base.entering)
+	s.boxed = copy(base.boxed)
+	s.dispatches = copy(base.dispatches)
+	s.retypings = copy(base.retypings)
+	s.fixed = copy(base.fixed)
+	s.rebound_globals = copy(base.rebound_globals)
+	s.function_globals = copy(base.function_globals)
+	s.late = copy(base.late)
+	s.open = copy(base.open)
+	s.at_entry = copy(base.at_entry)
+	s.resumed = copy(base.resumed)
 	s
 }
 
