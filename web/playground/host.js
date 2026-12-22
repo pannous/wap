@@ -299,10 +299,11 @@ const UNICODE_MODULE = "warp/unicode";
 const compiledLibraries = new Map(); // by url: {module, descriptors}, compiled once per worker
 // (a deployed site has no compiler folder: its runtime and modules beside the page)
 function libraryUrl(file) { return typeof COMPILER_FOLDER === "undefined" ? file : `../../${COMPILER_FOLDER}/${file}`; }
-// (wap's runtime: the types module a program imports by its file's name, beside the compiler)
-const TYPES_MODULE = /^types-[0-9]+\.wasm$/;
+// (wap's modules beside the compiler, which a program imports by their file names: the types module, its runtime, and
+// parse.wasm, the parser lib/code.wap asks)
+const MODULE_BESIDE_COMPILER = /^(types-[0-9]+|parse)\.wasm$/;
 function libraryFile(name) {
-	if (TYPES_MODULE.test(name)) return name;
+	if (MODULE_BESIDE_COMPILER.test(name)) return name;
 	if (name === RUNTIME_MODULE) return "runtime.wasm";
 	return name.startsWith(LINKED_MODULE_PREFIX) ? `modules/${name.slice(LINKED_MODULE_PREFIX.length)}.wasm` : null;
 }
