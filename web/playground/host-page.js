@@ -1,5 +1,5 @@
-// The words of the page's own library (native/window.wap, gpu.wap: `mouse from 'page'`), a part of host.js, which says how
-// parts work; needs host-media.js and host-gpu.js. A text reaches them as the address of its bytes and a NUL in the
+// The words of the page's own library (native/window.wap, gpu.wap, sound.wap: `mouse from 'page'`), a part of host.js, which says how
+// parts work; needs host-media.js, host-sound.js and host-gpu.js. A text reaches them as the address of its bytes and a NUL in the
 // program's memory, a list<int32> as the address of its cells, which the program reads back after the call
 
 // a value read already, where a word of host-gpu.js reads one of the program's (its `plain`)
@@ -28,6 +28,8 @@ addHostPart({
 		const covered = (words, size) => textCoverage(textAt(words), Number(size));
 		// the answer of the last compute shader as the program's codepoints, read by answer_filled
 		let answer = "";
+		// the sound file decoded last, read by decoded_filled
+		let decoded;
 		return { page: {
 			system_value: name => holder.imports.host.system_value(name),
 			set_system_value: (name, value) => holder.imports.host.set_system_value(name, value),
@@ -63,6 +65,20 @@ addHostPart({
 				const levels = covered(words, size);
 				cellsAt(cells, levels.length).set(levels);
 			},
+			samples_sounded: (samples, count, rate, channels) => {
+				holder.sounded(Array.from(cellsAt(samples, Number(count)), sample => sample + SAMPLE_OFFSET), Number(rate), Number(channels));
+			},
+			file_sounded: path => { STD_ADAPTERS.sound.play_file.call({ holder }, textAt(path)); },
+			file_decoded: (path, rate, channels) => {
+				decoded = decodedSound(textAt(path), Number(rate), Number(channels));
+				return BigInt(decoded.values.length);
+			},
+			decoded_filled: (format, values) => {
+				cellsAt(format, 2).set([decoded.rate, decoded.channels]);
+				cellsAt(values, decoded.values.length).set(decoded.values);
+			},
+			message_sent: (port, message, count) =>
+				self.sendMidi?.(textAt(port), Array.from(cellsAt(message, Number(count))), self.voiceSounded?.(0).at),
 		} };
 	},
 });
