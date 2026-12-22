@@ -53,9 +53,14 @@ defined_value(e: Environment, t: Term) as Term? := match t.shape {
 reflexive(e: Environment, level: Level, type: Term, value: Term) as Term := {
 	apply_all(constant_of(e, REFL, [level]), [type, value])
 }
-# Equal's recursor into Prop gives a proof of the motive at `to` from one at `from`, given `Equal(T, from, to)`.
-rewritten(e: Environment, level: Level, type: Term, from: Term, motive: Term, proof: Term, to: Term, equal: Term) as Term := {
-	apply_all(constant_of(e, recursor_name(EQUAL), [Zero, level]), [type, from, motive, proof, to, equal])
+/* An equality's recursor into Prop gives a proof of `body(to)` from one of `body(from)`, given a proof of the equation
+   `Equal(T, from, to)`. */
+rewritten(c: Checker, equation: Term, equal: Term, proof: Term, body: (Term) -> Term) as Term := {
+	sides = arguments(equation)
+	y = entered(c, "y", sides#1)
+	h = entered(c, "h", apply_all(head(equation), [sides#1, sides#2, y.variable]))
+	recursor = constant_of(c.environment, recursor_name(constant_name(head(equation))), [Zero] + constant_levels(head(equation)))
+	apply_all(recursor, [sides#1, sides#2, lambdas([y, h], body(y.variable)), proof, sides#3, equal])
 }
 # Declare a definition with these binders and a value that is a function of them.
 definition_declared(e: Environment, name: text, levels: list<text>, binders: list<Local>, type: Term, value: Term) := {
@@ -65,11 +70,10 @@ definition_declared(e: Environment, name: text, levels: list<text>, binders: lis
 theorem_declared(e: Environment, name: text, levels: list<text>, binders: list<Local>, statement: Term, proof: Term) := {
 	declared(e, Declaration(name, levels, pis(binders, statement), Theorem(lambdas(binders, proof))))
 }
-# Build the motive `(y: T) => (h: Equal(T, from, y)) => body(y)` of a rewrite from `from`.
-motive_of(e: Environment, c: Checker, level: Level, type: Term, from: Term, body: (Term) -> Term) as Term := {
-	y = entered(c, "y", type)
-	h = entered(c, "h", equated(e, level, type, from, y.variable))
-	lambdas([y, h], body(y.variable))
+# Declare the theorem `body(to)`, proved from `body(from)` along the last binder, `h: Equal(T, from, to)`.
+rewriting_declared(c: Checker, name: text, binders: list<Local>, proof: Term, body: (Term) -> Term) := {
+	h = binders.last
+	theorem_declared(c.environment, name, c.levels, binders, body(arguments(h.domain)#3), rewritten(c, h.domain, h.variable, proof, body))
 }
 
 # A term builder uses one checker to make a function of a binder whose body uses the binder's variable.
@@ -92,6 +96,10 @@ itself(c: Checker, type: Term, t: Term) as Identity := {
 flipped(c: Checker, i: Identity) as Identity := {
 	symmetric = constant_of(c.environment, EQUAL_SYMMETRIC, [TYPE_LEVEL])
 	Identity(i.type, i.right, i.left, apply_all(symmetric, [i.type, i.left, i.right, i.proof]))
+}
+# A proof of `body(left)` rewritten along the equation proves `body(right)`.
+rewritten(c: Checker, i: Identity, proof: Term, body: (Term) -> Term) as Term := {
+	rewritten(c, equated(c.environment, TYPE_LEVEL, i.type, i.left, i.right), i.proof, proof, body)
 }
 # Join at least one equation in order; each left side is the previous right side (the kernel checks it).
 followed(c: Checker, parts: list<Identity>) as Identity := {
@@ -124,11 +132,7 @@ symmetric_declared(e: Environment) := {
 	a = entered(c, "a", t.variable)
 	b = entered(c, "b", t.variable)
 	h = entered(c, "h", equated(e, u, t.variable, a.variable, b.variable))
-	motive = motive_of(e, c, u, t.variable, a.variable, y => equated(e, u, t.variable, y, a.variable))
-	a_is_a = reflexive(e, u, t.variable, a.variable)
-	proof = rewritten(e, u, t.variable, a.variable, motive, a_is_a, b.variable, h.variable)
-	statement = equated(e, u, t.variable, b.variable, a.variable)
-	theorem_declared(e, EQUAL_SYMMETRIC, [EQUAL_LEVELS#1], [t, a, b, h], statement, proof)
+	rewriting_declared(c, EQUAL_SYMMETRIC, [t, a, b, h], reflexive(e, u, t.variable, a.variable), y => equated(e, u, t.variable, y, a.variable))
 }
 # `equal_transitive(T, a, b, c, ab: Equal(T, a, b), bc: Equal(T, b, c)): Equal(T, a, c)`
 transitive_declared(e: Environment) := {
@@ -140,10 +144,7 @@ transitive_declared(e: Environment) := {
 	z = entered(c, "c", t.variable)
 	ab = entered(c, "ab", equated(e, u, t.variable, a.variable, b.variable))
 	bc = entered(c, "bc", equated(e, u, t.variable, b.variable, z.variable))
-	motive = motive_of(e, c, u, t.variable, b.variable, y => equated(e, u, t.variable, a.variable, y))
-	proof = rewritten(e, u, t.variable, b.variable, motive, ab.variable, z.variable, bc.variable)
-	statement = equated(e, u, t.variable, a.variable, z.variable)
-	theorem_declared(e, EQUAL_TRANSITIVE, [EQUAL_LEVELS#1], [t, a, b, z, ab, bc], statement, proof)
+	rewriting_declared(c, EQUAL_TRANSITIVE, [t, a, b, z, ab, bc], ab.variable, y => equated(e, u, t.variable, a.variable, y))
 }
 # `equal_congruent(A, B, f: A -> B, a, b, h: Equal(A, a, b)): Equal(B, f(a), f(b))`
 congruent_declared(e: Environment) := {
@@ -157,9 +158,5 @@ congruent_declared(e: Environment) := {
 	b = entered(c, "b", from.variable)
 	h = entered(c, "h", equated(e, u, from.variable, a.variable, b.variable))
 	image = apply(f.variable, a.variable)
-	motive = motive_of(e, c, u, from.variable, a.variable, y => equated(e, v, into.variable, image, apply(f.variable, y)))
-	image_is_image = reflexive(e, v, into.variable, image)
-	proof = rewritten(e, u, from.variable, a.variable, motive, image_is_image, b.variable, h.variable)
-	statement = equated(e, v, into.variable, image, apply(f.variable, b.variable))
-	theorem_declared(e, EQUAL_CONGRUENT, EQUAL_LEVELS, [from, into, f, a, b, h], statement, proof)
+	rewriting_declared(c, EQUAL_CONGRUENT, [from, into, f, a, b, h], reflexive(e, v, into.variable, image), y => equated(e, v, into.variable, image, apply(f.variable, y)))
 }
