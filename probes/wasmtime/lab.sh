@@ -4,7 +4,7 @@
 #                                           with that folder's libwarp_wasmtime
 #   lab.sh finals <name> <from>             the lab <from> with its compiler module's leaf types final (finals.py)
 #   lab.sh compiler <name> <from> <folder>  the lab <from> with the seed folder and source of another compiler, a store folder's
-#   lab.sh measure <name> <settings> [<what>…]   PROTO=<settings> (- for none; warp's branch wasmtime-tuning, lib.rs) on
+#   lab.sh measure <name> <settings> [<what>…]   PROTO=<settings> (- for none; warp's tag archive/wasmtime-prototypes, lib.rs) on
 #                                           build, hello, records, self or a program's path; a line each in results.tsv
 # The columns: lab, settings, what, 10^9 instructions, 10^9 cycles, user seconds, peak footprint MB, output's hash
 # Run measure inside scripts/job-slot.sh. `self` compiles the source of the lab's compiler, else the first lab's (data/lab/source).

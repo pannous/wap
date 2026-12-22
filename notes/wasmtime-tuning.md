@@ -6,7 +6,7 @@ retired instructions (`/usr/bin/time -l`), one run each, compared over the same 
 - `probes/wasmtime/lab.sh`: a lab is a copy of the native wap with one library; `measure` writes a line per run to  
   `data/lab/results.tsv`. `finals.py` makes every leaf type of a module final, `casts.py` counts casts, `profile.sh`  
   profiles a run by function.  
-- warp's branch `wasmtime-tuning`: `probes/variants.sh <name> <patch>…` builds a library with prototype patches; the  
+- warp's tag `archive/wasmtime-prototypes`: `probes/variants.sh <name> <patch>…` builds a library with prototype patches; the  
   `PROTO` settings there are for measuring only.  
 - A run counts only right after `build` of the same lab and settings: machine code of other settings is refused and  
   compiled again within the run, about 47 G more. With epoch checks a self-compile's count varies by 6% with the load.  
