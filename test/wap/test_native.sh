@@ -567,4 +567,42 @@ check "a list shows the code it holds as code" "$(code_printed 'print [n]')" "[(
 check "a text shows the code in its hole as code" "$(code_printed 'print "${n}"')" "(1 + 2) * x"
 check "a program's last line shows its code as code" "$(code_printed 'n')" "(1 + 2) * x"
 check "parsed code is the same code however it is spaced" "$(code_printed 'print parse("n * 1") == parse("n*1")')" "yes"
+# data quotes code, prints as it, and takes it apart in a match (wiki/data.md "data inside a program", wiki/node.md,
+# wiki/pattern-matching.md "Code"): a hole takes or gives code, a rest hole a call's other arguments, a hole named twice
+# equal code only, and a variable's name in quoted code stays a symbol
+cat >"$stage/quoted.wap" <<'WAP'
+use code
+print [data(n * 1) == data(n*1), data(n + 1) == data(n - 1), parse("n * 1") == data(n * 1)]
+k = 5
+print data(k + 1)
+call = data f(1, "a")
+print call
+print(data [a, b])
+print(data ((1 + 2) * x))
+doubled(a) := data($a * 2)
+print doubled(data(k + 1))
+simpler(c: Node): Node := match c { data($a + 0) => a; data($a * 1) => a; _ => c }
+print [simpler(data(k * 1)), simpler(data(k * 2))]
+rest_called(c: Node): Node := match c { data($f($first, $rest...)) => data($f($rest...)); _ => c }
+print rest_called(data(g(1, 2, 3)))
+agreeing(c: Node): text := match c { data($f($x, $x)) => "twice"; _ => "no" }
+print [agreeing(data(g(4, 4))), agreeing(data(g(4, 5)))]
+pattern Tripled = triple($a, 3)
+third(c: Node): Node := match c { Tripled(a) => a; _ => c }
+print [third(data(triple(k, 3))), third(data(triple(k, 2)))]
+data = [1, 2]
+for x in data { print x }
+WAP
+check "data quotes code and takes it apart" "$(cd "$stage" && "$native_wap" quoted.wap 2>&1)" '[yes, no, yes]
+k + 1
+f(1, "a")
+[a, b]
+(1 + 2) * x
+(k + 1) * 2
+[k, k * 2]
+g(2, 3)
+["twice", "no"]
+[k, triple(k, 2)]
+1
+2'
 exit $((failures > 0))

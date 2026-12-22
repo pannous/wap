@@ -1,0 +1,63 @@
+/* Quoted code (wiki/data.md "data inside a program", wiki/pattern-matching.md "Code"): `data(n * 1)`, `data f(1, "a")`
+   is the code that builds its node, as a named pattern's builder writes it (core/rules/patterns.wap shape_code), written
+   before any shape rule rewrites what it quotes. A hole `$a` is the variable a: the code bound to it is built in, and in
+   an arm's pattern a takes the code at its place. */
+use kernel.forms
+use core.stage
+use core.language
+use core.parse.cascade
+use core.rules.lowering
+use core.rules.patterns
+use extensions.clauses
+
+DATA_WORD := "data"
+GUARD_WORD := "if"
+AND_WORD := "and"
+
+# a quoted value passes through this function, whose module prints it as the code it stands for (lib/code.wap)
+QUOTED_VALUE := "quoted_code"
+
+# The language quotes data before its shape rules.
+data_quoted(language: Language) := language.build.shapers.add(n => quotes_built(n, value_built))
+
+# `data (1 + 2)` quotes what its brackets hold
+unbracketed(code: Node) as Node := match code { List([item], Round, separator) => item; _ => code }
+value_built(code: Node) as Node := Key(with_fact(symbol(QUOTED_VALUE), DERIVED, True), Op.None, List([code_built(code)], Round, Separator.None))
+code_built(code: Node) as Node := shape_code(rest_parted(code), hole => symbol(hole_variable(hole)))
+# arguments that are one rest hole, `f($rest...)`, are parted by commas, as the arguments it stands for
+rest_parted(n: Node) as Node := match n {
+	List([part], Round, Separator.None) => if is_rest_hole(part) then replaced(n, List([part], Round, Comma)) else rebuilt(n, rest_parted)
+	_ => rebuilt(n, rest_parted)
+}
+/* n with each `data(code)` in it, and each phrase led by data, `data [a, b]`, replaced by what `built` makes of its code */
+quotes_built(n: Node, built: (Node) -> Node) as Node := match n {
+	Key(Symbol(name), Op.None, List([code], Round, separator)) => if name == DATA_WORD then replaced(n, built(code)) else parts_quoted(n, built)
+	List([Symbol(name), code], bracket, Space) => {
+		if name != DATA_WORD { return parts_quoted(n, built) }
+		made = built(unbracketed(code))
+		replaced(n, if bracket == Bracket.None then made else List([made], bracket, Separator.None))
+	}
+	Call(called, parts) => if text(called) == ARM_SIGN and #parts == 2 then arm_quoted(n, parts#1, parts#2, built) else parts_quoted(n, built)
+	_ => parts_quoted(n, built)
+}
+parts_quoted(n: Node, built: (Node) -> Node) as Node := rebuilt(n, part => quotes_built(part, built))
+
+/* An arm whose pattern names a hole twice takes equal code at both places: each later one takes its part under a name of
+   its own, which the arm's guard compares, `data($f($x, $x)) => r` as `data($f($x, $y)) if x == y => r` */
+arm_quoted(arm: Node, pattern: Node, result: Node, built: (Node) -> Node) as Node := {
+	guards: list<Node> = []
+	taken = quotes_built(holes_once(pattern, [], guards), code_built)
+	written = quotes_built(result, built)
+	if guards is empty { return refitted(Call(symbol(ARM_SIGN), [taken, written]), arm) }
+	condition = guards[1 ..].fold(guards#1, (all, guard) => Call(symbol(AND_WORD), [all, guard]))
+	placed_like(phrase_list([taken, symbol(GUARD_WORD), Call(symbol(ARM_SIGN), [condition, written])]), arm)
+}
+# the pattern with each hole named once, the guards comparing the later ones with the first added
+holes_once(n: Node, seen: list<text>, guards: list<Node>) as Node := {
+	if not is_hole_word(n) { return rebuilt(n, part => holes_once(part, seen, guards)) }
+	name = hole_variable(text(n))
+	if not seen.contains(name) { seen.add(name); return n }
+	again = fresh_symbol(name)
+	guards.add(Call(symbol(EQUALITY_WORD), [symbol(name), again]))
+	placed_like(symbol(HOLE_SIGN + text(again)), n)
+}
