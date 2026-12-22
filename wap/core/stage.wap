@@ -575,16 +575,23 @@ class Records {
 	reads: list<Read> = []
 	# each record found by its own word's id (type_notation.wap declared_word), the first time it is asked for
 	by_word: map<int, Node> = {}
+	# each case by its definition's key: its record's place, its own among the record's cases, and its tag, its number among all cases from 0
+	cases: map<text, CasePlace> = {}
 	# each list and map type a module lays out, by its wasm type (emit/values.wap items_list, map_index)
 	collections: map<int, Term> = {}
 }
+class CasePlace { record: int; at: int; tag: int }
 added_records(records: Records, added: list<Node>) as Records := {
 	# a record or a read held already, its block added again, is kept once
 	kept = added.filter(statement => statement is Record and not records.items.any(held => same_declaration(record_declared(held), record_declared(statement))))
 	reads = added.filter(statement => annotation(statement, Annotation.Reading) != ø).map(read_declared).filter(read => not records.reads.any(held => held.key == read.key))
 	# with nothing new they are the records as they were, which what is found of them is kept for (fits.wap Ways)
 	if kept is empty and reads is empty { return records }
-	grown = Records(records.items + kept, records.names, records.extending + kept.filter(record => class_extended(record) != ø).map(record_name), records.reads + reads, records.by_word)
+	grown = Records(records.items + kept, records.names, records.extending + kept.filter(record => class_extended(record) != ø).map(record_name), records.reads + reads, records.by_word, records.cases)
+	for record in #records.items + 1 to #grown.items {
+		cases = cases_of(grown.items#record)
+		for at in 1 to #cases { grown.cases[place_key(case_name(cases#at))] = CasePlace(record, at, #grown.cases) }
+	}
 	# Mark each read again because a record it reads from may come after it.
 	for read in grown.reads { read.passes = declared_below(read, grown) }
 	grown
@@ -686,17 +693,9 @@ case_text(case: Node) as text := text(fact_of(case_name(case), SPELLING) ?? case
 case_fields(case: Node) as list<Node> := match case_shape(case) { Call(called, fields) => fields; _ => [] }
 /* the declared case a bound case name means, by the place its DEFINED_AT names (core/analyze/scope.wap), and the enum
    declaring it: two enums may each have a case of one spelling */
-case_declaring(records: Records, name: Node) as Node := declaring(records, name)#2
-enum_declaring(records: Records, name: Node) as Node := declaring(records, name)#1
-# whether a case is the one a defining name declares: by its id first, so a key is written for that one alone
-case_declared(case: Node, definer: Node) as bool := fact_of(case_name(case), DEFINER) == fact_of(definer, DEFINER) and place_key(case_name(case)) == place_key(definer)
-declaring(records: Records, name: Node) as list := {
-	definer = fact_of(name, DEFINED_AT) ?? refused(name, "this case name reached here unbound")
-	for record in records.items {
-		for case in cases_of(record) { if case_declared(case, definer) { return [record, case] } }
-	}
-	refused(name, "no enum the program declares has this case")
-}
+case_declaring(records: Records, name: Node) as Node := cases_of(enum_declaring(records, name))#(case_place(records, name).at)
+enum_declaring(records: Records, name: Node) as Node := records.items#(case_place(records, name).record)
+case_place(records: Records, name: Node) as CasePlace := records.cases.get(place_key(fact_of(name, DEFINED_AT) ?? refused(name, "this case name reached here unbound"))) ?? refused(name, "no enum the program declares has this case")
 # A record has this field with the given name, or ø when it has none.
 field_named(record: Node, key: Node) as Node? := fields_of(record).find(field => same_name(field, key))
 # on a program, the files it USES (`use "path"`), each a Text of the path resolved against the program's own folder
