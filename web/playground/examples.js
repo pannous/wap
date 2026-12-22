@@ -140,7 +140,6 @@ on overheat { print "cooling down from \${it.degrees}" }
 emit overheat{degrees: 97}
 "still running"` },
 	events: { value: '<button data-warp-click="1">+1</button><button data-warp-click="2">price 10</button><p>total: 0</p>', clicks: ["+1", "+1", "price 10"], clicked: '<button data-warp-click="1">+1</button><button data-warp-click="2">price 10</button><p>total: 20</p>', code: `// click the buttons below the code: total := … follows count and price
-use web
 count = 0
 price = 3
 total := price * count
@@ -259,73 +258,76 @@ go { for n in 1 to 3 { ch.send(n) }; ch.close() }
 for n in ch { print "got \${n}" }
 "done"` },
 	markup: { value: '<h2>Alice</h2><p>30 years, likes:</p><ul><li>reading</li><li>hiking</li></ul>', code: `// markup inside html{…} shows as a page
-use web
 html{ h2{ "Alice" } p{ "30 years, likes:" } ul{ li{ "reading" } li{ "hiking" } } }` },
 	"element events": { value: '<button data-warp-click="1">+1</button><button data-warp-click="2">reset</button><p>count: 0</p>', code: `// a button with a click handler: click it
-use web
 count = 0
 html{ button{ "+1", on click { count += 1 } } button{ "reset", on click { count = 0 } } p{ "count: " + count } }` },
-	"fine updates": { value: '<style>.done { color: green }</style><button data-warp-click="1">toggle</button><p class="open">state</p><ul><li>toggled 0 times</li></ul>', clicks: ["toggle", "toggle", "toggle"], clicked: '<style>.done { color: green }</style><button data-warp-click="1">toggle</button><p class="done">state</p><ul><li>toggled 3 times</li></ul>', kept: true, code: `// after a click only what changed is redrawn
-use web
+	"fine updates": { value: '<style>.done{color:green;}</style><button data-warp-click="1">toggle</button><p class="open">state</p><ul><li>toggled 0 times</li></ul>', clicks: ["toggle", "toggle", "toggle"], clicked: '<style>.done{color:green;}</style><button data-warp-click="1">toggle</button><p class="done">state</p><ul><li>toggled 3 times</li></ul>', kept: true, code: `// after a click only what changed is redrawn
 done = false
 toggles = 0
-html{ style{ .done{ color: "green" } } button{ on click { done = not done; toggles += 1 }, "toggle" } p{ class: (if done then "done" else "open") "state" } ul{ li{ "toggled " + toggles + " times" } } }` },
-	components: { value: '<div><button data-warp-click="1">+</button><p>Apples: 1</p></div><div><button data-warp-click="2">+</button><p>Pears: 5</p></div>', clicks: ["+"], clicked: '<div><button data-warp-click="1">+</button><p>Apples: 2</p></div><div><button data-warp-click="2">+</button><p>Pears: 5</p></div>', kept: true, code: `// a component is a function that returns markup; each keeps its own count
-use web
-def Counter(label, start): html {
-	count = start
-	div{ button{ on click { count += 1 }, "+" } p{ label + ": " + count } }
+html{
+	style{ ".done": { color: "green" } }
+	button{ on click { done = not done; toggles += 1 }, "toggle" }
+	p{ class: (if done then "done" else "open") "state" }
+	ul{ li{ "toggled " + toggles + " times" } }
+}` },
+	components: { value: '<div><button data-warp-click="1">+</button><p>Apples: 1</p></div><div><button data-warp-click="2">+</button><p>Pears: 5</p></div>', clicks: ["+"], clicked: '<div><button data-warp-click="1">+</button><p>Apples: 2</p></div><div><button data-warp-click="2">+</button><p>Pears: 5</p></div>', kept: true, code: `// a component is a function that returns markup; each keeps its own count from one drawing to the next
+use markup
+def Counter(label, start) as html {
+	count = state(start)
+	div{ button{ on click { count.value += 1 }, "+" } p{ label + ": " + count.value } }
 }
 html{ Counter("Apples", 1) Counter("Pears", 5) }` },
 	cleanup: { value: '<button data-warp-click="1">hide pears</button><span>apples </span><span>pears </span>', printed: "hello apples\nhello pears\n", clicks: ["hide pears"], clicked: '<button data-warp-click="1">hide pears</button><span>apples </span>', clickedPrinted: "hello apples\nhello pears\nbye pears\n", code: `// on mount and on cleanup run when a component appears and leaves
-use web
-def Fruit(label): html {
-	name = label
-	on mount { print "hello " + name }
-	on cleanup { print "bye " + name }
+def Fruit(name) as html {
+	on mount { print("hello " + name) }
+	on cleanup { print("bye " + name) }
 	span{ name + " " }
 }
 pears = true
-html{ button{ on click { pears = false }, "hide pears" } Fruit("apples") (if pears then Fruit("pears") else []) }` },
+html{
+	button{ on click { pears = false }, "hide pears" }
+	Fruit("apples")
+	if pears { Fruit("pears") }
+}` },
 	"keyed list": { value: '<button data-warp-click="1">rotate</button><ul><li data-warp-key="1">milk</li><li data-warp-key="2">eggs</li><li data-warp-key="3">tea</li></ul>', clicks: ["rotate"], clicked: '<button data-warp-click="1">rotate</button><ul><li data-warp-key="2">eggs</li><li data-warp-key="3">tea</li><li data-warp-key="1">milk</li></ul>', kept: true, keyed: true, code: `// with a key, a list item keeps its element when the list reorders
-use web
-todos = [{id:1 text:"milk"} {id:2 text:"eggs"} {id:3 text:"tea"}]
-html{ button{ on click { todos = todos[1..] + [todos#1] }, "rotate" } ul{ [li{ key: todo.id todo.text } for todo in todos] } }` },
+todos = [{id: 1, text: "milk"}, {id: 2, text: "eggs"}, {id: 3, text: "tea"}]
+html{
+	button{ on click { todos = todos[1..] + [todos#1] }, "rotate" }
+	ul{ for todo in todos { li{ key: todo.id todo.text } } }
+}` },
 	"form binding": { value: '<label>Name <input value="Ann" data-warp-input="1"></label><p>Hello Ann</p>', typed: "Bob", clicked: '<label>Name <input value="Bob" data-warp-input="1"></label><p>Hello Bob</p>', kept: true, code: `// bind ties an input to a variable: type a name
-use web
 name = "Ann"
 html{ label{ "Name " input{ bind: name } } p{ "Hello " + name } }` },
-	styles: { value: '<style>.card { padding: 8px; border: 1px solid gray }</style><button data-warp-click="1">dark</button><p class="card" style="color: black; background: white">a themed card</p>', clicks: ["dark"], clicked: '<style>.card { padding: 8px; border: 1px solid gray }</style><button data-warp-click="1">dark</button><p class="card" style="color: white; background: black">a themed card</p>', kept: true, code: `// styles are data too: a style sheet and inline styles
-use web
+	styles: { value: '<style>.card{padding:8px;border:1px solid gray;}</style><button data-warp-click="1">dark</button><p class="card" style="color:black;background:white;">a themed card</p>', clicks: ["dark"], clicked: '<style>.card{padding:8px;border:1px solid gray;}</style><button data-warp-click="1">dark</button><p class="card" style="color:white;background:black;">a themed card</p>', kept: true, code: `// styles are data too: a style sheet and inline styles
 dark = false
 html{
-	style{ ".card": { padding: 8 border: "1px solid gray" } }
+	style{ ".card": { padding: "8px", border: "1px solid gray" } }
 	button{ on click { dark = not dark }, "dark" }
-	p{ class: "card" style: { color: (if dark then "white" else "black") background: (if dark then "black" else "white") } "a themed card" }
+	p{ class: "card" style: { color: (if dark then "white" else "black"), background: (if dark then "black" else "white") } "a themed card" }
 }` },
 	routes: { value: '<div><h1>Users</h1><a href="/users/2">Bo</a></div>', clicks: ["Bo"], clicked: '<div><h1>Bo</h1><a href="/">back</a></div>', address: "/users/2", code: `// each address of the page shows its own block: click the link
-use web
 users = ["Ann", "Bo"]
 route "/" { div{ h1{ "Users" } a{ href: "/users/2" "Bo" } } }
-route "/users/:id:int" { div{ h1{ users#id } a{ href: "/" "back" } } }
+route "/users/:id:int" { div{ h1{ users#(it.id) } a{ href: "/" "back" } } }
 route "*" { p{ "no such page" } }` },
 	forms: { value: '<div><form method="post" action="/items"><input name="item"><button>add</button></form><ul><li>milk</li></ul></div>', typed: "tea", clicks: ["add"], clicked: '<div><form method="post" action="/items"><input name="item"><button>add</button></form><ul><li>milk</li><li>tea</li></ul></div>', address: "/", code: `// the form sends what you type to the route /items of this same program; here the page plays the server, \`wap serve\` puts it on the web
-use web
+use router
 items = ["milk"]
-post "/items" { items.add(request.body.item) }
+post "/items" { items.add(request().form["item"]) }
 route "/" {
 	div{
-		form{ method:"post" action:"/items" input{ name:"item" } button{ "add" } }
+		form{ method: "post" action: "/items" input{ name: "item" } button{ "add" } }
 		ul{ for item in items { li{ item } } }
 	}
 }` },
-	transitions: { value: '<button data-warp-click="1">rotate</button><button data-warp-click="2">remove</button><ul><li data-warp-key="1" data-warp-starting-style="opacity: 0" style="transition: opacity 150ms, transform 150ms">milk</li><li data-warp-key="2" data-warp-starting-style="opacity: 0" style="transition: opacity 150ms, transform 150ms">eggs</li><li data-warp-key="3" data-warp-starting-style="opacity: 0" style="transition: opacity 150ms, transform 150ms">tea</li></ul>', clicks: ["rotate", "remove"], clicked: '<button data-warp-click="1">rotate</button><button data-warp-click="2">remove</button><ul><li data-warp-key="3" data-warp-starting-style="opacity: 0" style="transition: opacity 150ms, transform 150ms">tea</li><li data-warp-key="1" data-warp-starting-style="opacity: 0" style="transition: opacity 150ms, transform 150ms">milk</li></ul>', keyed: true, animated: true, code: `// CSS transitions: removed items fade out, the others glide
-use web
-todos = [{id:1 text:"milk"} {id:2 text:"eggs"} {id:3 text:"tea"}]
+	transitions: { value: '<button data-warp-click="1">rotate</button><button data-warp-click="2">remove</button><ul><li data-warp-key="1" data-warp-starting-style="opacity:0;" style="transition:opacity 150ms, transform 150ms;">milk</li><li data-warp-key="2" data-warp-starting-style="opacity:0;" style="transition:opacity 150ms, transform 150ms;">eggs</li><li data-warp-key="3" data-warp-starting-style="opacity:0;" style="transition:opacity 150ms, transform 150ms;">tea</li></ul>', clicks: ["rotate", "remove"], clicked: '<button data-warp-click="1">rotate</button><button data-warp-click="2">remove</button><ul><li data-warp-key="3" data-warp-starting-style="opacity:0;" style="transition:opacity 150ms, transform 150ms;">tea</li><li data-warp-key="1" data-warp-starting-style="opacity:0;" style="transition:opacity 150ms, transform 150ms;">milk</li></ul>', keyed: true, animated: true, code: `// CSS transitions: removed items fade out, the others glide
+todos = [{id: 1, text: "milk"}, {id: 2, text: "eggs"}, {id: 3, text: "tea"}]
+gliding = {transition: "opacity 150ms, transform 150ms"}
 html{
 	button{ on click { todos = todos[1..] + [todos#1] }, "rotate" }
 	button{ on click { todos = todos[1..] }, "remove" }
-	ul{ [li{ key: todo.id starting-style: { opacity: 0 } transition: "opacity 150ms, transform 150ms" todo.text } for todo in todos] }
+	ul{ for todo in todos { li{ key: todo.id starting-style: { opacity: 0 } style: gliding todo.text } } }
 }` },
 	melody: { value: '"done"', code: `// notes by name: one after another, then together as a chord
 use sound
