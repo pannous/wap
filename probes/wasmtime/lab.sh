@@ -3,6 +3,7 @@
 #   lab.sh make <name> <library folder>     a lab: a clone of this commit's native wap, its compiler and seed folder,
 #                                           with that folder's libwarp_wasmtime
 #   lab.sh finals <name> <from>             the lab <from> with its compiler module's leaf types final (finals.py)
+#   lab.sh compiler <name> <from> <folder>  the lab <from> with the seed folder of another compiler, a store folder's
 #   lab.sh measure <name> <settings> [<what>…]   PROTO=<settings> (- for none; warp's branch wasmtime-tuning, lib.rs) on
 #                                           build, hello, records, self or a program's path; a line each in results.tsv
 # The columns: lab, settings, what, 10^9 instructions, 10^9 cycles, user seconds, peak footprint MB, output's hash
@@ -29,6 +30,10 @@ make_lab() {
 final_lab() {
 	rm -rf "${lab:?}/$1" && cloned "$lab/$2" "$lab/$1" && rm -f "$lab/$1"/bin/wap-seed/wap-*.cwasm "$lab/$1"/bin/wap-seed/wap.wasm
 	python3 "$tree/probes/wasmtime/finals.py" "$lab/$2/bin/wap-seed/wap.wasm" "$lab/$1/bin/wap-seed/wap.wasm"
+}
+compiler_lab() {
+	rm -rf "${lab:?}/$1" && cloned "$lab/$2" "$lab/$1" && rm -rf "$lab/$1/bin/wap-seed" && cp -RL "$3/wap-seed" "$lab/$1/bin/wap-seed"
+	rm -f "$lab/$1"/bin/wap-seed/*.cwasm
 }
 # timed <what> <output file or -> <command…>: the command's costs as a line of results.tsv
 timed() {
@@ -67,6 +72,7 @@ measure() {
 case ${1-} in
 	make) make_lab "$2" "$3" ;;
 	finals) final_lab "$2" "$3" ;;
+	compiler) compiler_lab "$2" "$3" "$4" ;;
 	measure) shift; measure "$@" ;;
 	*) awk 'NR > 1 { if (!/^#/) exit; sub(/^# ?/, ""); print }' "$0"; exit 2 ;;
 esac
