@@ -14,6 +14,7 @@ sqlite3_close(db: handle): i32 from 'sqlite3'
 sqlite3_errmsg(db: handle): text from 'sqlite3'
 sqlite3_errcode(db: handle): i32 from 'sqlite3'
 sqlite3_errstr(code: i32): text from 'sqlite3'
+sqlite3_db_filename(db: handle, schema: text): text from 'sqlite3'
 sqlite3_changes(db: handle): i32 from 'sqlite3'
 sqlite3_last_insert_rowid(db: handle): i64 from 'sqlite3'
 sqlite3_db_handle(statement: handle): handle from 'sqlite3'
@@ -34,6 +35,8 @@ sqlite3_bind_double(statement: handle, index: i32, value: f64): i32 from 'sqlite
 sqlite3_bind_text(statement: handle, index: i32, value: text, length: i32, destructor: i64): i32 from 'sqlite3'
 sqlite3_bind_null(statement: handle, index: i32): i32 from 'sqlite3'
 
+# sqlite3_errcode's answer when the last call went well
+SQLITE_OK := 0
 # sqlite3_step's answer when a row is ready
 SQLITE_ROW := 100
 # sqlite3_column_type's: 1 an integer, 2 a float, 3 a text, 4 a blob, 5 null
@@ -68,6 +71,14 @@ prepared(db: int, query: text, values: list<any>): int := {
 	statement
 }
 
+# the query's end: its failure is raised, naming the database's file
+finished(db: int, statement: int, query: text) := {
+	sqlite3_finalize(statement)
+	if sqlite3_errcode(db) == SQLITE_OK { return }
+	file = sqlite3_db_filename(db, "main")
+	raise "${if file is empty then "" else file + ": "}${sqlite3_errmsg(db)}: ${query}"
+}
+
 # the rows `query` gives on the database `db`, each the list of its columns' values
 rows(db: int, query: text, values: list<any> = []): list<list<any>> := {
 	statement = prepared(db, query, values)
@@ -75,7 +86,7 @@ rows(db: int, query: text, values: list<any> = []): list<list<any>> := {
 	while sqlite3_step(statement) == SQLITE_ROW {
 		found.add((0 upto sqlite3_column_count(statement)).map(column => column_value(statement, column)))
 	}
-	sqlite3_finalize(statement)
+	finished(db, statement, query)
 	found
 }
 
@@ -83,6 +94,6 @@ rows(db: int, query: text, values: list<any> = []): list<list<any>> := {
 run(db: int, query: text, values: list<any> = []): int := {
 	statement = prepared(db, query, values)
 	while sqlite3_step(statement) == SQLITE_ROW {}
-	sqlite3_finalize(statement)
+	finished(db, statement, query)
 	sqlite3_changes(db)
 }

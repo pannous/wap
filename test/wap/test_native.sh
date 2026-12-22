@@ -42,6 +42,12 @@ check "wap help lists the commands and the options" "$("$native_wap" help | grep
 check "wap --help and wap -h are wap help" "$([ "$("$native_wap" --help)" = "$("$native_wap" help)" ] && [ "$("$native_wap" -h)" = "$("$native_wap" help)" ] && echo same)" "same"
 check "wap version shows wap's version, when the native wap was built and the compiler's stamp, as warp version does" "$("$native_wap" version | grep -c -e '^🌀 Wap [0-9.]* (/.*wap.wasm)$' -e '^the native wap · built 20[0-9][0-9]-[01][0-9]-[0-3][0-9] [0-2][0-9]:[0-5][0-9]$' -e '^wap.wasm ')" "3"
 check "wap help starts with the version line" "$("$native_wap" help | head -1 | grep -c '^🌀 Wap ')" "1"
+# a program's stored values are kept beside its file (wiki/keyword.md stored); code's for the run
+mkdir -p "$stage/kept" && printf '%s\n' 'use storage' 'stored visits default 0' 'visits += 1' 'print visits' >"$stage/kept/visits.wap"
+kept_ran() { (cd "$stage/kept" && "$native_wap" "$1" 2>&1); }
+check "a stored variable is kept across runs" "$(kept_ran visits.wap; kept_ran visits.wap)" $'1\n2'
+check "a program given as code keeps its values for the run" "$(kept_ran "$(cat "$stage/kept/visits.wap")")" "1"
+check "stored values lie beside the program that keeps them" "$(ls "$stage/kept"; ls "$stage" | grep -c sqlite)" $'visits.database.sqlite\nvisits.wap\n0'
 check "wap run runs a program" "$(cd "$stage" && "$native_wap" run hello.wap 2>&1)" "Hello"
 check "wap repl is the console" "$(printf '%s\n' '20 + 22' | "$native_wap" repl 2>&1)" "42"
 check "an unknown option is refused with the options, never run as code" "$("$native_wap" --nope 2>&1 | head -1; "$native_wap" --nope >/dev/null 2>&1; echo $?)" "wap: no option --nope; the options, before the command or file:
