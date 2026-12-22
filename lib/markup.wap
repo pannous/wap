@@ -12,6 +12,8 @@
 use html
 use signals
 use router
+use json
+use lib.host.native.page
 
 # an element: its tag, its attributes, what stands in it (elements and texts, in order) and its handlers
 class Element {
@@ -28,7 +30,7 @@ class Happening { fields: map<text, any> = {}, value: any = ø }
 # the events of a page's elements; mount as an element enters the page, cleanup as it leaves
 enum PageEvent { click, submit, edit, focus, blur, enter, escape, mount, cleanup }
 # a page: its facts and the block that draws it; root is the page as drawn last
-class Page { facts: map<text, any>, content: () -> any, root: Element }
+class Page { facts: map<text, any>, content: () -> any, root: Element, present: map<text, Handler> = {} }
 
 NOTHING := () => ø
 # the tags that never hold anything, written without an end tag
@@ -40,12 +42,14 @@ STYLE := "style"
 # name too, `style: "color: red"`, stays the attribute
 TAGS := ["a", "abbr", "article", "aside", "audio", "b", "blockquote", "body", "br", "button", "canvas", "caption", "code", "dd", "details", "dialog", "div", "dl", "dt", "em", "fieldset", "figcaption", "figure", "footer", "h1", "h2", "h3", "h4", "h5", "h6", "head", "header", "hr", "i", "iframe", "img", "input", "legend", "li", "link", "main", "mark", "meta", "nav", "ol", "optgroup", "option", "output", "p", "pre", "progress", "q", "s", "script", "section", "select", "small", "source", "strong", "sub", "summary", "sup", "table", "tbody", "td", "textarea", "tfoot", "th", "thead", "time", "tr", "u", "ul", "video"]
 /* the attributes of an element that are no HTML: bind ties a field to a value, key names a list item's place, leave
-   is the animation an item plays before it goes, starting_style the style it enters from */
-OWN_ATTRIBUTES := ["bind", "key", "leave", "starting_style"]
+   is the animation an item plays before it goes, starting-style the style it enters from */
+OWN_ATTRIBUTES := ["bind", "key", "leave", "starting-style"]
 # the facts of a page that are no meta lines
 LANGUAGE := "lang"
 TITLE := "title"
 DOCTYPE := "<!doctype html>"
+# how the attributes begin that only the page's browser reads
+BROWSER_MARK := "data-warp-"
 BODY := "body"
 
 # the elements being built, the innermost last
@@ -56,6 +60,8 @@ global place: list<text> = []
 # how many values each place has asked to keep in this drawing, and the kept values by place and number
 global asked: map<text, int> = {}
 global kept: map<text, Signal> = {}
+# the mount and cleanup handlers of this drawing by their places
+global present: map<text, Handler> = {}
 # the named kept values of this drawing, in page order
 global named: map<text, list<Signal>> = {}
 # what a visitor typed into the fields, by the field's id or name
@@ -124,16 +130,21 @@ on(event: PageEvent, handler: block) := on(event, (event: Happening) => handler(
 # a handler naming `event` is given what happened: `on submit { guests += [event.fields.name] }`
 on(event: PageEvent, handler: (event: Happening) -> any) := {
 	if open is empty { raise "on ${event}: a page event's handler stands in an element's block" }
-	open.last.handlers.add(Handler(event, handler))
+	added = Handler(event, handler)
+	open.last.handlers.add(added)
+	if event == mount or event == cleanup { present[next_place("${event}")] = added }
 	ø
+}
+# the place of the drawing with the number of what it asked for there, `0/2#1`: the same in the next drawing
+next_place(kind: text = "") as text := {
+	at = place.join("/") + kind
+	asked[at] = (asked.get(at) ?? 0) + 1
+	"${at}#${asked[at]}"
 }
 
 # a value a component keeps from one drawing of the page to the next, the start the first time
 state(start: any) as Signal := {
-	at = place.join("/")
-	number = (asked.get(at) ?? 0) + 1
-	asked[at] = number
-	slot = "${at}#${number}"
+	slot = next_place()
 	if not kept.has(slot) { kept[slot] = signal(start) }
 	kept[slot]
 }
@@ -154,8 +165,11 @@ keyed(key: any, content: block) as any := {
 
 # the page of a block; its facts are the page's language, title and meta lines
 html(facts: map<text, any> = {}, content: block = NOTHING) as Page := drawn(Page(facts, content, Element("body")))
-# the page drawn anew: its block run, the kept values staying
+/* the page drawn anew: its block run, the kept values staying; what came to the page runs its mount, what left it its
+   cleanup */
 drawn(page: Page) as Page := {
+	before = page.present
+	present = {}
 	asked = {}
 	named = {}
 	place = []
@@ -163,7 +177,14 @@ drawn(page: Page) as Page := {
 	for name in keys(page.root.attributes) { page.facts[name] = page.root.attributes[name] }
 	page.root.attributes = {}
 	drawn_last = page
+	page.present = present
+	happened(cleanup, before, page.present)
+	happened(mount, page.present, before)
 	page
+}
+# the handlers of the event that stand in the one drawing and not in the other run
+happened(event: PageEvent, here: map<text, Handler>, there: map<text, Handler>) := {
+	for at in keys(here).filter(at => here[at].event == event and not there.has(at)) { here[at].act(Happening()) }
 }
 
 # the page as drawn last, `document.title`: the page's own
@@ -179,19 +200,23 @@ value(named: Named) as any := value(element(named))
 value(made: Element) as any := names_of(made).map(name => typed.get(name)).find(given => given != ø) ?? made.attributes.get("value") ?? words(made)
 
 # the page's HTML
-to_html(page: Page) as text := {
+to_html(page: Page) as text := page_html(drawn(page))
+page_html(page: Page) as text := {
 	facts = page.facts
 	language = if facts.has(LANGUAGE) then " lang=\"${html_escape("${facts[LANGUAGE]}")}\"" else ""
 	title = if facts.has(TITLE) then "<title>${html_escape("${facts[TITLE]}")}</title>" else ""
 	metas = keys(facts).filter(name => name != LANGUAGE and name != TITLE).map(name => "<meta name=\"${name}\" content=\"${html_escape("${facts[name]}")}\">").join("")
-	"${DOCTYPE}<html${language}><head>${title}${metas}</head>${to_html(drawn(page).root)}</html>"
+	"${DOCTYPE}<html${language}><head>${title}${metas}</head>${to_html(page.root)}</html>"
 }
 text(page: Page) as text := to_html(page)
+# a program ending in a page opens it: its HTML natively, in a browser page the page itself
+show(page: Page) := page
+print(page: Page) := if in_browser_page() { page_answered(browser_html(page)) } else { print to_html(page) }
 # an element's HTML, its texts made safe
 to_html(made: Element) as text := {
 	shown = keys(made.attributes).filter(name => not OWN_ATTRIBUTES.contains(name)).map(name => attribute_html(name, made.attributes[name])).join("")
 	bound = if made.attributes.has("bind") and made.tag != "select" then bound_html(made.attributes["bind"]) else ""
-	start = "<${made.tag}${shown}${bound}>"
+	start = "<${made.tag}${own_html(made)}${shown}${bound}${heard_html(made)}>"
 	if VOID_TAGS.contains(made.tag) { return start }
 	inside = made.children.map(child => if child is Element then to_html(child) else (if RAW_TAGS.contains(made.tag) then "${child}" else html_escape("${child}"))).join("")
 	"${start}${inside}</${made.tag}>"
@@ -209,9 +234,9 @@ bound_html(bound: Bound) as text := {
 /* an attribute as HTML writes it: a list as its words, a map as style declarations, yes as the bare name, no and ø
    not at all; an underscore of the name is HTML's dash, `aria_label: "name"` */
 attribute_html(name: text, value: any) as text := {
-	if value == ø or value == no { return "" }
 	written = name.replace("_", "-")
-	if value == yes { return " ${written}" }
+	if value is bool { return if value then " ${written}" else "" }
+	if value == ø { return "" }
 	" ${written}=\"${html_escape(attribute_text(value))}\""
 }
 attribute_text(value: any) as text := if value is list then value.map(word => "${word}").join(" ") else (if value is map then css(value) else (if value is Signal then "${value.value}" else "${value}"))
@@ -252,14 +277,15 @@ press(page: Page, label: text) := {
 # a visitor types into the field of that id, name or label; a bound field's value takes it
 fill(page: Page, field: text, value: any) := {
 	typed[field] = value
-	for made in elements(page.root).filter(made => names_of(made).contains(field)) {
-		if made.attributes.has("bind") { write(made.attributes["bind"], value) }
-		fire(page, made, edit, Happening(value: value))
-	}
+	for made in elements(page.root).filter(made => names_of(made).contains(field)) { edited(page, made, Happening(value: value)) }
 	drawn(page)
 	ø
 }
-names_of(made: Element) as list<text> := ["id", "name", "aria_label"].filter(name => made.attributes.has(name)).map(name => "${made.attributes[name]}")
+edited(page: Page, made: Element, given: Happening) := {
+	if made.attributes.has("bind") { write(made.attributes["bind"], given.value) }
+	fire(page, made, edit, given)
+}
+names_of(made: Element) as list<text> := ["id", "name", "aria_label", "aria-label"].filter(name => made.attributes.has(name)).map(name => "${made.attributes[name]}")
 # a visitor sends the page's form: its handler gets the named fields with what was typed, else their values, as event.fields
 submit(page: Page) := {
 	for form in elements(page.root).filter(made => made.tag == "form") {
@@ -273,15 +299,55 @@ submit(page: Page) := {
 }
 
 /* the pages of a site by address: `route "/users/:id" { … it.id … }`; page_at(path) is the page of the first route
-   that fits, its block given the path's parameters */
-class PageRoute { pattern: text, content: (map<text, any>) -> any }
-global page_routes: list<PageRoute> = []
-route(pattern: text, content: (map<text, any>) -> any) := { page_routes.add(PageRoute(pattern, content)); ø }
+   that fits, its block given the path's parameters; each answers a GET request of its path with the page's HTML */
+HTML_TYPE := "text/html; charset=utf-8"
+route(pattern: text, content: (map<text, any>) -> any) := get(pattern, (it: map<text, any>) => {
+	header("Content-Type", HTML_TYPE)
+	browser_html(html({}, () => content(it)))
+})
 page_at(path: text) as Page := {
-	fitting = page_routes.filter(candidate => route_matches(candidate.pattern, path))
-	if fitting is empty { raise "no page at ${path}" }
-	given = route_values(fitting[0].pattern, path)
-	html({}, () => fitting[0].content(given))
+	answer = answer_of(Request("GET", path))
+	if answer.status != OK { raise "no page at ${path}: ${answer.body}" }
+	document()
+}
+
+/* The page as a browser shows it, for the page the program runs in (lib/host/native/page.wap): each handler has its
+   number there, `data-warp-click="1"`, by which the browser tells what happened */
+global in_browser = no
+class EventPlace { at: Element, event: PageEvent }
+global event_places: list<EventPlace> = []
+# the events a browser names otherwise; mount and cleanup are the drawing's own
+browser_event(event: PageEvent) as text := if event == edit then "input" else "${event}"
+# an element's own attributes for the browser: its key, how it comes and goes
+own_html(made: Element) as text := if in_browser then OWN_ATTRIBUTES.filter(name => name != "bind" and made.attributes.has(name)).map(name => attribute_html("${BROWSER_MARK}${name}", made.attributes[name])).join("") else ""
+# its handlers' numbers, one for each event it hears
+heard_html(made: Element) as text := {
+	if not in_browser { return "" }
+	events = made.handlers.map(handler => handler.event).filter(event => event != mount and event != cleanup)
+	told = if made.attributes.has("bind") then events + [edit] else events
+	told.unique().map(event => {
+		event_places.add(EventPlace(made, event))
+		attribute_html("${BROWSER_MARK}${browser_event(event)}", #event_places)
+	}).join("")
+}
+browser_html(page: Page) as text := {
+	in_browser = in_browser_page()
+	event_places = []
+	written = page_html(page)
+	in_browser = no
+	written
+}
+# the page drawn last goes to the browser, drawn anew
+export page_shown() := { if drawn_last != ø { page_answered(browser_html(drawn(document()))) } }
+/* what happened in the browser, `{"handler": 1, "ids": {"who": "Ann"}, "value": "Ann", "fields": {}}`: the fields' values
+   by id, the edited field's value, a sent form's named fields; its handler runs and the page goes to the browser anew */
+export page_event() := {
+	told = parse_json(page_told()) as map<text, any>
+	for id in keys(told["ids"]) { typed[id] = told["ids"][id] }
+	hit = event_places[int(told["handler"]) - 1]
+	given = Happening(told.get("fields") ?? {}, told.get("value"))
+	if hit.event == edit { edited(document(), hit.at, given) } else { fire(document(), hit.at, hit.event, given) }
+	page_answered(browser_html(document()))
 }
 
 # the tags: each a function of its attributes and its block

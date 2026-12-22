@@ -65,6 +65,9 @@ addHostPart({
 				const levels = covered(words, size);
 				cellsAt(cells, levels.length).set(levels);
 			},
+			// what the page tells the program and the program answers (driver.js toldProgram)
+			page_told: () => textGiven(holder, holder.told),
+			page_answered: answer => { holder.answered = textAt(answer); },
 			samples_sounded: (samples, count, rate, channels) => {
 				holder.sounded(Array.from(cellsAt(samples, Number(count)), sample => sample + SAMPLE_OFFSET), Number(rate), Number(channels));
 			},

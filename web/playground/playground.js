@@ -369,11 +369,10 @@ function newWorker(restarts = 0) {
 			if (data.type === "stop sound") return silenced(data.handle); // stop(h): that one alone
 			if (data.type === "fade sound") return faded(data.handle, data.gain, data.seconds); // fade
 			if (data.type === "gpu canvas") return sendPaintCanvas(data);
-			if (data.type === "serving") return servingRequests(data);
-			if (data.type === "served") return showServed(data.response);
+			if (data.type === "served") return showServed(data);
 			if (listened) eventHeard(data);
 			if (!pending) return showEventOutput(data);
-			if (data.type === "listening") Object.assign(pending, { listening: data.events, address: data.address });
+			if (data.type === "listening") Object.assign(pending, { listening: data.events });
 			if (data.type === "print") printedChunk(pending, data);
 			if (data.type === "sleep") {
 				pending.frame++;
@@ -381,7 +380,7 @@ function newWorker(restarts = 0) {
 			}
 			if (data.type === "paint") painted(pending, paintingOf(data));
 			if (data.type === "module") lastModule = data.bytes;
-			if (data.type === "report" && data.id === pending.id) finish(pending, { ...data.report, sounded: pending.sounded, printed: pending.printed, printedWhole: pending.printedWhole ?? [], paintings: pending.paintings, listening: pending.listening ?? [], address: pending.address, milliseconds: data.milliseconds });
+			if (data.type === "report" && data.id === pending.id) finish(pending, { ...firstServed(data.report), sounded: pending.sounded, printed: pending.printed, printedWhole: pending.printedWhole ?? [], paintings: pending.paintings, listening: pending.listening ?? [], address: worker.serving ? SERVED_ROOT : undefined, milliseconds: data.milliseconds });
 		};
 	});
 	return starting;
@@ -863,11 +862,7 @@ function evaluate(code, file = programFile(), { asData = false, eventsFor = 0 } 
 }
 
 function runInWorker(code, file, asData, eventsFor) {
-	// a program serving requests waits for them (lib/web.warp page_serve): the next run starts in a fresh Worker
-	if (worker.serving) {
-		worker.terminate();
-		startWorker();
-	}
+	worker.serving = false;
 	// the run is pending, its Stop shown after the grace, while the worker still loads: a Run pressed on a slow first
 	// load (7.5 s on an iPad) reacts as any run does, and Stop cancels it. Its report
 	// never waits on the loading worker itself: a stopped worker's ready never settles. Its time limit counts from the
@@ -1163,7 +1158,7 @@ function sendElementEvent(event, happened, detail) {
 	if (found) sendPageEvent(found.event, found.detail);
 }
 
-// a click on a link inside the shown markup goes to that page of the program (lowering/web/routes.rs), not away from here
+// a click on a link inside the shown markup goes to that page of the program (lib/router.wap), not away from here
 function followLink(click) {
 	const link = click.composedPath().find(element => element.matches?.("a[href]"));
 	if (!link || click.metaKey || click.ctrlKey || click.shiftKey) return false;
@@ -1174,51 +1169,41 @@ function followLink(click) {
 	return true;
 }
 
-// a form or link of a page no program serves (only a serving program has paths, lib/web.warp page_serve): said beside it
+// a form or link of a page no program serves (only a program with routes has paths): said beside it
 const showUnserved = what => showValue(`${what}, but no program serves its requests here`, true);
 
-// a path of the program: a request to the program serving them (lib/web.warp page_serve), else its page there
+// a path of the program: a request to the program with routes, else its page there
 function goTo(url) {
 	if (worker.serving) servedRequest("GET", url.pathname + url.search);
 	else showUnserved(`a link went to ${url.pathname}`);
 }
 
-// ---- a program serving requests (lib/web.warp page_serve): the page is its client ------------------------------
+// ---- a program with routes (lib/router.wap): the page is its client -------------------------------------------------
 
-const SERVING_RUN = { value: "", error: false, status: 0, warnings: [], runtime_warnings: [], hints: [], notes: [] };
-const SERVED_ROOT = "/";
-// the program waits for a request in `shared` (host-routes.js PAGE_SERVING): the page asks for its root at once, as a
-// browser opening the address, and the run is shown with that first page (firstServed); a request made while it was
-// busy goes now
-let firstServed; // {run, report}: the serving run, finished once its first page is answered
-function servingRequests({ shared, port }) {
-	const first = !worker.serving;
-	const waiting = worker.serving?.waiting ?? (first ? ["GET", SERVED_ROOT] : undefined);
-	worker.serving = { shared };
-	if (first && pending) firstServed = { run: pending, report: { ...SERVING_RUN, printed: pending.printed, paintings: pending.paintings, listening: [`web requests (http://localhost:${port} when warp runs it)`], address: SERVED_ROOT } };
-	if (waiting) servedRequest(...waiting);
-}
-
-// a request into the waiting program's buffer, else kept until it waits again (host-routes.js requestText)
+// a request to the running program's routes (host-routes.js requestOf), answered by showServed
 function servedRequest(method, target, body = "", referer = $("address").value) {
 	showAddress(target);
-	const { shared } = worker.serving;
-	if (!shared) return worker.serving.waiting = [method, target, body, referer];
-	worker.serving = {};
-	answerInto(shared, async () => ({ request: requestText(method, target, body, referer) }));
+	worker.postMessage({ request: requestOf(method, target, body), referer });
 }
 
-// the program's HTTP answer (host-routes.js answerOf): an HTML body rendered, any other shown as the value, a failure's
-// body as the error; a redirect followed
-function showServed(response) {
-	const { redirect, failed, html, text } = answerOf(response);
-	if (redirect) return servedRequest("GET", redirect);
-	const value = html ? "" : text;
-	const first = firstServed;
-	firstServed = undefined;
-	if (first) return finish(first.run, { ...first.report, value, error: failed, html });
-	showValue(value, failed, html);
-	showRendered(html);
+// the program's answer (host-routes.js answerOf) as a report's fields: an HTML body rendered, any other shown as the
+// value, a failure's body as the error; undefined when it is a redirect, which is followed
+function servedReport(served, method, referer) {
+	const { redirect, failed, html, text } = answerOf(served, method, referer);
+	if (redirect) return void servedRequest("GET", redirect);
+	return { value: html ? "" : text, error: failed, html };
+}
+// a run whose routes answered the page's first request, its root, is shown with that answer
+const SERVED_ROOT = "/";
+function firstServed(report) {
+	worker.serving = report.served !== undefined;
+	return worker.serving ? { ...report, ...servedReport(report.served, "GET") } : report;
+}
+function showServed({ served, method, referer }) {
+	const shown = servedReport(served, method, referer);
+	if (!shown) return;
+	showValue(shown.value, shown.error, shown.html);
+	showRendered(shown.html);
 }
 
 // the address bar shows the path of a serving program (showServed); a path typed there goes to that page
