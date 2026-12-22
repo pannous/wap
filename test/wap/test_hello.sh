@@ -27,4 +27,7 @@ check "statements separated by ;" "$(ran semicolons 'x = 1; y = 2
 x + y')" "3"
 # print takes any value and prints its text (warp-supervisor's decision 2026-11-22: a library overload)
 check "print takes any value" "$(ran print_any 'print 1 + 2')" "3"
+# an assert, `check` its alias, shows nothing as the last statement (wiki/assert.md)
+check "a script may end with an assert" "$(ran asserted 'print "a"
+check 2 > 1')" "a"
 exit $((failures > 0))
