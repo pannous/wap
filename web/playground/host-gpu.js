@@ -15,7 +15,7 @@ const GPU_BINDING = 0;
 // what a shader that does not compile is said as, natively too (lib/host/native/gpu.warp shader_failure)
 const SHADER_SUBJECT = "the shader: ";
 // `@group(0) @binding(1) var<storage, read_write> ys: array<f32>`: its binding, name and element type (src/graphics/gpu.rs STORAGE_ARRAY)
-const STORAGE_ARRAY = /@binding\((\d+)\)(?:\s*@group\(\d+\))?\s*var(?:<\s*storage\s*(?:,\s*(\w+)\s*)?>)?\s+(\w+)\s*:\s*array<(\w+)/g;
+const STORAGE_ARRAY = /@binding\((\d+)\)(?:\s*@group\(\d+\))?\s*var(?:<\s*storage\s*(?:,\s*(\w+)\s*)?>)?\s+(\w+)\s*:\s*array<(?:atomic<)?(\w+)/g;
 // an array<f16>'s cells as their raw bits: it takes only a GPU list [f16], whose cells are bound as they are
 const ELEMENT_ARRAYS = { i32: Int32Array, u32: Uint32Array, f16: Uint16Array };
 const HALF_FEATURE = "shader-f16";
