@@ -1,6 +1,7 @@
 #!/bin/sh
 # builds libc.wasm (P147, notes/wasm_modules.md) from wasi-libc, and z.wasm (`use z`, lib/native/z.warp) from zlib's
-# sources, fetched once into data/zlib: brew install llvm lld wasi-libc wasi-runtimes
+# sources, fetched once into data/zlib: brew install llvm lld wasi-libc wasi-runtimes. Both modules are kept in git, as
+# the site is built on a runner without these tools
 cd "$(dirname "$0")" || exit 1
 LIBC_EXPORTS="strcmp strstr strchr strrchr strpbrk strdup toupper tolower isalpha isdigit isalnum isspace isupper islower
 	ispunct isxdigit atoi atoll atof abs llabs rand srand malloc free

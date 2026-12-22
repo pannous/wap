@@ -333,12 +333,9 @@ use units
 melody([C4 E4 G4], 100ms)
 play(C4+E4+G4, 300ms)
 "done"` },
-	"wasm modules": { value: '[["fib"], 12586269025]', code: `// a Rust library compiled to WebAssembly: its exports are wap words
-use wasm ./test/fixtures/components/rust_demo.wasm as demo
-[demo.functions, fib(50)]` },
-	"C libraries": { value: '["stack", "/b/c", 3400449319, "1.3.2"]', code: `// C functions and zlib, compiled to WebAssembly
+	"C libraries": { value: '["stack", "/b/c", 3400449319, "1.3.1"]', code: `// C functions and zlib, compiled to WebAssembly
 use c
-import test/fixtures/wasm/zlib
+use z
 [strstr("haystack", "st"), strchr("a/b/c", 47), crc32(0, "wasp", 4), zlibVersion()]` },
 	"kitchen sink": { value: '"✓ 166 tests passed"', get code() { return SAMPLES.kitchensink; } },
 };
