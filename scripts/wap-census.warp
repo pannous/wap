@@ -124,7 +124,7 @@ typing_joined(modules: list<Module>) := {
 		for statement in run.joined[key].filter(statement => not (statement is Define) and not (statement is Record)) {
 			before = copied(run.state)
 			try typed_form(statement, run.state, run.frame, ø) catch e {
-				run.state = rolled_back(before)
+				rolled_back(before)
 				run.refusals[key] += ["type\ta top-level statement: " + e.message]
 			}
 		}
@@ -153,7 +153,7 @@ whole_typed(file: text) as Outcome := {
 	try {
 		code = typed_whole(file)
 		outcome.typed = yes
-		emitted(code, file)
+		emitted(code, file, fast: language.build.fast)
 		outcome.emitted = yes
 	} catch e { outcome.refusal = e.message }
 	outcome
@@ -251,7 +251,10 @@ probe(file: text) as Tally := {
 	used = used_around(file)
 	# each statement read in the file's own grammar, as the compiler reads it, so the rules it declares stay the file's
 	lowered_ok = read_in(language, file, () => each_lowered(statements))
-	bound_ok = bound_each(identified_program(Block(lowered_ok), types.signatures, used), yes)
+	program = identified_program(Block(lowered_ok), types.signatures, used)
+	# a types file's statements bind in the scope its library's do, all its files' definitions side by side
+	program.scope = library_code.scopes.get(file) ?? program.scope
+	bound_ok = bound_each(program, yes)
 	# typing: each function alone in the run's state (functions_probe), then the whole file as the compiler types it
 	# and emits it when no module of its closure refuses a form (whole_once); a types file is no program of its own
 	# but every program's library, typed function by function
@@ -293,7 +296,8 @@ module_probed(key: text, own: list<Signature>) as Probed := {
 			p.functions += 1
 			before = copied(run.state)
 			try {
-				typed = function_typed(held, held.parameters, run.state, define_of(held, run.state))
+				# naming no type, as a call names none, so it is the instance its callers use (core/analyze/types.wap alone_typed)
+				typed = function_typed(held, held.parameters, run.state, define_of(held, run.state), denoted: denoted_types(parameters_in(held, run.state)))
 				# counted before the unknowns left open default to any: typed alone, a global's empty `{}` is settled by
 				# the other functions that fill it, as the whole program types it
 				found = anys_in(typed.define)
@@ -302,7 +306,7 @@ module_probed(key: text, own: list<Signature>) as Probed := {
 				if found > 0 { p.lines += ["any\t${name}: ${found} places typed any"] }
 				p.anys += found
 			} catch e {
-				run.state = rolled_back(before)
+				rolled_back(before)
 				p.lines += ["type\t${name}: " + e.message.replace("\n", " ")]
 			}
 		}
@@ -346,53 +350,80 @@ named_in(refusal: Refusal, s: TypingState) as text := {
 	definition = definition_keyed(refusal.key, s) ?? (if lambda == ø then ø else function_of(lambda!))
 	if definition == ø then refusal.key else called_name(definition, s)
 }
-rolled_back(before: TypingState) as TypingState := {
+/* the run's state as it was before a refused form, the same state still: every Γ typing kept reads the state it was
+   made in (core/analyze/terms.wap Entering), so another one in its place would keep each refused one alive behind it */
+rolled_back(before: TypingState) := {
 	global refused_names
 	# what was refused stays known: a function refused once is refused to every caller after it, as the typing says
 	for refusal in run.state.refusals.filter(each => not refused_names.has(each.key)) { refused_names[refusal.key] = named_in(refusal, run.state) }
-	before.refusals = run.state.refusals
-	before.definition_names = NameIndex()
-	before.definition_keys = NameIndex()
-	before
+	state_taken(before, run.state)
+	run.state.definition_names = NameIndex()
+	run.state.definition_keys = NameIndex()
 }
-/* a typing state that starts where another stands, the lists and maps typing fills its own: what one function's typing
-   adds stays its own; all else shared, as one typing round shares it (core/analyze/types.wap typed_among) */
 copied(base: TypingState) as TypingState := {
-	s = copy(base, shallow: true)
-	s.instances = {}
-	for key in base.instances.keys { s.instances[key] = copy(base.instances[key]) }
-	s.definitions = copy(base.definitions)
-	s.functions = copy(base.functions)
-	s.globals = copy(base.globals)
-	s.lambdas = copy(base.lambdas)
-	s.captured = copy(base.captured)
-	s.deferred = copy(base.deferred)
-	s.unset = copy(base.unset)
-	s.dispatchers = copy(base.dispatchers)
-	s.refusals = copy(base.refusals)
-	s.lambdas_at = copy(base.lambdas_at)
-	s.around_of = copy(base.around_of)
-	s.letters_in = copy(base.letters_in)
-	s.found_in = copy(base.found_in)
-	s.gamma_at = copy(base.gamma_at)
-	s.conditions_made = copy(base.conditions_made)
-	s.holds_of = copy(base.holds_of)
-	s.global_values = copy(base.global_values)
-	s.global_terms = copy(base.global_terms)
-	s.settled_calls = copy(base.settled_calls)
-	s.members = copy(base.members)
-	s.entering = copy(base.entering)
-	s.boxed = copy(base.boxed)
-	s.dispatches = copy(base.dispatches)
-	s.retypings = copy(base.retypings)
-	s.fixed = copy(base.fixed)
-	s.rebound_globals = copy(base.rebound_globals)
-	s.function_globals = copy(base.function_globals)
-	s.late = copy(base.late)
-	s.open = copy(base.open)
-	s.at_entry = copy(base.at_entry)
-	s.resumed = copy(base.resumed)
+	s = TypingState()
+	state_taken(base, s)
 	s
+}
+# one state's fields given to another, each list and map its own, so what is typed in one adds nothing to the other;
+# what was refused is no part of it (rolled_back)
+state_taken(from: TypingState, to: TypingState) := {
+	to.instances = {}
+	for key in from.instances.keys { to.instances[key] = copy(from.instances[key]) }
+	to.definitions = copy(from.definitions)
+	to.entering = copy(from.entering)
+	to.typed_all = from.typed_all
+	to.waiting = from.waiting
+	to.waits_for_unknown = from.waits_for_unknown
+	to.holds_only = from.holds_only
+	to.defines = copy(from.defines)
+	to.records = from.records
+	to.conforming = copy(from.conforming)
+	to.lacked = from.lacked
+	to.reached = from.reached
+	to.functions = copy(from.functions)
+	to.finished = from.finished
+	to.within = from.within
+	to.global_values = copy(from.global_values)
+	to.kernel_words = copy(from.kernel_words)
+	to.globals = copy(from.globals)
+	to.unset = copy(from.unset)
+	to.declared = copy(from.declared)
+	to.lambdas = copy(from.lambdas)
+	to.conditions_made = copy(from.conditions_made)
+	to.holds_of = copy(from.holds_of)
+	to.dispatchers = copy(from.dispatchers)
+	to.joined = from.joined
+	to.final = from.final
+	to.captured = copy(from.captured)
+	to.found_in = copy(from.found_in)
+	to.letters_in = copy(from.letters_in)
+	to.around_of = copy(from.around_of)
+	to.lambdas_at = copy(from.lambdas_at)
+	to.gamma_at = copy(from.gamma_at)
+	to.late = copy(from.late)
+	to.open = copy(from.open)
+	to.at_entry = copy(from.at_entry)
+	to.resumed = copy(from.resumed)
+	to.unknowns = copy(from.unknowns)
+	to.el = from.el
+	to.deferred = copy(from.deferred)
+	to.settled_calls = copy(from.settled_calls)
+	to.ids = from.ids
+	to.kind_rules = from.kind_rules
+	to.library_scopes = copy(from.library_scopes)
+	to.reads = copy(from.reads)
+	to.ways = from.ways
+	to.reading = from.reading
+	to.boxed = copy(from.boxed)
+	to.dispatches = copy(from.dispatches)
+	to.members = copy(from.members)
+	to.retypings = copy(from.retypings)
+	to.fixed = copy(from.fixed)
+	to.rebound_globals = copy(from.rebound_globals)
+	to.changed_globals = copy(from.changed_globals)
+	to.global_terms = copy(from.global_terms)
+	to.function_globals = copy(from.function_globals)
 }
 
 total = Tally()
