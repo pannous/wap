@@ -38,6 +38,9 @@ CHECK_NAMED='/^check\("/{s/^check\("(([^"\\]|\\.)*)".*/\1/;s/\\(.)/\1/g;}'
 # a _wanted program's run ends in seconds; one alive past this cap runs away (a form built wrong loops), so its
 # statement is red and the test goes on, never waiting out the native wap's own cap at each step of the search
 WANTED_RUN_SECONDS=60
+# the CPU seconds one compile of a test may take: one past them runs away, so its test is red and the run goes on
+COMPILE_SECONDS=300
+guarded="$here/../../scripts/guarded.sh"
 # test_native.sh builds a native wap for its checks, the costliest test by far: a run of some tests runs it only where
 # the changes since origin/main touch what it sees; a run of all of them, the cloud's, always runs it
 NATIVE_TEST="$here/test_native.sh"
@@ -118,6 +121,8 @@ known() {
 		END { for (check in red) if (!(check in seen)) print "[" here "] " check }' "$REDS" <(known_reds in "$@") | LC_ALL=C sort -u; } >"$KNOWN_REDS.$$" && mv "$KNOWN_REDS.$$" "$KNOWN_REDS"
 	echo "test/reds.txt now holds the $(wc -l <"$REDS" | tr -d ' ') reds of these tests here"
 }
+# source_compiled <program> <module>: compiled by the compiler under test within its cap, else guarded.sh names the program
+source_compiled() { "$guarded" --seconds $COMPILE_SECONDS $wap "$compiler" "$@"; }
 # a _wanted program run from $stage/test.wasm without each statement the compiler refuses or the run stops at, that
 # statement red with the refusal or the trap, so the forms wap builds still run: a statement is a line at the margin and
 # the lines indented or closing under it, blanked so the other lines keep their numbers; a dropped check is red by its
@@ -126,7 +131,8 @@ wanted_ran() {
 	local program="$stage/test/$(basename "$1")" dropped=0 start said wanted
 	mkdir -p "$stage/test" && cp "$(dirname "$1")/check.wap" "$1" "$stage/test/"
 	while true; do
-		if ! said=$($wap "$compiler" "$program" "$stage/test.wasm" 2>&1); then
+		if ! said=$(source_compiled "$program" "$stage/test.wasm" 2>&1); then
+			[[ $said != *"guarded.sh: killed"* ]] || { echo "$said"; return 1; }
 			said=$(echo "$said" | grep -v '^hint: ')
 			start=$(statement_at "$program" "$(echo "$said" | sed -n "s|^$program line \([0-9]*\):.*|\1|p" | head -1)")
 			[ -n "$start" ] || start=$(failing_statement "$program" cut_refused)
@@ -165,7 +171,7 @@ failing_statement() {
 # whether the program cut before a line compiles, the cut beside it so its uses read as its own do
 cut_compiles() {
 	awk -v cut="$2" 'NR >= cut { $0 = "" } 1' "$1" >"$(dirname "$1")/cut.wap"
-	$wap "$compiler" "$(dirname "$1")/cut.wap" "$stage/cut.wasm" >/dev/null 2>&1
+	source_compiled "$(dirname "$1")/cut.wap" "$stage/cut.wasm" >/dev/null 2>&1
 }
 cut_refused() { ! cut_compiles "$@"; }
 # whether the program cut before a line compiles and its run stops
@@ -178,9 +184,9 @@ wanted_run() { $wap $HEADLESS --seconds $WANTED_RUN_SECONDS "$@"; }
 one_run() {
 	in_scripts "$1" && case $1 in *.wap) set -- "$here/$(basename "$1")" "$2" ;; esac
 	case $1 in
-		"$here"/*.wap) source "$here/compile.sh" ${2:+--compiler "$2"} && $wap "$compiler" "$1" "$stage/script.wasm" 2>&1 && $wap $HEADLESS "$stage/script.wasm" "$(tools_built)" "$compiler" "$stage" "$tree" 2>&1 || echo "✗ $(basename "$1") compiled and ran" ;;
+		"$here"/*.wap) source "$here/compile.sh" ${2:+--compiler "$2"} && source_compiled "$1" "$stage/script.wasm" 2>&1 && $wap $HEADLESS "$stage/script.wasm" "$(tools_built)" "$compiler" "$stage" "$tree" 2>&1 || echo "✗ $(basename "$1") compiled and ran" ;;
 		*_wanted.wap) source "$here/compile.sh" ${2:+--compiler "$2"} && wanted_ran "$1" || echo "✗ $(basename "$1") compiled and ran" ;;
-		*.wap) source "$here/compile.sh" ${2:+--compiler "$2"} && $wap "$compiler" "$1" "$stage/test.wasm" 2>&1 && $wap $HEADLESS "$stage/test.wasm" 2>&1 || echo "✗ $(basename "$1") compiled and ran" ;;
+		*.wap) source "$here/compile.sh" ${2:+--compiler "$2"} && source_compiled "$1" "$stage/test.wasm" 2>&1 && $wap $HEADLESS "$stage/test.wasm" 2>&1 || echo "✗ $(basename "$1") compiled and ran" ;;
 		*) bash "$1" ${2:+--compiler "$2"} ;;
 	esac
 }
