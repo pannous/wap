@@ -21,6 +21,7 @@ retired instructions (`/usr/bin/time -l`), one run each, compared over the same 
 | Collector's copy loop inline | −2% | 0 | 0 | patch, 307 lines | yes |  
 | Element address without the array's whole size | −2% | −4% | −1% | patch, shorter than before | yes |  
 | Final types: a type that extends another and that no type extends | −2%, −5% without epochs | −2% | −11%, −7% size | emitter, 3 lines | no change needed |  
+| Final classes, on top of final types | 0 | 0 | 0, −1% size | not worth it: a class final in one module and open in another is two types | |  
 | One cast per matched case, on top of final types (`probes/wasmtime/cast-once.patch`) | −2% without epochs | −4% | −3%, −3% size | emitter, 15 lines: too many for the gain | no change needed |  
 | Inlining across functions (`inlining=gc`), on top of all | −2%, collatz 0 | −3% | +8%, 2.2 GB instead of 0.5 | setting | no change needed |  
 | No unwind tables | – | 0 | 0, −4% size | setting | no change needed |  
