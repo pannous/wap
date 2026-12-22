@@ -259,8 +259,9 @@ wap_library_refused() {
 	local line check module refused=""
 	while IFS= read -r line; do
 		check=${line#✗ } && check=${check%%: got *} && module=${check%% *}
-		[[ $line == ✗* ]] && { echo "$WAP_LIBRARY/$WAP_LIBRARY_TRIALS"; wap_library_laws "$1"; } | grep -qxF "$module" || continue
-		sed 's/^\[[^]]*\] //' "$1/test/reds.txt" | grep -qxF "$WAP_LIBRARY_TEST: $check" || refused="$refused $check;"
+		# grep -q stops reading at its match, which under pipefail turns a pipe's status into its writer's broken pipe
+		[[ $line == ✗* ]] && grep -qxF "$module" <(echo "$WAP_LIBRARY/$WAP_LIBRARY_TRIALS"; wap_library_laws "$1") || continue
+		grep -qxF "$WAP_LIBRARY_TEST: $check" <(sed 's/^\[[^]]*\] //' "$1/test/reds.txt") || refused="$refused $check;"
 	done
 	echo "$refused"
 	[ -z "$refused" ]
