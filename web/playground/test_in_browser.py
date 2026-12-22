@@ -225,17 +225,19 @@ CLIPBOARD_TEXT = "copied by the page"
 # card web-apis-rest: gpu_compute over named arrays, and paint of a shader drawn straight into the page's canvas
 GPU_PAGE = "(named GPU arrays, a shader painted into the page's canvas)"
 SHADER_SCALED = "scaled auto"  # card make-shader: not the pixelated squares of pixels painted one by one
-NAMED_ARRAYS = """shader = "@group(0) @binding(0) var<storage, read_write> xs: array<f32>;
+NAMED_ARRAYS = """use shaders
+shift = shader {@group(0) @binding(0) var<storage, read_write> xs: array<f32>;
 @group(0) @binding(1) var<storage, read_write> ns: array<i32>;
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 	if (id.x < arrayLength(&xs)) { xs[id.x] = xs[id.x] + 10.0; ns[id.x] = ns[id.x] - 1; }
-}"
-gpu_compute(shader, {xs: [1.5 2 3], ns: [7 8 9]}, 1)"""
+}}
+computed(shift, {xs: [1.5, 2.0, 3.0], ns: [7, 8, 9]}, 1)"""
 NAMED_ARRAYS_SHOWN = ["11.5", "6, 7, 8"]
-RED_SHADER = 'paint("@fragment fn main(@builtin(position) at: vec4f) -> @location(0) vec4f { return vec4f(1.0, 0.0, 0.0, 1.0); }", 8, 8)'
+RED_SHADER = 'use shaders\npaint(shader { @fragment fn main(@builtin(position) at: vec4f) -> @location(0) vec4f { return vec4f(1.0, 0.0, 0.0, 1.0); } }, 8, 8)'
 # card wgsl-error: a WGSL error of a shader block names its line and column in the program, whose word there is marked
 SHADER_ERROR = "(a WGSL error at its place in the program)"
-SHADER_ERROR_CODE = """broken = shader {
+SHADER_ERROR_CODE = """use shaders
+broken = shader {
 	@fragment fn main(@builtin(position) at: vec4f) -> @location(0) vec4f {
 		return vec4f(level(at.x), 0.0, 0.0, 1.0);
 	}
@@ -244,24 +246,29 @@ SHADER_ERROR_CODE = """broken = shader {
 	}
 }
 paint(broken, 8, 8)"""
-SHADER_ERROR_PLACE = "at 5:22"
+SHADER_ERROR_PLACE = "at 6:22"
 SHADER_EXCERPT = "┌─"  # naga's excerpt of the shader (Firefox): the error says why in one line instead
 CANVAS_FAILED = "the page's canvas failed"  # host-gpu.js CANVAS_FAILED: the shader painted through pixels instead
 CANVAS_SETTLE_MS = 300  # the task Worker's frame reaches the page's canvas after its task
 # card webgpu-safari: a paint of the view's size makes the output pane taller; the view's size must not grow with it
 # (it did by ~40 px a frame, until Safari ran out of memory painting samples/graphics/webgpu)
 VIEW_STEADY = "(the view's size stays as paintings of that size are shown)"
-VIEW_STEADY_CODE = """paint(int[view_width * view_height], view_width, view_height)
-[view_width, view_height]"""
+VIEW_STEADY_CODE = """use image
+use color
+use window
+view = [window().width, window().height]
+paint(image(view#1, view#2, (x, y) => black))
+view"""
 VIEW_STEADY_RUNS = 4  # a run measures the view as the last one's painting left the page; the first run's painting may
 # bring a scrollbar or the value's line once, after which the size must hold (it grew ~40 px a run before the fix)
 # card webgpu-safari: a shared buffer per GPU job ran Safari out of memory after ~200 jobs (a frame each; CI's runners
 # have no GPU adapter, so this guards the jobs' path without reproducing that); the jobs fail
 # without an adapter too, which `try` takes, and the last one then shows its own failure, never "Out of memory"
 GPU_JOBS = "(many GPU jobs in one run)"
-GPU_JOBS_CODE = """shader = "@group(0) @binding(0) var<storage, read_write> xs: array<f32>; @compute @workgroup_size(1) fn main() { xs[0] = xs[0] + 1.0; }"
-JOBS times { try gpu_compute(shader, [1], 1) else 0 }
-gpu_compute(shader, [1], 1)"""
+GPU_JOBS_CODE = """use shaders
+add = shader { @group(0) @binding(0) var<storage, read_write> xs: array<f32>; @compute @workgroup_size(1) fn main() { xs[0] = xs[0] + 1.0; } }
+JOBS times { try computed(add, [1.0], 1) else 0 }
+computed(add, [1.0], 1)"""
 GPU_JOBS_COUNT = 400  # twice Safari's ~200
 # Firefox on lavapipe: 400 jobs outlast RUN_TIMEOUT_MS, and the stopped run's terminate logs Firefox's anonymous
 # uncaught exception; 50 finish in time and log nothing. Safari's
@@ -288,9 +295,10 @@ EXPECTED_CONSOLE = {SHADER_ERROR: ["Error while parsing WGSL", "errors while cre
 	BUG_BUTTON: ["403"]}  # the browser logs the refused wrong token itself
 # card safari-shared-buffers: a task's answer buffer, like a GPU job's, is reused once read
 MANY_TASKS = "(many tasks in one run)"
-MANY_TASKS_CODE = """twice(x) := x * 2
+MANY_TASKS_CODE = """use tasks
+twice(x) := x * 2
 total = 0
-for i in 1 to 400 { total += await go twice(i) }
+for i in 1 to 400 { total += await go { twice(i) } }
 total"""
 MANY_TASKS_SHOWN = "160400"
 # card shader-brush: samples/graphics/shader_brush.wap colors the paper under the pointer (its $mouse), not only a corner
@@ -318,7 +326,8 @@ FRAME_SHADER_LOOK_AGAIN_MS = 3000
 # card gpu-canvas-duplicate: a program paints its shaders into one view; painted at a new size (an `on frame` painting
 # at the pane's size, which moves once the first canvas shows), the new canvas replaces the old: a bee per run, not two
 SHADER_ONE_VIEW = "(a shader painted at a new size replaces its canvas)"
-SHADER_ONE_VIEW_CODE = """red = shader {
+SHADER_ONE_VIEW_CODE = """use shaders
+red = shader {
 	@fragment fn main(@builtin(position) at: vec4f) -> @location(0) vec4f { return vec4f(1.0, 0.0, 0.0, 1.0); }
 }
 for wide in [8, 9, 8] { paint(red, wide, 8) }"""
@@ -327,38 +336,30 @@ THROUGH_PIXELS = "through pixels, not into the page's canvas"  # Chrome's SwiftS
 # card shader-read: $previous(at) reads the frame the shader left before, as natively (tests/programs/
 # test_shader_builtins.rs a_shader_reads_its_previous_frame): three renders of a quarter red more give 192 red
 PREVIOUS_FRAME = "(a shader reads its previous frame)"
-PREVIOUS_FRAME_CODE = """use graphics
-s = shader {
-	@fragment fn main(@builtin(position) at: vec4f) -> @location(0) vec4f {
-		return $previous(at.xy) + vec4f(0.25, 0.0, 0.0, 1.0);
-	}
-}
-gpu_render(s, 2, 2)
-gpu_render(s, 2, 2)
-gpu_render(s, 2, 2)#2"""
+PREVIOUS_FRAME_CODE = """use shaders
+brighter = shader { return $previous(at.xy) + vec4f(0.25, 0.0, 0.0, 1.0); }
+rendered(brighter, 2, 2)
+rendered(brighter, 2, 2)
+rendered(brighter, 2, 2)#2"""
 PREVIOUS_FRAME_SHOWN = str(0xFFC0_0000)
 # wiki graphics.md "Fields and passes": each @compute pass in source order before the draw, a
 # field kept from frame to frame: after three renders first left 0.75 and second 1.5, red and green 0.75 each
 FIELD_PASSES = "(compute passes step a field kept across frames)"
-FIELD_PASSES_CODE = """use graphics
-passes = "
-@group(0) @binding(0) var<storage, read_write> steps: array<f32, 2>;
-@compute @workgroup_size(1) fn first() { steps[0] = steps[0] + 0.25; }
-@compute @workgroup_size(1) fn second() { steps[1] = steps[0] * 2.0; }
-"
-s = "@fragment fn main(@builtin(position) at: vec4f) -> @location(0) vec4f { return vec4f(values.steps[0], values.steps[1] / 2.0, 0.0, 1.0); }"
-gpu_render(s, 2, 2, {compute: passes})
-gpu_render(s, 2, 2, {compute: passes})
-gpu_render(s, 2, 2, {compute: passes})#2"""
+FIELD_PASSES_CODE = """use shaders
+first = shader { return $first(at.xy) + vec4f(0.25, 0.0, 0.0, 0.0); }
+second = shader { return $first(at.xy) * 2.0; }
+both = shader { return vec4f($first(at.xy).x, $second(at.xy).x / 2.0, 0.0, 1.0); }
+frame() := rendered({first: first, second: second}, both, 2, 2)
+frame()
+frame()
+frame()#2"""
 FIELD_PASSES_SHOWN = str(0xFFBF_BF00)
 # a field of atomics: every invocation counts into it, the draw reads the count; 2 renders of 2 workgroups of 64, 256
 FIELD_ATOMICS = "(a field of atomics counts every invocation)"
-FIELD_ATOMICS_CODE = """use graphics
-passes = "@group(0) @binding(0) var<storage, read_write> hits: array<atomic<u32>, 1>; @compute @workgroup_size(64) fn count() { atomicAdd(&hits[0], 1u); }"
-s = "@fragment fn main(@builtin(position) at: vec4f) -> @location(0) vec4f { return vec4f(f32(values.hits[0]) / 256.0, 0.0, 0.0, 1.0); }"
-gpu_render(s, 2, 2, {compute: passes, workgroups: 2})
-gpu_render(s, 2, 2, {compute: passes, workgroups: 2})#2"""
-FIELD_ATOMICS_SHOWN = str(0xFFFF_0000)
+FIELD_ATOMICS_CODE = """use shaders
+count = shader { @group(0) @binding(0) var<storage, read_write> hits: array<atomic<u32>>; @compute @workgroup_size(64) fn main() { atomicAdd(&hits[0], 1u); } }
+computed(count, computed(count, [0], 2), 2)"""
+FIELD_ATOMICS_SHOWN = "[256]"
 # card playground-stale-value: a run started without the Run button (an example chosen, auto-run, runCode) clears the
 # last run's value as Run does: an animation running long showed the value before it above itself
 STALE_VALUE = "(a run started without Run leaves no old value above an animation)"
@@ -373,7 +374,7 @@ GUIDE_RELOADED_KEY = "warp code over a reload"  # playground.js RELOADED_CODE
 GUIDE_RELOAD_WAIT_SECONDS = 20
 GUIDE_PLACES = "(clicking a part's, chapter's or section's title puts it in the address, and its address opens it, scrolled to)"  # card guide-section-url
 GUIDE_PLACES_CLICKED = ["guide-part-web", "guide-servers", "guide-logic"]  # a part, a chapter in it, a section
-GUIDE_PLACES_OPENED = ["guide-part-sound", "guide-servers", "guide-warp-reads-warp"]
+GUIDE_PLACES_OPENED = ["guide-part-sound", "guide-servers", "guide-wap-reads-wap"]
 # card compiler-reload-per-example: picking examples in the menu reuses the page's worker and its loaded compiler
 EXAMPLE_SWITCH = "(picking examples in the menu keeps the page and its loaded compiler: no reload, no new worker, no stage of loading)"
 EXAMPLE_SWITCH_NAMES = ["sound_features", "hello", "circle", "hello"]
@@ -381,7 +382,7 @@ EXAMPLE_SWITCH_RUN_MS = 15000  # each example's run ends by then
 EXAMPLE_SWITCH_LOADING = "compiler|database|loading its scripts|downloading"  # a stage that means a start or a load
 GUIDE_PARTS_SHOWN = {"parts": ["Basics", "Numbers and text", "Data", "Events and tasks", "Web", "Graphics", "Sound", "Bigger programs", "Under the hood"], "part": "Graphics", "opened": True}
 KEPT_OUTPUT = "(a run keeps the last output, dimmed, until its own shows; an error replaces it)"  # card pressing-try-run
-KEPT_OUTPUT_SLOW = "sleep(1500ms)\n7"
+KEPT_OUTPUT_SLOW = "use units\nsleep(1500ms)\n7"
 KEPT_OUTPUT_FAILING = "4242 + no_such_name"
 KEPT_OUTPUT_LOOK_MS = 500
 # card run-during-load-feedback: while the worker still loads (?slow_start; 7.5 s on the user's iPad), the page's run is
@@ -734,12 +735,16 @@ def stop_running():
 	})()""")
 
 
+# what the page shows of a run: its value line, else, as a wap program prints its last value itself, what it printed
+SHOWN_VALUE = """(document.getElementById("value").textContent || document.getElementById("printed").textContent.trimEnd())"""
+
+
 def run_code(code):
 	"""the playground's value once it ran `code`"""
 	script = f"""(async () => {{
 		await playground.runCode({json.dumps(code)});
 		{SHOWN_WAIT}
-		return document.getElementById("value").textContent;
+		return {SHOWN_VALUE};
 	}})()"""
 	shown = browser("eval", script)
 	return json.loads(shown) if shown.startswith('"') else f"(page gave no answer: {shown or browser_complaint})"
@@ -855,7 +860,7 @@ def stale_deploy_wrong():
 		time.sleep(0.5)
 	wait_for_isolation()
 	wait_for_first_run()
-	shown = browser("eval", "JSON.stringify({ reloaded: !window.beforeTheDeploy, code: playground.code(), value: document.getElementById('value').textContent })")
+	shown = browser("eval", f"JSON.stringify({{ reloaded: !window.beforeTheDeploy, code: playground.code(), value: {SHOWN_VALUE} }})")
 	shown = json.loads(json.loads(shown)) if shown.startswith('"') else {"reloaded": f"(page gave no answer: {shown or browser_complaint})"}
 	expected = {"reloaded": True, "code": STALE_DEPLOY_CODE, "value": "43"}
 	return [f"{part}: {shown.get(part)!r}, expected {value!r}" for part, value in expected.items() if shown.get(part) != value]
@@ -1177,12 +1182,12 @@ def kept_output_wrong():
 	it; a failing run's error replaces it too"""
 	run_code(STALE_VALUE_FIRST)
 	shown = browser("eval", f"""(async () => {{
-		const pane = document.getElementById("output"), status = document.getElementById("status"), value = document.getElementById("value");
+		const pane = document.getElementById("output"), status = document.getElementById("status");
 		playground.runCode({json.dumps(KEPT_OUTPUT_SLOW)});
 		await new Promise(done => setTimeout(done, {KEPT_OUTPUT_LOOK_MS}));
-		const during = {{ value: value.textContent, dimmed: pane.getAttribute("aria-busy") === "true", running: status.classList.contains("running") }};
+		const during = {{ value: {SHOWN_VALUE}, dimmed: pane.getAttribute("aria-busy") === "true", running: status.classList.contains("running") }};
 		{SHOWN_WAIT}
-		return JSON.stringify({{ ...during, after: value.textContent, dimmedAfter: pane.getAttribute("aria-busy") === "true" }});
+		return JSON.stringify({{ ...during, after: {SHOWN_VALUE}, dimmedAfter: pane.getAttribute("aria-busy") === "true" }});
 	}})()""")
 	shown = json.loads(json.loads(shown)) if shown.startswith('"') else {"value": f"(page gave no answer: {shown or browser_complaint})"}
 	expected = {"value": STALE_VALUE_FIRST, "dimmed": True, "running": True, "after": "7", "dimmedAfter": False}
@@ -1580,8 +1585,10 @@ def snippet_wrong(code, value, printed, page_url=None):
 	if shown.get("stuck"):
 		return [f"no answer after {SAMPLE_ANSWER_SECONDS} s"]
 	wrong = [f"value: {shown['value']!r}, the guide shows {value!r}"] if value is not None and shown["value"] != value else []
-	if printed is not None and shown["printed"].rstrip("\n") != printed:
-		wrong.append(f"printed: {shown['printed']!r}, the guide shows {printed!r}")
+	# where the guide shows no value, the script's last printed line is among the printed ones
+	lines = shown["printed"] + (shown["value"] if value is None else "")
+	if printed is not None and lines.rstrip("\n") != printed:
+		wrong.append(f"printed: {lines!r}, the guide shows {printed!r}")
 	return wrong
 
 

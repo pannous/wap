@@ -13,7 +13,9 @@ addHostPart({
 			return decode(bytes.slice(0, bytes.indexOf(0)));
 		};
 		const jsonAt = address => given(JSON.parse(textAt(address)));
-		const cellsAt = (address, count) => new Int32Array(memory(), Number(address), count);
+		// a list's 32-bit cells copied out of and into the program's memory, where a list may start at any byte
+		const cellsAt = (address, count) => new Int32Array(memory().slice(Number(address), Number(address) + count * Int32Array.BYTES_PER_ELEMENT));
+		const cellsGiven = (address, values) => new Uint8Array(memory(), Number(address)).set(new Uint8Array(Int32Array.from(values).buffer));
 		const painting = pixels => {
 			if (!hooks.paint) throw new Error("paint: no canvas here; it draws in the playground page");
 			return pixels;
@@ -46,24 +48,24 @@ addHostPart({
 				shaderShown((holder.gpuPainted ?? holder.gpuRendered)(textAt(shader), width, height, jsonAt(values)), width, height);
 			},
 			shader_rendered: (shader, width, height, values, pixels) =>
-				cellsAt(pixels, Number(width * height)).set(holder.gpuRendered(textAt(shader), Number(width), Number(height), jsonAt(values))),
+				cellsGiven(pixels, holder.gpuRendered(textAt(shader), Number(width), Number(height), jsonAt(values))),
 			gpu_ready: () => BigInt(gpuPaints(holder)),
 			fields_made: (width, height, names) => holder.gpuFields.made(width, height, jsonAt(names)),
 			pass_recorded: (shader, fields, into, values) => holder.gpuFields.recorded(given(textAt(shader)), fields, given(textAt(into)), jsonAt(values)),
 			fields_shown: (shader, fields, width, height, values) =>
 				shaderShown(holder.gpuFields.shown(given(textAt(shader)), fields, width, height, jsonAt(values)), Number(width), Number(height)),
 			fields_pictured: (shader, fields, width, height, values, pixels) =>
-				cellsAt(pixels, Number(width * height)).set(holder.gpuFields.pictured(given(textAt(shader)), fields, width, height, jsonAt(values))),
+				cellsGiven(pixels, holder.gpuFields.pictured(given(textAt(shader)), fields, width, height, jsonAt(values))),
 			fields_narrow: () => BigInt(holder.gpuFields.format() === "rgba8unorm"),
 			arrays_computed: (shader, arrays, workgroups) => {
 				answer = holder.gpuArraysComputed(textAt(shader), JSON.parse(textAt(arrays)), Number(workgroups));
 				return BigInt(answer.length);
 			},
-			answer_filled: codes => cellsAt(codes, answer.length).set(Array.from(answer, letter => letter.charCodeAt(0))),
+			answer_filled: codes => cellsGiven(codes, Array.from(answer, letter => letter.charCodeAt(0))),
 			coverage_size: (words, size) => BigInt(covered(words, size).length),
 			coverage_filled: (words, size, cells) => {
 				const levels = covered(words, size);
-				cellsAt(cells, levels.length).set(levels);
+				cellsGiven(cells, levels);
 			},
 			// what the page tells the program and the program answers (driver.js toldProgram)
 			page_told: () => textGiven(holder, holder.told),
@@ -77,8 +79,8 @@ addHostPart({
 				return BigInt(decoded.values.length);
 			},
 			decoded_filled: (format, values) => {
-				cellsAt(format, 2).set([decoded.rate, decoded.channels]);
-				cellsAt(values, decoded.values.length).set(decoded.values);
+				cellsGiven(format, [decoded.rate, decoded.channels]);
+				cellsGiven(values, decoded.values);
 			},
 			message_sent: (port, message, count) =>
 				self.sendMidi?.(textAt(port), Array.from(cellsAt(message, Number(count))), self.voiceSounded?.(0).at),
