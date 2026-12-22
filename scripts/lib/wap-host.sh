@@ -5,23 +5,28 @@ WASMTIME_PROPOSALS=gc=y,function-references=y,exceptions=y
 # the native wap's wasm stack (wap/extensions/native/run.wap WASM_STACK_BYTES), which a compile of wap's compiler needs,
 # inside a process stack let grow as far as the system allows
 WASMTIME_STACK=max-wasm-stack=251658240
+# the GC heap a run gets when its caps name none, the native wap's (wap/extensions/native/run.wap heap_mb): one size from
+# the start, as a heap that starts small and grows is collected so often that a compile of wap takes seven times as long
+WASMTIME_HEAP_MB=4096
 # every compile on the native wap takes one of the machine's job slots, in place inside a run that holds one: a compile
 # of wap's compiler peaks over 3 GB, and the builds of six trees at once outside the slots swapped the machine
 JOB_SLOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)/job-slot.sh"
 # wap_ran <module.wasm> [<arguments>…]: the module run with the arguments, its status the run's
 wap_ran() { if command -v wap >/dev/null; then "$JOB_SLOT" wap "$@"; else wasmtime_ran "$@"; fi; }
 # wasmtime_ran <module.wasm> [<arguments>…]: the module run on wasmtime's own command, as the native wap runs it; a
-# machine with no native wap yet takes a `wap` command that does only this (.github/workflows/windows.yml); the native
-# wap's caps before the module, each with its value (`--heap-mb 4096`), are its own, which wasmtime's command takes none of
+# machine with no native wap yet takes a `wap` command that does only this (.github/workflows/windows.yml); of the
+# native wap's caps before the module, each with its value, `--heap-mb 4096` sizes the heap here too, the others are its own
 wasmtime_ran() (
-	while [[ $1 == --heap-mb || $1 == --seconds || $1 == --memory-gb ]]; do shift 2; done
+	heap_mb=$WASMTIME_HEAP_MB
+	while [[ $1 == --heap-mb || $1 == --seconds || $1 == --memory-gb ]]; do [[ $1 != --heap-mb ]] || heap_mb=$2; shift 2; done
+	heap_bytes=$((heap_mb * 1024 * 1024))
 	read=()
 	for argument in "$@"; do read+=("$(module_path "$argument")"); done
 	ulimit -s unlimited 2>/dev/null || ulimit -s "$(ulimit -H -s)" 2>/dev/null
 	preloads=$(modules_preloaded "$1")
 	started=${1%.wasm}.started.wasm
 	started_first $preloads >"$started.$$" && mv -f "$started.$$" "$started" || exit 1
-	MSYS_NO_PATHCONV=1 wasmtime run -W "$WASMTIME_PROPOSALS,$WASMTIME_STACK" --dir . --dir "$(root_folder)" $preloads --preload "program=$(host_path "$1")" --invoke main --argv0 "${read[0]}" "$(host_path "$started")" "${read[@]:1}"
+	MSYS_NO_PATHCONV=1 wasmtime run -W "$WASMTIME_PROPOSALS,$WASMTIME_STACK" -O "gc-heap-initial-size=$heap_bytes,gc-heap-reservation=$heap_bytes,gc-heap-reservation-for-growth=0,gc-heap-may-move=n" --dir . --dir "$(root_folder)" $preloads --preload "program=$(host_path "$1")" --invoke main --argv0 "${read[0]}" "$(host_path "$started")" "${read[@]:1}"
 )
 # started_first [--preload <name>=<file>]…: the module wasmtime runs, as text: its main runs each preloaded module's
 # warp/start, which sets that module's constants, then the program's main, as the native wap and the playground do
