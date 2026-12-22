@@ -24,6 +24,8 @@ use prove.linear
 use prove.integers.difference
 use kernel.counting
 
+class Trace { lines: list<text> = [] }
+TRACE: Trace = Trace()
 # These provers prove a case's premise.
 CASE_PROVERS: list<(Goal) -> Term?> := [by_computing, by_cases_apart, by_fact, by_rewriting, by_introduction, by_linear_arithmetic, by_branching]
 /* how deep a case is taken apart again, along another parameter, before the search gives up on it: `x * y > 0`
@@ -90,6 +92,9 @@ by_branching(goal: Goal) as Term? := {
 	statement = filled(el, goal.statement)
 	if goal.depth >= BRANCH_DEPTH or open(el, statement) { return ø }
 	branch = branch_in(el.c, statement, t => t, 0) ?? order_branch(goal, statement) ?? return ø
+	TRACE.lines.add("TRACE ${goal.depth} by ${shown_by(el.c, branch.choice.decided)}")
+	TRACE.lines.add("  goal ${shown_by(el.c, statement)}")
+	for fact in goal.parameters { TRACE.lines.add("  fact ${shown_by(el.c, filled(el, type_of(el.c, fact)))}") }
 	for fact in goal.parameters {
 		equation = equation_of(el.c, filled(el, type_of(el.c, fact)))
 		if branch.choice.given is empty and equation is not ø and same((equation!).left, branch.choice.decided) and is_truth_case(el.c, (equation!).right) {
@@ -185,10 +190,12 @@ branch_proof(goal: Goal, branch: Branch, case: Term, part: Term) as Term? := {
 	proof = case_proof(goal, binders + [known], taken) ?? return ø
 	closed_filled(el, apply(closed_filled(el, proof, [known], yes), (given!).proof), binders, yes)
 }
-# This proves a case's statement with its facts, one truth deeper.
-case_proof(goal: Goal, facts: list<Term>, statement: Term) as Term? := {
-	within = Goal(goal.el, goal.parameters + facts, statement, goal.named, goal.depth + 1)
-	first_proof(within, case_provers(within))
+# This proves a case's statement with its facts, one truth deeper unless a fact settled the truth.
+case_proof(goal: Goal, facts: list<Term>, statement: Term, deeper: int = 1) as Term? := {
+	within = Goal(goal.el, goal.parameters + facts, statement, goal.named, goal.depth + deeper)
+	found = first_proof(within, case_provers(within))
+	TRACE.lines.add("TRACE end ${within.depth} ${found is not ø} ${shown_by(goal.el.c, filled(goal.el, statement))}")
+	found
 }
 # This carries a proof of `motive(b)` back along a proof of the equation `a == b` to prove `motive(a)`.
 turned_along(c: Checker, equation: Equation, proof: Term, start: Term, motive: (Term) -> Term) as Term := {
@@ -198,6 +205,6 @@ turned_along(c: Checker, equation: Equation, proof: Term, start: Term, motive: (
 settled(goal: Goal, branch: Branch, fact: Term, equation: Equation) as Term? := {
 	el = goal.el
 	at_yes = is_constant(equation.right, (el.c.environment.literals!).yes_case)
-	proof = case_proof(goal, [], branch.around(if at_yes then branch.choice.at_yes else branch.choice.at_no)) ?? return ø
+	proof = case_proof(goal, [], branch.around(if at_yes then branch.choice.at_yes else branch.choice.at_no), deeper: 0) ?? return ø
 	turned_along(el.c, equation, fact, proof, truth => chosen(el.c, branch, truth))
 }
