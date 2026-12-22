@@ -339,26 +339,22 @@ sorted(sort: Node) as Term? := {
    `T -> Prop` of `enum Equal(T: Type, a: T): T -> Prop` */
 record_header(declared: Node, sort: Term) as Term := {
 	letters = record_letters(declared)
-	ids = letters.map(letter => word_id(named_word(text(letter))))
+	ids = letters.map(letter => constant_id(named_word(text(letter))))
 	types = record_parameters(declared).map(parameter_domain)
-	(1 to #letters).list().reverse.fold(block_named(sort, ids, 0), (body, at) => pi(text(letters#at), block_named(types#at, ids.take(at - 1), 0), body))
+	(1 to #letters).list().reverse.fold(words_bound(sort, ids), (body, at) => pi(text(letters#at), words_bound(types#at, ids.take(at - 1)), body))
 }
 # the type a record's parameter takes, `Prop` of `a: Prop`, data for a bare letter
 parameter_domain(parameter: Node) as Term := match parameter {
 	Key(letter, Colon, type) => type_term(type)
 	_ => DATA_TERM
 }
-# a term with each of these words, named by its id, the binder standing for it this deep
-block_named(t: Term, ids: list<int>, depth: int) as Term := match t.shape {
-	Constant(name, levels, id) => if ids.contains(id) then bound(depth + #ids - ids.index_of(id)) else t
-	Apply(function, argument) => apply(block_named(function, ids, depth), block_named(argument, ids, depth))
-	Pi(binder, domain, body) => pi(binder, block_named(domain, ids, depth), block_named(body, ids, depth + 1))
-	_ => t
-}
+# a term with each of these words, named by its id, the variable of the binder standing for it, the last word's innermost
+words_bound(t: Term, ids: list<int>) as Term := (1 to #ids).list().fold(t, (inner, at) => bound_from(inner, #ids - at, ids#at, constant: yes))
 indexed(indices: list<Node>, sort: Term?) as Term? := indices.reverse.fold(sort ?? return ø, (body, index) => pi("_", type_term(index), body))
-# a header as the kernel holds it: each index of the type its subtype has as a parent, `int` of `nat`
+/* a header as the kernel holds it: each index of the type its subtype has as a parent, `int` of `nat`, with no mark of
+   what a function returns */
 kernel_header(type: Term) as Term := match type.shape {
-	Pi(binder, domain, body) => pi(binder, erased(domain)!, kernel_header(body))
+	Pi(binder, domain, body) => pi(binder, returns_dropped(erased(domain)!), kernel_header(body))
 	_ => type
 }
 # a written word's term: a record's own by its declaration, a shape's with the type it narrows known
@@ -372,7 +368,7 @@ word_named(n: Node) as Term := {
 # a case's shape word, its condition promised until the kernel holds its enum (core/analyze/terms.wap shape_case)
 case_shape(shown: text, key: text, enum: Term) as Term := {
 	word = subset_word(shown, key, enum, promised: yes)
-	TYPES.case_shapes[word_id(word)] = word
+	TYPES.case_shapes[constant_id(word)] = word
 	word
 }
 /* a record's word: its own, named by its declaration's place, so it means that record wherever the name is declared
@@ -382,8 +378,8 @@ declared_word(name: text, declared: Node) as Term := {
 	if core_place(name) != ø {
 		return if RECORD_WORDS.contains(name) then word_term(name) else refused(declared, "${name} is a type of the language's own: give yours another name")
 	}
-	own = word_keyed(name, "${name} ${declaration_place(declared)}", parameter_returns_dropped(kernel_header(record_header(declared, record_sort(declared) ?? DATA_TERM))), yes)
-	id = word_id(own)
+	own = word_keyed(name, "${name} ${declaration_place(declared)}", kernel_header(record_header(declared, record_sort(declared) ?? DATA_TERM)), yes)
+	id = constant_id(own)
 	if not TYPES.declared.has(id) {
 		if TYPES.names.has(name) {
 			TYPES.shared[TYPES.names[name]] = yes
@@ -395,11 +391,10 @@ declared_word(name: text, declared: Node) as Term := {
 	TYPES.declared[id] = declared
 	own
 }
-word_id(word: Term) as int := match word.shape { Constant(name, levels, id) => id; _ => 0 }
 # A word's key is the name the environment declares it under.
 word_key(id: int) as text := (declared_at(TYPES.environment, id)!).name
 # Return the declaration of the record a record's own word names, or ø for any other type.
-declared_by(type: Term?) as Node? := TYPES.declared.get(word_id(head(type ?? return ø)))
+declared_by(type: Term?) as Node? := TYPES.declared.get(constant_id(head(type ?? return ø)))
 # a shape's word, known from here on to narrow this type
 /* a word narrowing a type: the kernel's subset of the type's values its condition holds of, a condition the kernel assumes
    until typing fills it in where it is promised (subset_assumed), declared under its key once; a shape is the subset its
@@ -424,7 +419,7 @@ subset_term(parent: Term, condition: Node, name: text? = ø, failure: text? = ø
 	   the letters' binders reach into it */
 	letters = unique(letters_in(parent) + condition_letters(condition))
 	word = subset_word(shown, key, parent, if TYPES.environment.core.has(key) then [] else subset_binders(letters, condition), promised: yes)
-	TYPES.subtypes[word_id(word)] = Subtype(word, condition, failure, letters)
+	TYPES.subtypes[constant_id(word)] = Subtype(word, condition, failure, letters)
 	apply_all(word, letters.map(word_term))
 }
 /* the subset of a parent's values meeting a condition, `Subset(int, nat holds)`, its condition a function the kernel
@@ -459,10 +454,10 @@ parts_as(type: Term, given: (Term) -> Term?) as Term := {
 }
 letters_in(type: Term?) as list<text> := if type == ø then [] else constants_in(type!).filter(is_letter).map(letter => type_text(letter))
 # A subtype's condition is named by its word's name and "holds".
-condition_name(e: Environment, type: Term) as text? := (declared_at(e, word_id(head(type))) ?? return ø).name + CONDITION_HOLDS
+condition_name(e: Environment, type: Term) as text? := (declared_at(e, constant_id(head(type))) ?? return ø).name + CONDITION_HOLDS
 # a subtype as typing holds it: its word, the condition it holds and the failure it names
 class Subtype { word: Term; condition: Node; failure: text?; letters: list<text> }
-subtype_of(type: Term?) as Subtype? := if type != ø and is_word(head(type!)) then TYPES.subtypes.get(word_id(head(type!))) else ø
+subtype_of(type: Term?) as Subtype? := if type != ø and is_word(head(type!)) then TYPES.subtypes.get(constant_id(head(type!))) else ø
 # a condition as written, or as the compiler holds one it made
 condition_shown(condition: Node) as text := code_shown(unlined(condition_of(condition)))
 # code on one line, whatever lines its parts were written on: a rule's condition with the program's values put in
@@ -506,7 +501,7 @@ parents_in(type: Term?, dropped: (Node) -> bool) as Term? := if type == ø then 
    are made and read out of the subtype they are of (analyze/terms.wap parent_value), `Equal(int, 2 + 2, 4)` of
    `Equal(nat, 2 + 2, 4)`; the types inside it as the rest of the type, `Equal(list<nat>, …)` in the kernel; any other
    type as it is */
-as_made(type: Term, dropped: (Node) -> bool = condition => yes) as Term := if takes_own_values(head(type)) then apply_all(head(type), parts_of(type).map(part => parents_in(parent_type(part), dropped) ?? part)) else type
+as_made(type: Term, dropped: (Node) -> bool = condition => yes) as Term := if takes_own_values(head(type)) then apply_all(head(type), arguments(type).map(part => parents_in(parent_type(part), dropped) ?? part)) else type
 # a type out of every subtype it is, `int` of a nat
 parent_type(type: Term) as Term := if subset_condition(type) == ø then type else parent_type(narrowed_type(type) ?? return type)
 takes_own_values(family: Term) as bool := own_valued((declared_at(TYPES.environment, constant_id(family)) ?? return no).type)
@@ -559,10 +554,7 @@ big_written(n: Node) as text? := match n {
 }
 
 # a type's word and parts, the word first, as the spine of its applications gives them
-spine(type: Term) as list<Term> := match type.shape {
-	Apply(function, argument) => spine(function) + [argument]
-	_ => [type]
-}
+spine(type: Term) as list<Term> := [head(type)] + arguments(type)
 # a word applied to its parts; an optional's built as optional_type builds it, an int?? is an int?
 type_built(word: Term, parts: list<Term>) as Term := {
 	spelled = word_of(word)
@@ -571,9 +563,8 @@ type_built(word: Term, parts: list<Term>) as Term := {
 		return union_type([parts#1, EMPTY_TERM, word_named(symbol(ERROR_CASE))])
 	}
 	if spelled == FUNCTION_ARROW and not parts is empty { return function_type_of(parts.take(#parts - 1), parts.last) }
-	applied(word, parts)
+	apply_all(word, parts)
 }
-applied(word: Term, parts: list<Term>) as Term := parts.fold(word, (applied, part) => apply(applied, part))
 # the name a type's word has, `list` of list<int>, `text` of text; ø for a type headed by no word
 word_of(type: Term?) as text? := match head(type ?? return ø).shape {
 	Constant(name, levels, id) => TYPES.words.get(id) ?? name
@@ -582,8 +573,7 @@ word_of(type: Term?) as text? := match head(type ?? return ø).shape {
 # Check whether a type is a word alone, `int`, `T`, `Triple`, with no parts.
 is_word(type: Term?) as bool := type != ø and match (type!).shape { Constant(name, levels, id) => yes; _ => no }
 # the parts a type of this word has, `int` of list<int`; ø for a type of another word
-parts_of_type(word: text, type: Term?) as list<Term>? := if not is_word(type) and word_of(type) == word then parts_of(type!) else ø
-parts_of(type: Term) as list<Term> := spine(type).drop(1)
+parts_of_type(word: text, type: Term?) as list<Term>? := if not is_word(type) and word_of(type) == word then arguments(type!) else ø
 # any type's word and parts, `list` and `int` of `list<int>`, a function type's under the arrow; ø for a word alone
 type_parts(type: Term?) as list<Term>? := match (type ?? return ø).shape {
 	Apply(function, argument) => spine(type!)
@@ -596,7 +586,7 @@ type_parts(type: Term?) as list<Term>? := match (type ?? return ø).shape {
 # A function's signature, its parameter types and its result type, as a function type writes them, with the names it
 # gives its parameters, `(key: Key) -> any`; ø for any other type
 class FunctionType { parameters: list<Term>, result: Term, names: list<text> = [] }
-function_type_of(parameters: list<Term>, result: Term) as Term := parameters.reverse().fold(applied(RETURNS_TERM, [result]), (rest, parameter) => pi(UNNAMED_PARAMETER, parameter, rest))
+function_type_of(parameters: list<Term>, result: Term) as Term := parameters.reverse().fold(apply_all(RETURNS_TERM, [result]), (rest, parameter) => pi(UNNAMED_PARAMETER, parameter, rest))
 # a call's parameters, the Πs before the mark of what it returns; ø for a Π of the kernel's, `(T: Type) -> T -> T`
 function_parts(type: Term?) as FunctionType? := {
 	parameters: list<Term> = []
@@ -611,17 +601,15 @@ function_parts(type: Term?) as FunctionType? := {
 writes_function(t: Term) as bool := constants_in(t).any(word => same(word, RETURNS_TERM))
 # a type as the kernel reads it, each function type's mark of what it returns left out: `() -> C` is C
 returns_dropped(t: Term) as Term := if not writes_function(t) then t else match t.shape {
-	Apply(function, argument) => if same(function, RETURNS_TERM) then returns_dropped(argument) else apply(returns_dropped(function), returns_dropped(argument))
-	Pi(binder, domain, body) => pi(binder, returns_dropped(domain), returns_dropped(body))
-	Lambda(binder, domain, body) => lambda(binder, returns_dropped(domain), returns_dropped(body))
-	_ => t
+	Apply(function, argument) => if same(function, RETURNS_TERM) then returns_dropped(argument) else rebuilt(t, returns_dropped)
+	_ => rebuilt(t, returns_dropped)
 }
 # what a rest or repetition took; none taken is Empty, as the host gives an empty list
 items_or_one(n: Node) as list := match n { List(items, bracket, separator) => items; Empty => []; _ => [n] }
 # an optional's value type, any other type itself: int of int? and of int
 base_of(type: Term) as Term := base_of_optional(type) ?? type
 base_or_self(type: Term?) as Term? := base_of(type ?? return ø)
-optional_type(base: Term) as Term := if base_of_optional(base) != ø or same(base, ANY_TERM) then base else applied(OPTIONAL_TERM, [base])
+optional_type(base: Term) as Term := if base_of_optional(base) != ø or same(base, ANY_TERM) then base else apply_all(OPTIONAL_TERM, [base])
 base_of_optional(type: Term?) as Term? := only_term(parts_of_type(OPTIONAL_MARK, type))
 /* a union of types: its parts flat, each once, sorted by their texts, ø among them making it optional and any any; a
    part alone is itself */
@@ -631,7 +619,7 @@ union_type(types: list<Term>) as Term := {
 	present = parts.filter(part => part != EMPTY_TERM)
 	if present is empty { return EMPTY_TERM }
 	if #present < #parts { return optional_type(union_type(present)) }
-	present.reverse().drop(1).fold(present.last, (rest, part) => applied(UNION_TERM, [part, rest]))
+	present.reverse().drop(1).fold(present.last, (rest, part) => apply_all(UNION_TERM, [part, rest]))
 }
 # the parts of a union, an optional's value type and ø, any other type itself
 union_parts(type: Term) as list<Term> := {
@@ -656,7 +644,7 @@ type_text(type: Term?, whole: bool = no) as text := {
 	sort = universe_text(type!)
 	if sort != ø { return sort! }
 	if is_word(type) {
-		return if whole or TYPES.shared.has(word_id(type!)) then word_key(word_id(type!)) else if function_value_key(type) != ø then FUNCTION_WORD else word_of(type)!
+		return if whole or TYPES.shared.has(constant_id(type!)) then word_key(constant_id(type!)) else if function_value_key(type) != ø then FUNCTION_WORD else word_of(type)!
 	}
 	if function_value_key(type) != ø and not whole { return FUNCTION_WORD }
 	base = base_of_optional(type)
@@ -675,7 +663,7 @@ type_text(type: Term?, whole: bool = no) as text := {
 	if subtype_of(type) != ø { return "${type_text(narrowed_type(type), whole)} ${Keyword.Where} ${condition_shown(subset_condition(type)!)}" }
 	# a kernel term no word applied heads, `1` in `Two(1)`, as the kernel shows it
 	word = head(type!)
-	if same(word, type!) then kernel_text(type!) else "${type_text(word, whole)}<${types_text(parts_of(type!), whole)}>"
+	if same(word, type!) then kernel_text(type!) else "${type_text(word, whole)}<${types_text(arguments(type!), whole)}>"
 }
 # an optional's union of an Error and one other type, shown as that type failable, `int??`; ø for any other
 failable_text(base: Term, whole: bool) as text? := {
@@ -702,7 +690,7 @@ read_found(given: Term?, wanted: Term?, declared: list<Read>) as Read? := {
    letter the program declares as a class or an enum is that type, and so is a letter a proof's binders fixed as a type
    of its own (analyze/types.wap letters_fixed), a word by another key than the letter's. */
 LETTERS := "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-is_letter(type: Term?) as bool := is_word(type) and word_key(word_id(type!)).starts_with(LETTER_KEY)
+is_letter(type: Term?) as bool := is_word(type) and word_key(constant_id(type!)).starts_with(LETTER_KEY)
 /* the letter a function's parameter holding a type names, its word apart from any type of the same spelling, in the
    sort its parameter declares: `a` of `self_implied(a: Prop)` a proposition; a type where none or Type is written, or a
    sort at a level only its function binds, `T` of `pick(T: Sort(u))` */
@@ -712,8 +700,8 @@ named_word(name: text) as Term := if is_letter_text(name) then letter_word(name)
 is_letter_text(name: text) as bool := #name == 1 and LETTERS.contains(name)
 # a read from a letter, as the wanted type has the given one at that letter's place among its parts; ø for another read
 read_lettered(read: Read, given: Term, wanted: Term) as Read? := {
-	at = parts_of(read.read).index_of(read.given)
-	if not is_letter(read.given) or at <= 0 or #parts_of(wanted) < at or not same(parts_of(wanted)#at, given) { return ø }
+	at = arguments(read.read).index_of(read.given)
+	if not is_letter(read.given) or at <= 0 or #arguments(wanted) < at or not same(arguments(wanted)#at, given) { return ø }
 	Read(given, wanted, read.word, read.key, read.passes, read.module)
 }
 /* the types whose values pass an any's test for a type: its own and those declared below it and read as it, a range for a list<int> (stage.wap passes); a number has
@@ -722,25 +710,25 @@ passing_types(type: Term, declared: list<Read>) as list<Term> := if is_union(typ
 /* the declared reads toward a type that make a new value, `float(n: int)`: a value of their given types can be one, read
    so, where it reads back as itself (core/analyze/conditions.wap read_back) */
 new_reads(type: Term, declared: list<Read>) as list<Read> := declared.filter(read => not read.passes and type_word(read.read) == type_word(type))
-list_type(item: Term) as Term := applied(LIST_TERM, [item])
+list_type(item: Term) as Term := apply_all(LIST_TERM, [item])
 # the word a type is named by, `list` of list<int>, `text` of text
 type_word(type: Term) as text := word_of(type) ?? type_text(type)
 item_type(type: Term?) as Term? := only_term(parts_of_type(LIST_TYPE, parent_type(type ?? return ø)))
 # a map's type, `map<text, int>`, and its keys' and values' types, ø for any other type
-map_type(key: Term, value: Term) as Term := applied(MAP_TERM, [key, value])
+map_type(key: Term, value: Term) as Term := apply_all(MAP_TERM, [key, value])
 key_type(type: Term?) as Term? := map_part(type, 1)
 held_type(type: Term?) as Term? := map_part(type, 2)
 map_part(type: Term?, at: int) as Term? := {
 	parts = parts_of_type(MAP_TYPE, type) ?? return ø
 	if #parts == 2 then parts#at else ø
 }
-function_value_type(key: text, captures: list<Term>) as Term := applied(word_keyed(FUNCTION_VALUE_TYPE, FUNCTION_VALUE_KEY + key, kind_of(#captures), promised: yes), captures)
+function_value_type(key: text, captures: list<Term>) as Term := apply_all(word_keyed(FUNCTION_VALUE_TYPE, FUNCTION_VALUE_KEY + key, kind_of(#captures), promised: yes), captures)
 # a function value's captures' types, and the key of the function it calls; ø for a type of no function value
-function_value_parts(type: Term?) as list<Term>? := if function_value_key(type) == ø then ø else parts_of(type!)
+function_value_parts(type: Term?) as list<Term>? := if function_value_key(type) == ø then ø else arguments(type!)
 # whether a type names a function: a function value's or a written function type, `(int) -> int`
 is_function_type(type: Term?) as bool := function_value_key(type) != ø or function_parts(type) != ø
 function_value_key(type: Term?) as text? := {
-	id = word_id(head(type ?? return ø))
+	id = constant_id(head(type ?? return ø))
 	if id == 0 { return ø }
 	key = word_key(id)
 	if key.starts_with(FUNCTION_VALUE_KEY) then key[#FUNCTION_VALUE_KEY ..] else ø
@@ -796,12 +784,8 @@ parameters_named(type: Term, written: list<Node>) as Term := match type.shape {
 }
 # a function type's parameters as its text shows them, each by its name where the type was written with names
 parameters_text(type: Term, parameters: list<Term>, whole: bool) as text := {
-	names = binder_names(type, #parameters)
+	names = binder_names(type)
 	(1 to #parameters).map(at => (if names#at != UNNAMED_PARAMETER then "${names#at}: " else "") + type_text(parameters#at, whole)).join(PARAMETER_NAMES_APART)
-}
-binder_names(type: Term, count: int) as list<text> := if count == 0 then [] else match type.shape {
-	Pi(binder, domain, body) => [binder] + binder_names(body, count - 1)
-	_ => []
 }
 /* a trait in a value's place, a type's part, `list<shape>`, is the class holding its values with their words,
    `@held(held_shape)` on its name (wap/sugar/records.wap); a parameter of the trait itself stays it, typed per type */
@@ -810,7 +794,7 @@ held_where_trait(type: Term) as Term := type_term(annotated(declared_by(type) ??
    takes any list and a bare `Decidable` the decision of any proposition */
 any_instance(word: Term) as Term := {
 	parameters = record_parameters(declared_by(word) ?? return word)
-	if parameters is empty then word else applied(word, parameters.map(parameter => any_of(parameter_domain(parameter))))
+	if parameters is empty then word else apply_all(word, parameters.map(parameter => any_of(parameter_domain(parameter))))
 }
 # the any of a domain: core's any for data, else one word of that domain standing for each of its values
 any_of(domain: Term) as Term := if domain == DATA_TERM then ANY_TERM else word_keyed(ANY_TYPE, "${ANY_TYPE} ${type_text(domain)}", domain)
@@ -819,10 +803,10 @@ any_of(domain: Term) as Term := if domain == DATA_TERM then ANY_TERM else word_k
    function's value one closure */
 varies_with(type: Term?, record: Node) as bool := {
 	if is_word(type) { return record_letters(record_declared(record)).any(letter => text(letter) == type_text(type)) }
-	type != ø and declared_by(type) == ø and parts_of(type!).any(part => varies_with(part, record))
+	type != ø and declared_by(type) == ø and arguments(type!).any(part => varies_with(part, record))
 }
 # whether a type is a generic record's any instance, which each of its types fits as it is: one struct holds them all
-is_any_instance(type: Term) as bool := declared_by(type) != ø and parts_of(type) is not empty and parts_of(type).all(part => type_text(part) == ANY_TYPE)
+is_any_instance(type: Term) as bool := declared_by(type) != ø and arguments(type) is not empty and arguments(type).all(part => type_text(part) == ANY_TYPE)
 /* GUESS (T6a3's value reader): a declared type applied to values, `Even(double(n))`, or to types alone, `Decidable(True)`.
    While typing, an argument that is no type stands as its code, as a subtype's condition does (the type is keyed by it);
    terms.wap family_term reads the values under the function's parameters */
@@ -842,15 +826,15 @@ header_takes_value(header: Term, at: int) as bool := {
 }
 # the header of the family a type applies to values, `nat -> Prop` of `Even(4)`; ø for any other type
 family_header(type: Term) as Term? := {
-	if parts_of(type) is empty { return ø }
-	header = (declared_at(TYPES.environment, word_id(head(type))) ?? return ø).type
-	if is_type_former(header) and (1 to #parts_of(type)).list().any(at => header_takes_value(header, at)) then header else ø
+	if arguments(type) is empty { return ø }
+	header = (declared_at(TYPES.environment, constant_id(head(type))) ?? return ø).type
+	if is_type_former(header) and (1 to #arguments(type)).list().any(at => header_takes_value(header, at)) then header else ø
 }
 /* a family applied to values as a program writes it, `Even(4)`: its name, each value as the kernel shows it, a whole
    number computed, each type as a type; the kernel's own family as the kernel shows it, `a == b` */
 family_text(type: Term, header: Term, whole: bool) as text := {
 	name = text(declared_by(type) ?? return kernel_text(type))
-	parts = parts_of(type)
+	parts = arguments(type)
 	"${name}(${(1 to #parts).list().map(at => if header_takes_value(header, at) then value_shown(parts#at) else type_text(parts#at, whole)).join(", ")})"
 }
 value_shown(value: Term) as text := if value.holds_free then kernel_text(value) else int_shown(computed(checker(TYPES.environment, []), value)) ?? kernel_text(value)
@@ -858,7 +842,7 @@ value_shown(value: Term) as text := if value.holds_free then kernel_text(value) 
    the first time, the same word each time), else the kernel's declaration of the name (`Equal`), which is looked up,
    never declared; ø for a name neither holds yet */
 family_type(head: Node) as Term? := (family_declared(head) ?? return ø).type
-family_declared(head: Node) as Declaration? := if has_fact(head, DECLARED_BY) then declared_at(TYPES.environment, word_id(word_named(head))) else declaration(TYPES.environment, text(head))
+family_declared(head: Node) as Declaration? := if has_fact(head, DECLARED_BY) then declared_at(TYPES.environment, constant_id(word_named(head))) else declaration(TYPES.environment, text(head))
 /* the head of a type applied to values as typing holds it: the program's word, or the kernel's family at its own
    level parameters, never a word declared again. Those levels are typing's only, for the type as a value: the kernel's
    reading heads it again at the levels its arguments give (core/analyze/terms.wap entered_type) */
@@ -873,10 +857,7 @@ held_part(type: Term) as Term? := {
 	arguments(type)#at
 }
 # Return a function type's parameter types and its result.
-arrow_parts(type: Term) as list<Term> := match type.shape {
-	Pi(binder, domain, body) => [domain] + arrow_parts(body)
-	_ => [type]
-}
+arrow_parts(type: Term) as list<Term> := domains_of(type) + [result_of(type)]
 # whether a type is a type former's: a function of one argument or more ending in a sort
 is_type_former(type: Term?) as bool := match (type ?? return no).shape {
 	Pi(binder, domain, body) => match body.shape { Sort(level) => yes; _ => is_type_former(body) }
@@ -889,7 +870,7 @@ any_items(type: Term) as Term := {
 	family = if is_word(type) then declared_at(TYPES.environment, constant_id(type)) else ø
 	if family != ø and is_type_former((family!).type) {
 		places = arrow_parts((family!).type)
-		return applied(type, places.take(#places - 1).map(place => ANY_TERM))
+		return apply_all(type, places.take(#places - 1).map(place => ANY_TERM))
 	}
 	match type.shape {
 		Pi(binder, domain, body) => pi(binder, any_items(domain), any_items(body))
@@ -1024,11 +1005,10 @@ applied_universe(type: Term) as Term := match head(type).shape {
 		given = arguments(type)
 		kind = judged_type(head(type))
 		ended = universe_level(after_arguments(kind, given)) ?? return DATA_TERM
-		universe_plain(given.drop(binders_of(kind)).fold(ended, (level, part) => Max(level, universe_level(universe_of(part)) ?? level)))
+		universe_plain(given.drop(binders_counted(kind)).fold(ended, (level, part) => Max(level, universe_level(universe_of(part)) ?? level)))
 	}
 	_ => DATA_TERM
 }
-binders_of(kind: Term) as int := match kind.shape { Pi(binder, domain, body) => 1 + binders_of(body); _ => 0 }
 judged_universe(type: Term) as Term := universe_plain(universe_level(judged_type(any_items(type)))!)
 # a closed term's type as the kernel judges it, at the level parameters it names
 judged_type(t: Term) as Term := type_of(checker(TYPES.environment, term_levels(t)), t)
@@ -1137,8 +1117,3 @@ written_parts_of(word: text, n: Node) as list<Node>? := {
 }
 # Two types are the same when their terms are the same.
 ==(a: Term, b: Term) as bool := same(a, b)
-
-parameter_returns_dropped(header: Term) as Term := match header.shape {
-	Pi(binder, domain, body) => pi(binder, returns_dropped(domain), parameter_returns_dropped(body))
-	_ => header
-}

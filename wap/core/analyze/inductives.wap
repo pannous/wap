@@ -39,7 +39,7 @@ enums_entered(records: list<Node>, s: TypingState) := {
 	closed = (record: Node) => not bases.contains(record_name(record)) and record_named(s.records, type_term(class_extended(record) ?? return yes)) == ø
 	for record in records {
 		enum = enum_read(record)
-		if not TYPES.environment.promised.has(word_id(enum.word)) { continue }
+		if not TYPES.environment.promised.has(constant_id(enum.word)) { continue }
 		if closed(record) and (cases_of(record) is not empty or is_structure(record)) { enums[enum.key] = enum } else { cases_assumed([enum]) }
 	}
 	keys = enums.keys
@@ -52,7 +52,7 @@ is_structure(record: Node) as bool := cases_of(record) is empty and not is_proto
 enum_read(record: Node) as EnumRead := {
 	whole = record_term(record)
 	word = head(whole)
-	EnumRead(word, whole, word_key(word_id(word)), record_sort(record_declared(record)), enum_cases(record, parts_of(whole)))
+	EnumRead(word, whole, word_key(constant_id(word)), record_sort(record_declared(record)), enum_cases(record, arguments(whole)))
 }
 /* an enum's case as the kernel reads it: its name, its definer's place, its fields' names and types, ø for a field
    whose type is open, the letters it finds (a one-letter name its types write that is none of the enum's, an
@@ -177,9 +177,9 @@ found_definer(word: Term, case: Node) as Node := {
 /* One block of enums declared, filling their words, each case's definer then naming its constructor, or each left the
    axiom it is, counted by why */
 block_entered(enums: list<EnumRead>, s: TypingState) := {
-	ids = enums.map(enum => word_id(enum.word))
+	ids = enums.map(enum => constant_id(enum.word))
 	keys = enums.map(enum => enum.key)
-	counts = enums.map(enum => #parts_of(enum.whole)).unique()
+	counts = enums.map(enum => #arguments(enum.whole)).unique()
 	if #counts > 1 {
 		hint("${keys.join(", ")} take ${counts.join(" and ")} letters: a block's enums take as many each, so their cases have no recursor")
 		return enums_assumed(enums, ENUM_OPEN)
@@ -187,7 +187,7 @@ block_entered(enums: list<EnumRead>, s: TypingState) := {
 	if enums.any(enum => enum.sort == ø) { return enums_assumed(enums, ENUM_OPEN) }
 	headers = enums.map(header_of)
 	try {
-		indexed = enums.map(enum => enum.cases.map(case => case_indexed(case, parts_of(enum.whole), s)))
+		indexed = enums.map(enum => enum.cases.map(case => case_indexed(case, arguments(enum.whole), s)))
 		/* an enum with a case whose result or field the kernel cannot read stays open, unless its sort is not data's:
 		   that asks for a kernel type, so it is refused at the case */
 		for at in 1 to #enums {
@@ -199,7 +199,7 @@ block_entered(enums: list<EnumRead>, s: TypingState) := {
 		if indexed.any(cases => cases.any(is_open)) { return enums_assumed(enums, ENUM_OPEN) }
 		types = (1 to #enums).list().map(at => BlockType(enums#at.key, headers#at, indexed#at.map(case => WrittenCase(case_constructed(enums#at.key, case.name), case_type(case, enums#at, ids, keys, headers)))))
 		if not equality_bound(enums#1, types) {
-			inductive_declared(TYPES.environment, InductiveBlock([], #parts_of(enums#1.whole), types))
+			inductive_declared(TYPES.environment, InductiveBlock([], #arguments(enums#1.whole), types))
 		}
 	} catch (refusal: text) {
 		refusal_only(refusal.message)
@@ -215,7 +215,7 @@ block_entered(enums: list<EnumRead>, s: TypingState) := {
 }
 # an enum the kernel holds no block of, counted by why, its cases assumed
 enums_assumed(enums: list<EnumRead>, why: text) := {
-	enums_counted(enums.map(enum => word_id(enum.word)), why)
+	enums_counted(enums.map(enum => constant_id(enum.word)), why)
 	cases_assumed(enums)
 }
 /* each case's constructor an axiom the kernel does not check: its type the one a block's constructor has, a field or
@@ -255,7 +255,7 @@ equality_bound(enum: EnumRead, types: list<BlockType>) as bool := {
 	case = types#1.cases#1
 	reflexive_type = match case.type.shape { Pi(binder, domain, body) => instantiated(body, enum.word); _ => case.type }
 	parameters = #domains - 1
-	if not [1, 2].contains(parameters) or #parts_of(enum.whole) != parameters or #domains_of(reflexive_type) != parameters {
+	if not [1, 2].contains(parameters) or #arguments(enum.whole) != parameters or #domains_of(reflexive_type) != parameters {
 		return no
 	}
 	e = TYPES.environment
@@ -272,7 +272,7 @@ equality_bound(enum: EnumRead, types: list<BlockType>) as bool := {
 	}
 }
 # An enum's header is its word's declared type: a function of its parameters that gives its sort.
-header_of(enum: EnumRead) as Term := (declared_at(TYPES.environment, word_id(enum.word))!).type
+header_of(enum: EnumRead) as Term := (declared_at(TYPES.environment, constant_id(enum.word))!).type
 is_open(case: CaseTyped) as bool := case.result_open or case.fields.any(field => field == ø)
 enums_counted(ids: list<int>, why: text) := for id in ids { TYPES.enums[id] = why }
 /* a case's type as a block writes it: a function of its fields giving its enum, under a binder for each of the enum's
@@ -287,11 +287,11 @@ case_type(case: CaseTyped, enum: EnumRead, ids: list<int>, keys: list<text>, hea
 }
 # a case's type under its enum's letters, the words of `outer` bound before them
 case_over(case: CaseTyped, enum: EnumRead, outer: list<int>) as Term := {
-	fields = (1 to #case.fields).list().reverse.fold(case.result ?? enum.whole, (body, at) => pi(case.binders#at, case.fields#at!, block_named(body, [word_id(named_word(case.binders#at))], 0)))
-	letters = parts_of(enum.whole)
+	fields = (1 to #case.fields).list().reverse.fold(case.result ?? enum.whole, (body, at) => pi(case.binders#at, case.fields#at!, words_bound(body, [constant_id(named_word(case.binders#at))])))
+	letters = arguments(enum.whole)
 	domains = domains_of(header_of(enum))
 	found = (1 to #case.found).list().reverse.fold(fields, (body, at) => pi(type_text(case.found#at.word), case.found#at.domain, found_closed(body, case.found#at)))
-	(1 to #letters).list().reverse.fold(block_named(found, outer + letters.map(word_id), 0), (body, at) => pi(type_text(letters#at), domains#at, body))
+	(1 to #letters).list().reverse.fold(words_bound(found, outer + letters.map(constant_id)), (body, at) => pi(type_text(letters#at), domains#at, body))
 }
 
 /* A case's value as a term: the constructor of the case its definer declares applied to its enum's parameters, read off the
@@ -303,7 +303,7 @@ case_term(n: Node, constructed: int?, arguments: list, x: Entering) as Term? := 
 	/* a family's indices follow its parameters in its type, `Even(4)` takes none: the constructor's binders before the
 	   letters it finds and its fields, `Equal.refl` two of `Equal(bool, x, x)` */
 	type = lettered_parents(kernel_type(value_type(n) ?? return ø)!, x)
-	parameters = parts_of(type).take(#domains_of(constructor.type) - #found_names(id) - #arguments)
+	parameters = spine(type).drop(1).take(#domains_of(constructor.type) - #found_names(id) - #arguments)
 	if parameters.any(part => has_letters(part) or has_unknowns(part, x.s.el)) { return ø }
 	opened = (binders_opened(constructor.type, #parameters, (at, binder, domain) => parameters#at)!).type
 	if found_names(id) is not empty { return found_applied(id, constructor, parameters, opened, arguments, n, x) }
@@ -312,7 +312,7 @@ case_term(n: Node, constructed: int?, arguments: list, x: Entering) as Term? := 
 	terms_applied(apply_all(constant(id, constructor.name, []), parameters), arguments, x)
 }
 # Close a type over a letter a case finds: its local for a value, or its constant for a type.
-found_closed(body: Term, each: LetterFound) as Term := block_named(if each.variable == ø then body else abstracted(body, variable_id(each.variable!)), [word_id(each.word)], 0)
+found_closed(body: Term, each: LetterFound) as Term := words_bound(if each.variable == ø then body else abstracted(body, variable_id(each.variable!)), [constant_id(each.word)])
 # The letters a constructor's case finds are the binders before its fields.
 found_names(id: int) as list<text> := TYPES.found.get(id) ?? []
 # A case's name identifies its constructor, or ø if it declares none.
