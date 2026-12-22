@@ -165,9 +165,14 @@ type_bound(type: Node, scope: Scope, depth: int) as Node := {
 }
 /* a type name with parameters applied in a value's place, `vector(int, 2 + 1) == vector(int, 3)`: the type it names,
    unless a function of the name takes as many arguments: then the call is a call, its overload chosen by type, so
-   `not flag` is bool's `not` beside logic's `not` of a Prop; only the nearest definitions of the name count, so a
-   program's own `position(xs)` type is no library position */
-applied_bound(n: Node, called: Node, arguments: list, scope: Scope, depth: int) as Node? := if meant_of(nearest_named(scope, text(called))).any(definition => not names_applied_type(definition) and definition.fields == #arguments) then ø else type_bound(applied_written(n, scope) ?? return ø, scope, depth)
+   `not flag` is bool's `not` beside logic's `not` of a Prop, unless an argument is a type as written, `3 * int`; only
+   the nearest definitions of the name count, so a program's own `position(xs)` type is no library position */
+applied_bound(n: Node, called: Node, arguments: list, scope: Scope, depth: int) as Node? := if not arguments.any(argument => written_as_type(argument, scope)) and meant_of(nearest_named(scope, text(called))).any(definition => not names_applied_type(definition) and definition.fields == #arguments) then ø else with_fact(type_bound(applied_written(n, scope) ?? return ø, scope, depth), APPLIED, refitted(Call(called, arguments_bound(arguments, scope, depth)), n))
+# whether a node is written as a type: a type word, a record's name, or a type applied to one, `2 * int`
+written_as_type(n: Node, scope: Scope) as bool := match n {
+	Call(called, arguments) => (record_meant(scope, text(called)) != ø or named_in(scope, text(called)).any(names_applied_type)) and arguments.any(argument => written_as_type(argument, scope))
+	_ => if n is symbol then (TYPE_WORDS.contains(text(n)) or WORD_LAYOUTS.has(text(n)) or types_named(scope, text(n)) is not empty) and not names_value(n, scope) else written_parts(n) != ø
+}
 # A family applied to values where a value stands, `Even(4)`, is the type it writes; any other call gives ø.
 value_family_bound(n: Node, scope: Scope, depth: int) as Node? := {
 	called = (call_written(n) ?? return ø)#1
@@ -218,13 +223,15 @@ items_bound(said: Node, bind: (Node) -> Node) as Node := match said {
 	Key(word, op, items) => refitted(Key(word, op, with_items(items, items_of(items).map(bind))), said)
 	_ => said
 }
+# the records and named types a name means in scope, a name with parameters is a type only applied (applied_type)
+types_named(scope: Scope, name: text) as list<Definition> := named_in(scope, name).filter(definition => definition.kind == DefinitionKind.Record or names_type(definition) and not fact_of(definition.definer, TYPE_NAMED) is Fn)
 # A type name applied anywhere in a type is the type it names, `(not p) -> T`.
 type_named_bound(type: Node, scope: Scope) as Node := type_named_bound(applied_written(type, scope) ?? return parts_named_bound(type, scope), scope)
 parts_named_bound(type: Node, scope: Scope) as Node := match type {
 	Symbol(name) => {
 		/* the record or the named type its scope sees, the innermost: a type's name is the type it names, as written
 		   a name with parameters is a type only applied (applied_type) */
-		meant = named_in(scope, name).filter(definition => definition.kind == DefinitionKind.Record or names_type(definition) and not fact_of(definition.definer, TYPE_NAMED) is Fn)
+		meant = types_named(scope, name)
 		named = named_type(meant, name, scope)
 		if named != ø { return named! }
 		# A case word narrows the enum in scope, regardless of cases with the same name in other enums.
@@ -261,7 +268,7 @@ names_type_word(name: text, type: Node, scope: Scope) as bool := named_in(scope,
    family, `Equal(…)`; a call of any other function in scope is code, a statement or a value a type names, `a + 0 == a`,
    `P(f)`, and a question to the compiler, `type of x`, bound as code is */
 is_code_call(type: Node, scope: Scope) as bool := match type {
-	Call(called, arguments) => not is_type_written(type) and text(called) != ARRAY_TIMES and (names_function_in(called, scope) or QUESTION_WORDS.any(word => core_word(called, word, scope))) and not makes_type(called, scope)
+	Call(called, arguments) => not is_type_written(type) and (names_function_in(called, scope) or QUESTION_WORDS.any(word => core_word(called, word, scope))) and not makes_type(called, scope)
 	_ => no
 }
 # a type in its place, written in type notation or a call that is no code (is_code_call): `quotient(list<T>, same)`
