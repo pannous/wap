@@ -10,6 +10,7 @@ use core.type_notation
 use kernel.forms
 use kernel.terms
 use kernel.environment
+use kernel.compute
 
 /* A choice by patterns: each arm's pattern of the subject's type, a name holding the subject; each result expected the
    Case's type. When the arms fit every value of the subject's type, the Case has the results' joined type; a match on
@@ -260,52 +261,32 @@ field_names(fields: list) as text := fields.map(field => text(declared_name(fiel
 case_pattern_typed(pattern: Call, type: Term, s: TypingState, f: TypeFrame) as Node := match pattern {
 	Call(written, parts) => {
 		called = in_enum(written, type, s)
-		case_node = case_declaring(s.records, called)
-		fields = case_fields(case_node)
+		case = case_declaring(s.records, called)
+		fields = case_fields(case)
 		if #parts != #fields { refused(pattern, "${called} names each of its fields: ${field_names(fields)}") }
 		enum = enum_declaring(s.records, called)
-		constructor_type = declared_constructor(constructor_of(enum, case_node)).type
-		seen: list<Term> = []
+		given = parts_of(type)
+		proof = given is not empty and record_sort(record_declared(enum)) == PROP
+		constructor = declared_constructor(constructor_of(enum, case)).type
 		typed_parts: list<Node> = []
 		for at in 1 to #parts {
-			typed_part = part_typed(parts#at, fields#at, type, enum, s, f, constructor_type, fields, seen)
-			typed_parts += [typed_part]
-			if f.gamma != ø and #((f.gamma!).variables) > 0 and binds_name(parts#at) { seen += [(f.gamma!).variables.last] }
+			own = field_type_in(fields#at, type, enum)
+			typed_parts += [if proof then pattern_typed(parts#at, next_field_type(constructor, given) ?? own, s, f) else part_typed(parts#at, fields#at, own, enum, s, f)]
+			if f.gamma != ø and (f.gamma!).variables is not empty and binds_name(parts#at) { given += [(f.gamma!).variables.last] }
 		}
 		case_typed_as(pattern, called, typed_parts, s, subject_holder(called, type, s))
 	}
 }
-dependent_field_type(constructor_type: Term, enum: Node, fields: list<Node>, parts: list<Term>, seen: list<Term>) as Term? := {
-	step = (parts + seen).fold(constructor_type, (t: Term, arg: Term) => match t.shape { Pi(b, d, body) => instantiated(body, arg); _ => t })
-	letters = record_parameters(record_declared(enum)).map(p => text(declared_name(p)))
-	field_names_list = fields.map(fl => text(declared_name(fl)))
-	match step.shape {
-		Pi(b, domain, rest) => match domain.shape {
-			Apply(fn, arg) => {
-				fn_val = if fn.shape is Lambda then fn else {
-					at = letters.index_of(type_text(fn))
-					if at > 0 and at <= #parts then parts#at else fn
-				}
-				arg_val = {
-					at = field_names_list.index_of(type_text(arg))
-					if at > 0 and at <= #seen then seen#at else arg
-				}
-				match fn_val.shape { Lambda(lb, ld, body) => instantiated(body, arg_val); _ => ø }
-			}
-			_ => if record_sort(record_declared(enum)) == PROP then domain else ø
-		}
-		_ => ø
-	}
+# the type a proof's next field takes after its type's parts and the fields before it: `P(a)` of `witness(a: T, holds: P(a))`
+next_field_type(constructor: Term, given: list<Term>) as Term? := match given.fold(constructor, (t: Term, part: Term) => match t.shape { Pi(name, domain, body) => instantiated(body, part); _ => t }).shape {
+	Pi(name, domain, body) => beta(head(domain), arguments(domain))
+	_ => ø
 }
 /* a case pattern's part, of its field's type on the subject; a name for a field of the enum's letter, `first` of
    `item(first: T, …)` on a Stack<int>, holds the any the field is laid out as and gives the name its value through the
    cast typing writes, where the arm starts */
-part_typed(part: Node, field: Node, type: Term, enum: Node, s: TypingState, f: TypeFrame, constructor_type: Term, fields: list<Node>, seen: list<Term>) as Node := {
-	raw = field_type_in(field, type, enum)
-	wanted = if #parts_of(type) > 0 and record_sort(record_declared(enum)) == PROP then dependent_field_type(constructor_type, enum, fields, parts_of(type), seen) ?? raw else raw
-	if not binds_name(part) or has_letters(wanted) or not letter_field(field, enum) or record_sort(record_declared(enum)) == PROP {
-		return pattern_typed(part, wanted, s, f)
-	}
+part_typed(part: Node, field: Node, wanted: Term, enum: Node, s: TypingState, f: TypeFrame) as Node := {
+	if not binds_name(part) or has_letters(wanted) or not letter_field(field, enum) { return pattern_typed(part, wanted, s, f) }
 	# the held name is the field's local in Γ, at the type the kernel gives the field, as a plain pattern name is
 	named = held_name(part, s)
 	held = with_binder_made(with_type_of(named, ANY_TERM), with_type_of(named, wanted), s, f)
