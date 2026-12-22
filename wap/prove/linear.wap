@@ -386,7 +386,7 @@ truth_bounds(s: Sums, t: Term, proof: Term) as list<Bound> := {
 # `a <= b` read as `a + (b + -a) == b` and `0 <= b + -a`
 difference_bound(s: Sums, a: Term, b: Term, proof: Term) as Bound := {
 	difference = added(s, b, minus_of(s, a))
-	Bound(a, difference, b, law_equated(s, ADD_DIFFERENCE, [a, b], added(s, a, difference), b).proof, law(s, DIFFERENCE_NONNEGATIVE, [], [a, b, proof]))
+	Bound(a, difference, b, law_equated(s, ADD_DIFFERENCE, [a, b]).proof, law(s, DIFFERENCE_NONNEGATIVE, [], [a, b, proof]))
 }
 # A truth value choosing whose part at no is no (`a and b`): the truth value is yes, and the part at yes is
 chosen_bounds(s: Sums, t: Term, proof: Term) as list<Bound> := {
@@ -519,7 +519,7 @@ eliminated(s: Sums, hypotheses: list<Bound>, t: Term, u: Term) as Gap? := {
 	reordered = same_sum(s, cancelled, regrouped) ?? return ø
 	ended = same_sum(s, along.right, added(s, u, lefts_sum)) ?? return ø
 	chain = followed(s.c, [reordered, along, ended])
-	Gap(gap.term, law_equated(s, ADD_CANCEL, [widened, u, lefts_sum, complete(s, chain)], widened, u), gap.nonnegative)
+	Gap(gap.term, law_equated(s, ADD_CANCEL, [widened, u, lefts_sum, complete(s, chain)]), gap.nonnegative)
 }
 # The sum of parts that are at least 0 is also at least 0.
 summed_parts(s: Sums, parts: list<Part>) as Part := {
@@ -601,20 +601,19 @@ multiplied(s: Sums, product: Term) as Identity := {
 	p = sum_headed(s, given#1)
 	q = sum_headed(s, given#2)
 	if calls(p, s.i.sum) {
-		a = arguments(p)#1
-		b = arguments(p)#2
-		distributed = law_equated(s, TIMES_DISTRIBUTIVE, [a, b, q], product, added(s, multiplied_term(s, a, q), multiplied_term(s, b, q)))
-		return followed(s.c, [distributed, both_added(int_sums(s), multiplied(s, multiplied_term(s, a, q)), multiplied(s, multiplied_term(s, b, q)))])
+		distributed = law_equated(s, TIMES_DISTRIBUTIVE, arguments(p) + [q])
+		products = arguments(distributed.right)
+		return followed(s.c, [distributed, both_added(int_sums(s), multiplied(s, products#1), multiplied(s, products#2))])
 	}
 	negated = negated_of(s, p)
 	if negated is not ø {
-		taken_out = law_equated(s, TIMES_NEGATED, [negated!, q], product, minus_of(s, multiplied_term(s, negated!, q)))
-		return followed(s.c, [taken_out, minus_mapped(s, multiplied(s, multiplied_term(s, negated!, q)))])
+		taken_out = law_equated(s, TIMES_NEGATED, [negated!, q])
+		return followed(s.c, [taken_out, minus_mapped(s, multiplied(s, arguments(taken_out.right)#1))])
 	}
 	number = integer_value(s, p)
 	if calls(q, s.i.sum) or negated_of(s, q) is not ø or number is ø and (integer_value(s, q) is not ø or rank_of(s, q) < rank_of(s, p)) {
-		turned = multiplied_term(s, q, p)
-		return followed(s.c, [law_equated(s, TIMES_COMMUTATIVE, [p, q], product, turned), multiplied(s, turned)])
+		turned = law_equated(s, TIMES_COMMUTATIVE, [p, q])
+		return followed(s.c, [turned, multiplied(s, turned.right)])
 	}
 	if number is not ø and abs(number!) <= COPIES_LIMIT { return repeated(s, number!, q) }
 	same_int(s, product)
@@ -622,16 +621,10 @@ multiplied(s: Sums, product: Term) as Identity := {
 # `n * q` as n copies of q: `(n - 1 + 1) * q` distributed, `0 * q` is 0, and `-n * q` is `-(n * q)`
 repeated(s: Sums, number: int, q: Term) as Identity := {
 	e = s.c.environment
-	product = multiplied_term(s, int_numeral(e, number), q)
-	if number == 0 { return law_equated(s, ZERO_TIMES, [q], product, zero_of(s)) }
-	if number < 0 {
-		positive = multiplied_term(s, int_numeral(e, -number), q)
-		return followed(s.c, [law_equated(s, TIMES_NEGATED, [int_numeral(e, -number), q], product, minus_of(s, positive)), minus_mapped(s, repeated(s, -number, q))])
-	}
-	less = int_numeral(e, number - 1)
-	one = int_numeral(e, 1)
-	distributed = law_equated(s, TIMES_DISTRIBUTIVE, [less, one, q], product, added(s, multiplied_term(s, less, q), multiplied_term(s, one, q)))
-	followed(s.c, [distributed, both_added(int_sums(s), repeated(s, number - 1, q), law_equated(s, ONE_TIMES, [q], multiplied_term(s, one, q), q))])
+	if number == 0 { return law_equated(s, ZERO_TIMES, [q]) }
+	if number < 0 { return followed(s.c, [law_equated(s, TIMES_NEGATED, [int_numeral(e, -number), q]), minus_mapped(s, repeated(s, -number, q))]) }
+	distributed = law_equated(s, TIMES_DISTRIBUTIVE, [int_numeral(e, number - 1), int_numeral(e, 1), q])
+	followed(s.c, [distributed, both_added(int_sums(s), repeated(s, number - 1, q), law_equated(s, ONE_TIMES, [q]))])
 }
 # A bound whose sides' products are spread: the same bound, read as sums.
 bound_spread(s: Sums, bound: Bound) as Bound := {
@@ -712,7 +705,7 @@ number_normal(s: Sums, t: Term, number: int) as Normal := Normal([], number, Ide
 minus_normal(s: Sums, t: Term, inner: Normal) as Normal := {
 	inner_sum = summed(s, inner.unknowns)
 	value = -inner.number
-	spread = law_equated(s, MINUS_ADD, [inner_sum, int_numeral(s.c.environment, inner.number)], minus_of(s, inner.equated.right), added(s, minus_of(s, inner_sum), int_numeral(s.c.environment, value)))
+	spread = law_equated(s, MINUS_ADD, [inner_sum, int_numeral(s.c.environment, inner.number)])
 	negated = negated_sum(s, inner.unknowns)
 	both = followed(s.c, [mapped(s.c, s.i.type, place => minus_of(s, place), inner.equated), spread, mapped(s.c, s.i.type, place => added(s, place, int_numeral(s.c.environment, value)), negated.identity)])
 	Normal(negated.atoms, value, Identity(s.i.type, t, normal_term(s, negated.atoms, value), both.proof))
@@ -724,7 +717,7 @@ negated_sum(s: Sums, xs: list<Term>) as Ordered := {
 	}
 	rest = xs.take(#xs - 1)
 	top = xs.last()
-	spread = law_equated(s, MINUS_ADD, [summed(s, rest), top], minus_of(s, summed(s, xs)), added(s, minus_of(s, summed(s, rest)), minus_of(s, top)))
+	spread = law_equated(s, MINUS_ADD, [summed(s, rest), top])
 	further = appended(int_sums(s), negated_sum(s, rest), minus_of(s, top))
 	Ordered(further.atoms, followed(s.c, [spread, further.identity]))
 }
@@ -747,19 +740,23 @@ sums_equal(s: Sums, parts: list<Identity>) as Identity := parts.fold(itself(s.c,
 # --- int's laws of sums, each statement written once
 
 # `a + 0 == a`
-added_zero(s: Sums, a: Term) as Identity := law_equated(s, ADD_ZERO, [a], added(s, a, zero_of(s)), a)
+added_zero(s: Sums, a: Term) as Identity := law_equated(s, ADD_ZERO, [a])
 # `(a + b) + c == a + (b + c)`
-associated(s: Sums, a: Term, b: Term, c: Term) as Identity := law_equated(s, ADD_ASSOCIATIVE, [a, b, c], added(s, added(s, a, b), c), added(s, a, added(s, b, c)))
+associated(s: Sums, a: Term, b: Term, c: Term) as Identity := law_equated(s, ADD_ASSOCIATIVE, [a, b, c])
 # The sums of int with the laws that regroup them.
-int_sums(s: Sums) as Monoid := Monoid(s.c, s.i.type, zero_of(s), s.i.sum, t => law_equated(s, ZERO_ADD, [t], added(s, zero_of(s), t), t), (a, b, c) => associated(s, a, b, c), (a, b) => law_equated(s, ADD_COMMUTATIVE, [a, b], added(s, a, b), added(s, b, a)), hash_rank)
+int_sums(s: Sums) as Monoid := Monoid(s.c, s.i.type, zero_of(s), s.i.sum, t => law_equated(s, ZERO_ADD, [t]), (a, b, c) => associated(s, a, b, c), (a, b) => law_equated(s, ADD_COMMUTATIVE, [a, b]), hash_rank)
 # `x + -x == 0`
-minus_cancelled(s: Sums, x: Term) as Identity := law_equated(s, ADD_MINUS, [x], added(s, x, minus_of(s, x)), zero_of(s))
+minus_cancelled(s: Sums, x: Term) as Identity := law_equated(s, ADD_MINUS, [x])
 
 # --- terms and proofs
 
 law(s: Sums, name: text, levels: list<Level>, given: list<Term>) as Term := apply_all(constant_of(s.c.environment, name, levels), given)
 # a law stating `left == right` of ints, a truth value made yes, as the kernel's equation of them, by equals_sound
-law_equated(s: Sums, name: text, given: list<Term>, left: Term, right: Term) as Identity := sound(s, left, right, law(s, name, [], given))
+law_equated(s: Sums, name: text, given: list<Term>) as Identity := {
+	told = law_applied(s.c.environment, name, given)
+	sides = arguments(told.left)
+	sound(s, sides#1, sides#2, told.proof)
+}
 # the kernel's `a == b` of ints from `(a == b) == yes`, and back
 sound(s: Sums, a: Term, b: Term, proof: Term) as Identity := Identity(s.i.type, a, b, apply_all(s.equal.sound!, [a, b, proof]))
 complete(s: Sums, e: Identity) as Term := apply_all(s.equal.complete!, [e.left, e.right, e.proof])
