@@ -217,9 +217,13 @@ function libraryInJs(holder, library, functions) {
 const textOfProgram = (holder, address) => address === 0 ? null : utf8Decoder.decode(cText(holder.exports.memory, address));
 const TEXT_AT = 8; // past NULL
 function writtenText(call, text) {
-	const memory = { buffer: new Uint8Array([...new Uint8Array(TEXT_AT), ...utf8.encode(text), 0]).buffer };
+	const written = utf8.encode(text);
+	const memory = { buffer: new ArrayBuffer(TEXT_AT + written.length + 1) };
+	new Uint8Array(memory.buffer).set(written, TEXT_AT);
 	return [{ memory }, call, TEXT_AT];
 }
+// a text a word of the page gives the program, `page_told(): text from 'page'`
+const textGiven = (holder, text) => calledBy(holder, ...writtenText({ register: "i64" }, text));
 
 // the C functions of stdio a program reaches without a file (lib/sound.warp said: fdopen(2, "w"), fputs, fflush): a
 // FILE * is its descriptor, what it puts goes to the run's output; dlopen finds no library; getenv/setenv/unsetenv of
