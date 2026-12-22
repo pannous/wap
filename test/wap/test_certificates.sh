@@ -55,6 +55,11 @@ cp "$folder/let_result.wap" "$folder/plain/"; cp "$folder/let_result.wap" "$fold
 (cd "$folder/proving" && "$wap" build --wasm --certificates let_result.wap >/dev/null 2>&1)
 check "only wap build --certificates writes certificates" "$(ls "$folder/plain" "$folder/proving" | grep -c '\.certs$') $(test -s "$folder/proving/let_result.certs" && echo proving)" "1 proving"
 check "every law program has the verdicts of a search whether it reads the certificates its own first run wrote" "$(bash "$(dirname "$0")/../../scripts/certify.sh" --check --wap "$wap" >/dev/null 2>&1; echo $?)" "0"
+# a run that ends at a limit gives no verdict, so the check stays red and names the limit, though both runs end alike
+mkdir -p "$folder/limited" && ln -s "$seed" "$folder/limited/wap-seed"
+printf '#!/bin/bash\nexec "%s" --heap-mb 16 "$@"\n' "$wap" >"$folder/limited/wap" && chmod +x "$folder/limited/wap"
+limited=$(bash "$(dirname "$0")/../../scripts/certify.sh" --check --wap "$folder/limited/wap" "$folder/let_result.wap" 2>/dev/null; echo "exit $?")
+check "the certificate check gives no verdict on a program whose runs end at a limit" "$(grep -c 'no verdict .*let_result.wap' <<<"$limited") $(grep -c 'search: .*--heap-mb' <<<"$limited") $(tail -1 <<<"$limited")" "1 1 exit 1"
 # the declarations kept beside the types module's certificates are signed with them: kept ones the key did not sign
 # turn the whole set off, said in a line, and the law is proved by searching
 kept="$folder/bin/wap-seed/types/types.certs.declarations"

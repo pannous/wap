@@ -9,11 +9,14 @@
 # reads them only where the signature holds against wap/certificates/allowed_signers. The programs are the wiki pages'
 # tests by default.
 # certify.sh --library: the library modules' only, given the tree's built wap's types certificates.
-# certify.sh --check [<program.wap|folder>…]: no key needed, nothing installed. Each program with a law, a theorem or an
-# axiom, and each such program a test/wap script writes (--wap <native wap> uses the tools beside that wap and takes no slot), is verified twice by the tree's verify tool: trusting
+# certify.sh --check [<program.wap|folder>…]: no key needed, nothing installed. Each given program, by default each with a
+# law, a theorem or an axiom and each such program a test/wap script writes (--wap <native wap> uses the tools beside that
+# wap and takes no slot), is verified twice by the tree's verify tool: trusting
 # no certificate and writing its own afresh (cold, --again), and with the types module's and the ones the cold run wrote
 # (warm). The verdict of every law must be the same cold and warm, as a proof read back is the proof a search finds; a
-# line that differs is printed with its program and the exit is 1.
+# line that differs is printed with its program and the exit is 1. A run that ends at its heap or time limit has no
+# verdict: its program and limit are printed and the exit is 1, also where both runs end alike. A program refused before
+# any law has a verdict is printed as `none` with what it said.
 set -eo pipefail
 KEY=~/.ssh/wap_certificates
 SIGNER=wap
@@ -29,13 +32,19 @@ DEFAULT_PROGRAMS=("$tree"/test/test_*_page.wap)
 VERIFY_SECONDS=120
 # the certified folders where the tree holds them (scripts/lib/wap-beside.sh WAP_CERTIFIED_FOLDERS)
 sources=($(for folder in "${WAP_CERTIFIED_FOLDERS[@]}"; do at=$(wap_part_at "$tree" "$folder"); [[ -d $at ]] && echo "$at"; done))
+# the words a law's verdict is, and how the native wap says that a run ended at a limit, naming the option that sets it
+VERDICT_WORDS=$(sed -nE 's/^[A-Z]+ := "([A-Za-z]+)"$/\1/p' "$tree/wap/prove/verdicts.wap" | paste -sd'|' -)
+LIMIT_ENDED='^wap: .*\(--(seconds|heap-mb|memory-gb) <n>'
 # the programs a script writes between <<'EOF' and EOF, one file each in <folder>, where a line states a law
 heredoc_programs() {
 	local script=$1 folder=$2
 	awk -v dir="$folder" -v base="$(basename "$script" .sh)" '/<<.?EOF.?$/ {n++; out=sprintf("%s/%s-%d.wap", dir, base, n); next} /^EOF$/ {out=""; next} out {print > out}' "$script"
 }
-# the verdict lines of a verify run: the verdict's word, never what it rests on, nor the count of certificates it used
-verdicts() { { grep -E '^[A-Za-z_0-9.]+: ' | grep -v '^certificates: ' || true; } | sed -E 's/, rests on.*//'; }
+# the laws' verdicts in what a verify run said: each law with its verdict's word, never what it rests on
+verdicts() { { grep -oE "^[^ :]+: ($VERDICT_WORDS|refused by .*)" || true; } <<<"$1"; }
+# the line saying that a verify run ended at a limit, none where it ran to its end
+limit_of() { grep -E "$LIMIT_ENDED" <<<"$1" || true; }
+indented() { sed 's/^/    /'; }
 
 check= library_only= install= given_wap=
 while [[ ${1-} == -* ]]; do
@@ -45,14 +54,15 @@ while [[ ${1-} == -* ]]; do
 		--install) install=1 ;;
 		# --wap <native wap>: with the tools beside it (a test's own tools_built), so a test takes no second job slot
 		--wap) given_wap=$2; shift ;;
-		--help | -h) sed -n '2,16p' "$0" | sed 's/^# //'; exit 0 ;;
+		--help | -h) sed -n '2,/^set /s/^# //p' "$0"; exit 0 ;;
 		*) echo "certify: no option $1 (--check, --library, --install, --wap, --help)" >&2; exit 2 ;;
 	esac
 	shift
 done
 [[ -n $check ]] || [[ -f $KEY ]] || { echo "certify: no certificate key $KEY: certificates are signed on the Mac only" >&2; exit 1; }
 programs=()
-[[ -n $check && $# == 0 ]] && set -- $(grep -rlE "$WAP_LAW_LINE" "$tree/test" "${sources[@]}" | grep '\.wap$')
+check_all=
+[[ -n $check && $# == 0 ]] && check_all=1 && set -- $(grep -rlE "$WAP_LAW_LINE" "$tree/test" "${sources[@]}" | grep '\.wap$')
 for program in "${@:-${DEFAULT_PROGRAMS[@]}}"; do
 	if [[ -d $program ]]; then programs+=("$program"/*.wap); elif [[ -f $program ]]; then programs+=("$program"); else echo "certify: no program or folder $program" >&2; exit 2; fi
 done
@@ -63,15 +73,25 @@ seed=$(dirname "$wap")/wap-seed
 mkdir -p "$tree/data"
 if [[ -n $check ]]; then
 	work=$tree/data/certify-check; mkdir -p "$work"
-	for script in $(grep -lE "$WAP_LAW_LINE" "$tree"/test/wap/*.sh); do heredoc_programs "$script" "$work"; done
-	programs+=($(grep -lE "$WAP_LAW_LINE" "$work"/*.wap 2>/dev/null || true))
+	if [[ -n $check_all ]]; then
+		for script in $(grep -lE "$WAP_LAW_LINE" "$tree"/test/wap/*.sh); do heredoc_programs "$script" "$work"; done
+		programs+=($(grep -lE "$WAP_LAW_LINE" "$work"/*.wap 2>/dev/null || true))
+	fi
 	mismatches=0
 	for program in "${programs[@]}"; do
 		own=$work/$(basename "$program" .wap).certs; rm -f "$own"
-		verify() { { "$wap" "$seed/verify.wasm" --seed "$seed" --certificates --certify "$own" "$@" "$program" 2>&1 || true; } | verdicts; }
+		verify() { "$wap" "$seed/verify.wasm" --seed "$seed" --certificates --certify "$own" "$@" "$program" 2>&1 || true; }
 		cold=$(verify --again)
 		warm=$(verify --signed "$seed/${WAP_CERTIFIED[0]}")
-		if [[ $cold == "$warm" ]]; then echo "same  $program"; else mismatches=1; echo "DIFF  $program"; { diff <(echo "$cold") <(echo "$warm") || true; } | sed 's/^/    /'; fi
+		if [[ -n $(limit_of "$cold")$(limit_of "$warm") ]]; then
+			mismatches=1; echo "no verdict  $program"
+			{ echo "search: $(limit_of "$cold")"; echo "with certificates: $(limit_of "$warm")"; } | indented
+		elif [[ $(verdicts "$cold") != "$(verdicts "$warm")" ]]; then
+			mismatches=1; echo "DIFF  $program"
+			{ diff <(verdicts "$cold") <(verdicts "$warm") || true; } | indented
+		elif [[ -z $(verdicts "$cold") ]]; then
+			echo "none  $program"; tail -n 1 <<<"$cold" | indented
+		else echo "same  $program"; fi
 	done
 	exit $mismatches
 fi
