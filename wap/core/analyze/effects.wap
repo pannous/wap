@@ -68,6 +68,8 @@ class Own {
 	library: bool = no
 	# its `while` loops not yet asked whether they end (settled_of)
 	loops: list<Node> = []
+	# the places its `for` loops count, each within what the loop walks
+	counters: list<text> = []
 	sources: map<text, Node> = {}
 	holds: Root? = ø
 	fresh: bool = no
@@ -325,13 +327,14 @@ effects_in(n: Node, caught: bool, own: Own, x: Joining) := match n {
 		# a call bound to the definition, not to one typed instance of it, calls each instance, as a name of it does
 		keys = instances_named(if named == ø then "" else callee_key(named!, x), x)
 		if keys is empty { return effects_in(called, caught, own, x) }
+		taken = caught or text(called) == PLACE_WORD and is_held_index(arguments, own)
 		for key in keys {
 			divisors = own_of(key, x).divisors
 			# each divisor met, so each one the caller is given is recorded
 			safe = divisors != ø and (divisors!).map(at => divisor_met(arguments#at, caught, own)).all(met => met)
-			if divisors == ø { divisor_met(Empty, caught, own) }
+			if divisors == ø { divisor_met(Empty, taken, own) }
 			own.passes.add(Pass(key, arguments, caught))
-			own.calls += [Callee(key, caught or safe)]
+			own.calls += [Callee(key, taken or safe)]
 		}
 	}
 	Prim(operation, arguments) => {
@@ -339,11 +342,10 @@ effects_in(n: Node, caught: bool, own: Own, x: Joining) := match n {
 		name = text(operation)
 		if DIVIDING.contains(name) {
 			if not divisor_met(arguments#2, caught, own) and not caught { own.effects += [Effect.Fail] }
-		} else if STATE_OPERATIONS.contains(name) {
-			written_into(arguments#1, caught, own, x)
 		} else if Primitive.Foreign == name {
 			effect_added(if text(arguments#1) == WASI then Effect.IO else Effect.FFI, caught, own)
 		} else {
+			if STATE_OPERATIONS.contains(name) { written_into(arguments#1, caught, own, x) }
 			effect_added(OPERATION_EFFECT.get(name), caught, own)
 		}
 	}
@@ -354,6 +356,7 @@ effects_in(n: Node, caught: bool, own: Own, x: Joining) := match n {
 	_ => {
 		if n is While { own.loops.add(n) }
 		if n is Block { own.declared += globals_named(n) }
+		match n { For(place, count, body) => own.counters.add(local_key(place)); _ => ø }
 		match unwrapped(n) { Set(place, value) => {
 			own.assigned += [parameter_at(place, own)]
 			match place {
@@ -366,6 +369,9 @@ effects_in(n: Node, caught: bool, own: Own, x: Joining) := match n {
 		effects_in_each(direct_parts(unwrapped(n)), caught, own, x)
 	}
 }
+/* whether an index is taken as within its list: the item a `for` loop reads for its round, and in a build any index of
+   the library, as its loops are taken as ending */
+is_held_index(arguments: list<Node>, own: Own) as bool := own.library and not TYPES.proving or own.counters.contains(place_key(fact_of(arguments.last, DEFINED_AT) ?? return no))
 /* What a group's members write, once each body is read: into what they give their callees what the callees write
    into, State where a function they give as a value writes into anything (it may be given anything), and the
    variables around them their callees write into; followed round until nothing more is written, so a callee read
