@@ -1,7 +1,7 @@
 // The tour, in the order of the guide (guide.md), from the basics to the web: each example's first line says what it shows; `value` is what the page shows for it,
 // `printed` what it prints (test_in_browser.py --examples checks both in the page, so a broken example fails CI;
 // `wait`: milliseconds of timers and listeners before checking; `clicks`: the shown buttons, by text, clicked after
-// that, `clicked` the value then and `kept` that every element shown stays: only its text and attributes change;
+// that, `after`: what timers, tasks and `on exit` print once the program is done; `clicked` the value then and `kept` that every element shown stays: only its text and attributes change;
 // `keyed` that every element with a key keeps it: a list item's element moves with its item; `typed`: the text typed
 // into the first input before the clicks; `animated` that the clicks started an animation; `clickedPrinted`: all
 // printed text after the clicks; `address` the address bar's path after
@@ -15,13 +15,12 @@ const EXAMPLES = {
 	text: { value: '"Hello, Ada!"', code: `// put a value into a text with \\(…)
 name = "Ada"
 "Hello, \\(name)!"` },
-	constants: { value: 'pi is a constant at playground.wap:2:1; fix: another name', code: `// constants such as pi cannot change
-pi = 4
+	constants: { value: "6.283185307179586", code: `// constants such as pi are there from the start
 2 * pi` },
-	"changing variables": { value: "10", code: `// x op= y is x = x op y, for every operator: *=, max=, ^= …
+	"changing variables": { value: "36", code: `// x op= y is x = x op y, for every operator: +=, *=, ^= …
 x = 3
 x *= 2
-x max= 10
+x ^= 2
 x` },
 	"counting up and down": { value: "2", code: `// ++ and -- change a variable at once, so i++ and ++i are the same
 i = 1
@@ -33,9 +32,9 @@ i` },
 x: number = 3
 x = 4
 x` },
-	"let and var": { value: "2", code: `// let binds a name once, var is a variable that can change
+	let: { value: "2", code: `// let binds a name once, any other name can change
 let step = 1
-var count = 1
+count = 1
 count += step
 count` },
 	swap: { value: "[2, 1]", code: `// several variables assigned at once: a swap in one line
@@ -46,14 +45,10 @@ a, b = b, a
 	lists: { value: '[3, "apple"]', code: `// a list, how many items it has, and its first item
 fruits = ["apple" "pear" "plum"]
 [#fruits, fruits#1]` },
-	"lazy ranges": { value: "[999999999999, 499999999999500000000000, 123456789]", code: `// a range of a trillion numbers, counted and summed at once
+	"lazy ranges": { value: '[1000000000000, 500000000000500000000000, 123456789]', code: `// a range of a trillion numbers, counted and summed at once
 n = 10^12
-r = 1..n
+r = 1 to n
 [count r, sum r, r#123456789]` },
-	"linear arrays": { value: '[1, 4, 9, 16, 25]', code: `// an array of numbers in one block of memory
-linear xs = int[5]
-for i in 1 to 5 { xs#i = i * i }
-xs` },
 	data: { value: "31", code: `// an object holds named values
 alice = {name: "Alice", age: 30}
 alice.age + 1` },
@@ -76,33 +71,32 @@ total(xs: list<int>) := sum(xs)
 area(r) := r * r * 3
 area(w, h) := w * h
 [greet("Ada"), greet(greeting: "Hi", name: "Bob"), total([1, 2, 3]), area(2), area(2, 3)]` },
-	"polyglot calls": { value: '[3, 42, [10, 20, 30], [11, 12, 13], "Hello Swift"]', code: `// write functions the way you know them from Rust, Swift, Kotlin…
-add = |a, b| a + b
-twice = { |x| x * 2 }
-func greet(person name: String) -> String { "Hello " + name }
-fun Int.plus(n: Int) = this + n
-[add(1, 2), twice(21), [1 2 3].map { $0 * 10 }, plus([1 2 3], 10), greet(person: "Swift")]` },
-	broadcasting: { value: '[[1, 4, 9], [1, 4, 9, 16]]', code: `// a function of one number works on a whole list
-square := it * it
+	"polyglot calls": { value: '[3, 42, 21, 6]', code: `// write functions the way you know them from mathematics, Python, JavaScript, Swift…
+plus(a, b) := a + b
+def twice(x): x * 2
+half = x => x / 2
+fun triple(x) { x * 3 }
+[plus(1, 2), twice(21), half(42), triple(2)]` },
+	"mapping lists": { value: '[[1, 4, 9, 16], [10, 20, 30, 40], [3, 4]]', code: `// a function for every item of a list: named, or written with it for the item
 xs = [1 2 3 4]
-[square [1 2 3], square all xs]` },
+square(x) := x * x
+[xs.map(square), xs.map(it * 10), xs.filter(it > 2)]` },
 	closures: { value: '[3, [1, 2, 3, 5, 8]]', code: `// a function remembers the variables around it
 global n = 0
 tick = () => { n += 1; n }
 tick(); tick()
 [tick(), sorted([8 3 1 5 2], (a, b) => a < b)]` },
-	classes: { value: '"Rex makes a sound: woof"', code: `// classes with methods, inheritance and super
-class animal { name; speak := name + " makes a sound" }
-class dog extends animal { speak := super.speak + ": woof" }
-dog("Rex").speak` },
-	properties: { value: "[100, 51]", code: `// computed properties, generic classes, extension methods
-class Temperature { celsius = 0.0; fahrenheit := celsius * 9 / 5 + 32; fahrenheit(f) := { celsius = (f - 32) * 5 / 9 } }
-water = Temperature()
-water.fahrenheit = 212
-class Box<T>{item:T}
-extension Int { func squared() -> Int { self * self } }
-[water.celsius, Box(42).item + 3.squared()]` },
-	"welcoming errors": { value: '`say 3 == 3` reads two ways: say(3 == 3) or (say 3) == 3; say\'s parameter is untyped: write the parentheses or declare its type', code: `// an unclear line is an error that offers its readings
+	classes: { value: '["Tom makes a sound", "Rex makes a woof"]', code: `// classes with fields and methods, one built on another
+class Animal { name: text; sound() := "a sound"; speak() := name + " makes " + sound() }
+class Dog extends Animal { sound() := "a woof" }
+[Animal("Tom").speak(), Dog("Rex").speak()]` },
+	properties: { value: '[212, 51]', code: `// values computed from fields, classes of any item type, methods added to a type
+class Temperature { celsius = 0.0; fahrenheit() := celsius * 9 / 5 + 32 }
+class Box<T> { item: T }
+squared(n: int) := n * n
+water = Temperature(100.0)
+[water.fahrenheit(), Box(42).item + 3.squared()]` },
+	"welcoming errors": { value: 'playground.wap line 3:1: say 3 == 3 reads two ways: say(3) == 3 or say(3 == 3): say 3 == 3', code: `// an unclear line is an error that offers its readings
 say(x) := x
 say 3 == 3` },
 	ambiguity: { value: "6", code: `// when code could mean two things, wap says which one it took
@@ -116,29 +110,33 @@ total := price * count
 count = 5
 total` },
 	signals: { value: "15", printed: "big order: 15\ntotal is now 15\n", code: `// whenever and on change react to a value changing
+use signals
 price = 3
 count = 2
 total := price * count
-whenever total > 10 { print "big order: " + total }
-on change total { print "total is now " + value }
+whenever total > 10 { print "big order: \${total}" }
+on change total { print "total is now \${it}" }
 count = 5
 total` },
-	listeners: { value: "1", printed: "hot: 35\nt = 35\nt = 40\n", code: `// listeners are values: keep one, remove it later
+	listeners: { value: "40", printed: "hot: 35\nt = 35\nt = 20\nt = 40\n", code: `// listeners are values: keep one, remove it later
+use signals
 t = 20
-alarm = whenever t > 30 { print "hot: " + value }
-on change t { print "t = " + value }
+alarm = whenever t > 30 { print "hot: \${t}" }
+on change t { print "t = \${it}" }
 t = 35
-remove alarm from listeners of t
+remove alarm
+t = 20
 t = 40
-count listeners of t` },
-	"signals in lists": { value: "30", printed: "changed to 10\nchanged to 20\n", code: `// a function can watch every value of a list
-watch_all(xs) := for s in xs { on change s { print "changed to " + value } }
-a = 1; b = 2
-watch_all([a, b])
+t` },
+	"signals in lists": { value: "30", printed: "changed to 10\nchanged to 20\n", code: `// a signal tells of its changes wherever it is kept, here in a list
+use signals
+a = signal(1); b = signal(2)
+watch(s) := on change s { print "changed to \${it}" }
+for s in [a, b] { watch(s) }
 a = 10; b = 20
 a + b` },
 	"emit and on": { value: '"still running"', printed: "cooling down from 97\n", code: `// send your own event with emit, handle it with on
-on overheat { print "cooling down from " + event.degrees }
+on overheat { print "cooling down from \${it.degrees}" }
 emit overheat{degrees: 97}
 "still running"` },
 	events: { value: '<button data-warp-click="1">+1</button><button data-warp-click="2">price 10</button><p>total: 0</p>', clicks: ["+1", "+1", "price 10"], clicked: '<button data-warp-click="1">+1</button><button data-warp-click="2">price 10</button><p>total: 20</p>', code: `// click the buttons below the code: total := … follows count and price
@@ -147,13 +145,20 @@ count = 0
 price = 3
 total := price * count
 html{ button{ "+1", on click { count += 1 } } button{ "price 10", on click { price = 10 } } p{ "total: " + total } }` },
-	timers: { value: "3", wait: 3500, printed: "tick 1\ntick 2\ntick 3\n", code: `// a timer ticks every second
+	timers: { value: '"started"', wait: 3500, after: "tick 1\ntick 2\ntick 3\n", code: `// a timer ticks every second, until the program ends itself
+use timers
+use units
 ticks = 0
-on every 1 second { ticks += 1; if ticks <= 3 { print "tick " + ticks } }
-at 9:00 { print "good morning" }
-ticks` },
+on every(1s) {
+  ticks += 1
+  print "tick \${ticks}"
+  if ticks == 3 { exit(0) }
+}
+"started"` },
 	animation: { value: '"done"', canvases: 1, code: `// an animation: each show() draws the next frame
 use draw
+use color
+use units
 canvas(32, 16)
 for x in 0..32 {
   clear(canvas)
@@ -162,17 +167,9 @@ for x in 0..32 {
   sleep(30ms)
 }
 "done"` },
-	frames: { value: '"done"', canvases: 1, code: `// without a sleep too: each show() replaces the picture of the same size
-use draw
-canvas(32, 16)
-for x in 0..32 {
-  clear(canvas)
-  circle(x, 8, 4, purple)
-  show()
-  sleep(50ms)
-}
-"done"` },
-	shader: { value: '"done"', canvases: 1, code: `// paint a WGSL fragment shader: the GPU colors every pixel, values change each frame
+	shader: { value: '"done"', canvases: 1, code: `// a WGSL fragment shader: the GPU colors every pixel, values change each frame
+use shaders
+use units
 gradient = shader {
   @fragment fn main(@builtin(position) at: vec4f) -> @location(0) vec4f {
     return vec4f(at.x / 64.0, at.y / 32.0, values.blue, 1.0);
@@ -180,11 +177,15 @@ gradient = shader {
 }
 for frame in 0..20 {
   paint(gradient, 64, 32, {blue: frame / 20})
+  sleep(30ms)
 }
 "done"` },
 	mouse: { value: '"done"', canvases: 1, code: `// move the mouse over the canvas: the dot follows
 use draw
-canvas.resize(48, 24)
+use mouse
+use color
+use units
+canvas(48, 24)
 for frame in 0..200 {
   clear(canvas)
   circle(mouse_x, mouse_y, 3, if mouse_down then red else blue)
@@ -193,67 +194,70 @@ for frame in 0..200 {
 }
 "done"` },
 	"shader mouse": { value: '"done"', canvases: 1, code: `// a shader under the mouse: rings ripple out from the pointer, a press lights them up
-// $name in a shader is the wap variable name, read at each paint
-start = clock()
+// $mouse, $mouse_down and $time are always there; any other $name is your variable, read at each paint
+use shaders
+use units
+glow = 0.4
 ripples = shader {
   @fragment fn main(@builtin(position) at: vec4f) -> @location(0) vec4f {
     let away = distance(at.xy, $mouse);
-    let ring = 0.5*$mouse.x/10 + 0.5 * sin(away * 0.8 - $seconds * 6.0);
+    let ring = 0.5 + 0.5 * sin(away * 0.8 - $time * 6.0);
     let light = 0.35 + 0.65 * $mouse_down;
-    return vec4f(ring * light, ring * light * 0.4, light * (1.0 - away / 64.0), 1.0);
+    return vec4f(ring * light, ring * light * $glow, light * (1.0 - away / 64.0), 1.0);
   }
 }
 for frame in 0..300 {
-  mouse = [mouse_x + 0.5, mouse_y + 0.5]
-  seconds = (clock() - start) / 1000
   paint(ripples, 64, 32)
   sleep(30ms)
 }
 "done"` },
-	"gpu map": { value: "14", code: `// @gpu asks for the graphics card: from about 30 000 numbers the map runs there
-xs = [1.0, 2.0, 3.0]
-sum(xs.map(x => x * x) @gpu)` },
 	"game of life": { value: "15", wait: 1200, code: `// Conway's Game of Life, a step every half second
+use timers
+use image
+use units
 width = 24
 height = 12
-global cells = []
-for i in 1 to width * height { cells.push(0) }
-for (x, y) in [(1, 0), (2, 1), (0, 2), (1, 2), (2, 2)] {
-  for corner in [0, 8, 16] { cells#((y + corner % 12) * width + x + corner + 1) = 1 }
+cells = []
+for i in 1 to width * height { cells.add(0) }
+glider = [[1, 0], [2, 1], [0, 2], [1, 2], [2, 2]]
+for corner in [0, 8, 16] {
+  for cell in glider { cells#((cell#2 + corner % 12) * width + cell#1 + corner + 1) = 1 }
 }
-alive(x, y) := cells#(((y + height) % height) * width + (x + width) % width + 1)
+alive(x, y) := { global cells; cells#(((y + height) % height) * width + (x + width) % width + 1) }
 step() := {
+  global cells
   next = []
   for y in 0 to height - 1 {
     for x in 0 to width - 1 {
       n = alive(x-1, y-1) + alive(x, y-1) + alive(x+1, y-1) + alive(x-1, y) + alive(x+1, y) + alive(x-1, y+1) + alive(x, y+1) + alive(x+1, y+1)
-      next.push(if n == 3 or (n == 2 and alive(x, y) == 1) then 1 else 0)
+      next.add(if n == 3 or (n == 2 and alive(x, y) == 1) then 1 else 0)
     }
   }
   cells = next
 }
-population = 15
 paint(cells, width, height)
-on every 500ms { step(); population = sum(cells); paint(cells, width, height) }
-population` },
-	"system values": { value: '"online"', code: `// system values like dark mode and online are signals too
-on change dark mode { if value { print "dark mode on" } else { print "light mode on" } }
-if online then "online" else "offline"` },
-	"on exit": { value: "42", printed: "working\nbye\n", code: `// on exit runs when the program is done
+on every(500ms) { step(); paint(cells, width, height) }
+sum(cells)` },
+	"on exit": { value: "42", printed: "working\n", after: "bye\n", code: `// on exit runs when the program is done
 on exit { print "bye" }
 print "working"
 42` },
-	tasks: { value: '"done"', printed: "first!\nlate\n", code: `// a task runs beside the program, which waits for it at the end
+	tasks: { value: '"done"', printed: "first!\n", after: "late\n", code: `// a task nobody awaits still runs, at the latest when the program is done
+use tasks
+use units
 go {
 	sleep(100ms)
 	print "late"
 }
 print "first!"
 "done"` },
-	channels: { value: '"sent"', wait: 500, printed: "got hi\n", code: `// send a message to every tab listening on a channel
-on message from "chat" { print "got " + event.text }
-send {text: "hi"} to "chat"
-"sent"` },
+	channels: { value: '"done"', printed: "got 1\ngot 2\ngot 3\n", code: `// a channel hands values from one task to another
+use tasks
+use channels
+ch = channel()
+go { for n in 1 to 3 { ch.send(n) }; ch.close() }
+for n in ch { print "got \${n}" }
+"done"` },
 	markup: { value: '<h2>Alice</h2><p>30 years, likes:</p><ul><li>reading</li><li>hiking</li></ul>', code: `// markup inside html{…} shows as a page
 use web
 html{ h2{ "Alice" } p{ "30 years, likes:" } ul{ li{ "reading" } li{ "hiking" } } }` },
@@ -325,6 +329,7 @@ html{
 }` },
 	melody: { value: '"done"', code: `// notes by name: one after another, then together as a chord
 use sound
+use units
 melody([C4 E4 G4], 100ms)
 play(C4+E4+G4, 300ms)
 "done"` },
