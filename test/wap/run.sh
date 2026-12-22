@@ -157,7 +157,7 @@ wanted_ran() {
 			wanted="it runs"
 		fi
 		[ -n "$start" ] && [ $((dropped += 1)) -le $WANTED_REFUSALS ] || { echo "$said"; return 1; }
-		echo "✗ $(sed -n "${start}p" "$program" | sed -E -e "$CHECK_NAMED" | cut -c1-$RED_NAME_LENGTH): got $said, expected $wanted"
+		check "$(sed -n "${start}p" "$program" | sed -E -e "$CHECK_NAMED" | cut -c1-$RED_NAME_LENGTH)" "$said" "$wanted"
 		awk -v start="$start" -v statement="$STATEMENT_START" 'NR > start && $0 ~ statement { start = 0 } start && NR >= start { $0 = "" } 1' "$program" >"$program.blanked" && mv "$program.blanked" "$program"
 	done
 }
