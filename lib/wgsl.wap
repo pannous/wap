@@ -2,10 +2,12 @@
    three numbers [r, g, b] from 0 to 1 or a Color, is a fragment shader. `paint(f, width, height)` paints it, on the CPU where no graphics card can, and
    `shader_of(f)` is its WGSL. */
 use shaders
+use gpu_passes
 use color
 use math
 use image
 use wgsl_translation
+use lib.host.native.window
 
 # a vector's parts, `p.x` and `p.xy`, or `color.r` and `color.rgb` those of a color, as a shader names them
 x(v: list<T>) as T := v#1
@@ -24,6 +26,8 @@ zw(v: list<T>) as list<T> := [v#3, v#4]
 xyz(v: list<T>) as list<T> := [v#1, v#2, v#3]
 rgb(v: list<T>) as list<T> := [v#1, v#2, v#3]
 
+# the shader word step: 0 up to the edge, 1 from it on
+step(edge: float, x: float) as float := if x < edge then 0.0 else 1.0
 # the shader word hash on the CPU; the graphics card, rounding to f32, gives the cell another number
 hash(cell: list<float>) as float := fract(sin((cell.map(c => c - HASH_WRAP * floor(c / HASH_WRAP)) .* HASH_DIRECTION).sum()) * HASH_SCALE)
 
@@ -31,10 +35,11 @@ hash(cell: list<float>) as float := fract(sin((cell.map(c => c - HASH_WRAP * flo
 rule shader_of($f: function) => translated_shader($f.kernel, $f.reads).code
 rule paint($f: function, $width, $height) => paint($f, translated_shader($f.kernel, $f.reads), $width, $height)
 global translations: map<text, Translated> = {}
-translated_shader(kernel: text, reads: map<K, V>) as Shader := {
+translated_shader(kernel: text, reads: map<K, V>, into_field: bool = no) as Shader := {
 	values = named_values(reads)
-	if not translations.has(kernel) { translations[kernel] = translated(kernel, values) }
-	made = translations[kernel]
+	key = "${into_field} ${kernel}"
+	if not translations.has(key) { translations[key] = translated(kernel, values, into_field) }
+	made = translations[key]
 	Shader(hash_known(made.wgsl), values_read(made, values))
 }
 paint(f: (float, float) -> T, shown: Shader, width: int, height: int) := if gpu_paints() then paint(shown, width, height) else paint(rendered(f, width, height), width, height)
@@ -44,4 +49,51 @@ pixel(color: Color) as int := color.argb
 pixel(color: list<float>) as int := {
 	levels = color.map(level => clamp(level, 0.0, 1.0) * BRIGHTEST)
 	rgb(levels#1, levels#2, levels#3).argb
+}
+
+MOST_FIELD_NUMBERS := 4
+# the first number decides the type of what a cell holds, which no function's result can: a rule for the field of numbers
+rule field(1, $columns: int, $rows: int) => number_field($columns, $rows)
+number_field(columns: int, rows: int) as GpuField<float> := GpuField(0.0, FieldSize(1, columns, rows))
+field(width: int, columns: int, rows: int) as GpuField<list<float>> := {
+	if width < 2 or width > MOST_FIELD_NUMBERS { raise "a field holds 1 to 4 numbers at each cell, the 1 written as it is, `field(1, columns, rows)`, not ${width}" }
+	start: list<float> = [0.0 for number in 1 to width]
+	GpuField(start, FieldSize(width, columns, rows))
+}
+
+/* a list of passes, `paint([ink: soften, show])` (wiki/graphics.md "Fields and passes"): a function gives no field its
+   name and a list holds no functions of several types, so rules write each item as a pass */
+rule paint [$passes...] => paint_passes([(pass_item $passes)...])
+rule paint([$passes...]) => paint_passes([(pass_item $passes)...])
+rule paint([$passes...], $width, $height) => paint_passes([(pass_item $passes)...], $width, $height)
+rule rendered([$passes...], $width, $height) => rendered_passes([(pass_item $passes)...], $width, $height)
+rule pass_item ($field: $drawn) => field_pass("$field", $field, $drawn)
+rule pass_item $drawn => shown_pass("$drawn", $drawn)
+rule field_pass($name, $field, $f: function) => function_pass($name, $field.size, $f.kernel, $f.reads)
+rule shown_pass($name, $f: function) => function_pass("", ø, $f.kernel, $f.reads)
+shown_pass(name: text, shown: Shader) as Pass := pass_of(name, shown)
+# a function as a pass, with the fields it draws and reads
+function_pass(name: text, drawn: FieldSize?, kernel: text, reads: map<K, V>) as Pass := {
+	shader = translated_shader(kernel, reads, name != "")
+	values = named_values(reads)
+	fields: map<text, FieldSize> = {}
+	if drawn != ø { fields[name] = drawn! }
+	for each in values.keys { if field_size(values[each]) != ø { fields[each] = field_size(values[each])! } }
+	Pass(name, shader.code, shader.values, fields)
+}
+# functions in a list held by a name have lost the code a shader is made of
+paint(passes: list<any>) := raise "paint turns the functions of a list into shaders where the list is written: write it in place, `paint([ink: soften, show])`"
+paint_passes(passes: list<Pass>) := paint_passes(passes, window_width(), window_height())
+paint_passes(passes: list<Pass>, width: int, height: int) := {
+	if is_alone(passes) { paint(alone(passes), width, height) } else { paint(sharing_fields(passes), width, height) }
+}
+rendered_passes(passes: list<Pass>, width: int, height: int) as list<int> := if is_alone(passes) then rendered(alone(passes), width, height) else rendered(sharing_fields(passes), width, height)
+# a list of one shader that reads no field is that shader
+is_alone(passes: list<Pass>) as bool := #passes == 1 and passes#1.name == "" and (passes#1.declared is ø or passes#1.declared is empty)
+alone(passes: list<Pass>) as Shader := Shader(passes#1.shader, passes#1.values)
+# every function of a list knows the fields of all
+sharing_fields(passes: list<Pass>) as list<Pass> := {
+	fields: map<text, FieldSize> = {}
+	for pass in passes { if pass.declared != ø { for name in (pass.declared!).keys { fields[name] = (pass.declared!)[name] } } }
+	passes.map(pass => Pass(pass.name, pass.shader, pass.values, if fields is empty then ø else fields))
 }

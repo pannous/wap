@@ -10,17 +10,21 @@ use lib.host.native.gpu
 use lib.host.native.window
 use lib.host.native.paint
 
-# a field the passes draw and read on the GPU: `width` numbers at each of its columns × rows cells
-MOST_FIELD_NUMBERS := 4
-class GpuField { width: int, columns: int, rows: int }
-field(width: int, columns: int, rows: int): GpuField := {
-	if width < 1 or width > MOST_FIELD_NUMBERS { raise "a field holds 1 to 4 numbers at each cell, not ${width}" }
-	GpuField(width, columns, rows)
+# a field's size: `width` numbers at each of its columns × rows cells
+class FieldSize { width: int, columns: int, rows: int }
+/* a field the passes draw and read on the GPU, `ink(x, y)` or `ink(p)` its value at a cell: a number where the field
+   holds one, else a vector */
+class GpuField<T> {
+	start: T    # what each cell holds before a pass draws it
+	size: FieldSize
+	call(x: float, y: float) as T := raise FIELD_ON_CPU
+	call(cell: list<float>) as T := raise FIELD_ON_CPU
 }
+FIELD_ON_CPU := "a field is on the graphics card: only a function that paint's list runs there reads it, `paint([ink: soften, show])`"
 
 # a pass: the field it draws (none for the last), its WGSL shader, the values it reads now, and for a pass of a program
 # function the fields the program declares by name
-class Pass { name: text, shader: text, values: map<text, any> = {}, declared: map<text, GpuField>? = ø }
+class Pass { name: text, shader: text, values: map<text, any> = {}, declared: map<text, FieldSize>? = ø }
 
 # the fields of a pass list, made once for each list of names and size
 global painted_fields: map<text, int> = {}
@@ -33,24 +37,34 @@ gpu_pass(shader: text, fields: int, into: text, values: map<text, any>): int := 
 }
 
 paint(passes: list<Pass>, width: int, height: int) := {
+	shown = passes_drawn(passes, width, height) ?? return
+	if window_possible() { host_gpu_show_sized(shown.shader, shown.fields, width, height, shown.values) }
+	else { paint(picture_of(shown, width, height), width, height) }
+}
+# the pixels the last pass gives, 0xAARRGGBB row by row, without showing them
+rendered(passes: list<Pass>, width: int, height: int) as list<int> := picture_of(passes_drawn(passes, width, height) ?? raise "the last pass draws a field, so nothing shows", width, height)
+picture_of(shown: ShownPass, width: int, height: int) as list<int> := host_gpu_picture_sized(shown.shader, shown.fields, width, height, shown.values)
+
+# the last pass, ready to show: its shader, the fields it reads and its values
+class ShownPass { shader: text, fields: int, values: map<text, any> }
+# the passes drawn, all but the last, which is given back; ø where the last draws a field too
+passes_drawn(passes: list<Pass>, width: int, height: int) as ShownPass? := {
 	names = passes.map(pass => pass.name)
 	shown = passes.last
 	if names[0 .. #names - 1].any(name => name == "") { raise "each pass before the last draws into a field: fix: name it, `velocity: advect`" }
 	size = fields_size(shown, width, height)
 	if shown.declared != ø { names = shown.declared.keys() }
-	if shown.declared != ø and shown.name != "" { run_passes(passes, names, fields_kept(names, size), size) } else { shown_passes(passes, names, size, width, height) }
-}
-# the passes drawn and the last shown in the window (a last shader whose field is read draws into it too, then shows it)
-shown_passes(passes: list<Pass>, names: list<text>, size: list<int>, width: int, height: int) := {
-	shown = passes.last
+	if shown.declared != ø and shown.name != "" {
+		run_passes(passes, names, fields_kept(names, size), size)
+		return ø
+	}
+	# a last shader whose field is read draws into it too, then shows it
 	read_back = passes.any(pass => reads_field(pass.shader, shown.name))
 	drawn = if read_back then passes else passes[0 .. #passes - 1]
 	fields = fields_kept(if shown.declared != ø then names else drawn.map(pass => pass.name), size)
 	run_passes(drawn, names, fields, size)
 	shader = if read_back then FIELD_SHOWN.replace(FIELD_HOLE, shown.name) else fields_placed(shown.shader, names, read_scale(shown, size))
-	values = if read_back then {} else shown.values
-	if window_possible() { host_gpu_show_sized(shader, fields, width, height, values) }
-	else { paint(host_gpu_picture_sized(shader, fields, width, height, values), width, height) }
+	ShownPass(shader, fields, if read_back then {} else shown.values)
 }
 # the fields of these names at this size, made once
 fields_kept(names: list<text>, size: list<int>): int := {

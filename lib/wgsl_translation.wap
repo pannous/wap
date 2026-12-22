@@ -5,6 +5,7 @@
    lowers it, `f.kernel` (wiki/reflection.md), so every spelling a program writes reaches it as one of the forms of
    Code. A form WGSL has none of is an error naming the function and the form. */
 use code
+use gpu_passes
 use color
 use complex
 use math
@@ -51,7 +52,7 @@ code_read(n: Node) as Code := match n {
 }
 form_read(form: text, parts: list<Node>, n: Node) as Code := match form {
 	# `xs#n = value` is a call, set(value, xs, n)
-	"Call" => if word_of(parts#1) == "set" and #parts == 4 then Assigned(Cell(code_read(parts#3), code_read(parts#4), 1), code_read(parts#2)) else Applied(word_of(parts#1), parts.drop(1).map(code_read))
+	"Call" => if word_of(parts#1) == "set" and #parts == 4 then Assigned(Cell(code_read(parts#3), code_read(parts#4), 1), code_read(parts#2)) else call_read(parts#1, parts.drop(1).map(code_read))
 	"Get" => if is_text(parts#2) then Part(code_read(parts#1), word_of(items_in(parts#2)#2)) else Cell(code_read(parts#1), code_read(parts#2), 1)
 	"Item" => Cell(code_read(parts#1), code_read(parts#2), 0)
 	"Block" => Steps(parts.map(code_read))
@@ -63,6 +64,11 @@ form_read(form: text, parts: list<Node>, n: Node) as Code := match form {
 	"Continue" => Skipped
 	"Case" => chosen_read(code_read(parts#1), parts.drop(1))
 	_ => Unknown("${form}: ${n}")
+}
+# `x.word(y)` calls word(x, y)
+call_read(called: Node, arguments: list<Code>) as Code := {
+	got = items_in(called)
+	if #got == 3 and word_of(got#1) == "Get" and is_text(got#3) then Applied(word_of(items_in(got#3)#2), [code_read(got#2)] + arguments) else Applied(word_of(called), arguments)
 }
 is_text(n: Node) as bool := match n { List([Symbol("Text"), _], Round, _) => yes; _ => no }
 # `match`, `if`, `and` … : the arms in order, each tested where it is no `_`
@@ -106,11 +112,12 @@ said(shape: Shape) as text := match shape {
 	ComplexNumber => "a complex number"
 	Row(count) => "a list"
 }
-# a program's value as the shader reads it: a color its channels, a complex number [re, im]
-given_to_shader(value: any) as any := if value is Color then channels(value) else if value is Complex then [value.re, value.im] else value
+# a program's value as the shader reads it: a color its channels, a complex number [re, im], yes and no 1 and 0
+given_to_shader(value: any) as any := if value is bool then (if value == yes then 1.0 else 0.0) else if value is Color then channels(value) else if value is Complex then [value.re, value.im] else value
 shape_of(value: any) as Shape? := {
 	if value is Color { return COLOR }
 	if value is Complex { return ComplexNumber }
+	if value is bool { return Flag }
 	if value is number { return NUMBER }
 	if not (value is list) or #value == 0 { return ø }
 	if #value in 2 to MOST_NUMBERS and value.all(item => item is number) { return Numbers(#value) }
@@ -160,7 +167,7 @@ WGSL_WORDS := {sine: Word("sin"), cosine: Word("cos"), tangent: Word("tan"), sin
 	exponential: Word("exp"), exp: Word("exp"), natural_log: Word("log"), ln: Word("log"), log: Word("log"),
 	binary_log: Word("log2"), log2: Word("log2"), exp2: Word("exp2"), to_radians: Word("radians"),
 	to_degrees: Word("degrees"), radians: Word("radians"), degrees: Word("degrees"), min: Word("min"),
-	max: Word("max"), clamp: Word("clamp"), smoothstep: Word("smoothstep"), power: Word("pow"), pow: Word("pow"),
+	max: Word("max"), clamp: Word("clamp"), smoothstep: Word("smoothstep"), step: Word("step"), power: Word("pow"), pow: Word("pow"),
 	sinh: Word("sinh"), cosh: Word("cosh"), tanh: Word("tanh"), normalize: Word("normalize"), cross: Word("cross"),
 	reflect: Word("reflect"),
 	mix: Word("mix", Weighed), lerp: Word("mix", Weighed), dot: Word("dot", ToOne), distance: Word("distance", ToOne),
@@ -327,6 +334,8 @@ applied(word: text, arguments: list<Code>, scope: Scope) as Wgsl := {
 	if ELEMENT_WISE.has(word) { return infix(values, ELEMENT_WISE[word], scope) }
 	if word in COMPARISONS { return compared(values, word, scope) }
 	if word in ARITHMETIC { return calculated(values, word, scope) }
+	field = field_size(scope.program.values.get(word))
+	if field != ø { return field_read(word, field!, values, scope) }
 	if scope.program.definitions.any(defined => defined.name == word) { return called(word, values, scope) }
 	if WGSL_MEANINGS.has(word) { return meant(word, WGSL_MEANINGS[word], values, scope) }
 	if WGSL_WORDS.has(word) { return built_in(WGSL_WORDS[word], values, scope) }
@@ -413,7 +422,18 @@ named(name: text, scope: Scope) as Wgsl := {
 	if not program.values.has(name) { return called(name, [], scope) }
 	shape = shape_of(program.values[name]) ?? raise refusal(scope, "${name} is no number, no vector and no list of them")
 	if name not in program.reads { program.reads += [name] }
-	Wgsl("${VALUES_NAME}.${wgsl_name(name)}", shape)
+	read = "${VALUES_NAME}.${wgsl_name(name)}"
+	Wgsl(if shape == Flag then "(${read} > 0.5)" else read, shape)
+}
+
+# a field's size, none where the value is no field
+field_size(value: any) as FieldSize? := if value is GpuField then value.size else ø
+# a field at a cell, `ink(x, y)` or `ink(p)`: its first numbers, filtered between the cells' centers
+VECTOR_PARTS := "xyzw"
+field_read(name: text, field: FieldSize, at: list<Wgsl>, scope: Scope) as Wgsl := {
+	cell = if #at == 1 then at#1 else vector(at, scope)
+	if cell.shape != Numbers(2) { raise refusal(scope, "${name} is read at a cell, ${name}(x, y) or ${name}(p), not at ${said(cell.shape)}") }
+	Wgsl("${VALUES_NAME}.${name}(${cell.code} + 0.5).${VECTOR_PARTS[0 .. field.width]}", Numbers(field.width))
 }
 
 # --- functions ---
@@ -551,13 +571,20 @@ components_assigned(name: text, letters: text, value: Wgsl, scope: Scope) := {
 class Translated { wgsl: text, reads: list<text> }
 # the pixel's column and row: WGSL's position is the pixel's center, in the pixels of the window
 PIXEL := ["position.x / values.pixel_scale - 0.5", "position.y / values.pixel_scale - 0.5"]
-translated(kernel: text, values: map<text, any>) as Translated := {
+CELL := ["position.x - 0.5", "position.y - 0.5"]
+# a painted function gives a color, one that draws a field the 1 to 4 numbers of a cell
+translated(kernel: text, values: map<text, any>, into_field: bool = no) as Translated := {
 	definitions = definitions_read(kernel)
 	painted = definitions#1.name
 	program = Program(definitions, values)
-	color = called(painted, PIXEL.map(at => Wgsl(at, NUMBER)), Scope(program, painted, {}, []))
-	if color.shape != COLOR { raise "${painted} has no shader: it gives ${said(color.shape)}, not a color of three numbers [r, g, b]" }
-	Translated(program.functions.join("\n\n") + "\n\n@fragment fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {\n\treturn vec4f(${color.code}, 1.0);\n}\n", program.reads)
+	color = called(painted, (if into_field then CELL else PIXEL).map(at => Wgsl(at, NUMBER)), Scope(program, painted, {}, []))
+	if color.shape != COLOR and not into_field { raise "${painted} has no shader: it gives ${said(color.shape)}, not a color of three numbers [r, g, b]" }
+	Translated(program.functions.join("\n\n") + "\n\n@fragment fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {\n\treturn vec4f(${filled_up(color, program, painted)});\n}\n", program.reads)
+}
+# the four numbers a shader gives: a color's or a field's, filled up with ones (a color is opaque)
+filled_up(value: Wgsl, program: Program, painted: text) as text := {
+	numbers = numbers_in(value, Scope(program, painted, {}, []))
+	([value.code] + list_of(MOST_NUMBERS - numbers, "1.0")).join(", ")
 }
 # the values the shader reads, as they are now
 values_read(shader: Translated, values: map<text, any>) as map<text, any> := {
