@@ -18,8 +18,22 @@ wasmtime_ran() (
 	read=()
 	for argument in "$@"; do read+=("$(module_path "$argument")"); done
 	ulimit -s unlimited 2>/dev/null || ulimit -s "$(ulimit -H -s)" 2>/dev/null
-	MSYS_NO_PATHCONV=1 wasmtime run -W "$WASMTIME_PROPOSALS,$WASMTIME_STACK" --dir . --dir "$(root_folder)" $(modules_preloaded "$1") --invoke main --argv0 "${read[0]}" "$(host_path "$1")" "${read[@]:1}"
+	preloads=$(modules_preloaded "$1")
+	started=${1%.wasm}.started.wasm
+	started_first $preloads >"$started.$$" && mv -f "$started.$$" "$started" || exit 1
+	MSYS_NO_PATHCONV=1 wasmtime run -W "$WASMTIME_PROPOSALS,$WASMTIME_STACK" --dir . --dir "$(root_folder)" $preloads --preload "program=$(host_path "$1")" --invoke main --argv0 "${read[0]}" "$(host_path "$started")" "${read[@]:1}"
 )
+# started_first [--preload <name>=<file>]…: the module wasmtime runs, as text: its main runs each preloaded module's
+# warp/start, which sets that module's constants, then the program's main, as the native wap and the playground do
+started_first() {
+	local preload imports='' calls=''
+	for preload in "$@"; do
+		[ "$preload" = --preload ] && continue
+		imports+="(import \"${preload%%=*}\" \"warp/start\" (func \$${preload%%=*})) "
+		calls+="call \$${preload%%=*} "
+	done
+	echo "(module $imports(import \"program\" \"main\" (func \$main)) (func (export \"main\") ${calls}call \$main))"
+}
 # the modules a module imports, which the native wap links (wap/extensions/native/linking.wap module_path): its types
 # module by its absolute path, the library by its hash's name (extensions/wasm/library.wap), each preloaded under that
 # name, found by it in the module's bytes; an empty one is none yet (a build step's types module before the compiler
