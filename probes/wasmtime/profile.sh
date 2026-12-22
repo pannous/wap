@@ -6,7 +6,8 @@ tree=$(cd -P "$(dirname "$0")/../.." && pwd -P)
 name=$1 settings=${2#-} what=$3
 lab=$tree/data/lab wap=$tree/data/lab/$name/bin/wap seed=$tree/data/lab/$name/bin/wap-seed
 out=$lab/profile/$name-$(basename "$what" .wap); mkdir -p "$out"
-if [ "$what" = self ]; then run=("$wap" --heap-mb 4096 "$seed/wap.wasm" "$lab/source/compiler.wap" "$out/out.wasm")
+source=$lab/$name/source/compiler.wap; [ -f "$source" ] || source=$lab/source/compiler.wap
+if [ "$what" = self ]; then run=("$wap" --heap-mb 4096 "$seed/wap.wasm" "$source" "$out/out.wasm")
 else run=("$wap" --no-window "$what"); fi
 # the machine code built and kept first, so the sample is of the run alone
 export PROTO=${settings:+$settings,}profile=1
