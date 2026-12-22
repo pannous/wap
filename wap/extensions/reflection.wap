@@ -16,15 +16,19 @@ use core.analyze.types
 use core.analyze.calls
 use core.analyze.function_values
 
-/* `f.kernel`: the forms f is lowered to and those of the program's functions it calls, one Define a line, as `code` writes
-   them; what translates f to another language reads them back with `parse` (lib/wgsl.wap) */
+/* `f.kernel`: the forms f is lowered to and those of the program's functions it calls, one Define a line, for what
+   translates f to another language. `parse` reads them back: a name is written in quotes, `(Call "+" "a" 1)`, so the
+   reader takes it for no operator, and a text as `(Text "xy")` */
 KERNEL_WORD := "kernel"
+# `f.reads`: the program's values and the constants that code names, each as it is when asked, `{tilt: tilt}`
+READS_WORD := "reads"
 # the one word an instance answers as its class does, `help(p)`
 INSTANCE_WORD := "help"
 functions_reflected(language: Language) := { REFLECTION.answer = (definition: Signature, word: text, instance: bool, s: TypingState) => if instance and word != INSTANCE_WORD then ø else answer(language, definition, word, s) }
 
 answer(language: Language, definition: Signature, word: text, s: TypingState) as Node? := {
-	if word == KERNEL_WORD { return Text(lines_of(functions_reached(definition, s).map(reached => code(define_of(reached, s))))) }
+	if word == KERNEL_WORD { return Text(lines_of(functions_reached(definition, s).map(reached => code(names_quoted(define_of(reached, s)))))) }
+	if word == READS_WORD { return List(values_read(functions_reached(definition, s), s).map(name => Key(symbol(text(name)), Colon, name)), Curly, Comma) }
 	written = written_definition(language, definition.definer) ?? return ø
 	doc = doc_of(written).split("\n").filter(line => line != "")
 	source = () => Text(written_from(written, written.statement))
@@ -45,12 +49,17 @@ answer(language: Language, definition: Signature, word: text, s: TypingState) as
 	told()
 }
 lines_of(lines: list<text>) as text := lines.join("\n")
+names_quoted(n: Node) as Node := match n {
+	Symbol(name) => Text(name)
+	Text(value) => List([symbol("Text"), n], Round, Space)
+	_ => rebuilt(n, names_quoted)
+}
 # a function and the functions of its own file its code names, directly or through one another, each once
 functions_reached(first: Signature, s: TypingState) as list<Signature> := {
 	found = [first]
 	at = 1
 	while at <= #found {
-		called = nodes_in(define_of(found#at, s)).filter(n => n is symbol and names_definitions(n) and not holds_value(n)).flat_map(name => scoped_definitions(name, s)#1)
+		called = names_in(found#at, s).filter(name => not holds_value(name)).flat_map(name => scoped_definitions(name, s)#1)
 		for each in called { if #each.parameters > 0 and file_of(each.definer) == file_of(first.definer) and not found.any(known => known.key == each.key) { found += [each] } }
 		at += 1
 	}
@@ -113,6 +122,20 @@ result_text(definition: Signature, s: TypingState) as text := {
 	types = implied_types(definition, s)
 	result = if #types == 1 then function_typed(definition, types#1, s, definition.definer).result else ø
 	if result == ø then "" else type_text(result)
+}
+
+names_in(function: Signature, s: TypingState) as list<Node> := nodes_in(define_of(function, s)).filter(n => n is symbol and names_definitions(n))
+values_read(functions: list<Signature>, s: TypingState) as list<Node> := {
+	found = [] as list<Node>
+	for name in functions.flat_map(function => names_in(function, s)) {
+		if is_value_read(name, s) and not found.any(known => text(known) == text(name)) { found += [name] }
+	}
+	found
+}
+# whether a name is a variable of the program or a constant, never a parameter or a variable of the function's own
+is_value_read(name: Node, s: TypingState) as bool := {
+	meant = definition_keyed(place_key(fact_of(name, DEFINED_AT) ?? return no), s) ?? return no
+	meant.kind == Global or meant.kind == DefinitionKind.Function and meant.parameters is empty
 }
 
 /* a function's doc: the comment lines right above its name, else the text its body starts with, more code after it; ""
