@@ -7,8 +7,8 @@
 # using files, test_hello), moved over the installed wap, the one before kept: a rollback is
 #   mv -f ~/dev/bin/wap.previous ~/dev/bin/wap
 # and warmed by a hello through it. The standalone carries the certificates scripts/certify.sh --install signed into the
-# installed seed beside it, so a run of it reads them as the seed it unpacks. A tip whose compiler inputs and those
-# certificates are the ones installed (a notes-only push) installs nothing.
+# installed seed beside it, so a run of it reads them as the seed it unpacks, and the wasmtime library installed beside
+# it. A tip whose compiler inputs, certificates and library are the ones installed (a notes-only push) installs nothing.
 # One run at a time (a lock): a second returns at once, and the running one loops while main moved past what it
 # handled, installing the newest tip. A red becomes an urgent card naming the commits since the last good install.
 # usage: scripts/install.sh [<commit>]   (<commit>: that one installed once, in place of main's tip; log:
@@ -18,6 +18,8 @@ INSTALLED=$HOME/dev/bin/wap
 PREVIOUS=$INSTALLED.previous
 # the seed folder beside it, where scripts/certify.sh --install signs the certificates the installed wap carries
 INSTALLED_SEED=$(dirname "$INSTALLED")/wap-seed
+# warp's wasmtime library beside it (warp's scripts/wasmtime-c-api.sh), which the installed wap carries too
+WASMTIME=$(dirname "$INSTALLED")/lib/libwarp_wasmtime.a
 # a folder beside the installed wap, so the move is a rename on its volume: the new wap with links to the seed folder and
 # the runtime library beside the installed one, as test_hello finds them beside the wap on PATH
 STAGING=$(dirname "$INSTALLED")/wap-staged
@@ -37,6 +39,8 @@ export PATH=$(dirname "$INSTALLED"):/opt/homebrew/bin:$PATH
 script=$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0")
 source "$(dirname "$script")/lib/wap-beside.sh"
 say() { echo "install: $(date '+%F %T') $*"; }
+# carried_digest <seed folder>: what the standalone carries beside the compiler, its certificates and the library, hashed
+carried_digest() { { wap_certified_digest "$1" && cat "$WASMTIME"; } | shasum | cut -c1-"$WAP_KEY_DIGITS"; }
 
 # --staged <scratch>, run in a job slot: the tree's standalone wap staged and checked; <scratch>/folder names the store
 # folder it is of (the tree's native wap is built only where wasm2c is)
@@ -47,11 +51,11 @@ if [ "${1-}" = --staged ]; then
 	bin=$(dirname "$wap")
 	folder=$(dirname "$bin")
 	# the standalone carries the certificates certify.sh signed into the installed seed, by the seed folder it is built
-	# of, so a re-sign builds it again
+	# of, and the library installed, so a re-sign or a new library builds it again
 	wap_certified_copied "$INSTALLED_SEED" "$seed_folder" || exit 1
-	standalone=$folder/standalone-$(wap_certified_digest "$seed_folder")
+	standalone=$folder/standalone-$(carried_digest "$seed_folder")
 	if ! build_output_ready "$standalone/wap" -x; then
-		wap_linked "$bin"
+		wap_linked "$(dirname "$INSTALLED")"
 		mkdir -p "$standalone.$$" && "$TREE/$BUILD" --standalone --fast --wap "$wap" "$seed_folder/wap.wasm" "$TREE/$DRIVER" "$standalone.$$/wap" "${WAP_LINKED[@]}" >"$standalone.$$/build.log" 2>&1 \
 			|| { echo "the standalone wap did not build: $(tail -3 "$standalone.$$/build.log")" >&2; rm -rf "$standalone.$$"; exit 1; }
 		placed "$standalone.$$" "$standalone" wap -x || exit 1
@@ -88,11 +92,11 @@ red() {
 }
 # install <tip>: the tip's wap installed, unless its inputs are those installed
 install() {
-	local tip=$1 since start scratch folder certified
+	local tip=$1 since start scratch folder carried
 	since=$(installed)
-	certified=$(wap_certified_digest "$INSTALLED_SEED")
-	if [ -n "$since" ] && [ "$certified" = "$(cat "$STATE/certified" 2>/dev/null)" ] && git -C "$MAIN_CHECKOUT" diff --quiet "$since" "$tip" -- "${INPUTS[@]}"; then
-		say "already at ${tip:0:10}: its compiler inputs and certificates are those of ${since:0:10}, installed"
+	carried=$(carried_digest "$INSTALLED_SEED")
+	if [ -n "$since" ] && [ "$carried" = "$(cat "$STATE/carried" 2>/dev/null)" ] && git -C "$MAIN_CHECKOUT" diff --quiet "$since" "$tip" -- "${INPUTS[@]}"; then
+		say "already at ${tip:0:10}: its compiler inputs, certificates and library are those of ${since:0:10}, installed"
 		return
 	fi
 	{ [ -d "$TREE" ] || cowtree add --detach "$TREE" "$tip" >/dev/null; } && git -C "$TREE" checkout -q -f --detach "$tip" || { red "$tip" "its tree $TREE was not checked out"; return; }
@@ -106,7 +110,7 @@ install() {
 	[ -e "$INSTALLED" ] && ln -f "$INSTALLED" "$PREVIOUS"
 	mv -f "$STAGING/wap" "$INSTALLED" || { red "$tip" "the move over $INSTALLED failed"; rm -rf "$scratch"; return; }
 	echo "$tip" >"$STATE/installed"
-	echo "$certified" >"$STATE/certified"
+	echo "$carried" >"$STATE/carried"
 	start=$SECONDS
 	echo 'print "Hello"' >"$scratch/hello.wap"
 	[ "$(cd "$scratch" && "$INSTALLED" hello.wap 2>&1)" = Hello ] && say "${tip:0:10}: installed $INSTALLED (rollback: mv -f $PREVIOUS $INSTALLED), warm: hello in $((SECONDS - start)) s" ||
