@@ -41,6 +41,10 @@ WANTED_RUN_SECONDS=60
 # the CPU seconds one compile of a test may take: one past them runs away, so its test is red and the run goes on
 COMPILE_SECONDS=300
 guarded="$here/../../scripts/guarded.sh"
+# the seconds a whole test may take, all its programs together, each of which has a cap of its own: one past them is
+# killed and red (ended), so no test holds up the suite; the longest takes half of it in the cloud
+TEST_SECONDS=3600
+KILLED_STATUS=137  # guarded.sh's, for what it killed
 # test_native.sh builds a native wap for its checks, the costliest test by far: a run of some tests runs it only where
 # the changes since origin/main touch what it sees; a run of all of them, the cloud's, always runs it
 NATIVE_TEST="$here/test_native.sh"
@@ -250,17 +254,18 @@ checks_missing() {
 }
 # a test that fails without a ✗ of its own, by its exit status or by printing no check at all, fails as one ✗ (a script
 # that printed its ✗ lines exits 1 and is counted by them)
+[ "$1" = one_test ] && { shift; one_run "$@"; exit; }
 [ "$1" = one_run ] && {
 	shift
 	output=$(outputs "$1")
 	began=$(date +%s)
-	# in a subshell, as compile.sh exits when the compiler under test does not build
-	(one_run "$@") >"$output" 2>&1; status=$?
+	# in a process of its own, as compile.sh exits when the compiler under test does not build
+	"$guarded" --whole-seconds "$TEST_SECONDS" bash "${BASH_SOURCE[0]}" one_test "$@" >"$output" 2>&1; status=$?
 	[ $status = 0 ] || grep -q '^✗' "$output" || echo "✗ $(basename "$1") exited $status" >>"$output"
 	grep -q '^[✓✗⊘]' "$output" || echo "✗ $(basename "$1") printed no check" >>"$output"
 	case $1 in "$here"/*) ;; *.wap) checks_missing "$1" "$output" >>"$output" ;; esac
 	echo "$TOOK $(($(date +%s) - began)) s" >>"$output"
-	echo "$ENDED" >>"$output"
+	[ $status = "$KILLED_STATUS" ] || echo "$ENDED" >>"$output"
 	exit
 }
 [ "$1" = all_run ] && { shift; all_run "$@"; exit; }

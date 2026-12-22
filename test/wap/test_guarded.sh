@@ -26,6 +26,8 @@ check "a command past the time cap is killed, its children too" \
 status 137"
 check "a script of short runs may take longer than the time cap" "$("$guarded" --seconds 2 bash -c 'for run in 1 2 3 4; do sleep 1; done; echo done'; echo "status $?")" "done
 status 0"
+check "a script of short runs past the cap given for it as a whole is killed" "$("$guarded" --whole-seconds 2 bash -c 'for run in 1 2 3 4 5 6 7 8; do sleep 1; done; echo done' 2>&1 | grep -o 'done\|its cap of 2 s'; echo "status ${PIPESTATUS[0]}")" "its cap of 2 s
+status 137"
 # a test cut short, its runner killed with it, as a guard kills a runaway's whole tree, is red, never green by the
 # checks it printed before (test/wap/run.sh ended; card test-killed)
 runner="$(dirname "$0")/run.sh"
