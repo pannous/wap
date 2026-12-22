@@ -605,4 +605,28 @@ g(2, 3)
 [k, triple(k, 2)]
 1
 2'
+# a node read by its parts' names (wiki/node.md "Nodes from wap code"), a node without them raising
+cat >"$stage/parted.wap" <<'WAP'
+use code
+pair = data (x: 3)
+print [pair.key, pair.value, pair.op, pair.name]
+area = parse("area(r) := 3 * r * r")
+print area.key
+print area.op
+print area.value
+call = data f(1, 2)
+print call.bracket
+commas = data [a, b]
+print commas.separator
+print [data(x).bracket == ø, data(x).separator == ø]
+print try "${data(x).value}" catch e { "no value" }
+WAP
+check "a node's parts are read by their names" "$(cd "$stage" && "$native_wap" parted.wap 2>&1)" '[x, 3, ":", "x"]
+area(r)
+:=
+3 * r * r
+(
+,
+[yes, yes]
+no value'
 exit $((failures > 0))
