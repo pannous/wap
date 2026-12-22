@@ -79,6 +79,8 @@ build_compiler() {
 	# the source of a module it uses (transitively, as core/passes/library.warp built_of_texts) changed is compiled
 	# from its source (its prebuilt modules/<name>.wasm dropped)
 	rsync -aL "${NOT_FOR_THE_BROWSER[@]}" --exclude=compiler/ --exclude=modules/ --exclude="*.wasm" "$repository/lib/" "$page/wap-lib/lib/"
+	# and the page's own window and GPU over the native ones, which call C libraries a browser lacks
+	rsync -a "$page/native/" "$page/wap-lib/lib/host/native/"
 	local module name
 	for module in "$page/wap-lib/modules/"*.wasm; do
 		[ -f "$module" ] || continue
