@@ -267,6 +267,7 @@ const pageStdio = (holder, hooks) => ({
 	unsetenv: name => (holder.environment = withoutVariable(holder.environment ?? ENVIRONMENT, name), 0),
 	// process ids: positive and distinct, as natively; samples/system/c_lines will print run-stable facts
 	getpid: () => 1,
+	wap_run_options: () => 0, // lib/os.wap run_option: the page gives its run none
 	getppid: () => 2,
 	strerror: code => ({ 2: "No such file or directory" }[code] ?? `Unknown error ${code}`),
 	fdopen: descriptor => descriptor,
