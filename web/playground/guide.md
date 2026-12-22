@@ -1014,7 +1014,7 @@ Examples: "kitchen sink"; samples: neural_net, raytracer, snake, test
 
 wap turns wap into WebAssembly, which runs in every browser. Code from Rust or C can be called alike.  
 
-Examples: "wasm modules"; samples: wasm_interop, import_compiled, component_reflection  
+Examples: ; samples: wasm_interop, import_compiled, component_reflection  
 
 ## Laws  
 
