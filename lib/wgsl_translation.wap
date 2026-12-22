@@ -171,7 +171,7 @@ CUBE_ROOT := "sign($1) * exp(log(abs($1)) / 3.0)"
 WGSL_MEANINGS := {round: "sign($1) * floor(abs($1) + 0.5)", rem: "$1 - $2 * trunc($1 / $2)",
 	"%": "$1 - abs($2) * floor($1 / abs($2))", "÷": "floor($1 / $2)", hypot: "sqrt($1 * $1 + $2 * $2)",
 	int: "trunc($1)", float: "$1", cbrt: CUBE_ROOT, cube_root: CUBE_ROOT,
-	"∛": CUBE_ROOT, square: "$1 * $1", "²": "$1 * $1", "³": "$1 * $1 * $1", log10: "log($1) * 0.4342944819"}
+	"∛": CUBE_ROOT, log10: "log($1) * 0.4342944819"}
 ARITHMETIC := ["+", "-", "*", "/"]
 COMPARISONS := ["<", ">", "<=", ">=", "==", "!="]
 ELEMENT_WISE := {".+": "+", ".-": "-", ".*": "*", "./": "/", ".^": "^"}
@@ -317,6 +317,7 @@ item(of: Wgsl, at: Code, first: int, scope: Scope) as Wgsl := {
 
 applied(word: text, arguments: list<Code>, scope: Scope) as Wgsl := {
 	if word == "^" or word == ".^" { return power(expression(arguments#1, scope), arguments#2, scope) }
+	if POWERS_WRITTEN.has(word) { return power(expression(arguments#1, scope), Real(POWERS_WRITTEN[word]), scope) }
 	if word == "is" { return typed(expression(arguments#1, scope), arguments#2, scope) }
 	values = arguments.map(argument => expression(argument, scope))
 	if word == "not" { return Wgsl("!(${condition(arguments#1, scope)})", Flag) }
@@ -325,7 +326,7 @@ applied(word: text, arguments: list<Code>, scope: Scope) as Wgsl := {
 	if word in COMPARISONS { return compared(values, word, scope) }
 	if word in ARITHMETIC { return calculated(values, word, scope) }
 	if scope.program.definitions.any(defined => defined.name == word) { return called(word, values, scope) }
-	if WGSL_MEANINGS.has(word) { return meant(WGSL_MEANINGS[word], values, scope) }
+	if WGSL_MEANINGS.has(word) { return meant(word, WGSL_MEANINGS[word], values, scope) }
 	if WGSL_WORDS.has(word) { return built_in(WGSL_WORDS[word], values, scope) }
 	if word == HSV { return helped(HSV, values, NUMBER, COLOR, scope) }
 	if word == "Complex" { return Wgsl("${COMPLEX_TYPE}(${codes(values)})", ComplexNumber) }
@@ -365,6 +366,7 @@ infix(values: list<Wgsl>, operator: text, scope: Scope) as Wgsl := {
 	Wgsl("(${values#1.code} ${operator} ${values#2.code})", shape)
 }
 MULTIPLIED_OUT := [2.0, 3.0, 4.0]
+POWERS_WRITTEN := {"²": 2.0, "³": 3.0, square: 2.0}
 # a small whole power is multiplied out, any other WGSL's pow
 power(base: Wgsl, exponent: Code, scope: Scope) as Wgsl := {
 	times = match exponent { Real(value) => if value in MULTIPLIED_OUT then int(value) else 0; _ => 0 }
@@ -394,8 +396,9 @@ built_in(word: Word, values: list<Wgsl>, scope: Scope) as Wgsl := {
 	if weighed { written = written.take(#written - 1) + [values.last.code] }
 	Wgsl("${word.wgsl}(${written.join(", ")})", if word.combining == ToOne then NUMBER else shape)
 }
-meant(meaning: text, values: list<Wgsl>, scope: Scope) as Wgsl := {
+meant(word: text, meaning: text, values: list<Wgsl>, scope: Scope) as Wgsl := {
 	shape = common_shape(values)
+	if shape == ComplexNumber { raise refusal(scope, "${word} of a complex number") }
 	written = meaning
 	for i in 1 to #values { written = written.replace("$" + "${i}", "(${shaped(values#i, shape, scope)})") }
 	Wgsl("(${written})", shape)
