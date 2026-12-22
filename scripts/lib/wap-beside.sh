@@ -6,6 +6,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/platform.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/slots.sh"
 # this file by its real path, sourced again by functions that run after the caller changed folder
 WAP_BESIDE_SCRIPT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/wap-beside.sh
+# the tree these scripts are of, whose sources the tools are compiled from, whatever folder they are to verify
+WAP_SCRIPTS_TREE=${WAP_BESIDE_SCRIPT%/scripts/lib/wap-beside.sh}
 # the GC heap a compile of wap or of a tool runs in, the default's, given whatever native wap is on PATH: the most a
 # 32-bit heap holds (wap/extensions/native/run.wap heap_mb)
 WAP_COMPILE_HEAP=(--heap-mb "$WASMTIME_HEAP_MB")
@@ -210,7 +212,7 @@ library_module_compiled() {
 	error=$(wap "$1" "$PWD/$2" "$PWD/${2%.wap}.wasm" 2>&1 >/dev/null)
 	library_checked $? "$2 compiles alone" "$(echo "$error" | head -1)"
 }
-# wap_tools_beside <native wap> <tree>: the tools `wap verify` reads, present beside that wap's compiler before it
+# wap_tools_beside <native wap>: the tools `wap verify` reads, present beside that wap's compiler before it
 # runs one. A build of them may hold their locks (compile.sh tools_built) in the compiler's seed folder, the parent of
 # bin/; this waits for that build and copies them beside this wap. A wap whose seed is the only one builds them there.
 # A path that is no wap is left alone, so a missing verifier still reports itself
@@ -219,14 +221,14 @@ wap_tools_beside() {
 	beside=$(dirname "$1")/wap-seed
 	seed=$(dirname "$(dirname "$1")")/wap-seed
 	if [ -f "$seed/wap.wasm" ] && [ ! "$seed/wap.wasm" -ef "$beside/wap.wasm" ]; then
-		wap_tools_built "$2" "$seed/wap.wasm" || return 1
+		wap_tools_built "$WAP_SCRIPTS_TREE" "$seed/wap.wasm" || return 1
 		mkdir -p "$beside"
 		for module in "${WAP_TOOLS[@]%%:*}"; do
 			[ -f "$seed/$module" ] || return 1
 			cmp -s "$seed/$module" "$beside/$module" || { cp "$seed/$module" "$beside/$module.$$" && mv -f "$beside/$module.$$" "$beside/$module"; } || return 1
 		done
 	elif [ -f "$beside/wap.wasm" ]; then
-		wap_tools_built "$2" "$beside/wap.wasm" || return 1
+		wap_tools_built "$WAP_SCRIPTS_TREE" "$beside/wap.wasm" || return 1
 	fi
 }
 # wap_library_verified <native wap> <tree>: each library file stating laws, the proof vocabulary and each module's laws
@@ -235,7 +237,7 @@ wap_tools_beside() {
 # compiler folder verifies when their build holds the lock, never before the module exists
 wap_library_verified() {
 	local module refusal output status fatal=0
-	wap_tools_beside "$1" "$2" || return 1
+	wap_tools_beside "$1" || return 1
 	for module in $(wap_library_laws "$2"); do
 		status=0
 		output=$("$1" verify "$2/$module" 2>&1) || status=$?
