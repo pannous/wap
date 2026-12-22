@@ -121,8 +121,12 @@ known() {
 		END { for (check in red) if (!(check in seen)) print "[" here "] " check }' "$REDS" <(known_reds in "$@") | LC_ALL=C sort -u; } >"$KNOWN_REDS.$$" && mv "$KNOWN_REDS.$$" "$KNOWN_REDS"
 	echo "test/reds.txt now holds the $(wc -l <"$REDS" | tr -d ' ') reds of these tests here"
 }
-# source_compiled <program> <module>: compiled by the compiler under test within its cap, else guarded.sh names the program
-source_compiled() { "$guarded" --seconds $COMPILE_SECONDS $wap "$compiler" "$@"; }
+# source_compiled <program> <module>: compiled by the compiler under test within its cap, else guarded.sh names the program;
+# a module importing a tool, parse.wasm, has the tools built beside the native wap that runs it
+source_compiled() {
+	"$guarded" --seconds $COMPILE_SECONDS $wap "$compiler" "$@" || return
+	! grep -qaF "$(printf '%s\n' "${WAP_TOOLS[@]%%:*}")" "$2" || tools_built >/dev/null
+}
 # a _wanted program run from $stage/test.wasm without each statement the compiler refuses or the run stops at, that
 # statement red with the refusal or the trap, so the forms wap builds still run: a statement is a line at the margin and
 # the lines indented or closing under it, blanked so the other lines keep their numbers; a dropped check is red by its
