@@ -32,6 +32,9 @@ retired instructions (`/usr/bin/time -l`), one run each, compared over the same 
 
 An uncached hello takes 3.64 G, 2.67 G with those together; a cached hello 0.08 G.  
 
+The library's own tests (warp's crates/wasmtime-capi/tests, `array_elements.rs` and `collected_objects.rs` for smaller  
+objects) pass on arm64 macOS and x86-64 Linux: `cargo test --release --locked` after `scripts/wasmtime-c-api.sh <folder>`.  
+
 ## What costs what  
 - An epoch check is a load, a compare and a branch at each function's entry and each loop's head. wap's functions are  
   small, so the checks are a fifth of what runs. They are needed only where wap goes on after a time cap: a law and a  
