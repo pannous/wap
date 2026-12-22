@@ -8,7 +8,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/slots.sh"
 WAP_BESIDE_SCRIPT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/wap-beside.sh
 # the GC heap a compile of wap or of a tool runs in, the default's, given whatever native wap is on PATH: the most a
 # 32-bit heap holds (wap/extensions/native/run.wap heap_mb)
-WAP_COMPILE_HEAP=(--heap-mb 4096)
+WAP_COMPILE_HEAP=(--heap-mb "$WASMTIME_HEAP_MB")
 # the warm state a built compiler embeds (wap/compiler.wap WARM_STATE), written from the sources before each build
 WAP_WARM=wap/warm.packed
 # the library compiled once a built compiler holds (wap/compiler.wap LIBRARY), written before each build
