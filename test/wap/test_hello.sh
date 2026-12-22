@@ -10,6 +10,11 @@ b"
 # a form refused by a later stage still names the line the program wrote it on
 check "a refusal names the user's line" "$(ran later 'print "a"
 x: int = "b"' | grep -o 'line [0-9]*:[0-9]*')" "line 2:1"
+# `full name` is refused where it could be the class or full(name) (wiki/class.md "Names of several words")
+check "a class's words that are a call too are refused" "$(ran two_readings 'class full name { given: text }
+full(x) := x
+name = "a"
+print full name' | grep -o 'the class full-name, or full(name)')" "the class full-name, or full(name)"
 # a program's value is shown, as warp shows it (warp's notes/self_hosting.md "Value layout": an int is an i64)
 check "a program's int value is shown" "$(ran int '40000000000')" "40000000000"
 check "a negative int" "$(ran negative '-3')" "-3"
