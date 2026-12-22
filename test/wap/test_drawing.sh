@@ -16,8 +16,7 @@ print (3cm * display.dpi)
 print display.diagonal()')" "written"
 check "frames's words compile" "$(compiled calls_frames 'use frames
 on frame { print "frame" }
-on exit { print "done" }
-finished()')" "written"
+on exit { print "done" }')" "written"
 check "gpu_passes's words compile" "$(compiled calls_gpu_passes 'use gpu_passes
 blur = Pass("blur", "fn main() {}")
 paint([blur], 64, 48)
