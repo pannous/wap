@@ -146,8 +146,8 @@ repeated(language: Language, part: Node, bindings: map<text, Node>) as list<Node
 /* Hygiene: a name the template binds itself, `m = $b`, is renamed fresh at each use (m·1, m·2 …), so it can neither
    capture the program's m nor be captured by it. These are the names; their fresh spellings join the bindings. */
 names_bound_in(language: Language, template: Node) as list<text> := placed_in(language, template, name_placed)
-/* A definition the template writes keeps its parameters' names, `self` the program's method body reads, but binds them
-   as a written definition does: its body's `index` is the parameter, never a function of that name */
+/* A definition or a lambda the template writes keeps its parameters' names, `self` the program's method body reads, but
+   binds them as a written one does: its body's `index` is the parameter, never a function of that name */
 parameters_bound_in(language: Language, template: Node) as list<text> := {
 	placed_in(language, template, parameters_placed)
 }
@@ -155,8 +155,11 @@ parameters_bound_in(language: Language, template: Node) as list<text> := {
 placed_in(language: Language, template: Node, named: (Node) -> list<text>) as list<text> := match template {
 	Call(called, arguments) => {
 		inner = arguments.flat_map(argument => placed_in(language, argument, named))
-		if #arguments == 2 and assigning(language, called) then named(arguments#1) + inner else inner
+		if #arguments == 2 and assigning(language, called) then named(arguments#1) + inner
+		else if #arguments == 2 and FUNCTION_ARROWS.contains(text(called)) then named(Key(called, Op.None, arguments#1)) + inner
+		else inner
 	}
+	Fn(parameters, body) => named(Key(template, Op.None, parameters)) + placed_in(language, body, named)
 	# A typed rule's template is lowered: its assignment is a Set.
 	Set(place, value) => named(place) + placed_in(language, value, named)
 	_ => direct_parts(template).flat_map(part => placed_in(language, part, named))
@@ -166,7 +169,7 @@ name_placed(place: Node) as list<text> := {
 	name = declared_name(place)
 	if name is symbol and not is_hole(name) then [spelling_written(name)] else []
 }
-# A definition head has parameters, `f(index: int): T`.
+# A definition head has parameters, `f(index: int): T`; a lambda's are read as the group of a head of its own.
 parameters_placed(place: Node) as list<text> := match place {
 	Key(signature, Colon, result) => parameters_placed(signature)
 	Key(name, Op.None, group) => arguments_of(group).flat_map(name_placed)
