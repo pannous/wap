@@ -50,6 +50,8 @@ NATIVE_SEEN=(wap/extensions/native wap/core/emit test/wap/test_native.sh)
 ENDED="— ran to its end"
 # a test's wall time, the line before ENDED: the next run starts the longest tests first, so none ends the run alone
 TOOK="— took"
+# what a cut program that fails for a reason of its own returns
+UNTOLD=2
 # a statement starts at the margin; an indented line, a closing bracket or a comment there is none
 STATEMENT_START='^[^] \t})#]'
 
@@ -137,16 +139,15 @@ wanted_ran() {
 	while true; do
 		if ! said=$(source_compiled "$program" "$stage/test.wasm" 2>&1); then
 			[[ $said != *"guarded.sh: killed"* ]] || { echo "$said"; return 1; }
-			said=$(echo "$said" | grep -v '^hint: ')
 			start=$(statement_at "$program" "$(echo "$said" | sed -n "s|^$program line \([0-9]*\):.*|\1|p" | head -1)")
-			[ -n "$start" ] || start=$(failing_statement "$program" cut_refused)
-			said=$(echo "$said" | head -1 | sed "s|^$program ||")
+			said=$(refusal "$program" "$said")
+			[ -n "$start" ] || start=$(failing_statement "$program" cut_refused "$said")
 			wanted="it compiles"
 		elif said=$(wanted_run "$stage/test.wasm" 2>&1); then
 			echo "$said"
 			return
 		else
-			start=$(failing_statement "$program" cut_stops)
+			start=$(failing_statement "$program" "$(ended_stops "$program" '$' && echo ended_stops || echo cut_stops)")
 			said=$(echo "$said" | grep -m1 -o 'wasm trap: .*' || echo "$said" | tail -1)
 			wanted="it runs"
 		fi
@@ -160,26 +161,44 @@ statement_at() {
 	[ -n "$2" ] && awk -v line="$2" -v statement="$STATEMENT_START" 'NR <= line && $0 ~ statement { start = NR } END { print start }' "$1"
 }
 # the statement a refusal naming no line of the program, or a run's stop, comes from: the first one whose program, cut
-# after it, fails the same way (cut_refused, cut_stops), the statements left to try halved by each cut (the whole
-# program fails)
+# after it, fails the same way (cut_refused with the refusal, ended_stops, cut_stops), the statements left to try halved by each cut
+# (the whole program fails); a cut refused for another reason, a use whose definition it lost, tells nothing (UNTOLD),
+# so the next longer one is tried
 failing_statement() {
-	local starts low=0 high middle
+	local starts low=0 high end told
 	starts=($(awk -v statement="$STATEMENT_START" '$0 ~ statement { print NR }' "$1"))
 	high=$((${#starts[@]} - 1))
 	while [ $low -lt $high ]; do
-		middle=$(((low + high) / 2))
-		if $2 "$1" "${starts[$((middle + 1))]}"; then high=$middle; else low=$((middle + 1)); fi
+		end=$(((low + high) / 2))
+		while told=0; "$2" "$1" "${starts[$((end + 1))]}" "$3" || told=$?; [ $told = $UNTOLD ] && [ $((end + 1)) -lt $high ]; do end=$((end + 1)); done
+		if [ $told = 0 ]; then high=$end; else low=$((end + 1)); fi
 	done
 	echo "${starts[$low]}"
 }
-# whether the program cut before a line compiles, the cut beside it so its uses read as its own do
-cut_compiles() {
-	awk -v cut="$2" 'NR >= cut { $0 = "" } 1' "$1" >"$(dirname "$1")/cut.wap"
-	source_compiled "$(dirname "$1")/cut.wap" "$stage/cut.wasm" >/dev/null 2>&1
+# the program cut before a line, or its run ended there, compiled beside it so its uses read as its own do: what the
+# compiler says
+cut_compiled() { part_compiled "$1" "$(($2 - 1))q"; }
+ended_compiled() { part_compiled "$1" "$2{h;s/.*/exit()/;G;}"; }
+part_compiled() {
+	sed "$2" "$1" >"$(dirname "$1")/cut.wap"
+	source_compiled "$(dirname "$1")/cut.wap" "$stage/cut.wasm" 2>&1
 }
-cut_refused() { ! cut_compiles "$@"; }
-# whether the program cut before a line compiles and its run stops
-cut_stops() { cut_compiles "$@" && ! wanted_run "$stage/cut.wasm" >/dev/null 2>&1; }
+# whether the program cut before a line is refused as the whole one is
+cut_refused() {
+	local said
+	! said=$(cut_compiled "$1" "$2") || return 1
+	[ "$(refusal "$(dirname "$1")/cut.wap" "$said")" = "$3" ] || return $UNTOLD
+}
+# whether the program cut before a line compiles and its run stops, for a stop past its last statement, in an event
+cut_stops() { part_stops cut_compiled "$@"; }
+# whether the whole program, its run ended before a line ($ its end), stops ahead of it
+ended_stops() { part_stops ended_compiled "$@"; }
+part_stops() {
+	"$1" "$2" "$3" >/dev/null || return $UNTOLD
+	! wanted_run "$stage/cut.wasm" >/dev/null 2>&1
+}
+# the refusal a compiler gave of a program, without its hints and the program's name
+refusal() { grep -v '^hint: ' <<<"$2" | head -1 | sed "s|^$1 ||"; }
 # a _wanted program's module run headless within its cap
 wanted_run() { $wap $HEADLESS --seconds $WANTED_RUN_SECONDS "$@"; }
 # one test given the compiler under test (one_run <test> <module or "">): a test program, test/test_<area>.wap,
