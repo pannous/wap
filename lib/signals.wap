@@ -1,6 +1,7 @@
 # The standard module signals (wiki/signal.md): listeners on plain variables, fields and `:=` values. `on set x {…}` runs
 # after each write of x, `on change x {…}` after a write that changed its value, `whenever c {…}` each time the condition c
-# comes to hold after a write, `once c {…}` the first time only. `it` is the new value.
+# comes to hold after a write, `once c {…}` the first time only. `it` is the new value. `alarm = whenever c {…}` keeps
+# the listener, `remove alarm` ends it.
 #
 # The compiler gives each listener the names its expression reads and calls `announced` after each write of one
 # (extensions/listeners.wap). A signal, `x = signal(0)`, is a value that tells its writes itself, wherever it is kept:
@@ -20,17 +21,22 @@ watchers: list<Watcher> = []
 heard(words: text, names: list<text>, owner: () -> list<any>, value: () -> T, act: () -> any) := heard(words, names, owner, value, (it: T) => act())
 heard(words: text, names: list<text>, owner: () -> list<any>, value: () -> Signal<T>, act: (it: T) -> any) := heard(words, names, owner, () => get(value()), act)
 heard(words: text, names: list<text>, owner: () -> list<any>, value: () -> T, act: (it: T) -> any) := {
+	global watchers
 	global signals_read = []
 	listener = Hearer(words as Hearing, value, act, kept(value()))
-	added(watchers, Watcher(names, owner, () => looked(listener), signals_read))
-	return
+	watcher = Watcher(names, owner, () => looked(listener), signals_read)
+	added(watchers, watcher)
+	watcher
 }
+remove(watcher: Watcher) := { global watchers; watchers = watchers.filter(each => not same_object(each, watcher)) }
+# a program ending in a listener prints nothing for it
+show(watcher: Watcher) := silent
 # a name written; a signal has told its own write already
 announced(name: text, owner: list<any>, place: Signal<T>) := place
 announced(name: text, owner: list<any>, place: T) := { announced(watcher => watcher.names.contains(name) and same_owner((watcher.owner)(), owner)); place }
 # whether a write of one object's field is one of the other's, any where one names no object
 same_owner(heard: list<any>, written: list<any>) as bool := heard is empty or written is empty or same_object(heard#1, written#1)
-announced(hears: (Watcher) -> bool) := for watcher in watchers { if hears(watcher) {
+announced(hears: (Watcher) -> bool) := { global watchers; for watcher in watchers.filter(hears) {
 	global signals_read = []
 	(watcher.look)()
 	watcher.signals = (watcher.signals + signals_read).unique
