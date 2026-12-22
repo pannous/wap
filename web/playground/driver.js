@@ -421,13 +421,17 @@ function evaluatedNatively(code, file, hooks) {
 		const compiled = compiledOnce(code, source, withWarnings(code, warnings, hooks.print));
 		if (compiled.failure) return { ...report(compiled.failure, FAILURE_STATUS), warnings };
 		hooks.module?.(compiled.module);
-		return afterwards(programRan(compiled.module, source, hooks), ({ status, said, value, holder }) => {
-			const html = status === 0 ? shownHtml(holder) : undefined;
-			const events = html !== undefined && holder.exports.page_event ? pageEventsOf(html) : [];
+		let saysNothing = true;
+		const print = (text, stream) => { saysNothing = false; hooks.print(text, stream); };
+		return afterwards(programRan(compiled.module, source, { ...hooks, print }), ({ status, said, value, holder }) => {
+			// a program ending in a page opens it (lib/markup.wap print); one with routes that says nothing serves them
+			const html = status === 0 ? holder.answered : undefined;
+			const served = status === 0 && html === undefined && saysNothing && value === "" ? requestAnswered(holder, requestOf("GET", ROOT_PATH)) : undefined;
+			const events = html !== undefined ? pageEventsOf(html) : [];
 			// a page listens after main for its markup's events and its timers (lib/timers.warp, host-timers.js)
-			if (status === 0 && (events.length || holder.timers?.length)) hooks.listen?.(holder, events);
+			if (status === 0 && (events.length || holder.timers?.length || served !== undefined)) hooks.listen?.(holder, events);
 			// runtime_warnings: what the host words said once a run (host-gpu.js warnOnce, @gpu on the CPU, `warn`)
-			return { ...report(status === 0 ? value : said, status), html, warnings, runtime_warnings: holder?.warnings ?? [] };
+			return { ...report(status === 0 ? value : said, status), html, served, warnings, runtime_warnings: holder?.warnings ?? [] };
 		});
 	});
 }
@@ -496,20 +500,21 @@ function utf16Index(code, { line, column }) {
 	return before + Array.from(lines[line - 1]).slice(0, column - 1).join("").length;
 }
 
-// ---- a page of markup (lib/markup.warp): page_render(value) is the HTML of main's value, each
-// handler numbered anew from 1 as data-warp-<event>="<n>"; page_event(n, detail) runs handler n of the last render
+// ---- a page of markup (lib/markup.wap) and a program's routes (lib/router.wap): the page tells the program something as
+// JSON and calls the export that answers it, `page_shown()`, `page_event()` or `page_request()`; host-page.js has the words
 
-// the HTML of the run's value by its page_render (a text, the raw array as show gives one), undefined for a program
-// without one
-function pageHtml(holder) {
-	const render = holder?.exports.page_render;
-	return render && holder.value != null ? textOfArray(render(holder.value)) : undefined;
+// what the program answers, undefined for a program without the export or an answer
+function toldProgram(holder, word, told = {}) {
+	const answering = holder?.exports[`${word}()`];
+	if (!answering) return undefined;
+	Object.assign(holder, { told: JSON.stringify(told), answered: undefined });
+	answering();
+	return holder.answered;
 }
-// the run's value shown as HTML where markup renders it, undefined where it shows as natively (page_rendered: a text)
-function shownHtml(holder) {
-	const rendered = holder?.exports.page_rendered;
-	return !rendered || holder.value == null || rendered(holder.value) ? pageHtml(holder) : undefined;
-}
+// the HTML of the page the program drew last, drawn anew, each handler numbered as data-warp-<event>="<n>"
+const pageHtml = holder => toldProgram(holder, "page_shown");
+// a request to the program's routes (host-routes.js requestOf, answerOf)
+const requestAnswered = (holder, request) => toldProgram(holder, "page_request", request);
 
 // the markup's attributes of data-warp-… that name no handler (markup.js)
 const MARKUP_DATA_ATTRIBUTES = ["key", "instance", "leaving", "scope"];
@@ -520,20 +525,11 @@ const pageEventsOf = html => [...html.matchAll(HANDLER_ATTRIBUTE)].filter(([, ev
 // an element event (click·1) of the page: its handler run with the event's detail, then the page rendered anew:
 // { value, html, events } or { value: the failure, error }
 function pageEventHandled(holder, event, detail) {
-	const { exports } = holder;
-	const n = BigInt(event.slice(event.lastIndexOf("·") + 1));
 	try {
-		const given = newGuestValue(exports, detail ?? null);
-		try {
-			exports.page_event(n, given);
-		} catch (failure) {
-			if (!(failure instanceof TypeError)) throw failure; // n is a Node parameter: the call never started
-			exports.page_event(exports.new_int(n), given);
-		}
-		const html = pageHtml(holder);
-		return { value: shownValue(exports, holder.value), html, events: pageEventsOf(html) };
+		const html = toldProgram(holder, "page_event", { handler: Number(event.slice(event.lastIndexOf("·") + 1)), ids: {}, ...detail });
+		return { html, events: pageEventsOf(html) };
 	} catch (failure) {
-		return { value: raisedMessage(exports, failure), error: true };
+		return { value: raisedMessage(holder.exports, failure), error: true };
 	}
 }
 
