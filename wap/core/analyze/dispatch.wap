@@ -146,7 +146,8 @@ exported_dispatchers(defined: list<Signature>, s: TypingState) := {
 	}
 }
 /* A dispatch as typing writes it: the word called, the dispatcher's name, the definitions in their ranking, the
-   argument types and the parameters that read them; how many of the boxed types its choices cover */
+   argument types and the parameters that read them; how many of the boxed types its choices cover, none until the
+   dispatches are completed, as choosing one types its definition's body, which may call this dispatch */
 class Dispatch {
 	called: Node
 	name: Node
@@ -159,7 +160,6 @@ class Dispatch {
    a value was boxed into an any as, `x is list<int>` for text(xs: list<T>), then the one that takes the values as they
    are, else a raise naming the word */
 dispatch_body(dispatch: Dispatch, s: TypingState) as Node := {
-	dispatch.covered = #boxed_known(s)
 	reads = dispatch.reads
 	types = dispatch.types
 	taking = taking_of(dispatch, s)
@@ -185,13 +185,13 @@ generic_place(definition: Signature, types: list, s: TypingState) as int? := (1 
 })
 # An any or a union holds a boxed value whose type is known when the program runs.
 held_boxed(type: Term?) as bool := type == ANY_TERM or is_union(type)
-# A generic definition has one choice for each boxed type its parameter takes, tested and passed on as that type.
+# A generic definition has one choice for each boxed type its parameter takes and its body types at, tested and passed on as that type.
 generic_choices(definition: Signature, dispatch: Dispatch, s: TypingState) as list<Choice> := {
 	at = generic_place(definition, dispatch.types, s) ?? return []
 	# These places give an any or a union to a parameter of that type, `ys: list<T>` beside `xs: list<T>`.
 	places = (1 to #dispatch.reads).filter(place => held_boxed(dispatch.types#place) and definition.parameters#place ?? ANY_TERM == definition.parameters#at ?? ANY_TERM)
 	read_as = type => (1 to #dispatch.reads).map(place => if place in places then with_type_of(dispatch.reads#place, type) else dispatch.reads#place)
-	taking = taken(definition, at, boxed_known(s), s).filter(type => takes_fitting(definition, read_as(type), s))
+	taking = taken(definition, at, boxed_known(s)[.. dispatch.covered], s).filter(type => takes_fitting(definition, read_as(type), s) and types_at(definition, read_as(type).map(value_type), s))
 	taking.map(type => Choice(places.map(place => test_of(dispatch.reads#place, type, dispatch.name, s)), named_call(definition.name, [definition], read_as(type), dispatch.name, s)))
 }
 /* what each choice gives: a definition's written result, ø where its letters are open. Where the dispatch has a generic
@@ -223,7 +223,7 @@ dispatches_completed(s: TypingState) := {
 	while s.dispatches.any(dispatch => dispatch.covered < #boxed_known(s)) {
 		known = boxed_known(s)
 		retyped = s.dispatches.filter(dispatch => dispatch.covered < #known and known[dispatch.covered ..].any(type => fits_generic(dispatch, type, s)))
-		for dispatch in s.dispatches { if not retyped.contains(dispatch) { dispatch.covered = #known } }
+		for dispatch in s.dispatches { dispatch.covered = #known }
 		for dispatch in retyped { dispatcher_retyped(dispatch, s) }
 		fresh = boxed_known(s)[#known ..]
 		deeper = deeper_type(fresh, before)
