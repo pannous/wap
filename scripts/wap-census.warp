@@ -23,6 +23,7 @@ use "../wap/core/rules/typed.wap"
 use "../wap/core/analyze/calls.wap"
 use "../wap/core/analyze/declarations.wap"
 use "../wap/core/analyze/letters.wap"
+use "../wap/core/analyze/library.wap"
 use "../wap/core/analyze/modules.wap"
 use "../wap/core/analyze/names.wap"
 use "../wap/core/analyze/scope.wap"
@@ -49,7 +50,6 @@ terms_made()
 rules_files_loaded(language, WAP_FOLDER)
 rules_files_loaded(language, WAP_FOLDER, BUILD_RULES)
 types = types_declared(language, WAP_FOLDER)
-library_scope = scope_of(types_scope(types.signatures))
 library_code = library_code_of(language, types)
 library = statements_in(library_code.code)
 # the names every file given defines at its top, known before any is read, as the compiler knows its program's
@@ -122,16 +122,14 @@ typing_joined(modules: list<Module>) := {
 }
 # a module's statements bound one by one, as probe binds a file's (which reports their refusals)
 bound_alone(module: Module, modules: list<Module>) as list := {
-	words = scope_around(library_around(module, types), modules_of_uses(module, modules))
-	statements = statements_in(lowered_program(language, module.code))
-	bound_each(statements, within(words, defined_in(statements, words, PROGRAM_DEPTH)), no)
+	bound_each(identified_program(lowered_program(language, module.code), library_around(module, types), modules_of_uses(module, modules)), no)
 }
-# statements bound one by one in a scope, as the compiler binds them (a type's definition not), those that bind kept;
+# a program's identified statements bound one by one, as the compiler binds them (a type's definition not), those that bind kept;
 # each refusal reported where it is `shown`
-bound_each(statements: list, scope: Scope, shown: bool) as list := {
+bound_each(program: Identified, shown: bool) as list := {
 	kept = []
-	for statement in statements_computed(statements) {
-		try kept = kept + [bound(statement, scope, PROGRAM_DEPTH)] catch e { if shown { report("bind", e.message) } }
+	for statement in statements_computed(program.statements) {
+		try kept = kept + [bound(statement, program.scope, PROGRAM_DEPTH)] catch e { if shown { report("bind", e.message) } }
 	}
 	kept
 }
@@ -211,11 +209,11 @@ defining_file(name: text) as text := {
 	""
 }
 
-# the names the modules a file uses define, as the compiler binds them
-used_scope(file: text) as list<Definition> := {
+# the modules a file uses, as the compiler binds it in them
+used_around(file: text) as list<Module> := {
 	try {
 		modules = modules_of(file)
-		return modules_scope(modules_of_uses(modules#(#modules), modules))
+		return modules_of_uses(modules#(#modules), modules)
 	} catch e { report("declare", e.message) }
 	[]
 }
@@ -239,10 +237,10 @@ brings_a_file(statement: Node) as bool := [ModuleWord.Use, ModuleWord.Include].a
 probe(file: text) as Tally := {
 	statements: list<Node> = []
 	try statements = lines_of(read_notation(language, file)).flat_map(statements_of_line).filter(statement => not brings_a_file(operated_program(language, statement))) catch e { report("read", e.message) }
-	used = used_scope(file)
+	used = used_around(file)
 	# each statement read in the file's own grammar, as the compiler reads it, so the rules it declares stay the file's
 	lowered_ok = read_in(language, file, () => each_lowered(statements))
-	bound_ok = bound_each(lowered_ok, within(within(library_scope, used), defined_in(lowered_ok, library_scope, PROGRAM_DEPTH)), yes)
+	bound_ok = bound_each(identified_program(Block(lowered_ok), types.signatures, used), yes)
 	# typing: each function alone in the run's state (functions_probe), then the whole file as the compiler types it
 	# and emits it when no module of its closure refuses a form (whole_once); a types file is no program of its own
 	# but every program's library, typed function by function
