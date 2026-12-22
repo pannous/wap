@@ -86,7 +86,7 @@ function writeBytes(program, bytes) {
 // call into the run returned, a failure nobody read or nothing; ended(holder) after the call failed; stopped(holder)
 // when the page drops the run (stopListening); navigated(holder) when the page goes to another path (navigate)
 // values.js first: not a part, the reader and builders of self-hosted modules' values the parts' words use
-const HOST_PART_FILES = ["values.js", "host-files.js", "host-sound.js", "host-hashes.js", "host-tasks.js", "host-foreign.js", "host-sqlite.js", "host-compiler.js", "host-routes.js", "host-gpu.js", "host-timers.js", "host-random.js", "host-media.js"];
+const HOST_PART_FILES = ["values.js", "host-files.js", "host-sound.js", "host-hashes.js", "host-tasks.js", "host-foreign.js", "host-sqlite.js", "host-compiler.js", "host-routes.js", "host-gpu.js", "host-page.js", "host-timers.js", "host-random.js", "host-media.js"];
 const hostParts = [];
 function addHostPart(part) {
 	hostParts.push(part);
@@ -312,7 +312,8 @@ function withRuntime(bytes, imports, instances) { return withLinkedInstances(imp
 // a run's holder of the fields given: its `exports` are the program's and those of the modules linked to it, as one
 // (markup's page_render, runtime.wasm's memory and runtime words), so they answer while the linked modules start,
 // before the program's own instance exists (a module's start reading os args or making a text); `linked` holds the
-// run's linked instances by module name
+// run's linked instances by module name, `finishers` their finished() functions, the run's end (run.wap each_finished)
+const FINISHED_EXPORT = "finished()";
 function runHolder(fields) {
 	const linked = new Map();
 	let program;
@@ -324,7 +325,8 @@ function runHolder(fields) {
 		ownKeys: () => [...new Set(instances().flatMap(Object.keys))],
 		getOwnPropertyDescriptor: (_, name) => { const value = exportOf(name); return value === undefined ? undefined : { value, enumerable: true, configurable: true }; },
 	});
-	return Object.defineProperty({ ...fields, linked }, "exports", { get: () => instances().length ? exports : undefined, set: given => { program = given; } });
+	const finishers = () => instances().map(exports => exports[FINISHED_EXPORT]).filter(Boolean);
+	return Object.defineProperty({ ...fields, linked, finishers }, "exports", { get: () => instances().length ? exports : undefined, set: given => { program = given; } });
 }
 // (proxies, never copies: an import object may answer only through get, as withWasi's does)
 function withLinkedInstances(descriptors, imports, instances) {

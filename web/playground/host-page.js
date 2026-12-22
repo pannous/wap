@@ -1,0 +1,68 @@
+// The words of the page's own library (native/window.wap, gpu.wap: `mouse from 'page'`), a part of host.js, which says how
+// parts work; needs host-media.js and host-gpu.js. A text reaches them as the address of its bytes and a NUL in the
+// program's memory, a list<int32> as the address of its cells, which the program reads back after the call
+
+// a value read already, where a word of host-gpu.js reads one of the program's (its `plain`)
+const given = value => ({ plain: value });
+
+addHostPart({
+	imports: (holder, hooks) => {
+		const memory = () => holder.exports.memory.buffer;
+		const textAt = address => {
+			const bytes = new Uint8Array(memory(), Number(address));
+			return decode(bytes.slice(0, bytes.indexOf(0)));
+		};
+		const jsonAt = address => given(JSON.parse(textAt(address)));
+		const cellsAt = (address, count) => new Int32Array(memory(), Number(address), count);
+		const painting = pixels => {
+			if (!hooks.paint) throw new Error("paint: no canvas here; it draws in the playground page");
+			return pixels;
+		};
+		const pixelsPainted = (words, width, height, scale) => hooks.paint(changedFrame(holder, words, width, height), width, height, undefined, undefined, scale);
+		// a shader's painting: the page canvas it was drawn into, by its id, else its pixels
+		const shaderShown = (shown, width, height) => {
+			holder.paintedFrame = undefined;
+			if (typeof shown === "number") return hooks.paint(undefined, width, height, shown);
+			hooks.paint(paintFrame(holder, halvesOf(shown), width, height), width, height, undefined, true);
+		};
+		const covered = (words, size) => textCoverage(textAt(words), Number(size));
+		// the answer of the last compute shader as the program's codepoints, read by answer_filled
+		let answer = "";
+		return { page: {
+			system_value: name => holder.imports.host.system_value(name),
+			set_system_value: (name, value) => holder.imports.host.set_system_value(name, value),
+			picture_painted: (pixels, width, height) => {
+				[width, height] = painting([Number(width), Number(height)]);
+				const halves = new Int32Array(2 * width * height);
+				cellsAt(pixels, width * height).forEach((word, at) => { halves[2 * at] = word; });
+				const scale = holder.paintScale ?? 1;
+				holder.paintScale = undefined;
+				pixelsPainted(shadedWords(halves, width * height), width, height, scale);
+			},
+			shader_painted: (shader, width, height, values) => {
+				[width, height] = painting([Number(width), Number(height)]);
+				shaderShown((holder.gpuPainted ?? holder.gpuRendered)(textAt(shader), width, height, jsonAt(values)), width, height);
+			},
+			shader_rendered: (shader, width, height, values, pixels) =>
+				cellsAt(pixels, Number(width * height)).set(holder.gpuRendered(textAt(shader), Number(width), Number(height), jsonAt(values))),
+			gpu_ready: () => BigInt(gpuPaints(holder)),
+			fields_made: (width, height, names) => holder.gpuFields.made(width, height, jsonAt(names)),
+			pass_recorded: (shader, fields, into, values) => holder.gpuFields.recorded(given(textAt(shader)), fields, given(textAt(into)), jsonAt(values)),
+			fields_shown: (shader, fields, width, height, values) =>
+				shaderShown(holder.gpuFields.shown(given(textAt(shader)), fields, width, height, jsonAt(values)), Number(width), Number(height)),
+			fields_pictured: (shader, fields, width, height, values, pixels) =>
+				cellsAt(pixels, Number(width * height)).set(holder.gpuFields.pictured(given(textAt(shader)), fields, width, height, jsonAt(values))),
+			fields_narrow: () => BigInt(holder.gpuFields.format() === "rgba8unorm"),
+			arrays_computed: (shader, arrays, workgroups) => {
+				answer = holder.gpuArraysComputed(textAt(shader), JSON.parse(textAt(arrays)), Number(workgroups));
+				return BigInt(answer.length);
+			},
+			answer_filled: codes => cellsAt(codes, answer.length).set(Array.from(answer, letter => letter.charCodeAt(0))),
+			coverage_size: (words, size) => BigInt(covered(words, size).length),
+			coverage_filled: (words, size, cells) => {
+				const levels = covered(words, size);
+				cellsAt(cells, levels.length).set(levels);
+			},
+		} };
+	},
+});
