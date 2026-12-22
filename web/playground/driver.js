@@ -30,6 +30,8 @@ const compilerOptions = () => self.valueAsData ? { ...COMPILER_OPTIONS, ...TEST_
 // WAV / getpid path the page lacks.
 const programOptions = () => ({ ...(self.valueAsData ? {} : { serve: "page" }), ...(self.pageSystemValues?.heard ? {} : { "sound-nopace": "" }) });
 const FAILURE_STATUS = 1;
+const CLOCK_TIMEOUT_AT = 24; // WASI's subscription to a clock: where its wait stands, in nanoseconds
+const NANOS_PER_MILLISECOND = 1e6;
 const STDOUT = 1;
 const FLOAT_DIGITS = 17; // driver.warp FLOAT_DIGITS
 
@@ -391,7 +393,15 @@ const runEnvironment = () => [...ENVIRONMENT, ...Object.entries(self.pageEnviron
 // waits for a promise (host-foreign.js run.awaits), else such a promise is refused
 function programRan(bytes, file, hooks) {
 	const holder = runHolder({ warnings: [], pagePath: hooks.pagePath?.(), hooks, environment: runEnvironment(), options: programOptions() });
-	const wasi = wasiImports(() => holder.exports.memory, [file, ...(self.programArguments ?? [])], hooks.print, programFiles, holder.environment, parentOf(file ?? ""));
+	// a raised error the program writes itself before it exits is what the failed run said
+	let wrote = "";
+	const saying = (text, stream) => { if (stream === STDERR) wrote += text; hooks.print(text, stream); };
+	const wasi = wasiImports(() => holder.exports.memory, [file, ...(self.programArguments ?? [])], saying, programFiles, holder.environment, parentOf(file ?? ""));
+	// sleep_ms (wap/types/system.wap) waits on one clock of WASI: its nanoseconds as the page's own sleep
+	wasi.poll_oneoff = subscription => {
+		holder.sleep(Number(new DataView(holder.exports.memory.buffer).getBigUint64(subscription + CLOCK_TIMEOUT_AT, true)) / NANOS_PER_MILLISECOND);
+		return 0;
+	};
 	try {
 		const module = new WebAssembly.Module(bytes);
 		holder.run = { module, bytes };
@@ -408,7 +418,7 @@ function programRan(bytes, file, hooks) {
 	return afterwards(ran, ran => {
 		eachHostPart("finished", holder, hooks);
 		holder.value = ran.result;
-		return { ...ran, holder };
+		return { ...ran, said: ran.said || wrote.trimEnd(), holder };
 	});
 }
 
