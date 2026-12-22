@@ -34,6 +34,8 @@ use core.rules.patterns
 
 # The program's own statements define globals and top-level functions at this depth.
 PROGRAM_DEPTH := 0
+# the sign of a counted type, `3 * int`
+COUNTED_TYPE := "*"
 # A case gives the letters it finds this depth, one level inside the program.
 FOUND_DEPTH := 1
 /* depth of the words of the modules the program uses, around it, and of the types module's declarations, around those
@@ -233,7 +235,7 @@ items_bound(said: Node, bind: (Node) -> Node) as Node := match said {
 # the records and named types a name means in scope, a name with parameters is a type only applied (applied_type)
 types_named(scope: Scope, name: text) as list<Definition> := named_in(scope, name).filter(definition => definition.kind == DefinitionKind.Record or names_type(definition) and not fact_of(definition.definer, TYPE_NAMED) is Fn)
 # A type name applied anywhere in a type is the type it names, `(not p) -> T`.
-type_named_bound(type: Node, scope: Scope) as Node := type_named_bound(applied_written(type, scope) ?? return parts_named_bound(type, scope), scope)
+type_named_bound(type: Node, scope: Scope) as Node := type_bound(applied_written(type, scope) ?? return parts_named_bound(type, scope), scope, PROGRAM_DEPTH)
 parts_named_bound(type: Node, scope: Scope) as Node := match type {
 	Symbol(name) => {
 		/* the record or the named type its scope sees, the innermost: a type's name is the type it names, as written
@@ -309,7 +311,15 @@ applied_type(type: Node, scope: Scope) as Node? := {
 }
 # This checks whether a definition is a type name with parameters, applied at each use (applied_type).
 names_applied_type(definition: Definition) as bool := fact_of(definition.definer, TYPE_NAMED) is Fn
-applied_written(type: Node, scope: Scope) as Node? := with_fact(applied_type(type, scope) ?? return ø, WRITTEN, Text("${type}"))
+applied_written(type: Node, scope: Scope) as Node? := sized(type, row => row) ?? with_fact(applied_type(type, scope) ?? return ø, WRITTEN, Text(shown_written(type)))
+# `int[]` is `list<int>` and `int[2][3]` two rows of three, `2 * (3 * int)` (wiki/type.md); ø for a type of no brackets
+sized(type: Node, row: (Node) -> Node) as Node? := match type {
+	Item(item, size) => sized_of(item, inner => Call(symbol(COUNTED_TYPE), [size, row(inner)]))
+	Key(item, Op.None, List([], Square, _)) => sized_of(item, inner => Key(symbol(LIST_TYPE), Op.None, List([row(inner)], Less, Separator.None)))
+	List([Call(called, items)], Round, _) => if text(called) == COUNTED_TYPE then row(Call(called, items)) else ø
+	_ => ø
+}
+sized_of(item: Node, row: (Node) -> Node) as Node := sized(item, row) ?? row(item)
 /* an argument as a type's parameter takes it: a type parameter (bare, or `T: Type`) only a written type, a value
    parameter any value, which its condition reads as written in */
 argument_given(parameter: Node, argument: Node, name: text, scope: Scope) as Node := if declared_type(parameter) != ø and universe_written(declared_type(parameter)!) == ø or is_type_written(argument) or argument is symbol or returns_type(argument, scope) then argument else refused(argument, "${name}'s ${text(parameter_name(parameter))} is a type, and this is a value")
