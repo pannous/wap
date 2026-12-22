@@ -28,6 +28,11 @@ wasmtime_ran() (
 	started_first $preloads >"$started.$$" && mv -f "$started.$$" "$started" || exit 1
 	MSYS_NO_PATHCONV=1 wasmtime run -W "$WASMTIME_PROPOSALS,$WASMTIME_STACK" -O "gc-heap-initial-size=$heap_bytes,gc-heap-reservation=$heap_bytes,gc-heap-reservation-for-growth=0,gc-heap-may-move=n" --dir . --dir "$(root_folder)" $preloads --preload "program=$(host_path "$1")" --invoke main --argv0 "${read[0]}" "$(host_path "$started")" "${read[@]:1}"
 )
+# wasmtime_wap_written <path>: a `wap` command there that runs modules by wasmtime_ran of these scripts, for a machine with
+# no native wap yet
+wasmtime_wap_written() {
+	printf '#!/bin/bash\nsource "%s/scripts/lib/wap-host.sh" && wasmtime_ran "$@"\n' "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)" >"$1" && chmod +x "$1"
+}
 # started_first [--preload <name>=<file>]…: the module wasmtime runs, as text: its main runs each preloaded module's
 # warp/start, which sets that module's constants, then the program's main, as the native wap and the playground do
 started_first() {
