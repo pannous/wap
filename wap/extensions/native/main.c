@@ -104,11 +104,17 @@ void* wap_clock_time_get(void* data, void* caller, const uint8_t* given, size_t 
 	return answered(results, answer);
 }
 
-// the native wap's clock (run.wap engine_made): a thread ticking the engine's epoch once a second, so a store's epoch
-// deadline counts seconds; a thread wap cannot start, as the program's code runs on one only. wasmtime is found by name,
-// so a program that links no wasmtime builds as before
+// the native wap's clocks, threads wap cannot start, as the program's code runs on one only. The first (run.wap
+// engine_started) ticks an engine's epoch once a second, so a store's epoch deadline counts seconds. wasmtime is found by
+// name, so a program that links no wasmtime builds as before
 #include <pthread.h>
+#include <stdatomic.h>
 #include <unistd.h>
+static void thread_started(void* (*body)(void*), void* given) {
+	pthread_t thread;
+	pthread_create(&thread, NULL, body, given);
+	pthread_detach(thread);
+}
 static void* epoch_ticking(void* engine) {
 	void (*epoch_incremented)(void*) = (void (*)(void*))native_function("c", "wasmtime_engine_increment_epoch");
 	for (;;) { sleep(1); epoch_incremented(engine); }
@@ -142,10 +148,29 @@ const char* wap_seed_name(void) { return ""; }
 #endif
 // when this executable was built (commands.wap version)
 const char* wap_built(void) { return __DATE__ " " __TIME__; }
-void epoch_ticker_started(int64_t engine) {
-	pthread_t ticker;
-	pthread_create(&ticker, NULL, epoch_ticking, (void*)(intptr_t)engine);
-	pthread_detach(ticker);
+void epoch_ticker_started(int64_t engine) { thread_started(epoch_ticking, (void*)(intptr_t)engine); }
+// the second (run.wap time_cap_set) ends the whole process once the seconds set are over, wherever the program is, in a C
+// function too: what is said goes to stderr, the file is removed and what C still buffers is written out
+enum { NO_TIME_CAP = 0, TIME_CAP_STATUS = 1 };
+static _Atomic int64_t cap_seconds_left = NO_TIME_CAP;
+static char* cap_said = NULL;
+static char* cap_file = NULL;
+static void* cap_watching(void* given) {
+	do sleep(1); while (cap_seconds_left == NO_TIME_CAP || --cap_seconds_left > 0);
+	fflush(stdout);
+	dprintf(STDERR_FILENO, "%s\n", cap_said);
+	unlink(cap_file);
+	_exit(TIME_CAP_STATUS);
+	return given;
+}
+void time_cap_lifted(void) { cap_seconds_left = NO_TIME_CAP; }
+void time_cap_set(int64_t seconds, const char* said, const char* file) {
+	static int watching = 0;
+	time_cap_lifted();
+	cap_said = strdup(said);
+	cap_file = strdup(file);
+	cap_seconds_left = seconds;
+	if (!watching) { watching = 1; thread_started(cap_watching, NULL); }
 }
 
 void run_main(w2c_program* program) { w2c_program_main(program); }
