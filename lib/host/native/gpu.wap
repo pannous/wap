@@ -432,6 +432,7 @@ asked(callback: text): int := {
 # the run's one device, asked for at its first painting; no when there is none, gpu.failure saying why
 device_ready(): bool := {
 	if gpu.device != 0 { return yes }
+	if not library_has("wgpu_native", "wgpuCreateInstance") { return given_up("no libwgpu_native beside wap") }
 	# Metal's shader compiler never answers a process forked without exec
 	own_process()
 	if gpu.instance == 0 { gpu.instance = wgpuCreateInstance(0) }
@@ -580,7 +581,7 @@ number_list(value: list<any>): text := {
 array_room(layout: Layout): text := if #layout.arrays == MOST_STORAGE_ARRAYS then "is one list too many: paint's values hold at most 12" else ""
 member_laid_out(layout: Layout, name: text, value: any): text := {
 	if name == INDICES_NAME {
-		if not (value is list<any>) or value.any(item => item is list<any>) { return "is a flat list of index numbers" }
+		if not (value is list) or value.any(item => item is list) { return "is a flat list of index numbers" }
 		if #value == 0 { return "is empty" }
 		why = number_list(value)
 		if why != "" { return why }
@@ -588,7 +589,7 @@ member_laid_out(layout: Layout, name: text, value: any): text := {
 		return ""
 	}
 	if name == INDIRECT_NAME {
-		if not (value is list<any>) or value.any(item => item is list<any>) { return "is a flat list of indirect numbers" }
+		if not (value is list) or value.any(item => item is list) { return "is a flat list of indirect numbers" }
 		if #value != 4 and #value != 5 { return "is four numbers, or five for an indexed draw" }
 		why = number_list(value)
 		if why != "" { return why }
@@ -597,8 +598,8 @@ member_laid_out(layout: Layout, name: text, value: any): text := {
 	}
 	if name == WORKGROUPS_NAME {
 		# a count alone is one count, as the page reads it (host-gpu.js [asked].flat())
-		counts = if value is list<any> then value else [value]
-		if counts.any(item => item is list<any>) or #counts < 1 or #counts > 3 { return "is one to three counts" }
+		counts = if value is list then value else [value]
+		if counts.any(item => item is list) or #counts < 1 or #counts > 3 { return "is one to three counts" }
 		groups: list<int> = []
 		for x in counts {
 			if x is int and x >= 1 { groups.add(x) } else { return "needs positive ints" }
@@ -620,11 +621,15 @@ member_laid_out(layout: Layout, name: text, value: any): text := {
 		layout.arrays.add(Named(name, value))
 		return ""
 	}
-	if value is list<any> {
+	if value is list {
 		# more numbers than a vec4f holds, or vectors, are a storage array<vec4f>, its tail padded to a whole vec4f
-		vectors = value.any(item => item is list<any>)
+		vectors = value.any(item => item is list)
 		if vectors or #value > VECTOR_FLOATS {
-			numbers = if vectors then [if i < #item then float(item[i]) else 0.0 for item in value for i in 0 .. VECTOR_FLOATS] else [float(x) for x in value]
+			numbers: list<float> = []
+			for item in value {
+				if item is list { for x in item { numbers.add(float(x)) }; padded(numbers, VECTOR_FLOATS) }
+				else { numbers.add(float(item)) }
+			}
 			padded(numbers, VECTOR_FLOATS)
 			if #numbers == 0 { numbers = [0.0, 0.0, 0.0, 0.0] }
 			return array_laid(layout, name, numbers)
@@ -878,7 +883,7 @@ atlas_pixels(spec: text): int := {
 	payload_bytes = 0
 	at = 0
 	for i in 0 .. entries {
-		entry = head + i * ATLAS_ENTRY
+		entry = pointer_moved(head, i * ATLAS_ENTRY)
 		if field_u32(entry, AtlasEntryField.Id as int) == id {
 			found = field_u32(entry, AtlasEntryField.Format as int) == ATLAS_RGBA8
 			raw = field_u32(entry, AtlasEntryField.RawBytes as int)
@@ -943,7 +948,7 @@ bindings_of(layout: int, entries: list<Binding>): int := {
 	array = calloc(#entries, BIND_ENTRY)
 	for i in 0 .. #entries {
 		entry = entries[i]
-		slot = array + i * BIND_ENTRY
+		slot = pointer_moved(array, i * BIND_ENTRY)
 		set_field_i32(slot, BindEntryField.Binding as int, entry.binding)
 		set_field_pointer(slot, BindEntryField.Buffer as int, entry.buffer)
 		set_field_i64(slot, BindEntryField.Size as int, entry.size)
@@ -1154,7 +1159,7 @@ compute_entry_points(shader: text): list<text> := {
 compute_group_layout(declared: list<StorageArray>): int := {
 	entries = calloc(#declared, LAYOUT_ENTRY)
 	for i in 0 .. #declared {
-		slot = entries + i * LAYOUT_ENTRY
+		slot = pointer_moved(entries, i * LAYOUT_ENTRY)
 		set_field_i32(slot, LayoutEntryField.Binding as int, declared[i].binding)
 		set_field_i64(slot, LayoutEntryField.Visibility as int, STAGE_COMPUTE)
 		set_field_i32(slot, LayoutEntryField.BufferType as int, if declared[i].writes then BUFFER_BINDING_STORAGE else BUFFER_BINDING_READ_ONLY)
@@ -1680,7 +1685,7 @@ storage_arrays(shader: text): list<StorageArray> := {
 }
 # the given arrays put into the declared ones, in the order given; raises why where they do not fit
 arrays_given(given: any, declared: list<StorageArray>): list<StorageArray> := {
-	if given is list<any> {
+	if given is list {
 		first = declared.filter(array => array.binding == 0)
 		if #first == 0 { raise "gpu_compute of a list: the shader declares no storage array at @binding(0)" }
 		first[0].given = given
