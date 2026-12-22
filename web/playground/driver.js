@@ -67,8 +67,9 @@ function withWasi(imports, wasi) {
 // a module's entry run: its exit status, 0 when it returned (exitCode: the code its host word exit ended it with); a
 // trap's sentence to stderr. A program exporting show runs main, and its value goes to `shown` as the text _start would
 // print (the page's value line, apart from what it printed); else _start, else a primitive module's main. A run that
-// `awaits` enters through WebAssembly.promising, its status then a promise
-function ranToEnd(exports, output, exitCode = () => undefined, shown, awaits = false) {
+// `awaits` enters through WebAssembly.promising, its status then a promise. A run that went well ends with its `finishers`:
+// what still waits for events, timers and tasks, then `on exit`
+function ranToEnd(exports, output, exitCode = () => undefined, shown, awaits = false, finishers = () => []) {
 	const failed = failure => {
 		if (failure instanceof WasiExit) return failure.code;
 		if (exitCode() !== undefined) return exitCode();
@@ -80,10 +81,11 @@ function ranToEnd(exports, output, exitCode = () => undefined, shown, awaits = f
 	const ended = value => {
 		if (showing) shown(shownValue(exports, value), value);
 		else if (entry === exports.main) printedResult(value, output);
-		return 0;
+		return finishers().reduce((before, finisher) => afterwards(before, () => afterwards(entered(finisher)(), () => 0)), 0);
 	};
+	const entered = word => awaits ? WebAssembly.promising(word) : word;
 	try {
-		const value = (awaits ? WebAssembly.promising(entry) : entry)();
+		const value = entered(entry)();
 		return value instanceof Promise ? value.then(ended).catch(failed) : ended(value);
 	} catch (failure) {
 		return failed(failure);
@@ -322,9 +324,9 @@ function withSource(code, file, work) {
 
 // what a run said on stderr, printed when it ended well, its failure when not, and its value when `valued`:
 // { status, said, value }; `awaits`: its main waits for promises (JSPI)
-function ranSaying(exports, print, exitCode, valued = false, awaits = false) {
+function ranSaying(exports, print, exitCode, valued = false, awaits = false, finishers) {
 	let said = "", value = "", result;
-	const status = ranToEnd(exports, (text, stream) => stream === STDERR ? said += text : print(text, stream), exitCode, valued ? (shown, node) => { value = shown; result = node; } : undefined, awaits);
+	const status = ranToEnd(exports, (text, stream) => stream === STDERR ? said += text : print(text, stream), exitCode, valued ? (shown, node) => { value = shown; result = node; } : undefined, awaits, finishers);
 	return afterwards(status, status => {
 		if (status === 0 && said) print(said, STDERR);
 		return { status, said: said.trimEnd(), value, result };
@@ -402,7 +404,7 @@ function programRan(bytes, file, hooks) {
 	} catch (failure) {
 		return { status: FAILURE_STATUS, said: String(failure.message ?? failure) };
 	}
-	const ran = ranSaying(holder.exports, hooks.print, () => holder.exitCode, !self.valueAsData, holder.run.awaits);
+	const ran = ranSaying(holder.exports, hooks.print, () => holder.exitCode, !self.valueAsData, holder.run.awaits, holder.finishers);
 	return afterwards(ran, ran => {
 		eachHostPart("finished", holder, hooks);
 		holder.value = ran.result;
