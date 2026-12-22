@@ -1355,7 +1355,8 @@ def frame_shaders_wrong():
 			const page = () => `value ${{document.getElementById("value").textContent}} status ${{document.getElementById("status").textContent}} output ${{document.getElementById("output").textContent.slice(0, 300)}}`;
 			const looks = [];
 			const shown = () => [...document.querySelectorAll("#paintings canvas")].at(-1);
-			for (const started = performance.now(); !shown() && performance.now() - started < {FRAME_SHADER_FIRST_MS};) await new Promise(done => setTimeout(done, 100));
+			const last = shown()?.width; // the canvas of the program before stays until this one paints
+			for (const started = performance.now(); (shown()?.width ?? last) === last && performance.now() - started < {FRAME_SHADER_FIRST_MS};) await new Promise(done => setTimeout(done, 100));
 			for (const wait of [0, {FRAME_SHADER_LOOK_AGAIN_MS}]) {{
 				for (let moved = 0, started = performance.now(); performance.now() - started < wait; moved++) {{
 					const bounds = shown()?.getBoundingClientRect();
