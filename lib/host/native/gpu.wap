@@ -560,7 +560,7 @@ declares(shader: text, name: text): bool := ["fn ", "var ", "let ", "const "].an
 # item, or of more than 4 numbers) a read-only storage array of its own, as long as it is
 # a storage array or a picture among the values: its name and the value given
 class Named { name: text, value: any }
-class Layout { floats: list<float>, declarations: list<text>, instances: int, arrays: list<Named>, depth: bool, indices: list<any>, indirect: list<any>, compute: text, workgroups: list<int>, pictures: list<Named> = [] }
+class Layout { floats: list<float>, declarations: list<text>, instances: int, arrays: list<Named>, depth: bool, indices: list<int>, indirect: list<int>, compute: text, workgroups: list<int>, pictures: list<Named> = [] }
 # the values laid out; ø and gpu.failure where one does not fit
 values_laid_out(values: map<text, any>): Layout? := {
 	layout = Layout([], [], 1, [], no, [], [], "", [1, 1, 1])
@@ -574,9 +574,15 @@ values_laid_out(values: map<text, any>): Layout? := {
 	padded(layout.floats, VECTOR_FLOATS)
 	layout
 }
-number_list(value: list<any>): text := {
+number_list(value: list): text := {
 	for x in value { if not (x is number) { return "needs numbers" } }
 	""
+}
+# numbers as the 32 bit words of an index or indirect buffer
+buffer_words(numbers: any): list<int> := {
+	words: list<int> = []
+	if numbers is list { for x in numbers { words.add(low_bits(int(x), 32)) } }
+	words
 }
 array_room(layout: Layout): text := if #layout.arrays == MOST_STORAGE_ARRAYS then "is one list too many: paint's values hold at most 12" else ""
 member_laid_out(layout: Layout, name: text, value: any): text := {
@@ -585,7 +591,7 @@ member_laid_out(layout: Layout, name: text, value: any): text := {
 		if #value == 0 { return "is empty" }
 		why = number_list(value)
 		if why != "" { return why }
-		layout.indices = value
+		layout.indices = buffer_words(value)
 		return ""
 	}
 	if name == INDIRECT_NAME {
@@ -593,7 +599,7 @@ member_laid_out(layout: Layout, name: text, value: any): text := {
 		if #value != 4 and #value != 5 { return "is four numbers, or five for an indexed draw" }
 		why = number_list(value)
 		if why != "" { return why }
-		layout.indirect = value
+		layout.indirect = buffer_words(value)
 		return ""
 	}
 	if name == WORKGROUPS_NAME {
@@ -1124,13 +1130,12 @@ drawing_made(written: text, values: map<text, any>, width: int, height: int): Dr
 	if indexed {
 		usage = BUFFER_INDEX
 		if layout.compute != "" { usage = usage + BUFFER_STORAGE }
-		drawing.index_buffer = cells_kept(INDICES_NAME, [low_bits(int(x), 32) for x in layout.indices], usage)
+		drawing.index_buffer = cells_kept(INDICES_NAME, layout.indices, usage)
 		drawing.named.add(NamedBuffer(INDICES_NAME, drawing.index_buffer, drawing.index_count * WORD_BYTES))
 	}
 	if #layout.indirect > 0 {
-		words = [low_bits(int(x), 32) for x in layout.indirect]
-		drawing.indirect_buffer = cells_kept(INDIRECT_NAME, words, BUFFER_INDIRECT + BUFFER_STORAGE)
-		drawing.named.add(NamedBuffer(INDIRECT_NAME, drawing.indirect_buffer, #words * WORD_BYTES))
+		drawing.indirect_buffer = cells_kept(INDIRECT_NAME, layout.indirect, BUFFER_INDIRECT + BUFFER_STORAGE)
+		drawing.named.add(NamedBuffer(INDIRECT_NAME, drawing.indirect_buffer, #layout.indirect * WORD_BYTES))
 	}
 	if layout.compute != "" {
 		pyramid_for(width, height)
