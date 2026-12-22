@@ -115,16 +115,17 @@ compared() {
 }
 # the baseline with this system's reds of the tests run in place of what it knew of them here: a check red here and
 # known red on the other system is red everywhere; one red everywhere before and green here now is the other system's;
-# a red only here is this system's; the other system's own lines stay. Every other test's lines stay as they stand,
+# a red only here stays this system's; a new red is red everywhere until the other system shows it green; the other
+# system's own lines stay. Every other test's lines stay as they stand,
 # the lines of the tests run follow them, sorted
 known() {
 	{ known_reds out "$@"; awk -v here="$SYSTEM" -v other="$OTHER_SYSTEM" '
 		FILENAME == ARGV[1] { red[$0]; next }
 		{ tag = ""; check = $0; if (match(check, /^\[[^]]*\] /)) { tag = substr(check, 2, RLENGTH - 3); check = substr(check, RLENGTH + 1) } }
+		check in red { print (tag == here ? $0 : check); seen[check]; next }
 		tag == here { next }
-		check in red { print check; seen[check]; next }
 		{ print (tag == "" ? "[" other "] " check : $0) }
-		END { for (check in red) if (!(check in seen)) print "[" here "] " check }' "$REDS" <(known_reds in "$@") | LC_ALL=C sort -u; } >"$KNOWN_REDS.$$" && mv "$KNOWN_REDS.$$" "$KNOWN_REDS"
+		END { for (check in red) if (!(check in seen)) print check }' "$REDS" <(known_reds in "$@") | LC_ALL=C sort -u; } >"$KNOWN_REDS.$$" && mv "$KNOWN_REDS.$$" "$KNOWN_REDS"
 	echo "test/reds.txt now holds the $(wc -l <"$REDS" | tr -d ' ') reds of these tests here"
 }
 # source_compiled <program> <module>: compiled by the compiler under test within its cap, else guarded.sh names the program;
