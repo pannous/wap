@@ -15,13 +15,19 @@ retired instructions (`/usr/bin/time -l`), one run each, compared over the same 
 |---|---|---|---|---|---|  
 | Baseline | 963 G | 20.9 G, 1624 MB | 52.9 G, 19.6 MB | | |  
 | No epoch checks | −19% | −20% | −6%, −5% size | setting and wap's native driver | no change needed |  
-| Smaller objects (12-byte header, 8-byte alignment) | −5% | −2%, −22% memory | 0 | patch, 27+ 21− lines | yes |  
+| Smaller objects (12-byte header, 8-byte alignment) | −4% | −1%, −22% memory | 0 | patch, 23+ 21− lines | yes |  
 | Collector's copy loop inline | −2% | 0 | 0 | patch, 307 lines | yes |  
 | Element address without the array's whole size | −2% | −4% | −1% | patch, shorter than before | yes |  
-| Leaf types final | −2%, −7% without epochs | −3% | −12%, −7% size | emitter | no change needed |  
-| All of them | −34% | −30%, −22% memory | −19%, −14% size | | |  
+| Final types: a type that extends another and that no type extends | −7% without epochs | −2% | −11%, −7% size | emitter, 3 lines | no change needed |  
+| One cast per matched case, on top of final types | −1% without epochs | −4% | −4%, −3% size | emitter, 15 lines | no change needed |  
+| Inlining across functions (`inlining=gc`), on top of all | −2% | −3% | +8%, 2.2 GB instead of 0.5 | setting | no change needed |  
+| No unwind tables | – | 0 | 0, −4% size | setting | no change needed |  
+| No address map | – | −1% | −1%, −9% size, a trap names no place | setting | no change needed |  
+| No symbols, no threads | – | 0 | 0, −7% size | setting | no change needed |  
+| Optimized for size | – | 0 | 0 | setting | no change needed |  
+| Epochs, objects, copy loop, element address and every leaf type final, together | −34% | −30%, −22% memory | −19%, −14% size | | |  
   
-An uncached hello takes 3.64 G, 2.67 G with all of them; a cached hello 0.08 G.  
+An uncached hello takes 3.64 G, 2.67 G with those together; a cached hello 0.08 G.  
   
 ## What costs what  
 - An epoch check is a load, a compare and a branch at each function's entry and each loop's head. wap's functions are  
