@@ -20,26 +20,37 @@ terminating(language: Language, rules: Rules) := {
 	/* each module read joins the rules it uses into a grammar of its own: a set of rules once checked holds in every one,
 	   and in every compile whose warm state carries it (extensions/warm.wap) */
 	set = text(hashed(rules.keys.keys.sorted().join("\n"), SET_PRINTS))
-	if not terminating_sets.has(set) { for head in rules.unchecked.unique { cycle_refused(language, rules, head, []) } }
+	if not terminating_sets.has(set) {
+		heads = written_heads(rules, rules.by_head.keys)
+		for head in rules.unchecked.unique { cycle_refused(language, rules, heads, head, []) }
+	}
 	terminating_sets[set] = yes
 	rules.unchecked = []
 }
 # the sets of rules found terminating, each by its fingerprint
 terminating_sets: map<text, bool> = {}
 
-cycle_refused(language: Language, rules: Rules, head: text, path: list) := {
+/* the heads a refused cycle may run through: every word their rules' patterns spell stands in a template of such a head.
+   Most heads fall here, so the paths left to follow are few */
+written_heads(rules: Rules, heads: list<text>) as list<text> := {
+	spelled = spelled_words(rules_on(rules, heads))
+	written = heads.filter(head => rules.by_head[head].all(rule => written_back(rule, spelled)))
+	if #written == #heads then heads else written_heads(rules, written)
+}
+
+cycle_refused(language: Language, rules: Rules, heads: list<text>, head: text, path: list) := {
 	if path.contains(head) {
 		closing = path[path.index_of(head) ..] + [head]
 		alone = #closing.unique == 1
 		cycle = rules_on(rules, closing)
 		growing = cycle.filter(rule => not shrinking(rule) and rule.fact == "" and (not alone or fires_on_itself(rule)))
-		if growing is not empty and cycle.all(rule => written_back(rule, cycle)) {
+		if growing is not empty and cycle.all(rule => written_back(rule, spelled_words(cycle))) {
 			refused(growing#1.written, "these rules may rewrite forever: " + closing.join(" → "))
 		}
 		return
 	}
-	for next in rules_on(rules, [head]).flat_map(rule => template_heads(language, rule.template)).unique {
-		cycle_refused(language, rules, next, path + [head])
+	for next in rules_on(rules, [head]).flat_map(rule => template_heads(language, rule.template)).unique.filter(next => heads.contains(next)) {
+		cycle_refused(language, rules, heads, next, path + [head])
 	}
 }
 
@@ -68,11 +79,11 @@ size_of(n: Node) as int := 1 + direct_parts(n).map(size_of).sum()
 /* whether the templates of a cycle spell every literal word of a rule's pattern; when they don't, the rule fires only on
    copies of the program's own code, `rule ($f($p...): $r from $library) => …` once per `from` the program wrote, and
    so the cycle runs as often */
-written_back(rule: Rule, cycle: list<Rule>) as bool := {
-	# the words the cycle's templates spell, in any spelling of them
-	words = cycle.flat_map(other => nodes_in(other.template)).filter(node => node is symbol)
-	spelled = words.map(node => canonical_word(text(node)))
-	literal_words(rule.matcher).all(word => spelled.contains(word))
+written_back(rule: Rule, spelled: list<text>) as bool := literal_words(rule.matcher).all(word => spelled.contains(word))
+# the words the rules' templates spell, in any spelling of them
+spelled_words(rules: list<Rule>) as list<text> := {
+	words = rules.flat_map(rule => nodes_in(rule.template)).filter(node => node is symbol)
+	words.map(node => canonical_word(text(node)))
 }
 literal_words(m: Matcher) as list<text> := {
 	own = if m.test == Test.Literal and m.literal is symbol then [m.spelled] else []

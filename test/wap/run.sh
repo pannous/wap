@@ -72,12 +72,13 @@ native_unseen() {
 }
 # a test of test/wap/, however its path is written
 in_scripts() { [ "$(cd -P "$(dirname "$1")" && pwd -P)" = "$here" ]; }
-# the tests' outputs read into one line: checks passed and failed, the tests that failed
+# how many lines of the tests' outputs begin with this mark: ✓ passed, ✗ failed, ⊘ skipped (marked <mark> <test>…)
+marked() { local mark=$1; shift; outputs "$@" | xargs cat | grep -c "^$mark"; }
+# the tests' outputs read into one line: checks passed, failed and skipped, the tests that failed
 summed() {
-	local passed failed
-	passed=$(outputs "$@" | xargs cat | grep -c '^✓')
-	failed=$(outputs "$@" | xargs cat | grep -c '^✗')
-	echo "wap tests: $passed ✓, $failed ✗ in $# tests, $(($(date +%s) - started)) s$( [ "$failed" = 0 ] || printf '; failed: %s' "$(outputs "$@" | xargs grep -l '^✗' | sed -e "s|^$results/||" -e 's/\.txt$//' | tr '\n' ' ')")"
+	local failed
+	failed=$(marked ✗ "$@")
+	echo "wap tests: $(marked ✓ "$@") ✓, $failed ✗, $(marked ⊘ "$@") ⊘ skipped in $# tests, $(($(date +%s) - started)) s$( [ "$failed" = 0 ] || printf '; failed: %s' "$(outputs "$@" | xargs grep -l '^✗' | sed -e "s|^$results/||" -e 's/\.txt$//' | tr '\n' ' ')")"
 }
 # the red checks of the tests run, `<test file>: <check name>` each, without the values got and expected
 # a test that did not compile and run through read none of its checks after that: each the baseline expects red stays red
@@ -157,7 +158,7 @@ wanted_ran() {
 			wanted="it runs"
 		fi
 		[ -n "$start" ] && [ $((dropped += 1)) -le $WANTED_REFUSALS ] || { echo "$said"; return 1; }
-		echo "✗ $(sed -n "${start}p" "$program" | sed -E -e "$CHECK_NAMED" | cut -c1-$RED_NAME_LENGTH): got $said, expected $wanted"
+		check "$(sed -n "${start}p" "$program" | sed -E -e "$CHECK_NAMED" | cut -c1-$RED_NAME_LENGTH)" "$said" "$wanted"
 		awk -v start="$start" -v statement="$STATEMENT_START" 'NR > start && $0 ~ statement { start = 0 } start && NR >= start { $0 = "" } 1' "$program" >"$program.blanked" && mv "$program.blanked" "$program"
 	done
 }

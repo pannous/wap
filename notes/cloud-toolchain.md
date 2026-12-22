@@ -5,7 +5,9 @@ the pre-release `cloud-toolchain` on pannous/wap, which `.github/workflows/cloud
 `scripts/cloud-toolchain.sh` installs:  
 
 - `/opt/wap-toolchain/warp/`: warp, its wasmtime library (`lib/libwarp_wasmtime.so`, which the native wap links) and  
-  `wap`, a host that runs wap's modules until the tests build the tree's own native wap (test/wap/compile.sh)  
+  `wap`, a host that runs wap's modules until the tests build the tree's own native wap (test/wap/compile.sh). Installed  
+  for a checkout, `wap` is wasmtime's command with the native wap's 4 GB heap (scripts/lib/wap-host.sh  
+  `wasmtime_wap_written`)  
 - `/opt/wap-toolchain/wasmtime/`: the wasmtime command (scripts/lib/wap-host.sh)  
 - `/opt/wap-toolchain/wabt/`: wasm2c from wabt's source at `WABT_COMMIT`, with its runtime and headers  
 - `/opt/wap-toolchain/llvm/bin/llvm-dwarfdump`: from LLVM's release at `LLVM`, as test_debug reads a debug module's  
