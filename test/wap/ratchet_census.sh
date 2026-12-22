@@ -47,6 +47,8 @@ wap_beside_copied "$root" "$stage" || exit 1
 (cd "$root" && $wap "$compiler" scripts/wap-census.warp "$census" >"$report" 2>&1 &&
 	scripts/job-slot.sh --measure $wap "$census" $(compiler_sources) >"$report" 2>&1)
 total=$(grep '^total' "$report" | cut -f2)
+# a census that stopped before its total line says what stopped it
+[ -n "$total" ] || { echo "the census stopped without its total line, its last lines:"; tail -n 20 "$report"; }
 # the typed functions the compile's kernel environment holds as assumptions, shown beside the total
 assumed=$(grep '^assumed' "$report" | cut -f2)
 measure="$stage/wap-size.wasm"
