@@ -1125,7 +1125,8 @@ function gpuTaskWorker() {
 addHostPart({
 	systemValue: (value, holder) => value === GPU_PAINTS ? gpuPaints(holder) : value === GPU_DRAWING ? gpuDrawing() : undefined,
 	words: (holder, hooks, { program }) => {
-		const plain = node => guestPlain(program(), node);
+		// (a value host-page.js read already: {plain})
+		const plain = node => node?.plain ?? guestPlain(program(), node);
 		// floats, also the whole ones (newGuestValue would make 3 an Int); ints of an array<i32> or array<u32>
 		const numberList = (values, Elements) => Elements === Float32Array ? newGuestFloats(program(), values) : newGuestInts(program(), values);
 		// as src/diagnostics/diagnostic.rs report_runtime_warning_once: the notice once a run, its detail after a colon
@@ -1144,7 +1145,7 @@ addHostPart({
 			return plained;
 		};
 		const renderValues = (shader, width, height, values) =>
-			({ ...builtinValues(shader, width, height), ...(values == null ? {} : picturesRead(values, plain(values))) });
+			({ ...builtinValues(shader, width, height), ...(values == null ? {} : values.plain ?? picturesRead(values, plain(values))) });
 		const renderJob = (shader, width, height, values) =>
 			({ shader, width: Number(width), height: Number(height), values: renderValues(shader, Number(width), Number(height), values) });
 		// the pixels as a Uint32Array, for gpu_render and for paint given a shader (host.js, P234)
@@ -1303,29 +1304,32 @@ addHostPart({
 		};
 		const shownAt = (job) => {
 			if (hooks.gpuCanvas && !canvasFailure) {
-				try { return BigInt(fieldShown(job)); }
+				try { return fieldShown(job); }
 				catch (failure) {
 					canvasFailure = failure.message;
 					warnOnce(CANVAS_FAILED, canvasFailure);
 				}
 			}
-			return BigInt(gpuJob("gpu_show", job));
+			return gpuJob("gpu_show", job);
 		};
-		const shown = (shader, fields, values) => shownAt(fieldJob(shader, fields, values));
-		const shownSized = (shader, fields, width, height, values) => {
-			const job = fieldJob(shader, fields, values);
-			job.width = Number(width);
-			job.height = Number(height);
-			return shownAt(job);
+		const sizedJob = (shader, fields, width, height, values) => ({ ...fieldJob(shader, fields, values), width: Number(width), height: Number(height) });
+		const shown = (shader, fields, values) => BigInt(shownAt(fieldJob(shader, fields, values)));
+		const shownSized = (...pass) => BigInt(shownAt(sizedJob(...pass)));
+		const pixelsOf = job => gpuJob("gpu_picture", job, [], Uint32Array);
+		const pictured = (shader, fields, values) => newGuestInts(program(), pixelsOf(fieldJob(shader, fields, values)));
+		const picturedSized = (...pass) => newGuestInts(program(), pixelsOf(sizedJob(...pass)));
+		const formatNamed = () => gpuJob("gpu_fields_format", {});
+		const fieldsFormat = () => newGuestValue(program(), formatNamed());
+		// the same for the page's own library (host-page.js), whose values are read already
+		holder.gpuFields = { made: fieldsMade, recorded: passRecorded, shown: (...pass) => shownAt(sizedJob(...pass)), pictured: (...pass) => pixelsOf(sizedJob(...pass)), format: formatNamed };
+		// a compute shader over named lists or one list, the lists it left as JSON, a float written as one
+		holder.gpuArraysComputed = (code, arrays, workgroups) => {
+			const written = (values, Elements) => `[${Array.from(values, value => Elements === Float32Array && Number.isInteger(value) ? value.toFixed(1) : String(value)).join()}]`;
+			if (Array.isArray(arrays)) return written(gpuJob("gpu_compute", { shader: code, numbers: arrays.map(Number), workgroups }), gpuElements(code));
+			const elements = Object.fromEntries(storageArrays(code).map(array => [array.name, array.Elements]));
+			const left = gpuJob("gpu_compute", { shader: code, arrays: Object.fromEntries(Object.entries(arrays).map(([name, array]) => [name, [array].flat().map(Number)])), workgroups });
+			return `{${Object.entries(left).map(([name, values]) => `${JSON.stringify(name)}:${written(values, elements[name])}`).join()}}`;
 		};
-		const pictured = (shader, fields, values) => newGuestInts(program(), gpuJob("gpu_picture", fieldJob(shader, fields, values), [], Uint32Array));
-		const picturedSized = (shader, fields, width, height, values) => {
-			const job = fieldJob(shader, fields, values);
-			job.width = Number(width);
-			job.height = Number(height);
-			return newGuestInts(program(), gpuJob("gpu_picture", job, [], Uint32Array));
-		};
-		const fieldsFormat = () => newGuestValue(program(), gpuJob("gpu_fields_format", {}));
 		// a WGSL error inside a `try` is the program's to catch, as every host word's failure (host.js raisedInProgram)
 		return {
 			gpu_computed: computed,
