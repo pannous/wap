@@ -7,6 +7,8 @@
    path's bytes from the third. A read goes into scratch(count). */
 enum HostCell { Iovec, Moved, Bytes }
 CELL_BYTES := 8
+# the most bytes one call of the host moves: wasmtime refuses a call of 128 MB, so a longer read or write goes on in the next
+MOVED_AT_ONCE := 67108864
 enum Iovec { Address, Length }
 # A record's fields are memory words of 4 bytes, unless it says otherwise.
 WORD_BYTES := 4
@@ -66,10 +68,10 @@ set_memory_word(at: int, word: int) := prim i32.store(at, word)
 field_address(record: int, field: enum, width: int = WORD_BYTES) as int := record + width * index(field)
 # the address of one of the host's cells
 cell(c: HostCell) as int := field_address(0, c, CELL_BYTES)
-# the one iovec in its cell naming count bytes from an address
+# the one iovec in its cell naming count bytes from an address, as many of them as one call moves
 iovec_named(at: int, count: int) := {
 	set_memory_word(field_address(cell(HostCell.Iovec), Iovec.Address), at)
-	set_memory_word(field_address(cell(HostCell.Iovec), Iovec.Length), count)
+	set_memory_word(field_address(cell(HostCell.Iovec), Iovec.Length), if count > MOVED_AT_ONCE then MOVED_AT_ONCE else count)
 }
 # Read the unsigned 32-bit word at an address.
 unsigned_word(at: int) as int := memory_word(at) % WORD_RANGE
@@ -227,13 +229,14 @@ folder_name(folder: int) as text? := {
 }
 # Open the file; raise the refusal and the path when the path cannot be opened.
 opened(path: text, flags: int, rights: int, refusal: text) as int := opened_at(path, flags, rights) ?? raise(refusal + path)
-# Read a file's bytes into memory from `at` until `total` are read or a read gives none; return the count read.
+# Read a file's bytes into memory from `at` until `total` are read or a read gives none; return the count read. A read the host refuses raises.
 bytes_read(file: int, at: int, total: int) as int := {
 	done = 0
 	moved = cell(HostCell.Moved)
 	while done < total {
 		iovec_named(at + done, total - done)
-		fd_read(file, cell(HostCell.Iovec), 1, moved)
+		error = fd_read(file, cell(HostCell.Iovec), 1, moved)
+		if error != 0 { raise "cannot read after ${done} of ${total} bytes: the host's error ${error}" }
 		if memory_word(moved) == 0 { return done }
 		done += memory_word(moved)
 	}
