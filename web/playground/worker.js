@@ -43,9 +43,6 @@ self.askPageClipboard = shared => self.postMessage({ type: "clipboard read", sha
 self.askPageDecode = (shared, url, bytes) => self.postMessage({ type: "sound decode", shared, url, bytes }); // host-sound.js pageDecoded
 self.askPageCall = (shared, request) => self.postMessage({ type: "page call", shared, request }); // host-foreign.js callOnPage
 self.keepFile = (path, bytes) => post({ type: "file", path, bytes }); // save sound's WAV, for the page's download link
-// a program serving the page's requests (host-routes.js PAGE_SERVING): waiting for the next in `shared`, its answer
-self.servingPage = (shared, port) => self.postMessage({ type: "serving", shared, port });
-self.servedPage = response => self.postMessage({ type: "served", response });
 addPageSoundWords(post); // host-tasks.js
 const hooks = {
 	// a program's main may wait for a JS promise (driver.js programRan): evaluate awaits its run
@@ -173,8 +170,19 @@ function memberNames(code) {
 
 // a page event (playground.js): the live run's handler
 function handleEvent({ event, detail }) {
-	if (live?.exports.page_event) return showPageEvent(pageEventHandled(live, event, detail));
+	if (live) return showPageEvent(pageEventHandled(live, event, detail));
 	post({ type: "handled", value: `on ${event}: no running page handles it`, error: true });
+}
+
+// a request of the page (playground.js servedRequest): the live run's routes answer it
+function handleRequest({ request, referer }) {
+	try {
+		const served = requestAnswered(live, request);
+		post({ type: "served", served, method: request.method, referer });
+		return post({ type: "listening", events: pageEventsOf(served).map(event => `on ${event}`) });
+	} catch (failure) {
+		return post({ type: "handled", value: raisedMessage(live.exports, failure), error: true });
+	}
 }
 
 // a page of markup after its handler (driver.js pageEventHandled): the value, the page, the handlers it has now
@@ -217,6 +225,7 @@ async function waitedFor(name, promise) {
 async function handleMessage(data) {
 	if (data.warm) return warmUp();
 	if (data.event) return handleEvent(data);
+	if (data.request) return handleRequest(data);
 	if (data.bundle !== undefined) { // the running program keeps running
 		if (!compiler) await loadCompiler();
 		return post({ type: "bundle", bundle: workerBundle(data.bundle) });
