@@ -112,6 +112,9 @@ ln -sf "$(command -v clang)" "$ROOT/bin/cc"
 if [ $# -eq 1 ]; then
 	checkout=$(cd "$1" && pwd) || fail "no checkout at $1"
 	seed_installed "$checkout"
+	# the builds of a tree's compiler run on wasmtime's command with the native wap's heap, until the tree's own native wap
+	# is there; the archive's warp gives only the wasmtime library that one links
+	(source "$checkout/scripts/lib/wap-host.sh" && wasmtime_wap_written "$ROOT/warp/wap")
 fi
 # under sudo, the toolchain belongs to the user it was installed for, who writes machine code beside the seed
 [ -z "${SUDO_USER-}" ] || chown -R "$SUDO_USER" "$ROOT"
