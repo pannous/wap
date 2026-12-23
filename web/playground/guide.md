@@ -332,7 +332,7 @@ gcd(12, 18)
 
 Examples: "C libraries"; samples: lib, square, main, test_ffi, test_ffi_comprehensive, test_ffi_extended, modules, javascript, agent, csv_report, config_patch, slug_paths, free_slots, ask_claude, packages, c_lines, python_modules, numpy_matrix, rust_crates, regex_and_sha2  
 
-# Numbers and text  
+# Numbers  
 
 ## Numbers  
 
@@ -350,37 +350,8 @@ Parentheses go first.
 
 `/` divides.  
 
-```wap => 5/2
+```wap => 2.5
 10 / 4
-```
-
-`^` raises to a power. Numbers never get too big.  
-
-```wap => 1267650600228229401496703205376
-2 ^ 100
-```
-
-Fractions of whole numbers stay exact: no rounding, ever.  
-
-```wap => 1/2
-1/3 + 1/6
-```
-
-```wap => yes
-1/10 + 2/10 == 3/10
-```
-
-Roots and π are real numbers, and wap keeps them exact too: the square root of 2, squared, is exactly 2.  
-
-```wap => 2
-√2 * √2
-```
-
-Decimals like 0.1 are fast numbers (floats), what the computer's chip calculates with: quick, but rounded. Compare them  
-with `≈`, not `==`.  
-
-```wap => 0.30000000000000004
-0.1 + 0.2
 ```
 
 `mod` gives the remainder.  
@@ -389,6 +360,87 @@ with `≈`, not `==`.
 7 mod 2
 ```
 
+`^` raises to a power. Whole numbers never get too big.  
+
+```wap => 1267650600228229401496703205376
+2 ^ 100
+```
+
+Decimals like 0.1 are fast numbers (floats), what the computer's chip calculates with: quick, but rounded.  
+
+```wap => 0.30000000000000004
+0.1 + 0.2
+```
+
+So compare them with `≈`, not `==`.  
+
+```wap => yes
+0.1 + 0.2 ≈ 0.3
+```
+
+Examples: numbers; samples: simple, factorial, power, gcd, collatz, quadratic, sum, sin, sine, bits  
+
+## Exact numbers  
+
+With `use reals` nothing is rounded, ever: fractions stay fractions.  
+
+```wap => 1/2
+use reals
+1/3 + 1/6
+```
+
+Roots stay roots. The square root of 2, squared, is exactly 2.  
+
+```wap => 2
+use reals
+√2 * √2
+```
+
+wap simplifies them as you would on paper.  
+
+```wap => 5 + 2√6
+use reals
+(√2 + √3)^2
+```
+
+`==` is decided, not guessed. The golden ratio, squared, is itself plus 1:  
+
+```wap => yes
+use reals
+φ = (1 + √5) / 2
+φ^2 == φ + 1
+```
+
+π and ℯ are exact too.  
+
+```wap => 2π + ℯ
+use reals
+π * 2 + ℯ
+```
+
+```wap => [0, -1]
+use reals
+[sin(π), cos(π)]
+```
+
+Ask for as many digits as you like.  
+
+```wap => "3.1415926535897932384626433832795028841971693993751"
+use reals
+digits(π, 50)
+```
+
+Is √2 a fraction (ℚ is the set of all fractions)?  
+
+```wap => no
+use reals
+√2 ∈ ℚ
+```
+
+Examples: ; samples: hyperreals  
+
+## Units  
+
 Numbers can have units.  
 
 ```wap => 150min
@@ -396,14 +448,46 @@ use units
 2h + 30min
 ```
 
-Complex numbers come with `use complex`: `ⅈ` is the imaginary unit, √-1.  
+A distance divided by a time is a speed.  
+
+```wap => 50km/h
+use units
+100km / 2h
+```
+
+`in` shows a quantity in another unit.  
+
+```wap => 1.5h
+use units
+90min in h
+```
+
+Adding meters to seconds is an error, not a wrong number.  
+
+```wap => "that makes no sense"
+use units
+try text(3m + 2s) else "that makes no sense"
+```
+
+Examples: ; samples: measurements, units_dynamic, dates  
+
+## Complex numbers  
+
+`ⅈ` is the imaginary unit, √-1.  
+
+```wap => -1
+use complex
+ⅈ * ⅈ
+```
 
 ```wap => -5+10i
 use complex
 (3 + 4ⅈ) * (1 + 2ⅈ)
 ```
 
-Examples: numbers; samples: simple, factorial, power, gcd, collatz, quadratic, sum, sin, sine, measurements, units_dynamic, dates, bits, complex_numbers, complex_roots  
+Examples: ; samples: complex_numbers, complex_roots  
+
+# Text  
 
 ## Text  
 
