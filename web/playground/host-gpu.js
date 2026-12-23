@@ -365,7 +365,7 @@ async function gpuRendered({ shader, width, height, values, canvas }) {
 	// a painting into the page's canvas answers once the GPU drew it, as the native window's surface waits for the
 	// display: a program painting each frame no faster than its shader draws (#ocean queued
 	// frames far ahead of its heavy shader and showed two)
-	if (painted) return gpuSubmitted(device, encoder).then(() => answeredWithin(device.queue.onSubmittedWorkDone(), "drawn frame", GPU_WORK_WAIT_MS)).finally(released);
+	if (painted) return gpuSubmitted(device, encoder).then(() => gpuDrawn(device)).finally(released);
 	const rowBytes = Math.ceil(width * PIXEL_BYTES / ROW_ALIGNMENT) * ROW_ALIGNMENT;
 	const readback = readbackBuffer(device, rowBytes * height);
 	encoder.copyTextureToBuffer({ texture: image }, { buffer: readback, bytesPerRow: rowBytes, rowsPerImage: height }, [width, height]);
@@ -730,6 +730,9 @@ async function gpuSubmitted(device, encoder) {
 	if (invalid) throw new Error(invalid.message);
 }
 
+// once the GPU did all it was given, so no program runs ahead of it, its frames piling up there
+const gpuDrawn = device => answeredWithin(device.queue.onSubmittedWorkDone(), "drawn frame", GPU_WORK_WAIT_MS);
+
 // as gpuReadBack, the bytes of each readback buffer
 async function gpuReadBacks(device, encoder, readbacks) {
 	await gpuSubmitted(device, encoder);
@@ -1012,6 +1015,7 @@ async function finishPasses(device) {
 	const encoder = openEncoder;
 	openEncoder = null;
 	await gpuSubmitted(device, encoder);
+	await gpuDrawn(device);
 	releasePending();
 }
 function packedPixels(bytes, width, height, rowBytes) {
@@ -1036,7 +1040,7 @@ async function gpuShow(job) {
 	await drawInto(device, job.shader, values, set, canvasImage, painted.format);
 	const encoder = takeEncoder(device);
 	await gpuSubmitted(device, encoder);
-	await answeredWithin(device.queue.onSubmittedWorkDone(), "drawn frame", GPU_WORK_WAIT_MS);
+	await gpuDrawn(device);
 	closePassFrame();
 	releasePending();
 	return 1;
@@ -1356,8 +1360,13 @@ addHostPart({
 		const picturedSized = (...pass) => newGuestInts(program(), pixelsOf(sizedJob(...pass)));
 		const formatNamed = () => gpuJob("gpu_fields_format", {});
 		const fieldsFormat = () => newGuestValue(program(), formatNamed());
+		// the page canvas the fields were drawn into, by its id, else their pixels, as gpuPainted gives them
+		const fieldsPainted = (...pass) => {
+			const job = sizedJob(...pass);
+			return shownAt(job) ? paintCanvas.id : pixelsOf(job);
+		};
 		// the same for the page's own library (host-page.js), whose values are read already
-		holder.gpuFields = { made: fieldsMade, recorded: passRecorded, shown: (...pass) => shownAt(sizedJob(...pass)), pictured: (...pass) => pixelsOf(sizedJob(...pass)), format: formatNamed };
+		holder.gpuFields = { made: fieldsMade, recorded: passRecorded, shown: fieldsPainted, pictured: (...pass) => pixelsOf(sizedJob(...pass)), format: formatNamed };
 		// a compute shader over named lists or one list, the lists it left as JSON, a float written as one
 		holder.gpuArraysComputed = (code, arrays, workgroups) => {
 			const written = (values, Elements) => `[${Array.from(values, value => Elements === Float32Array && Number.isInteger(value) ? value.toFixed(1) : String(value)).join()}]`;
