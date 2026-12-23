@@ -6,6 +6,10 @@
 # (extensions/listeners.wap). A signal, `x = signal(0)`, is a value that tells its writes itself, wherever it is kept:
 # `x = 6` is its set, and a plain copy of it shares it.
 
+use events
+
+USED_ONLY := ["on"]
+
 # what a listener hears, by the words it is written with: every write, a changed value, each time a condition comes to hold, the first time only
 enum Hearing { Write = "on set", Change = "on change", Coming = "whenever", FirstComing = "once" }
 class Hearer<T> { hearing: Hearing; value: () -> T; act: (it: T) -> any; last: T; deaf: bool = no }
@@ -17,8 +21,8 @@ heard(words: text, names: list<text>, owner: () -> list<any>, value: () -> T, ac
 heard(words: text, names: list<text>, owner: () -> list<any>, value: () -> Signal<T>, act: (it: T) -> any) := heard(words, names, owner, () => get(value()), act)
 heard(words: text, names: list<text>, owner: () -> list<any>, value: () -> T, act: (it: T) -> any) := {
 	global signals_read = []
-	listener = Hearer(words as Hearing, value, act, value())
-	watchers.add(Watcher(names, owner, () => looked(listener), signals_read))
+	listener = Hearer(words as Hearing, value, act, kept(value()))
+	added(watchers, Watcher(names, owner, () => looked(listener), signals_read))
 	return
 }
 # a name written; a signal has told its own write already
@@ -36,11 +40,11 @@ looked(listener: Hearer<T>) := {
 	if listener.deaf { return }
 	now = (listener.value)()
 	due = match listener.hearing { Hearing.Write => yes; Hearing.Change => now != listener.last; _ => truthy(now) and not truthy(listener.last) }
-	listener.last = now
+	listener.last = kept(now)
 	if not due { return }
 	listener.deaf = yes
 	(listener.act)(now)
-	listener.last = (listener.value)()
+	listener.last = kept((listener.value)())
 	listener.deaf = listener.hearing == Hearing.FirstComing
 }
 
@@ -49,7 +53,33 @@ class Signal<T> { value: T }
 signals_read: list<any> = []
 signal(value: T): Signal<T> := Signal(value)
 # a signal read where another type is wanted gives its value, `x > 5`
-get(of: Signal<T>): T := { global signals_read; signals_read.add(of); of.value }
+get(of: Signal<T>): T := { global signals_read; added(signals_read, of); of.value }
 # a condition asks a signal's value, `if ready`
 truthy(of: Signal<T>) as bool := truthy(get(of))
 set(to: T, of: Signal<T>) := { of.value = to; announced(watcher => watcher.signals.any(each => same_object(each, of))) }
+
+# a listener's last value, to compare the next one with: a list is changed in place, so its items are kept, and the
+# listener hears that list as it hears a signal it read
+kept(value: T) as T := value
+kept(xs: list<T>) as list<T> := { global signals_read; added(signals_read, xs); xs[0 ..] }
+
+# `on add team.players { it.team = team }` runs after each item added to that list, `on remove xs {…}` after each taken
+# out, `it` that item. A program using this module adds and removes by these words, which tell the list's listeners
+enum ListEvent { add = "item added", remove = "item removed" }
+class ItemMoved { list: any; item: any }
+on(event: ListEvent, watched: list<T>, act: block) := on(event, watched, (it: T) => act())
+on(event: ListEvent, watched: list<T>, act: (it: T) -> any) := listen(event as text, (data: any) => told_item(data as ItemMoved, watched, act), no)
+told_item(moved: ItemMoved, watched: list<T>, act: (it: T) -> any) := if same_object(moved.list, watched) then act(moved.item) else ø
+item_told(event: ListEvent, xs: list<T>, item: T) := emitted(event as text, ItemMoved(xs, item))
+# the list's own listeners, `on change xs {…}`, told as a signal's are
+list_told(xs: list<T>) := announced(watcher => watcher.signals.any(each => same_object(each, xs)))
+add(xs: list<T>, item: T) := { added(xs, item); item_told(ListEvent.add, xs, item); list_told(xs) }
+insert(xs: list<T>, item: T, at: int) := { put(xs, item, at); item_told(ListEvent.add, xs, item); list_told(xs) }
+extend(xs: list<T>, more: list<T>) := for item in more { xs.add(item) }
+# what the compiler has told after `xs += 3` or `xs += [3, 4]`: each item added
+grown(xs: list<T>, item: T) := item_told(ListEvent.add, xs, item)
+grown(xs: list<T>, more: list<T>) := for item in more { item_told(ListEvent.add, xs, item) }
+grown(place: any, by: any) := {}
+remove_at(xs: list<T>, at: int) as T := { item = taken_out(xs, at); item_told(ListEvent.remove, xs, item); list_told(xs); item }
+pop(xs: list<T>, at: int) as T := xs.remove_at(at)
+pop(xs: list<T>) as T := xs.remove_at(#xs - 1)
