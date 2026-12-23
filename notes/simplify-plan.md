@@ -335,8 +335,8 @@ Small items first (low risk, do now), then big ones. Within each block the best 
   dropping the fact.  
 
 ### B1. lib's `.warp` leftovers  
-- **Now**: three files without a wap twin: lib/repl.warp, lib/wasm.warp, lib/interpret.warp. No wap compile reads them.  
-- **Becomes**: each is ported in plain wap, or deleted (git keeps it). A decision per file for the user.  
+- **Now**: one file without a wap twin: lib/interpret.warp. No wap compile reads it.  
+- **Becomes**: ported in plain wap, or deleted (git keeps it). A decision for the user.  
 - **Net**: lib up to −260. **Size**: small, a decision.  
 
 ### B3. Elaboration and effects are pulled  
