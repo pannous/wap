@@ -187,15 +187,22 @@ generic_place(definition: Signature, types: list, s: TypingState) as int? := (1 
 })
 # An any or a union holds a boxed value whose type is known when the program runs.
 held_boxed(type: Term?) as bool := type == ANY_TERM or is_union(type)
-# A generic definition has one choice for each boxed type its parameter takes and its body types at, tested and passed on as that type.
+/* A generic definition has one choice for each boxed type its parameter takes and its body types at: every place given an
+   any or a union that the type settles is tested for its own type and passed on as that type */
 generic_choices(definition: Signature, dispatch: Dispatch, s: TypingState) as list<Choice> := {
 	at = generic_place(definition, dispatch.types, s) ?? return []
-	# These places give an any or a union to a parameter of that type, `ys: list<T>` beside `xs: list<T>`.
-	places = (1 to #dispatch.reads).filter(place => held_boxed(dispatch.types#place) and definition.parameters#place ?? ANY_TERM == definition.parameters#at ?? ANY_TERM)
-	read_as = type => (1 to #dispatch.reads).map(place => if place in places then with_type_of(dispatch.reads#place, type) else dispatch.reads#place)
-	taking = taken(definition, at, boxed_known(s)[.. dispatch.covered], s).filter(type => takes_fitting(definition, read_as(type), s) and types_at(definition, read_as(type).map(value_type), s))
-	taking.map(type => Choice(places.map(place => test_of(dispatch.reads#place, type, dispatch.name, s)), named_call(definition.name, [definition], read_as(type), dispatch.name, s)))
+	places = 1 to #dispatch.reads
+	read_as = tested => places.map(place => if tested#place == ANY_TERM then dispatch.reads#place else with_type_of(dispatch.reads#place, tested#place))
+	taking = taken(definition, at, boxed_known(s)[.. dispatch.covered], s).map(type => types_tested(definition, at, type, dispatch, s)).filter(tested => takes_fitting(definition, read_as(tested), s) and types_at(definition, read_as(tested).map(value_type), s))
+	taking.map(tested => Choice(places.filter(place => tested#place != ANY_TERM).map(place => test_of(dispatch.reads#place, tested#place, dispatch.name, s)), named_call(definition.name, [definition], read_as(tested), dispatch.name, s)))
 }
+/* the type each place is tested for where the one at `at` holds a type: its letters settle the others given an any or a
+   union, `ys: list<T>`, `x: T` and `at: int` beside `xs: list<T>`; any where nothing is tested */
+types_tested(definition: Signature, at: int, type: Term, dispatch: Dispatch, s: TypingState) as list<Term> := taken_back(s.el, () => {
+	holed = parameters_holed(definition, s).map(wanted => wanted ?? ANY_TERM)
+	bound_into(holed#at, type, s)
+	(1 to #dispatch.reads).map(place => if place == at then type else if held_boxed(dispatch.types#place) and not has_unknowns(filled(s.el, holed#place), s.el) then filled(s.el, holed#place) else ANY_TERM)
+})
 /* what each choice gives: a definition's written result, ø where its letters are open. Where the dispatch has a generic
    choice, every result is written with its letters as any, `list<any>` of keys(m: map<K, V>): it never changes with the
    types boxed later, so no caller is typed again for a round (`keys(any_map)` is a list<any>); a choice
