@@ -211,9 +211,11 @@ write_site_served_files() {
 }
 
 # the samples' tracked files at their paths here: samples/ is a repository of its own, linked or cloned in
-# and the tree meshes and textures in SAMPLE_ASSETS, which its git ignores (pages.yml fetches them)
+# and the tree meshes and textures in SAMPLE_ASSETS, which its git ignores (pages.yml fetches them); none
+# where a checkout has no samples
 SAMPLE_ASSETS=samples/graphics/ez_trees
 sample_files() {
+	[ -d samples ] || return 0
 	{ git -C samples -c core.quotepath=off ls-files | sed 's|^|samples/|'; find "$SAMPLE_ASSETS" -type f -not -name .DS_Store; } | sort -u
 }
 
