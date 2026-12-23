@@ -5,6 +5,10 @@
 // a value read already, where a word of host-gpu.js reads one of the program's (its `plain`)
 const given = value => ({ plain: value });
 
+const linesOf = text => text.split("\n").filter(Boolean);
+// an answer without its last line ends, as natively
+const answerText = answer => answer.replace(/[\r\n]+$/, "");
+
 addHostPart({
 	imports: (holder, hooks) => {
 		const memory = () => holder.exports.memory.buffer;
@@ -69,6 +73,9 @@ addHostPart({
 			},
 			// what the page tells the program and the program answers (driver.js toldProgram)
 			page_told: () => textGiven(holder, holder.told),
+			// the requests of `use net` (native/requests.wap), their header lines one text
+			url_got: (url, headers) => textGiven(holder, answerText(getSync(textAt(url), 0, false, linesOf(textAt(headers))))),
+			url_posted: (url, headers, body) => textGiven(holder, answerText(postSync(textAt(url), textAt(body), linesOf(textAt(headers))))),
 			page_answered: answer => { holder.answered = textAt(answer); },
 			samples_sounded: (samples, count, rate, channels) => {
 				holder.sounded(Array.from(cellsAt(samples, Number(count)), sample => sample + SAMPLE_OFFSET), Number(rate), Number(channels));
