@@ -4,7 +4,7 @@
 # the example menu), keywords.js (the editor's hard and soft keywords) and version.js (the commit built, shown in the ⋯
 # menu). Serve the repository root and open the page:
 #   web/playground/build.sh && python3 -m http.server 8000   →   http://localhost:8000/web/playground/
-# Usage: build.sh [--lib <folder>] [compiler|served [<site>]|site <site>]   (all when omitted)
+# Usage: build.sh [--compiler <module>] [compiler|served [<site>]|site <site>]   (all when omitted)
 #   compiler  → wap-lib/: the installed lib/ (its warp.wasm, runtime.wasm, modules/ and sources), no machine code
 #   site <site> → collects the built page into a fresh <site> folder, as deployed (pages.yml, scripts/browser-dry-run.sh)
 #   served <site> → <site>/served-files.js for a collected site; every build writes the repository's
@@ -15,18 +15,25 @@ page="$(cd "$(dirname "$0")" && pwd)"
 repository="$(cd "$page/../.." && pwd)"
 # wap has no package registry: scripts/lib/packages.sh is warp's (pack_package_libraries, package_files)
 [ -f "$repository/scripts/lib/packages.sh" ] && source "$repository/scripts/lib/packages.sh"
-# the compilers: --lib <folder>, else this checkout's own (scripts/rebuild.sh pure <tree> writes them into lib/), else
-# the installed ones beside the warp on $PATH (~/dev/bin/lib links to the current build)
-# wap's compiler: this checkout's, built from its source by the tests' helper (test/wap/compile.sh), in its folder
-# with the sources and the types module it reads beside it; --lib <folder> another such folder
-if [ "${1:-}" = --lib ]; then INSTALLED_LIBRARY=$2; shift 2
-else INSTALLED_LIBRARY=$(set +u --; source "$repository/test/wap/compile.sh" >/dev/null && dirname "$compiler"); fi
+# wap's compiler: this checkout's, built from its source by the tests' helper (test/wap/compile.sh), or --compiler
+# <module>; the sources and the types module it reads are beside it, and so are the seed's compiler, wap.wasm there, and
+# the parser, which the programs of lib/code.wap ask
+PAGE_TOOL=parse.wasm
+COMPILER_GIVEN=()
+if [ "${1:-}" = --compiler ]; then
+	[ -f "$2" ] || { echo "error: no compiler $2 (build.sh --compiler <module>)" >&2; exit 1; }
+	COMPILER_GIVEN=("$1" "$2"); shift 2
+fi
+COMPILER=$(set +u --; source "$repository/test/wap/compile.sh" "${COMPILER_GIVEN[@]}" >/dev/null &&
+	WAP_TOOLS=($(printf '%s\n' "${WAP_TOOLS[@]}" | grep "^$PAGE_TOOL:")) && wap_tools_built "$tree" "$compiler" >&2 && echo "$compiler")
+INSTALLED_LIBRARY=$(dirname "$COMPILER")
 # the sources a compiler bakes in (scripts/compiler-inputs.sh: core/ and extensions/ but not core/native/, the native
 # warp's own, and lib/'s modules): one built from a commit where they differ ships its lag to the page
 COMPILER_SOURCES=(core extensions ':(exclude)core/native' 'lib/*.warp')
 # what the browser cannot use of it: wasmtime's machine code, native libraries, kept values, stale compilers
 NOT_FOR_THE_BROWSER=(--exclude='*.cwasm' --exclude='*.cwasm.key' --exclude='*.dylib' --exclude='*.so' --exclude='*.kept'
-	--exclude='*.stale' --exclude='*.inputs' --exclude='warp-self.wasm*' --exclude='data/')
+	--exclude='*.stale' --exclude='*.inputs' --exclude='warp-self.wasm*' --exclude='data/'
+	--exclude='wap[0-9].wasm' --exclude='/bin/' --exclude='/wap-seed/' --exclude=/{verify,check,usage,fix}.wasm)
 # what `build.sh site <folder>` collects from web/playground into the deployed site (pages.yml)
 SITE_FILES=(index.html playground.css playground.js deploy.js assistant.js completion.js shortcuts.js entities.tsv guide.js
 	guide.md guide-expert.md primer.md markup.js markup-transitions.js markup-forms.js canvas.js worker.js task-worker.js
@@ -71,9 +78,9 @@ built_of_changed() {
 }
 
 build_compiler() {
-	[ -f "$INSTALLED_LIBRARY/wap.wasm" ] || { echo "error: no wap.wasm in $INSTALLED_LIBRARY (test/wap/compile.sh, or build.sh --lib <folder>)" >&2; exit 1; }
 	rm -rf "$page/wap-lib"
 	rsync -aL "${NOT_FOR_THE_BROWSER[@]}" "$INSTALLED_LIBRARY/" "$page/wap-lib/"
+	cp "$COMPILER" "$page/wap-lib/wap.wasm"
 	# the tree's library over it, so the page runs this checkout's lib/ before an install: a module whose source or
 	# the source of a module it uses (transitively, as core/passes/library.warp built_of_texts) changed is compiled
 	# from its source (its prebuilt modules/<name>.wasm dropped)
@@ -91,7 +98,7 @@ build_compiler() {
 	write_sources "$page/wap-lib"
 	slim_compiler "$page/wap-lib/wap.wasm"
 	pack_package_libraries
-	echo "built $page/wap-lib from $INSTALLED_LIBRARY and lib/ ($(du -sh "$page/wap-lib" | cut -f1))"
+	echo "built $page/wap-lib from $COMPILER and lib/ ($(du -sh "$page/wap-lib" | cut -f1))"
 }
 
 # each package's C library as the page has it, lib/<name>.wasm (host-foreign.js packedLibraryImports): a proxy's
@@ -286,7 +293,7 @@ esac
 # compiled by the page's wap.wasm on the native wap
 for fixture in test/fixtures/compiled/*.wap; do
 	[ -f "$fixture" ] || continue
-	wap "$INSTALLED_LIBRARY/wap.wasm" "$fixture" "${fixture%.wap}.wasm" || echo "warning: no ${fixture%.wap}.wasm: the samples and tests importing it fail in the page" >&2
+	wap "$COMPILER" "$fixture" "${fixture%.wap}.wasm" || echo "warning: no ${fixture%.wap}.wasm: the samples and tests importing it fail in the page" >&2
 done
 write_repository_served_files
 

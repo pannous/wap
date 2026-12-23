@@ -34,4 +34,6 @@ runner="$(dirname "$0")/run.sh"
 cut_short="$(cd "$(dirname "$0")/../.." && pwd)/data/wap-tests/cut-short/test_cut_short.sh"
 mkdir -p "$(dirname "$cut_short")" && printf '%s\n' 'echo "✓ a check before the cut"' 'kill -9 $PPID "$(ps -o ppid= -p $PPID)" $$' 'echo "✓ a check never reached"' >"$cut_short"
 check "a test killed partway with its runner is red: it did not run to its end" "$(bash "$runner" all_run "" no no "$cut_short" | grep -c 'test_cut_short.sh: test_cut_short.sh ran to its end')" "1"
+printf '%s\n' 'echo "✓ a check before the kill"' 'exit 137' >"$cut_short"
+check "a test the guard killed says after how long" "$(bash "$runner" all_run "" no no "$cut_short" >/dev/null; grep -ho 'ran to its end: got stopped after [0-9]* minutes' "$(dirname "$cut_short")/../test_cut_short.sh.txt")" "ran to its end: got stopped after 0 minutes"
 exit $((failures > 0))

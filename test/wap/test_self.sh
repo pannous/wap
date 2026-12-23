@@ -40,11 +40,11 @@ self_compiled() {
 	wap1_built || return
 	"$tree/scripts/job-slot.sh" /usr/bin/time $TIME_OPTIONS $wap "${WAP_COMPILE_HEAP[@]}" "$wap1" "$source_compiler" "$stage/self/compiled.wasm" --stage-costs >"$stage/self/compiled.txt" 2>"$measured" || { cat "$stage/self/compiled.txt" "$measured"; return 1; }
 }
-# compared <check> <got> <expected> <measure>: a measure is compared where the machine is quiet; read under load it is
-# a skipped line, neither green nor red
+# compared <check> <got> <expected> <measure>: a measure is compared where the machine is quiet, off the Mac always; read
+# under load on the Mac it is a skipped line, neither green nor red
 compared() {
 	local load=$(uptime | sed 's/.*load averages*: *//; s/[.,].*//')
-	[ "$load" -lt $BUSY_LOAD ] && check "$1" "$2" "$3" || echo "$SKIPPED busy (load $load): $4, not compared with main's"
+	[ "$(uname)" != Darwin ] || [ "$load" -lt $BUSY_LOAD ] && check "$1" "$2" "$3" || echo "$SKIPPED busy (load $load): $4, not compared with main's"
 }
 failed=$(self_compiled) || { check "wap1 compiles wap's compiler" "$failed" "compiled"; exit 1; }
 # its CPU seconds, under two minutes
