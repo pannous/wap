@@ -1090,7 +1090,7 @@ def waiting_picture_wrong():
 		shown, asked_at = "", time.time()
 		while value not in shown and time.time() < asked_at + WAITING_PICTURE_LIMIT_SECONDS:
 			time.sleep(SAMPLE_POLL_SECONDS)
-			shown = browser("eval", """document.getElementById("value").textContent""")
+			shown = browser("eval", SHOWN_VALUE)
 		if value not in shown:
 			wrong.append(f"the next run, asked {wait_ms} ms later, shows {shown or browser_complaint}, expected {value}")
 	return wrong
