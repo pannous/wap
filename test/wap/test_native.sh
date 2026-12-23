@@ -671,4 +671,10 @@ area(r)
 ,
 [yes, yes]
 no value'
+check "a program that is a function takes the result piped into it" "$("$native_wap" "2+2" | "$native_wap" "square" 2>/dev/null)" "16"
+check "a function of a text takes the piped text as it is" "$(printf 'hello\n' | "$native_wap" "upper" 2>/dev/null)" '"HELLO"'
+check "a function named in the console is shown as its type, the lines after it left alone" "$(printf '%s\n' 'x = 3' 'upper' 'x + 1' 'x + 2' | "$native_wap" 2>/dev/null)" "3
+(text) -> text
+4
+5"
 exit $((failures > 0))

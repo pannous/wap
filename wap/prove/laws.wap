@@ -69,6 +69,8 @@ UNENTERED := "typing gave the kernel no term of it"
 AXIOMS_OF_WORD := "axioms_of"
 # A proof is refused when verify does not recognize its form.
 PROOF_REFUSED := "proof"
+# why a law no rule made a function of has no other verdict
+UNREAD := "not checked: write it with a name and its values' types, `law name(x: int): …`"
 
 /* a law analyze typed: its name, its function's key and id in the environment, the first function its body calls
    that the kernel only assumes with that function's effects, all found while analyze's names are in scope, and the ids
@@ -109,7 +111,12 @@ program_typed(wap_folder: text, program: text, tried: bool = no, rules: text = "
 	# a rule file's rules, wap apply's, fire on the program as its own would
 	if rules != "" { based(front, rules) }
 	unnamed_laws_reset()
-	split = hypotheses_split(shaped_program(front, program_operated(front, program)), front)
+	code = program_operated(front, program)
+	stated = top_level_statements(code).filter(states_law)
+	split = hypotheses_split(shaped_program(front, code), front)
+	# with a law's function the program writes itself, `law_x(a: int) := …`
+	lines = stated.map(line_of)
+	split.stated = stated + top_level_statements(split.code).filter(statement => split.laws.contains(defined_word(statement)) and not lines.contains(line_of(statement)))
 	split.code = appended(split.code, laws_used(front, split.code, program, wap_folder) + (if tried then trial_callers(split) else []), program, front)
 	TYPES.refused = {}
 	TYPES.rests = {}
@@ -235,7 +242,8 @@ laws_typed(wap_folder: text, program: text, tried: bool = no) as LawsTyped := {
 	}
 	# each `@axiom` definition is a verdict of its own, Axiom, or refused where the kernel holds none of it
 	laws += own.filter(is_axiom).map(axiom => axiom_law(axiom, refusals))
-	laws += split.laws.filter(function => not keys.has(function) and not left_names.contains(function)).map(function => TypedLaw(shown_law_name(function), function, ø, refused: "typing left ${function} out"))
+	judged = laws.map(law => law.key)
+	laws += silent_laws(split, own.filter(statement => judged.contains(function_key(statement))) + top_level_statements(split.code).filter(statement => left_names.contains(defined_word(statement))))
 	# A law refused on its own or through a hypothesis gets one verdict under its own name, with its own refusal first.
 	firsts = left.sorted(by: key => if key_word(key) == law_of(key) then 0 else 1)
 	laws += firsts.filter(key => firsts.find(other => law_of(other) == law_of(key)) == key).map(key => TypedLaw(shown_law_name(law_of(key)), key, ø, refused: refused_over(refusals[key], assumed_callee(TYPES.environment, top_level_statements(split.code).find(statement => defined_word(statement) == law_of(key)) ?? symbol(key), effects, bodies, written: yes))))
@@ -245,6 +253,16 @@ laws_typed(wap_folder: text, program: text, tried: bool = no) as LawsTyped := {
 	order = defines.map(function_key)
 	ordered = laws.sorted(by: law => if order.contains(law.key) then order.index_of(law.key) else #order + 1)
 	LawsTyped(ordered, statements_in(front.typed).map(answer_in).filter(answer => has_fact(answer, ANSWERED)).map(answer => text(answer)), split.asked, front)
+}
+/* a refused verdict for each law the program writes on a line no judged statement comes from, whatever lost it on the
+   way: named by its function, or by its words where no rule made one of it */
+silent_laws(split: Split, judged: list<Node>) as list<TypedLaw> := {
+	lines = judged.map(line_of)
+	split.stated.filter(law => not lines.contains(line_of(law))).map(law => {
+		function = top_level_statements(split.code).filter(statement => line_of(statement) == line_of(law)).map(defined_word).find(word => word != "")
+		name = if function == ø then (written_span(law) ?? text(law)).trim else shown_law_name(function!)
+		TypedLaw(name, function ?? name, ø, refused: if function == ø then UNREAD else "typing left ${name} out")
+	})
 }
 # A law's refusal, the function it calls that the kernel only assumes named after it: why a proof cannot compute it.
 refused_over(why: text, assumed: text?) as text := why + (if assumed == ø then "" else ASSUMED_CALLED + assumed! + COMPUTES_NOT)
@@ -320,6 +338,8 @@ class Split {
 	code: Node
 	language: Language
 	laws: list<text> = []
+	# the laws and axioms as the program writes them, before any rule reads one
+	stated: list<Node> = []
 	given: map<text, list<Given>> = {}
 	binders: map<text, list<text>> = {}
 	asked: list<text> = []
