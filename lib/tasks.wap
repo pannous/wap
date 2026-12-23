@@ -4,14 +4,19 @@
 # `pause job` (or `stop job`, which says so) holds it (an await resumes it), `cancel job` ends it without a result:
 # awaiting it raises "job was cancelled", while a task already done keeps its value. `once_finished(job, act)` runs act
 # when it is done.
-# Not yet (they need the host's threads): tasks that overlap, a task giving the others their turn at its sleep, a task
-# nobody awaits finishing at the program's end; and `go f(x)` without the braces.
+# A task nobody awaits runs at the program's end, unless it is paused or cancelled.
+# Not yet (they need the host's threads): tasks that overlap, a task giving the others their turn at its sleep.
+use events
 
 CANCELLED := "job was cancelled"
 
 # `shared n = 0` is the program's variable, which every task reaches (wiki/async.md)
-rule (shared $name = $value) => global ($name = $value)
-rule (shared $name: $type = $value) => global ($name: $type = $value)
+rule shared ($name = $value) => global ($name = $value)
+rule shared ($name: $type = $value) => global ($name: $type = $value)
+# `shared hits: 8 * int`, a list every task reaches as it is
+rule shared $name: $type => $name: $type
+# the parallel for: each round a task, the loop at its end once all of them are
+rule go for $item in $items {$body...} => await_all($items.map($item => go {$body...}))
 # the parallel let, `a b = f(x) g(y)`: each name has the value of its call (wiki/task.md)
 # DEBT: the calls run one after another, though wiki/task.md says at once, because `go` runs a task only when awaited.
 #   Fix: `go` starts its task on a thread of its own, and the two names await two tasks.
@@ -19,6 +24,7 @@ rule ($first $second = $f($x...) $g($y...)) => $first = $f($x...); $second = $g(
 
 class Task {
 	body: () -> any
+	started: bool = no
 	done: bool = no
 	cancelled: bool = no
 	paused: bool = no
@@ -37,17 +43,21 @@ go(body: () -> any): Task := {
 }
 # the oldest task nobody awaited yet run to its end: whether there was one
 task_ran(): bool := {
-	waiting = unfinished.filter(job => not is_done(job))
+	waiting = unfinished.filter(job => not (job.started or job.cancelled or job.paused))
 	if waiting is empty { return no }
 	await(waiting#1)
 	yes
 }
+
+# the tasks nobody awaited, run at the program's end
+listen(RUN_END, ended => while task_ran() {}, no)
 
 # the task run to its end, once: its value, its error raised again, a cancelled one's refusal
 await(job: Task): any := {
 	if job.cancelled { raise CANCELLED }
 	if not job.done {
 		job.paused = no
+		job.started = yes
 		job.value = try job.body() catch e { job.failure = text(e); ø }
 		job.done = yes
 		for act in job.finish_handlers { act() }
@@ -59,6 +69,8 @@ await(job: Task): any := {
 finish(job: Task): any := await(job)
 # every task's value, in their order
 await_all(jobs: list<Task>): list<any> := jobs.map(job => await(job))
+# the tasks as one, for `await all jobs`: its value is all of theirs
+all(jobs: list<Task>): Task := go(() => await_all(jobs))
 
 pause(job: Task) := { job.paused = yes }
 resume(job: Task) := { job.paused = no }
