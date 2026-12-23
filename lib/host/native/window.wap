@@ -15,9 +15,8 @@ use c
 use file
 use lib.host.native.platform
 use lib.host.native.gpu
+use lib.host.window_state
 WINDOW_TITLE := "wap"
-DEFAULT_WIDTH := 640
-DEFAULT_HEIGHT := 480
 # the most of the screen a window sized by its painting opens to
 SCREEN_SHARE := 0.7
 TITLE_EVERY_NS := 500000000
@@ -44,41 +43,19 @@ TENTHS := 10
 INT_BYTES := 4
 DOUBLE_BYTES := 8
 
-# the window's state, one Window the host holds
-class Window {
+# SDL's side of the window: its handles, what its events told, the frames shown
+class ShownWindow {
 	sdl_window: int = 0
 	view: int = 0
-	open_now: bool = no
-	sized_by_program: bool = no
 	closed_by_user: bool = no
-	width: int = DEFAULT_WIDTH
-	height: int = DEFAULT_HEIGHT
-	# the size the window has: a width or height the program wrote differs from it until the window takes it (size_kept)
-	taken_width: int = DEFAULT_WIDTH
-	taken_height: int = DEFAULT_HEIGHT
-	# the last painting's size in points: the pointer is told in them
-	painted_width: int = 0
-	painted_height: int = 0
-	# the pixels the next painting has to a point across (system value paint_scale): lib/draw.warp paints at the
-	# display's own pixels, a Retina display's two to a point, and is shown and pointed at in points
-	paint_scale: int = 1
 	# the keys held, the last pressed last; the keys that went down so far and the last of them: `on key {…}` runs for a
 	# press even when the key is up again before the frame looks (lib/keys.warp)
 	held: list<int> = []
 	presses: int = 0
 	last_pressed: int = 0
-	mouse_x: float = 0.0
-	mouse_y: float = 0.0
-	wheel: float = 0.0
-	mouse_down: bool = no
-	# where the button last went down, in the window's points: a stroke starts there (mouse_down_x, mouse_down_y)
-	down_x: float = 0.0
-	down_y: float = 0.0
 	frames: int = 0
 	frames_since_title: int = 0
 	title_ns: int = 0
-	# samples/graphics/gaussian_splats.warp --times sets this. The upload and the draw then print their milliseconds
-	paint_timing: bool = no
 	# the blocks SDL fills: an event, a rectangle, the window's two sides
 	event: int = 0
 	rectangle: int = 0
@@ -86,7 +63,7 @@ class Window {
 	high_cell: int = 0
 }
 global window = Window()
-host_window(): Window := window
+global on_screen = ShownWindow()
 
 # no window under --no-window, nor without SDL3
 windows_refused() := windowless() or not sdl_present()
@@ -97,17 +74,17 @@ key_code(key: int): int := {
 }
 key_went_down(code: int, repeated: bool) := {
 	if code != 0 and not repeated {
-		window.presses += 1
-		window.last_pressed = code
+		on_screen.presses += 1
+		on_screen.last_pressed = code
 	}
-	if code != 0 and not window.held.contains(code) { window.held.add(code) }
+	if code != 0 and not on_screen.held.contains(code) { on_screen.held.add(code) }
 }
-key_released(code: int) := { window.held = window.held.filter(k => k != code) }
+key_released(code: int) := { on_screen.held = on_screen.held.filter(k => k != code) }
 
 # how many times the painting's size the window opens at: the most that fits SCREEN_SHARE of the screen, at least once
 enlarged(): int := {
-	if window.sized_by_program or not SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(), window.rectangle) { return 1 }
-	times = floor(min(field_i32(window.rectangle, SDL_RECT_WIDTH_AT) * SCREEN_SHARE / window.width, field_i32(window.rectangle, SDL_RECT_HEIGHT_AT) * SCREEN_SHARE / window.height)) as int
+	if window.sized_by_program or not SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(), on_screen.rectangle) { return 1 }
+	times = floor(min(field_i32(on_screen.rectangle, SDL_RECT_WIDTH_AT) * SCREEN_SHARE / window.width, field_i32(on_screen.rectangle, SDL_RECT_HEIGHT_AT) * SCREEN_SHARE / window.height)) as int
 	max(times, 1)
 }
 # the window's sides as it opens: the painting's, enlarged
@@ -118,7 +95,6 @@ enlarged_sides(): list<int> := {
 # the primary display: its sides in pixels and its density (a CSS pixel is 1/96 inch, so content scale 2 is 192 dpi);
 # without SDL's video, 0 by 0 at CSS's density
 CSS_DPI := 96
-class Display { width: int, height: int, dpi: float }
 display_now(): Display := {
 	if windows_refused() or not sdl_started(SDL_INIT_VIDEO) { return Display(0, 0, CSS_DPI) }
 	display = SDL_GetPrimaryDisplay()
@@ -128,32 +104,20 @@ display_now(): Display := {
 	free(bounds)
 	Display(sides[0], sides[1], CSS_DPI * SDL_GetDisplayContentScale(display))
 }
-# the window's size as it is now: its painting's, where the program gave it none, or the one its user dragged it to
-size_taken(width: int, height: int) := {
-	window.width = width
-	window.height = height
-	window.taken_width = width
-	window.taken_height = height
-}
-# `window.width = 800` resizes the window, and the fields follow a window its user drags
-size_kept() := {
-	if window.width != window.taken_width or window.height != window.taken_height { window_size_set(window.width, window.height) }
-	else if window.open_now { size_taken(window_side(yes), window_side(no)) }
-}
 # a window that does not open raises SDL's reason
 window_opened() := {
 	if window.open_now or windows_refused() { return }
 	if not sdl_started(SDL_INIT_VIDEO) { raise "window: " + SDL_GetError() }
-	window.event = calloc(1, SDL_EVENT_BYTES)
-	window.rectangle = calloc(1, SDL_RECT_BYTES)
-	window.wide_cell = calloc(1, INT_BYTES)
-	window.high_cell = calloc(1, INT_BYTES)
+	on_screen.event = calloc(1, SDL_EVENT_BYTES)
+	on_screen.rectangle = calloc(1, SDL_RECT_BYTES)
+	on_screen.wide_cell = calloc(1, INT_BYTES)
+	on_screen.high_cell = calloc(1, INT_BYTES)
 	sides = enlarged_sides()
-	window.sdl_window = SDL_CreateWindow(WINDOW_TITLE, sides[0], sides[1], (if on_mac() then SDL_WINDOW_METAL else 0) + SDL_WINDOW_RESIZABLE)
-	if window.sdl_window == 0 { raise "window: " + SDL_GetError() }
-	window.view = window_view()
+	on_screen.sdl_window = SDL_CreateWindow(WINDOW_TITLE, sides[0], sides[1], (if on_mac() then SDL_WINDOW_METAL else 0) + SDL_WINDOW_RESIZABLE)
+	if on_screen.sdl_window == 0 { raise "window: " + SDL_GetError() }
+	on_screen.view = window_view()
 	window.open_now = yes
-	window.title_ns = SDL_GetTicksNS()
+	on_screen.title_ns = SDL_GetTicksNS()
 }
 # the system a window shows on, which a GPU surface is made for by the window's handles there (window_addresses)
 enum WindowSystem { Metal, Win32, Wayland, X11 }
@@ -164,9 +128,9 @@ window_system(): WindowSystem := {
 }
 # the window's own handle on its system: its Metal view, its HWND, its Wayland surface, its X11 window number
 window_view(): int := {
-	properties = SDL_GetWindowProperties(window.sdl_window)
+	properties = SDL_GetWindowProperties(on_screen.sdl_window)
 	match window_system() {
-		Metal => SDL_Metal_CreateView(window.sdl_window)
+		Metal => SDL_Metal_CreateView(on_screen.sdl_window)
 		Win32 => SDL_GetPointerProperty(properties, SDL_PROP_WINDOW_WIN32_HWND_POINTER, 0)
 		Wayland => SDL_GetPointerProperty(properties, SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER, 0)
 		X11 => SDL_GetNumberProperty(properties, SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0)
@@ -175,7 +139,7 @@ window_view(): int := {
 # the two C addresses a GPU surface for the window's layer is made of, by its system: the Metal layer; the program's
 # module and the HWND; the Wayland display and surface; the X11 display and window number
 window_addresses(layer: int): list<int> := {
-	properties = SDL_GetWindowProperties(window.sdl_window)
+	properties = SDL_GetWindowProperties(on_screen.sdl_window)
 	match window_system() {
 		Metal => [handle_pointer(layer), 0]
 		Win32 => [handle_pointer(GetModuleHandleA(0)), handle_pointer(layer)]
@@ -184,22 +148,22 @@ window_addresses(layer: int): list<int> := {
 	}
 }
 window_closed() := {
-	if window.view != 0 and on_mac() { SDL_Metal_DestroyView(window.view) }
-	if window.sdl_window != 0 { SDL_DestroyWindow(window.sdl_window) }
-	window.view = 0
-	window.sdl_window = 0
+	if on_screen.view != 0 and on_mac() { SDL_Metal_DestroyView(on_screen.view) }
+	if on_screen.sdl_window != 0 { SDL_DestroyWindow(on_screen.sdl_window) }
+	on_screen.view = 0
+	on_screen.sdl_window = 0
 	window.open_now = no
 }
 # the frame times in the title, every half second: the mean of the frames since
 frame_timed() := {
 	now = SDL_GetTicksNS()
-	window.frames += 1
-	window.frames_since_title += 1
-	if now - window.title_ns < TITLE_EVERY_NS { return }
-	milliseconds = (now - window.title_ns) / NANOS_PER_MS / window.frames_since_title
-	SDL_SetWindowTitle(window.sdl_window, WINDOW_TITLE + " — " + tenths(milliseconds) + " ms a frame, " + round(MS_PER_SECOND / milliseconds) + " fps")
-	window.title_ns = now
-	window.frames_since_title = 0
+	on_screen.frames += 1
+	on_screen.frames_since_title += 1
+	if now - on_screen.title_ns < TITLE_EVERY_NS { return }
+	milliseconds = (now - on_screen.title_ns) / NANOS_PER_MS / on_screen.frames_since_title
+	SDL_SetWindowTitle(on_screen.sdl_window, WINDOW_TITLE + " — " + tenths(milliseconds) + " ms a frame, " + round(MS_PER_SECOND / milliseconds) + " fps")
+	on_screen.title_ns = now
+	on_screen.frames_since_title = 0
 }
 tenths(x: float): text := {
 	whole = round(x * TENTHS)
@@ -208,38 +172,38 @@ tenths(x: float): text := {
 # the window's events since the last frame taken in
 events_taken() := {
 	window.wheel = 0.0
-	while window.open_now and SDL_PollEvent(window.event) { event_taken(field_u32(window.event, SDL_EVENT_TYPE_AT)) }
+	while window.open_now and SDL_PollEvent(on_screen.event) { event_taken(field_u32(on_screen.event, SDL_EVENT_TYPE_AT)) }
 	# a window out of sight has no refresh to wait for: its frames idle instead of spinning
 	out_of_sight = SDL_WINDOW_HIDDEN + SDL_WINDOW_MINIMIZED + SDL_WINDOW_OCCLUDED
-	if window.open_now and (SDL_GetWindowFlags(window.sdl_window) & out_of_sight) != 0 { SDL_Delay(OUT_OF_SIGHT_MS) }
+	if window.open_now and (SDL_GetWindowFlags(on_screen.sdl_window) & out_of_sight) != 0 { SDL_Delay(OUT_OF_SIGHT_MS) }
 	size_kept()
 }
 event_taken(type: int) := {
 	if type == SDL_EVENT_QUIT or type == SDL_EVENT_WINDOW_CLOSE_REQUESTED {
-		window.closed_by_user = yes
+		on_screen.closed_by_user = yes
 		window_closed()
 	}
-	if type == SDL_EVENT_KEY_DOWN { key_went_down(key_code(field_u32(window.event, SDL_KEY_AT)), field_u8(window.event, SDL_KEY_REPEAT_AT) != 0) }
-	if type == SDL_EVENT_KEY_UP { key_released(key_code(field_u32(window.event, SDL_KEY_AT))) }
+	if type == SDL_EVENT_KEY_DOWN { key_went_down(key_code(field_u32(on_screen.event, SDL_KEY_AT)), field_u8(on_screen.event, SDL_KEY_REPEAT_AT) != 0) }
+	if type == SDL_EVENT_KEY_UP { key_released(key_code(field_u32(on_screen.event, SDL_KEY_AT))) }
 	if type == SDL_EVENT_MOUSE_MOTION {
-		window.mouse_x = field_f32(window.event, SDL_MOUSE_X_AT)
-		window.mouse_y = field_f32(window.event, SDL_MOUSE_Y_AT)
+		window.mouse_x = field_f32(on_screen.event, SDL_MOUSE_X_AT)
+		window.mouse_y = field_f32(on_screen.event, SDL_MOUSE_Y_AT)
 	}
 	if type == SDL_EVENT_MOUSE_BUTTON_DOWN {
 		window.mouse_down = yes
-		window.down_x = field_f32(window.event, SDL_MOUSE_X_AT)
-		window.down_y = field_f32(window.event, SDL_MOUSE_Y_AT)
+		window.down_x = field_f32(on_screen.event, SDL_MOUSE_X_AT)
+		window.down_y = field_f32(on_screen.event, SDL_MOUSE_Y_AT)
 	}
 	if type == SDL_EVENT_MOUSE_BUTTON_UP { window.mouse_down = no }
-	if type == SDL_EVENT_MOUSE_WHEEL { window.wheel += field_f32(window.event, SDL_WHEEL_Y_AT) }
+	if type == SDL_EVENT_MOUSE_WHEEL { window.wheel += field_f32(on_screen.event, SDL_WHEEL_Y_AT) }
 }
 
 # the window's width (across), else its height, in points
 window_side(across: bool): int := {
-	SDL_GetWindowSize(window.sdl_window, window.wide_cell, window.high_cell)
-	field_i32(if across then window.wide_cell else window.high_cell, 0)
+	SDL_GetWindowSize(on_screen.sdl_window, on_screen.wide_cell, on_screen.high_cell)
+	field_i32(if across then on_screen.wide_cell else on_screen.high_cell, 0)
 }
-window_fullscreen(): bool := window.open_now and (SDL_GetWindowFlags(window.sdl_window) & SDL_WINDOW_FULLSCREEN) != 0
+window_fullscreen(): bool := window.open_now and (SDL_GetWindowFlags(on_screen.sdl_window) & SDL_WINDOW_FULLSCREEN) != 0
 # whether the system shows dark mode, asked without a window (SDL's theme needs its video started): macOS keeps it as
 # the global preference AppleInterfaceStyle "Dark"; elsewhere not known, light. A run with no window (`--no-window`,
 # every `wap test` case) shows nothing on the screen, so it follows no theme: light, its pictures documents on paper
@@ -261,38 +225,33 @@ window_open(): bool := {
 	window.open_now
 }
 window_possible(): bool := not windows_refused()
-# the open window's size as its user made it, in points (a painting without a size follows it); before it opens, the
-# size the program set
-window_width(): int := if window.open_now then window_side(yes) else window.width
-window_height(): int := if window.open_now then window_side(no) else window.height
-key_down(): bool := window.open_now and #window.held > 0
+key_down(): bool := window.open_now and #on_screen.held > 0
 # the code of the key held at a slot, the first pressed first (0 none), as the playground's canvas.js keeps them, so
 # lib/keys.warp held(key) tells W and A held together: a diagonal
-key_held(slot: int): int := if window.open_now and slot < #window.held then window.held[slot] else 0
+key_held(slot: int): int := if window.open_now and slot < #on_screen.held then on_screen.held[slot] else 0
 # the code of the key pressed last that is still held, else 0
-key_code_held(): int := if key_down() then window.held.last() else 0
+key_code_held(): int := if key_down() then on_screen.held.last() else 0
 # the keys that went down so far, and the last of them: `on key {…}` runs for a press even when the key is up again
 # before the frame looks (lib/keys.warp)
-keys_pressed(): int := window.presses
-key_code_pressed(): int := window.last_pressed
+keys_pressed(): int := on_screen.presses
+key_code_pressed(): int := on_screen.last_pressed
 
 # the window opened (yes) or closed (no)
 window_open_set(open: bool) := if open then window_opened() else window_closed()
-window_fullscreen_set(full: bool) := { if window.open_now { SDL_SetWindowFullscreen(window.sdl_window, full) } }
+window_fullscreen_set(full: bool) := { if window.open_now { SDL_SetWindowFullscreen(on_screen.sdl_window, full) } }
 # the window's size as the program sets it, which a painting then does not change
 window_size_set(width: int, height: int) := {
 	size_taken(width, height)
 	window.sized_by_program = yes
-	if window.open_now { SDL_SetWindowSize(window.sdl_window, width, height) }
+	if window.open_now { SDL_SetWindowSize(on_screen.sdl_window, width, height) }
 }
 # the pixels the next painting has to a point across
 paint_scale_set(scale: int) := {
 	if scale < 1 { raise "paint_scale: a painting has at least one pixel to a point, not ${scale}" }
 	window.paint_scale = scale
 }
-paint_timing_set(timed: bool) := { window.paint_timing = timed }
 # a window its user closed ends the run
-run_ended_if_closed() := { if window.closed_by_user { exit(0) } }
+run_ended_if_closed() := { if on_screen.closed_by_user { exit(0) } }
 # the window's Metal layer (elsewhere its view, window_view) for a painting of width × height, the window opened by the first; 0 where none opens. A
 # window the program gave no size takes its first painting's. Closed by its user, the run ends
 window_layer(pixels_wide: int, pixels_high: int): int := {
@@ -305,34 +264,34 @@ window_layer(pixels_wide: int, pixels_high: int): int := {
 		if not window.sized_by_program { size_taken(painting_width, painting_height) }
 		window_opened()
 	}
-	if not window.open_now or window.view == 0 { return 0 }
+	if not window.open_now or on_screen.view == 0 { return 0 }
 	events_taken()
 	run_ended_if_closed()
 	frame_timed()
 	window.painted_width = painting_width
 	window.painted_height = painting_height
-	if not window.sized_by_program and window.frames == 1 and (painting_width != window.width or painting_height != window.height) {
+	if not window.sized_by_program and on_screen.frames == 1 and (painting_width != window.width or painting_height != window.height) {
 		size_taken(painting_width, painting_height)
 		sides = enlarged_sides()
-		SDL_SetWindowSize(window.sdl_window, sides[0], sides[1])
+		SDL_SetWindowSize(on_screen.sdl_window, sides[0], sides[1])
 	}
-	if on_mac() then SDL_Metal_GetLayer(window.view) else window.view
+	if on_mac() then SDL_Metal_GetLayer(on_screen.view) else on_screen.view
 }
 # the window's size in pixels, which its Metal layer's drawable keeps (gpu.wap shows a painting at it)
 window_pixels(): list<int> := {
-	SDL_GetWindowSizeInPixels(window.sdl_window, window.wide_cell, window.high_cell)
-	[field_i32(window.wide_cell, 0), field_i32(window.high_cell, 0)]
+	SDL_GetWindowSizeInPixels(on_screen.sdl_window, on_screen.wide_cell, on_screen.high_cell)
+	[field_i32(on_screen.wide_cell, 0), field_i32(on_screen.high_cell, 0)]
 }
 # a run that painted one picture leaves it in the window until the window is closed (or Escape), shown again as the
 # window comes into sight (it opens behind the app in front) or changes size; an animation's window closes with its run
-window_run_ended() := { while window.open_now and window.frames == 1 and SDL_WaitEvent(window.event) { still_event_taken() } }
+window_run_ended() := { while window.open_now and on_screen.frames == 1 and SDL_WaitEvent(on_screen.event) { still_event_taken() } }
 # the console waiting for its next line: the events that came in taken, so the picture a line painted shows as after a
 # run, and closes the same way (card image-import-fix)
-window_waited() := { while window.open_now and SDL_PollEvent(window.event) { still_event_taken() } }
+window_waited() := { while window.open_now and SDL_PollEvent(on_screen.event) { still_event_taken() } }
 # an event of a window showing a still picture: closing it, or the picture shown again
 still_event_taken() := {
-	type = field_u32(window.event, SDL_EVENT_TYPE_AT)
-	escaped = type == SDL_EVENT_KEY_DOWN and field_u32(window.event, SDL_KEY_AT) == SDLK_ESCAPE
+	type = field_u32(on_screen.event, SDL_EVENT_TYPE_AT)
+	escaped = type == SDL_EVENT_KEY_DOWN and field_u32(on_screen.event, SDL_KEY_AT) == SDLK_ESCAPE
 	if type == SDL_EVENT_QUIT or type == SDL_EVENT_WINDOW_CLOSE_REQUESTED or escaped { window_closed() }
 	else if type == SDL_EVENT_WINDOW_EXPOSED or type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED { shown_again() }
 }

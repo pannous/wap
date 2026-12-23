@@ -6,6 +6,35 @@ source "$(dirname "$0")/compile.sh"
 # the tour's examples checked: its first, a text, and a refusal the page shows
 EXAMPLES="hello text conditions"
 bash "$tree/web/playground/build.sh" --compiler "$compiler" >/dev/null || { check "the playground builds" "no" "yes"; exit 1; }
+# programs run by the page's worker code in node (page_programs.mjs), where no browser is
+programs=$(mktemp -d "$data/page-programs.XXXXXX")
+cat >"$programs/window.wap" <<'WAP'
+use window
+window.width = 320
+print "window ${window.width} by ${window.height}"
+WAP
+cat >"$programs/circle.wap" <<'WAP'
+use raylib
+InitWindow(200, 200, "circle")
+while not WindowShouldClose() {
+	BeginDrawing()
+	DrawCircle(100, 100, 40.0, 0xFF0000FF)
+	EndDrawing()
+}
+WAP
+cat >"$programs/fetched.wap" <<'WAP'
+use net
+print fetch("http://page.test/wap-seed.lock")
+WAP
+cat >"$programs/spelled.wap" <<'WAP'
+use uniscript
+print uniscript("<:alpha> <:fracture A>")
+WAP
+paged=$(node "$tree/test/wap/page_programs.mjs" "$tree" "$tree/samples" "$programs"/{window,circle,fetched,spelled}.wap 2>&1)
+check "the page's window takes the width a program gives it" "$(echo "$paged" | grep -o 'window 320 by .*')" "window 320 by 480"
+check "a raylib program paints its frames in the page" "$(echo "$paged" | grep -c 'circle.wap  frames 6')" "1"
+check "fetch gives a program the text of a file the page serves" "$(echo "$paged" | grep -cF "$(cat "$tree/wap-seed.lock")")" "1"
+check "uniscript is spelled out in the page" "$(echo "$paged" | grep -o 'α 𝔄')" "α 𝔄"
 checked=$(cd "$tree" && python3 web/playground/test_in_browser.py --examples $EXAMPLES 2>&1)
 check "the tour's first examples show what they promise in the page" "$(echo "$checked" | grep '^FAIL' | head -3)" ""
 check "the page loads" "$(echo "$checked" | grep -c '^ok   (loading the page)')" "1"

@@ -251,10 +251,14 @@ function programImports(holder, hooks) {
 	};
 	return new Proxy(known, {
 		get: (modules, module) => new Proxy(modules[module] ?? eachHostPart("importModule", holder, hooks, module).find(Boolean) ?? {}, {
-			get: (functions, name) => catchable(functions[name] ?? missing(module, String(name))),
+			get: (functions, name) => catchable(functions[importedWord(String(name))] ?? missing(module, importedWord(String(name)))),
 		}),
 	});
 }
+
+// the word an import names: a C function's import carries marks after its C name, `InitWindow Device`, a struct's size
+// (wap/extensions/native/host_words.wap); a mutable global's `set x` (host-foreign.js SETTER_PREFIX) is one word
+const importedWord = name => name.startsWith(SETTER_PREFIX) ? name : name.split(" ")[0];
 
 const decode = bytes => utf8Decoder.decode(bytes);
 

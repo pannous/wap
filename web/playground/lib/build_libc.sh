@@ -3,7 +3,7 @@
 # sources, fetched once into data/zlib: brew install llvm lld wasi-libc wasi-runtimes. Both modules are kept in git, as
 # the site is built on a runner without these tools
 cd "$(dirname "$0")" || exit 1
-LIBC_EXPORTS="strcmp strstr strchr strrchr strpbrk strdup toupper tolower isalpha isdigit isalnum isspace isupper islower
+LIBC_EXPORTS="strcmp strstr strchr strrchr strpbrk strdup strndup toupper tolower isalpha isdigit isalnum isspace isupper islower
 	ispunct isxdigit atoi atoll atof abs llabs rand srand malloc free
 	strtod sqrtf fabsf ldexp ldexpf erf erfc tgamma lgamma strerror exp2"
 ZLIB_VERSION=1.3.1

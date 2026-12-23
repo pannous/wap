@@ -225,6 +225,15 @@ function writtenText(call, text) {
 // a text a word of the page gives the program, `page_told(): text from 'page'`
 const textGiven = (holder, text) => calledBy(holder, ...writtenText({ register: "i64" }, text));
 
+const TEMP_DESCRIPTOR = 1000; // the open file mkstemps made, which a program only closes
+// the path of a C template in libc.wasm's memory, its six X's before the suffix replaced there by letters
+function tempNamed(template, suffixLength = 0) {
+	const { memory } = libcExports();
+	const end = template + cText(memory, template).length - suffixLength;
+	new Uint8Array(memory.buffer).set(crypto.getRandomValues(new Uint8Array(6)).map(byte => 97 + byte % 26), end - 6);
+	return utf8Decoder.decode(cText(memory, template));
+}
+
 // the C functions of stdio a program reaches without a file (lib/sound.warp said: fdopen(2, "w"), fputs, fflush): a
 // FILE * is its descriptor, what it puts goes to the run's output; dlopen finds no library; getenv/setenv/unsetenv of
 // the run's environment (driver.js programEnvironment), NULL for a name it lacks; getpid/getppid and strerror
@@ -243,13 +252,15 @@ const pageStdio = (holder, hooks) => ({
 	fflush: () => 0,
 	// write(fd, data) to stdout or stderr puts it to the run's output, its byte count; close of no file fails as C's
 	write: (descriptor, data) => (hooks.print(data, descriptor), utf8.encode(data).length),
-	close: () => C_FAILED,
+	close: descriptor => descriptor === TEMP_DESCRIPTOR ? 0 : C_FAILED,
 	dlopen: () => 0, // no C library loads in the page
 	// lib/file.warp's file words over the page's written files (host-files.js), as C answers: 0 done, -1 failed; a folder
 	// exists by the files in it, or made (madeFolder)
 	unlink: path => writtenFiles.has(filePath(path)) ? (forgetWritten(path), 0) : C_FAILED,
 	rename: (from, to) => writtenFiles.has(filePath(from)) ? (keepWritten(to, writtenFiles.get(filePath(from))), forgetWritten(from), 0) : C_FAILED,
 	mkdir: path => (madeFolder(path), 0),
+	mkstemps: (template, suffixLength) => (keepWritten(tempNamed(template, suffixLength), ""), TEMP_DESCRIPTOR),
+	mkdtemp: template => (madeFolder(tempNamed(template)), template),
 	rmdir: folder => isWrittenFolder(folder) ? C_FAILED : 0,
 });
 
@@ -301,8 +312,7 @@ function wasmLibraryImports(holder, library, exportsOf, missing = "") {
 	});
 }
 
-// a package's C library the page has as lib/<name>.wasm (build.sh pack_package_libraries; natively lib<name> beside
-// warp, scripts/link-packages.sh): instantiated once per worker at its first call, else undefined
+// a C library the page has as lib/<name>.wasm (build.sh uniscript_fetched): instantiated once per worker at its first call, else undefined
 const packedLibraries = new Map();
 function packedLibraryImports(holder, name) {
 	const file = `${PAGE_PREFIX}lib/${name}.wasm`;
