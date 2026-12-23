@@ -315,6 +315,7 @@ check "C's doubles cross both ways, whatever their bits" "$("$native_wap" "$(pri
 check "wap names the line of code given in place of a file" "$("$native_wap" 'x = "abc' 2>&1 | grep -c '^line 1:5: this text is never closed')" "1"
 # a listener whose event nothing emits never runs: compiling says so, naming the nearest event (wiki/signal.md)
 check "a misspelled event is named" "$("$native_wap" 'on clik { print 1 }' 2>&1 | grep -c 'nothing emits clik.*click')" "1"
+check "an event of the page is known" "$("$native_wap" 'html{ form{ on submit { print 1 } } }' 2>&1 | grep -c 'nothing emits')" "0"
 check "the console names the line of an error" "$(printf '%s\n' 'x = "abc' | "$native_wap" 2>&1 | grep -c '^line 1:5: this text is never closed')" "1"
 printf '%s\n' 'twice(x: int) as int := x * 2' >"$stage/helper.wap"
 check "code given uses a file of the current folder" "$(cd "$stage" && "$native_wap" 'use "helper.wap"; twice(21)' 2>&1)" "42"
