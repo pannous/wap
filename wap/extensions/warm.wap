@@ -16,12 +16,15 @@ use core.rules.patterns
 use kernel.forms
 use core.parse.cascade
 use hash
+use extensions.rule_words
 use core.rules.termination
 
 # This mark stands for the wap folder in a written path.
 WAP_FOLDER_MARK := "<wap>/"
 # This entry holds the standard library's words alongside the file entries.
 STANDARD_ENTRY := "<standard>"
+# This entry holds the words leading the standard library's rules alongside the file entries.
+RULED_ENTRY := "<ruled>"
 # This entry holds the library's lowered modules alongside the file entries.
 LOWERED_ENTRY := "<lowered>"
 # This entry holds the files in reading order; their positions number them in their code's ids.
@@ -53,11 +56,12 @@ warm_state(language: Language, wap_folder: text, types: Module, placed: list<tex
 	unplaced = language.operated.keys.filter(file => not file in placed).map(entry)
 	placed_packed = pack(List(placed.map(entry), Square, Comma), written)
 	placed_files = Key(Text(PLACED_ENTRY), Colon, Text(placed_packed))
-	standard = standard_entry(language, wap_folder)
+	standard = words_entry(STANDARD_ENTRY, standard_words(language, wap_folder))
+	ruled = words_entry(RULED_ENTRY, language.build.ruled)
 	files_read = List(sources_read.keys.map(file => Text(file)), Square, Comma)
 	numbers = Key(Text(NUMBERS_ENTRY), Colon, files_read)
 	terminating = Key(Text(TERMINATING_ENTRY), Colon, List(terminating_sets.keys.map(set => Text(set)), Square, Comma))
-	pack(List(unplaced + [placed_files, standard, lowered, numbers, terminating], Square, Comma), written)
+	pack(List(unplaced + [placed_files, standard, ruled, lowered, numbers, terminating], Square, Comma), written)
 }
 # the names of a folder's source files, in order
 source_names(folder: text) as list<text> := list_files(folder).filter(name => SOURCE_ENDINGS.any(ending => name.ends_with(ending))).sorted()
@@ -73,23 +77,23 @@ lowered_entry(language: Language, types: Module) as Node := {
 	uses = used_modules(language, types.code)
 	Key(Text(LOWERED_ENTRY), Colon, List((uses + [types]).map(module => Key(Text(module_key(module.file)), Colon, lowered_module(language, module, uses, types))), Square, Comma))
 }
-standard_entry(language: Language, wap_folder: text) as Node := {
-	standard = standard_words(language, wap_folder)
-	Key(Text(STANDARD_ENTRY), Colon, List(standard.keys.map(word => Key(Text(word), Colon, List(standard[word].map(file => Text(file)), Square, Comma))), Square, Comma))
-}
+# An entry holds each word with the modules it comes from.
+words_entry(entry: text, words: map<text, list<text>>) as Node := Key(Text(entry), Colon, List(words.keys.map(word => Key(Text(word), Colon, List(words[word].map(file => Text(file)), Square, Comma))), Square, Comma))
 /* A compiler without a warm state reads the words defined at the top of each standard library module from the
    sources, with the modules that define each word, so cold and warm compiles know the same words. A separate language
-   reads them, so files brought in by their uses stay out of the compile and its warm state. */
+   reads them, so files brought in by their uses stay out of the compile and its warm state. The words leading their
+   rules are kept beside them (extensions/rule_words.wap). */
 standard_words(language: Language, wap_folder: text) as map<text, list<text>> := {
 	standard: map<text, list<text>> = {}
+	language.build.ruled = {}
 	reading = base_language()
 	reading.build.bringers = language.build.bringers
 	for file in standard_files(library_of(wap_folder)) {
 		code = read_notation(reading, file)
 		hidden = used_only_words(code)
-		for word in unique(words_named(code) + types_declared(code)).filter(word => not word in hidden) {
-			standard[word] = (if standard.has(word) then standard[word] else []) + [file]
-		}
+		defined = unique(words_named(code) + types_declared(code))
+		for word in defined.filter(word => not word in hidden) { continued(standard, word, [file]) }
+		for word in ruled_words(code, defined) { continued(language.build.ruled, word, [file]) }
 	}
 	standard
 }
@@ -134,7 +138,9 @@ entry_brought(language: Language, entry: Node, restored: (text) -> text) := matc
 		entries_brought(language, unpack(placed, restored), restored)
 	}
 	Key(Text(path), op, List(kept, square, comma)) => if path == STANDARD_ENTRY {
-		for word in kept { standard_word_brought(language, word) }
+		for word in kept { word_brought(language.build.standard, word) }
+	} else if path == RULED_ENTRY {
+		for word in kept { word_brought(language.build.ruled, word) }
 	} else if path == LOWERED_ENTRY {
 		for module in kept { lowered_brought(language, module) }
 	} else if path == NUMBERS_ENTRY {
@@ -148,8 +154,8 @@ entry_brought(language: Language, entry: Node, restored: (text) -> text) := matc
 }
 
 # A standard library word appears in its entry as `primes: ["<wap>/lib/math.wap"]`.
-standard_word_brought(language: Language, entry: Node) := match entry {
-	Key(Text(word), op, files) => (language.build.standard[word] = items_of(files).map(file => held_module(text(file))))
+word_brought(words: map<text, list<text>>, entry: Node) := match entry {
+	Key(Text(word), op, files) => (words[word] = items_of(files).map(file => held_module(text(file))))
 	_ => raise "warm state: no standard word: ${text(entry)}"
 }
 
