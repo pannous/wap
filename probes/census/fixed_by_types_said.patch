@@ -1,0 +1,45 @@
+--- a/wap/core/analyze/terms.wap	2026-12-23 05:11:13.805839668 +0100
++++ b/wap/core/analyze/terms.wap	2026-12-23 05:11:13.805989126 +0100
+@@ -511,7 +511,7 @@
+ lambda_typed_now(n: Node, own: Term?, s: TypingState) as TypedFunction? := match n {
+ 	Fn(parameters, body) => {
+ 		types = items_of(parameters).map(parameter => declared_type(parameter))
+-		if types.any(type => type == ø) { return ø }
++		if not types.all(type => type != ø and once_typed(type_term(type!), s.records)) { return ø }
+ 		typed = value_function_typed(types.map(type => type_term(type!)), own, s) ?? return ø
+ 		if typed.define is Define { TYPE_ONLY_LAMBDAS[function_key(typed.define)] = yes }
+ 		typed
+--- a/wap/core/analyze/calls.wap	2026-12-23 05:11:13.811410945 +0100
++++ b/wap/core/analyze/calls.wap	2026-12-23 05:11:13.811696236 +0100
+@@ -1119,7 +1119,7 @@
+ function_typed(definition: Signature, argument_types: list, s: TypingState, at: Node, letters: list<Binding> = [], denoted: list<Term?> = [], result: Term? = ø) as TypedFunction := {
+ 	key = definition.key
+ 	library = has_fact(define_of(definition, s), Fact.Unbound)
+-	known = s.refusals.find(each => each.key == key)
++	known = s.refusals.find(each => each.key == key and each.types == argument_types)
+ 	if known != ø {
+ 		try callee_refused(at, definition, known!, library, s) catch (raised: text) {
+ 			s.reached = RaisedRefusal(known!, raised.message)
+@@ -1133,9 +1133,10 @@
+ 		   TODO (card verify-refused-once) the refusal itself, not its text, once a raise can carry a value: a raise is text
+ 		     (prelude.wap raise_text), so a later raise ending in the same words would read as this one */
+ 		reached = if s.reached != ø and e.message.ends_with((s.reached!).raised) then (s.reached!).refusal else ø
+-		inner = if #s.refusals > before then s.refusals#(before + 1) else reached ?? Refusal(key, e.message, e.message, if e.message == s.lacked.message then s.lacked.lacking else [], RefusedAt(key, definition.name, definition.module))
+-		refusal = Refusal(key, e.message, inner.first, inner.lacking, inner.at)
++		inner = if #s.refusals > before then s.refusals#(before + 1) else reached ?? Refusal(key, argument_types, e.message, e.message, if e.message == s.lacked.message then s.lacked.lacking else [], RefusedAt(key, definition.name, definition.module))
++		refusal = Refusal(key, argument_types, e.message, inner.first, inner.lacking, inner.at)
+ 		s.refusals += [refusal]
++		eprint("REFUSED ${definition.name} (${argument_types.map(type => type_text(type)).join(", ")}) at ${definition.module}: ${e.message.take(300)}")
+ 		# a refused function's unfinished instances hold no definition: nothing reads what typing left half done
+ 		for typed in instances_of(key, s).filter(typed => not typed.done) { typed.define = Empty }
+ 		callee_refused(at, definition, refusal, library, s)
+--- a/wap/core/analyze/types.wap	2026-12-23 05:11:13.818336510 +0100
++++ b/wap/core/analyze/types.wap	2026-12-23 05:11:13.818499468 +0100
+@@ -199,6 +199,7 @@
+ class RaisedRefusal { refusal: Refusal; raised: text }
+ class Refusal {
+ 	key: text
++	types: list<Term>
+ 	message: text
+ 	first: text
+ 	lacking: list<Lack>
