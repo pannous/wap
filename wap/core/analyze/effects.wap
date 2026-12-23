@@ -15,7 +15,6 @@ use core.type_notation
 use kernel.forms
 use kernel.primitives
 use kernel.environment
-use kernel.numbers
 use types.effects
 use types.questions
 
@@ -335,8 +334,8 @@ effects_in(n: Node, caught: bool, own: Own, x: Joining) := match n {
 		for key in keys {
 			divisors = own_of(key, x).divisors
 			# each divisor met, so each one the caller is given is recorded
-			safe = divisors != ø and (divisors!).map(at => divisor_met(arguments#at, caught, own, x)).all(met => met)
-			if divisors == ø { divisor_met(Empty, taken, own, x) }
+			safe = divisors != ø and (divisors!).map(at => divisor_met(arguments#at, caught, own)).all(met => met)
+			if divisors == ø { divisor_met(Empty, taken, own) }
 			own.passes.add(Pass(key, arguments, caught))
 			own.calls += [Callee(key, taken or safe)]
 		}
@@ -345,7 +344,7 @@ effects_in(n: Node, caught: bool, own: Own, x: Joining) := match n {
 		effects_in_each(arguments, caught, own, x)
 		name = text(operation)
 		if DIVIDING.contains(name) {
-			divided(arguments#2, caught, own, x)
+			divided(arguments#2, caught, own)
 		} else if Primitive.Foreign == name {
 			effect_added(if text(arguments#1) == WASI then Effect.IO else Effect.FFI, caught, own)
 		} else {
@@ -356,7 +355,7 @@ effects_in(n: Node, caught: bool, own: Own, x: Joining) := match n {
 	If(condition, then_part, else_part) => {
 		effects_in_each([condition, else_part], caught, own, x)
 		divisor = if is_raise(then_part) then zero_tested(condition, own) else ø
-		if divisor != ø { divided(divisor!, caught, own, x) }
+		if divisor != ø { divided(divisor!, caught, own) }
 		effects_in(then_part, caught or divisor != ø, own, x)
 	}
 	_ => {
@@ -408,7 +407,7 @@ writes_passed(group: list<text>, x: Joining) := {
 /* a function given as a value, named or written in place: it may be given anything, so it may fail by any divisor,
    and what it writes into is State (writes_passed) */
 value_given(key: text, caught: bool, own: Own, x: Joining) := {
-	if own_of(key, x).divisors != [] { divisor_met(Empty, caught, own, x) }
+	if own_of(key, x).divisors != [] { divisor_met(Empty, caught, own) }
 	own.values += [Callee(key, caught)]
 	own.calls += [Callee(key, caught)]
 }
@@ -423,20 +422,15 @@ captures_given(callee: Own, own: Own) := for key in callee.captured {
 		added_once(own.captured, key)
 	}
 }
-/* a divisor met: whether it is a whole number other than 0 written in place or of a type without 0, which no division fails by, or one the
+/* a divisor met: whether it is a whole number other than 0 written in place, which no division fails by, or one the
    library computes, in a build; else the function may fail where its parameter is 0, if the divisor is one, or
    whatever it is given */
-divisor_met(divisor: Node, caught: bool, own: Own, x: Joining) as bool := {
-	if match divisor { Number(value) => value != 0; _ => is_never_zero(value_type(divisor), x) } { return yes }
+divisor_met(divisor: Node, caught: bool, own: Own) as bool := {
+	if match divisor { Number(value) => value != 0; _ => no } { return yes }
 	at = parameter_at(divisor, own)
 	if at == 0 and divisor is not Empty and is_trusted(own) { return yes }
 	if not caught and own.divisors != ø { own.divisors = if at > 0 then own.divisors! + [at] else ø }
 	no
-}
-# whether a type's condition is no at 0, as `int where it > 0`'s is
-is_never_zero(type: Term?, x: Joining) as bool := {
-	condition_entered(type ?? return no, x.s, x.by_key)
-	closed_answer(condition_at(type!, [int_numeral(TYPES.environment, 0)]) ?? return no) == no
 }
 /* A write into a value, `xs.add(1)` into xs, `c.n = 1` into c: one a parameter holds, or a part of it (`boxes#1.n = 1`),
    the function writes into; a local it made itself, a literal, a new record or what a call made anew, keeps a write
@@ -557,7 +551,7 @@ is_raise(n: Node) as bool := match unwrapped(n) {
 	_ => no
 }
 # a division by this divisor, which fails unless it is met
-divided(divisor: Node, caught: bool, own: Own, x: Joining) := if not divisor_met(divisor, caught, own, x) and not caught { added_once(own.effects, Effect.Fail) }
+divided(divisor: Node, caught: bool, own: Own) := if not divisor_met(divisor, caught, own) and not caught { added_once(own.effects, Effect.Fail) }
 # Add an item to a list only if the list does not already contain it.
 added_once(items: list<T>, item: T) := if not items.contains(item) { items.add(item) }
 # A name's key identifies the variable's defining place; a defining name uses its own place.
