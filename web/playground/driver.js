@@ -67,22 +67,19 @@ function withWasi(imports, wasi) {
 }
 
 // a module's entry run: its exit status, 0 when it returned (exitCode: the code its host word exit ended it with); a
-// trap's sentence to stderr. A program exporting show runs main, and its value goes to `shown` as the text _start would
-// print (the page's value line, apart from what it printed); else _start, else a primitive module's main. A run that
-// `awaits` enters through WebAssembly.promising, its status then a promise. A run that went well ends with its `finishers`:
-// what still waits for events, timers and tasks, then `on exit`
-function ranToEnd(exports, output, exitCode = () => undefined, shown, awaits = false, finishers = () => []) {
+// trap's sentence to stderr. The entry is _start, else main, which prints the program's value itself; a primitive
+// module's main gives it instead. A run that `awaits` enters through WebAssembly.promising, its status then a promise.
+// A run that went well ends with its `finishers`: what still waits for events, timers and tasks, then `on exit`
+function ranToEnd(exports, output, exitCode = () => undefined, awaits = false, finishers = () => []) {
 	const failed = failure => {
 		if (failure instanceof WasiExit) return failure.code;
 		if (exitCode() !== undefined) return exitCode();
 		output(`${raisedMessage(exports, failure)}\n`, STDERR);
 		return FAILURE_STATUS;
 	};
-	const showing = shown && exports.show && exports.main;
-	const entry = showing || !exports._start ? exports.main : exports._start;
+	const entry = exports._start ?? exports.main;
 	const ended = value => {
-		if (showing) shown(shownValue(exports, value), value);
-		else if (entry === exports.main) printedResult(value, output);
+		if (entry === exports.main) printedResult(value, output);
 		return finishers().reduce((before, finisher) => afterwards(before, () => afterwards(entered(finisher)(), () => 0)), 0);
 	};
 	const entered = word => awaits ? WebAssembly.promising(word) : word;
@@ -92,24 +89,6 @@ function ranToEnd(exports, output, exitCode = () => undefined, shown, awaits = f
 	} catch (failure) {
 		return failed(failure);
 	}
-}
-
-// main's value as _start prints it (core/emitter/emitter.warp: show), "" for ø, which _start leaves unprinted
-const shownValue = (exports, value) => value === null ? "" : textOfArray(exports.show(value));
-
-// a $text (type 0 of every module the compiler writes, `(sub (array (mut i8)))` in no rec group, open for its
-// $AsciiText subtype) read from JavaScript by a module of that one type, which wasm GC takes for the same type as the
-// program's (a final `(array (mut i8))` is another type):
-//   (module (type $text (sub (array (mut i8))))
-//     (func (export "length") (param (ref null $text)) (result i32) local.get 0 array.len)
-//     (func (export "byte") (param (ref null $text) i32) (result i32) local.get 0 local.get 1 array.get_u $text))
-const TEXT_READER = "AGFzbQEAAAABEwNQAF54AWABYwABf2ACYwB/AX8DAwIBAgcRAgZsZW5ndGgAAARieXRlAAEKEgIGACAA+w8LCQAgACAB+w0ACwAOBG5hbWUEBwEABHRleHQ=";
-let textReader;
-function textOfArray(text) {
-	textReader ??= new WebAssembly.Instance(new WebAssembly.Module(Uint8Array.from(atob(TEXT_READER), letter => letter.charCodeAt(0)))).exports;
-	const bytes = new Uint8Array(textReader.length(text));
-	for (let index = 0; index < bytes.length; index++) bytes[index] = textReader.byte(text, index);
-	return utf8Decoder.decode(bytes);
 }
 
 // what a primitive module's main gave, printed as its kind is (driver.warp print_result): an int, a float as C's %.17g
@@ -253,16 +232,13 @@ function codeBuilt(program, encoding, cursor) {
 }
 
 // a timer's firing (lib/timers.warp): the program's timer_fired(id), what its block prints going out as it goes;
-// { value } the program's value anew by its VALUE_ANEW_EXPORT (main's last expression again, as _start shows it),
-// { failure } the sentence its trap or raise says, as a run's (raisedMessage)
-const VALUE_ANEW_EXPORT = "page_value";
+// the sentence its trap or raise says, as a run's (raisedMessage), undefined when it went well
 function timerFired(holder, id) {
 	const { exports } = holder;
 	try {
 		exports.timer_fired(BigInt(id));
-		return exports[VALUE_ANEW_EXPORT] ? { value: shownValue(exports, exports[VALUE_ANEW_EXPORT]()) } : {};
 	} catch (failure) {
-		return { failure: failure instanceof WasiExit ? `the timer's block exited (status ${failure.code})` : raisedMessage(exports, failure) };
+		return failure instanceof WasiExit ? `the timer's block exited (status ${failure.code})` : raisedMessage(exports, failure);
 	}
 }
 
@@ -324,14 +300,14 @@ function withSource(code, file, work) {
 	return result;
 }
 
-// what a run said on stderr, printed when it ended well, its failure when not, and its value when `valued`:
-// { status, said, value }; `awaits`: its main waits for promises (JSPI)
-function ranSaying(exports, print, exitCode, valued = false, awaits = false, finishers) {
-	let said = "", value = "", result;
-	const status = ranToEnd(exports, (text, stream) => stream === STDERR ? said += text : print(text, stream), exitCode, valued ? (shown, node) => { value = shown; result = node; } : undefined, awaits, finishers);
+// what a run said on stderr, printed when it ended well, its failure when not:
+// { status, said }; `awaits`: its main waits for promises (JSPI)
+function ranSaying(exports, print, exitCode, awaits = false, finishers) {
+	let said = "";
+	const status = ranToEnd(exports, (text, stream) => stream === STDERR ? said += text : print(text, stream), exitCode, awaits, finishers);
 	return afterwards(status, status => {
 		if (status === 0 && said) print(said, STDERR);
-		return { status, said: said.trimEnd(), value, result };
+		return { status, said: said.trimEnd() };
 	});
 }
 
@@ -414,10 +390,9 @@ function programRan(bytes, file, hooks) {
 	} catch (failure) {
 		return { status: FAILURE_STATUS, said: String(failure.message ?? failure) };
 	}
-	const ran = ranSaying(holder.exports, hooks.print, () => holder.exitCode, !self.valueAsData, holder.run.awaits, holder.finishers);
+	const ran = ranSaying(holder.exports, hooks.print, () => holder.exitCode, holder.run.awaits, holder.finishers);
 	return afterwards(ran, ran => {
 		eachHostPart("finished", holder, hooks);
-		holder.value = ran.result;
 		return { ...ran, said: ran.said || wrote.trimEnd(), holder };
 	});
 }
@@ -433,15 +408,15 @@ function evaluatedNatively(code, file, hooks) {
 		hooks.module?.(compiled.module);
 		let saysNothing = true;
 		const print = (text, stream) => { saysNothing = false; hooks.print(text, stream); };
-		return afterwards(programRan(compiled.module, source, { ...hooks, print }), ({ status, said, value, holder }) => {
+		return afterwards(programRan(compiled.module, source, { ...hooks, print }), ({ status, said, holder }) => {
 			// a program ending in a page opens it (lib/markup.wap print); one with routes that says nothing serves them
 			const html = status === 0 ? holder.answered : undefined;
-			const served = status === 0 && html === undefined && saysNothing && value === "" ? requestAnswered(holder, requestOf("GET", ROOT_PATH)) : undefined;
+			const served = status === 0 && html === undefined && saysNothing ? requestAnswered(holder, requestOf("GET", ROOT_PATH)) : undefined;
 			const events = html !== undefined ? pageEventsOf(html) : [];
 			// a page listens after main for its markup's events and its timers (lib/timers.warp, host-timers.js)
 			if (status === 0 && (events.length || holder.timers?.length || served !== undefined)) hooks.listen?.(holder, events);
 			// runtime_warnings: what the host words said once a run (host-gpu.js warnOnce, @gpu on the CPU, `warn`)
-			return { ...report(status === 0 ? value : said, status, source), html, served, warnings, runtime_warnings: holder?.warnings ?? [] };
+			return { ...report(status === 0 ? "" : said, status, source), html, served, warnings, runtime_warnings: holder?.warnings ?? [] };
 		});
 	});
 }
