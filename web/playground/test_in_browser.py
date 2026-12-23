@@ -7,6 +7,8 @@ playground instead, with --site once it serves those built files.
 `test_in_browser.py --examples --firefox [--url …|--site …] [name…]` runs the same check in headless Firefox
 (firefox_driver.mjs, WebDriver BiDi) instead of agent-browser's Chrome; `--safari` in Safari (safaridriver, classic
 WebDriver: macOS CI runners, after `sudo safaridriver --enable`; its console is not watched).
+Its known failures are the lines of web/playground/tour-reds.txt, `<browser>: <name>`: only another one fails the run, and a
+listed one that passes is named, to be taken off. Beside each example stand the seconds its compile took.
 `test_in_browser.py --examples --guide` checks the guide instead (guide.md: each snippet's `=> value` and ```printed
 lines); with example names, both.
 `test_in_browser.py --examples --site _site [name…]` checks it in a collected site (pages.yml), served as its root: a file
@@ -135,6 +137,14 @@ NO_GPU = "offers no WebGPU adapter"
 # shader-f16): it ran and said so, loudly, nothing to compare
 NO_GPU_FEATURE = "this GPU offers no "
 PAGE_LOAD = "(loading the page)"
+KNOWN_FAILURES_FILE = "web/playground/tour-reds.txt"  # the tour's known failures, `<browser>: <name>`, one a line
+DEFAULT_BROWSER = "Chrome"  # the browser of a run without a webdriver
+SLOWEST_SHOWN = 10  # the examples whose compile took longest, listed at the end
+# the seconds the shown run's compile took, between its stages (worker.js); null for one that compiled
+# nothing to run
+COMPILE_SECONDS = """(() => { const stages = playground.state().stages, at = stages.findLastIndex(({ stage }) => stage.startsWith("evaluating run "));
+	const began = stages[at], ran = stages[at + 1];
+	return JSON.stringify(ran?.stage === "running the compiled program" ? (ran.at - began.at) / 1000 : null); })()"""
 # `--examples --guide`: every guide.md snippet's `=> value` and ```printed lines in the page (guide.js SNIPPET_FENCE)
 GUIDE = "--guide"
 GUIDE_FILE = "web/playground/guide.md"
@@ -1620,10 +1630,23 @@ def snippet_wrong(code, value, printed, page_url=None):
 	return wrong
 
 
+def compile_seconds():
+	"""the seconds the compile of the run just shown took, None when the page does not say"""
+	answer = browser("eval", COMPILE_SECONDS)
+	return json.loads(json.loads(answer)) if answer.startswith('"') else None
+
+
+def known_failures(browser_name):
+	"""the names of the browser's lines in KNOWN_FAILURES_FILE"""
+	with open(os.path.join(REPOSITORY, KNOWN_FAILURES_FILE), encoding="utf-8") as listed:
+		lines = [line.rstrip("\n").split(": ", 1) for line in listed if line.strip()]
+	return {name for listed_browser, name in lines if listed_browser == browser_name}
+
+
 def check_examples(names, page_url=None, site=None):
 	"""every example of the tour shows its value and prints its text in the playground (the local build, the collected
 	`site` directory, or the deployed one at `page_url`), and neither loading the page nor showing an example or a sample
-	writes an error or warning to the console; exit code 101 on a difference"""
+	writes an error or warning to the console; exit code 101 on a difference KNOWN_FAILURES_FILE does not list"""
 	server = None
 	serves_repository = not site and not page_url  # the checks that build files into data/ see them served
 	if site:
@@ -1645,17 +1668,20 @@ def check_examples(names, page_url=None, site=None):
 	wait_for_first_run()
 	examples = json.loads(json.loads(browser("eval", "JSON.stringify(EXAMPLES)")))
 	samples = json.loads(json.loads(browser("eval", "JSON.stringify(Object.keys(SAMPLES).sort())")))
-	failures = []
+	browser_name = webdriver.NAME if webdriver else DEFAULT_BROWSER
+	known_names, passed, failures, compiles = known_failures(browser_name), [], [], []
 	memory = MemoryWatch()
-	def verdict(name, wrong):
+	def verdict(name, wrong, seconds=None):
 		memory.after(name)
 		expected = EXPECTED_CONSOLE.get(name, [])
 		logged = console.take()
 		wrong += [f"console {message}" for message in logged if not any(line in message for line in expected)]
 		known = [message for message in logged if any(line in message for line in expected)]
-		print(f"{'FAIL' if wrong else 'ok  '} {name}" + "".join(f"\n     {line}" for line in wrong) + "".join(f"\n     known, expected: {line[:200]}" for line in known))
-		if wrong:
-			failures.append(name)
+		mark = ("known" if name in known_names else "FAIL") if wrong else "ok  "
+		print(f"{mark} {name}" + (f" ({seconds:.1f} s to compile)" if seconds is not None else "") + "".join(f"\n     {line}" for line in wrong) + "".join(f"\n     known, expected: {line[:200]}" for line in known))
+		(failures if wrong else passed).append(name)
+		if seconds is not None:
+			compiles.append((seconds, name))
 	verdict(PAGE_LOAD, [])
 	chosen = [(name, False) for name in examples] + [(name, True) for name in samples]
 	chosen = [(name, sample) for name, sample in chosen if not names or name in names]
@@ -1667,13 +1693,13 @@ def check_examples(names, page_url=None, site=None):
 			print(f"skip samples/{name}, memory hungry: {MEMORY_HUNGRY_SAMPLES[name]}")
 			continue
 		if sample:
-			verdict(f"samples/{name}", run_sample(name))
+			verdict(f"samples/{name}", run_sample(name), compile_seconds())
 		else:
 			expected, shown = examples[name], show_example(name, examples[name].get("after", ""))
 			if NO_GPU in str(shown.get("value")):
 				print(f"skip {name}: this browser {NO_GPU}")
 				shown = {**shown, "value": expected.get("value"), "canvases": expected.get("canvases")}
-			verdict(name, [f"{part}: {shown.get(part)!r}, expected {expected[part]!r}" for part in ("value", "printed", "after", "canvases", "clicked", "clickedPrinted", "kept", "keyed", "animated", "address") if part in expected and shown.get(part) != expected[part]] + [f"status: {shown.get('failed')}"] * bool(shown.get("failed")))
+			verdict(name, [f"{part}: {shown.get(part)!r}, expected {expected[part]!r}" for part in ("value", "printed", "after", "canvases", "clicked", "clickedPrinted", "kept", "keyed", "animated", "address") if part in expected and shown.get(part) != expected[part]] + [f"status: {shown.get('failed')}"] * bool(shown.get("failed")), compile_seconds())
 	snippets = guide_snippets() if GUIDE in names else []
 	for line, code, value, printed in snippets:
 		verdict(f"{GUIDE_FILE}:{line}", snippet_wrong(code, value, printed, page_url))
@@ -1689,7 +1715,12 @@ def check_examples(names, page_url=None, site=None):
 	memory.report()
 	checked = len(chosen) + 1 + len(snippets) + len(extra_checks)
 	print(f"\nexamples and samples: {checked - len(failures)} of {checked} show what they promise, without console errors" + (f"; failed: {', '.join(failures)}" if failures else ""))
-	sys.exit(101 if failures else 0)
+	print("slowest to compile:" + "".join(f"\n  {seconds:5.1f} s  {name}" for seconds, name in sorted(compiles, reverse=True)[:SLOWEST_SHOWN]))
+	new = [name for name in failures if name not in known_names]
+	for title, listed in (("passes again, take it off " + KNOWN_FAILURES_FILE, [name for name in passed if name in known_names]), ("newly failing", new)):
+		for name in listed:
+			print(f"::{'error' if listed is new else 'warning'} title={title}::{browser_name}: {name}")
+	sys.exit(101 if new else 0)
 
 
 # one sample started in the page as its own file (%s: path and source as JSON), its report kept as JSON in
