@@ -1,6 +1,6 @@
 # wap in a Claude cloud box  
 
-A cloud box gets wap's toolchain as one prebuilt archive, `wap-cloud-toolchain-linux-x86_64.tar.gz`, the asset of  
+A cloud box gets wap's toolchain as one prebuilt archive, `wap-cloud-toolchain-<version>-linux-x86_64.tar.gz`, the asset of  
 the pre-release `cloud-toolchain` on pannous/wap, which `.github/workflows/cloud-toolchain.yml` builds and  
 `scripts/cloud-toolchain.sh` installs:  
 
@@ -20,9 +20,14 @@ the pre-release `cloud-toolchain` on pannous/wap, which `.github/workflows/cloud
 - `/opt/wap-toolchain/bin/`: rsync, time and ssh-keygen from Ubuntu 24.04, with every library they link beyond the C  
   library in `/opt/wap-toolchain/lib/`, where each finds it; the workflow stops on a library linked from anywhere else.  
   `/usr/bin/time`, where test_self measures, links to this time on a box without one  
+- `/opt/wap-toolchain/bin/node26`: node at `NODE`, as test_playground runs the page's compiler in it; the box's own  
+  `node` stays as it is  
 - `/opt/wap-toolchain/bin/cc`: clang, as wap's C is gnu23, which Ubuntu's gcc lacks  
 - `/opt/wap-toolchain/warp/wap-seed/`: the seed `wap-seed.lock` names, never in the archive  
 - `/etc/profile.d/wap-toolchain.sh`: those folders on PATH for every login shell  
+
+The script names the archive's version, and the workflow builds the version the release lacks and never replaces  
+one: a changed pin takes the next version, so a checkout keeps the archive it was tested with.  
 
 Each part is installed once. A second run checks them (a box whose snapshot lacks a part the archive now has  
 installs the archive anew) in a hundredth of a second and fetches only a seed the  

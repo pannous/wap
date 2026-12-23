@@ -7,6 +7,7 @@ source "$(dirname "$0")/compile.sh"
 EXAMPLES="hello text conditions"
 # the node that runs the page's compiler; it traps in 22 (unreachable)
 NODE_RUNS_PAGE=26
+page_node=$(command -v "node$NODE_RUNS_PAGE" || echo node)
 bash "$tree/web/playground/build.sh" --compiler "$compiler" >/dev/null || { check "the playground builds" "no" "yes"; exit 1; }
 # programs run by the page's worker code in node (page_programs.mjs), where no browser is
 programs=$(mktemp -d "$data/page-programs.XXXXXX")
@@ -32,8 +33,8 @@ cat >"$programs/spelled.wap" <<'WAP'
 use uniscript
 print uniscript("<:alpha> <:fracture A>")
 WAP
-if [ "$(node -p 'process.versions.node.split(".")[0]')" -lt $NODE_RUNS_PAGE ]; then echo "⊘ page programs: node $(node --version) traps in the page's compiler, they need $NODE_RUNS_PAGE"; else
-	paged=$(node "$tree/test/wap/page_programs.mjs" "$tree" "$tree/samples" "$programs"/{window,circle,fetched,spelled}.wap 2>&1) || echo "$paged"
+if [ "$("$page_node" -p 'process.versions.node.split(".")[0]')" -lt $NODE_RUNS_PAGE ]; then echo "⊘ page programs: node $("$page_node" --version) traps in the page's compiler, they need $NODE_RUNS_PAGE"; else
+	paged=$("$page_node" "$tree/test/wap/page_programs.mjs" "$tree" "$tree/samples" "$programs"/{window,circle,fetched,spelled}.wap 2>&1) || echo "$paged"
 	check "the page's window takes the width a program gives it" "$(echo "$paged" | grep -o 'window 320 by .*')" "window 320 by 480"
 	check "a raylib program paints its frames in the page" "$(echo "$paged" | grep -c 'circle.wap  frames 6')" "1"
 	check "fetch gives a program the text of a file the page serves" "$(echo "$paged" | grep -cF "$(cat "$tree/wap-seed.lock")")" "1"
