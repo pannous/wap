@@ -101,8 +101,8 @@ class TypingState {
 	globals: list<Binding> = []
 	# the keys of the globals functions read before the statements that give them their values, until those statements
 	unset: list<text> = []
-	# the types the library's globals are declared with, `c_handles: map<int, int> = {}`, which a function reads before
-	declared: list<Binding> = []
+	# the first statement giving each global its value, `c_handles: map<int, int> = {}`, for a function reading it before
+	givers: map<text, Node> = {}
 	# the functions of the function values met, by their keys, and the keys of the variables they capture
 	lambdas: map<text, Node> = {}
 	/* each subtype's condition as the function written once for it, by its word's id (core/analyze/dispatch.wap
@@ -332,7 +332,7 @@ typed_program(program: Block, from: Library, rules: KindRules, declared: list<Si
 	# the reads the program's own file sees, found once the records are in, whatever its file is named
 	s.reading = file_of(program) ?? ""
 	reads_seen(s)
-	globals_declared(library, s)
+	for statement in library + statements_in(program) { if statement is Set and declared_name(statement) is symbol { s.givers[place_key(declared_name(statement))] = statement } }
 	s.changed_globals = (library + statements_in(program)).flat_map(statement => global_changes(statement, no)).map(change => change.name)
 	overloads_checked(if runs then defined else [], declared, words, s)
 	runtime_typed(defines, s, TEXT_WORDS)
@@ -674,10 +674,6 @@ held_function(definition: Node, s: TypingState) as Signature := definition_keyed
 /* a definition's Define as it is now, found by its record's key; a record whose Define typing never saw is the
    pipeline's bug, never skipped */
 define_of(definition: Signature, s: TypingState) as Define := s.defines.get(definition.key) ?? refused(Text(definition.key), "typing holds no definition for this record: the pipeline lost it")
-# the library globals' written types, shaped, which its functions read before the statements that give the values
-globals_declared(statements: list, s: TypingState) := {
-	s.declared += statements.filter(statement => statement is Set and declared_type(statement) != ø).map(statement => Binding(place_key(declared_name(statement)), shaped(type_term(declared_type(statement)!), s)))
-}
 /* the records among statements added to those typing knows, their fields' written types shaped once all are known, as
    a definition's are: a field of a pattern's type holds a Node; each enum then a block of the kernel's */
 records_added(statements: list, s: TypingState) := {
@@ -996,10 +992,18 @@ is_law(definition: Signature, s: TypingState) as bool := match define_of(definit
    (wiki/Footguns.md: free variables are read at call time): of a type its statement settles */
 read_before_given(n: Node, s: TypingState, f: TypeFrame) as Term? := {
 	if not is_bound(n, Global) or f.typed_function == ø { return ø }
-	type = type_keyed(place_key(defined_at(n)), s.declared) ?? unknown_type(s)
+	type = type_to_give(place_key(defined_at(n)), s, f) ?? unknown_type(s)
 	remembered(n, type, s, f)
 	s.unset += [place_key(defined_at(n))]
 	type
+}
+/* the type a global's statement gives it later, the written one, else its value's; ø where the value is ø and where its
+   own typing asks for the type */
+type_to_give(key: text, s: TypingState, f: TypeFrame) as Term? := {
+	giver = s.givers.get(key) ?? return ø
+	s.givers.remove(key)
+	if declared_type(giver) != ø { return shaped(type_term(declared_type(giver)!), s) }
+	match giver { Set(place, value) => value_bearing(value_type(typed_form(value, s, TypeFrame(typed_function: f.typed_function), ø))); _ => ø }
 }
 /* A path's read as a condition around finds it: an optional's value where it is known present, `x!`, a boxed value of
    the type it is known to hold (both, for an int?? known an int), a value of a type read as that one read so, `text(c)` of a char found a text; as it is
