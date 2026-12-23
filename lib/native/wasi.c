@@ -24,7 +24,7 @@ struct w2c_wasi__snapshot__preview1 {
 };
 
 // the WASI of the program running, for a callback a C library makes into it (foreign.c warp_host_callback)
-static struct w2c_wasi__snapshot__preview1* running_wasi;
+static _Thread_local struct w2c_wasi__snapshot__preview1* running_wasi;
 
 void instantiate(w2c_program* program, struct w2c_wasi__snapshot__preview1* wasi);
 void run_main(w2c_program* program);

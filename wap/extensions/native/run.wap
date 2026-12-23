@@ -282,11 +282,15 @@ instance_ran(linker: int, context: int, module: int, importer: text, main: bool)
 	trap_at = host_block(8)
 	if failed(wasmtime_linker_instantiate(linker, context, module, instance, trap_at), trap_at) { return 0 }
 	finisher_kept(context, instance)
-	item = host_block(EXTERN_BYTES)
-	name = if main then MAIN_NAME else INIT_NAME
-	if wasmtime_instance_export_get(context, instance, name, byte_count(name), item) % BOOL_BYTE == 0 { return instance }
-	if failed(wasmtime_func_call(context, item + EXTERN_VALUE_OFFSET, 0, 0, 0, 0, trap_at), trap_at) then 0 else instance
+	if export_failed(context, instance, if main then MAIN_NAME else INIT_NAME, trap_at) then 0 else instance
 }
+# whether the instance's function of this name failed, one it does not have is not run
+export_failed(context: int, instance: int, name: text, trap_at: int) as bool := {
+	item = host_block(EXTERN_BYTES)
+	if wasmtime_instance_export_get(context, instance, name, byte_count(name), item) % BOOL_BYTE == 0 { return no }
+	function_failed(context, item, trap_at)
+}
+function_failed(context: int, item: int, trap_at: int) as bool := failed(wasmtime_func_call(context, item + EXTERN_VALUE_OFFSET, 0, 0, 0, 0, trap_at), trap_at)
 /* each module the module imports by a .wasm name (`use "m.wasm"`) the linker holds no instance of yet run and kept in
    it under its name, whether each was, a module that is not tried once; each C import as that C function
    (host_words.wap), the WASI calls main.c answers as its */
@@ -336,6 +340,25 @@ each_finished() := {
 		if failed(error, trap_at) { ended(run_status()) }
 		if error == 0 { i += 1 }
 	}
+}
+# The program whose tasks run (main.c wap_task_started): its module and where it is.
+task_module: int = 0
+task_importer: text = ""
+TASK_NAME := "task"
+task_module_ran() := {
+	global task_module
+	global task_importer
+	global finisher_count = 0
+	store = store_made([task_importer])
+	context = wasmtime_store_context(store)
+	linker = linker_made()
+	imports_linked(linker, context, task_module, task_importer)
+	instance = host_block(INSTANCE_BYTES)
+	trap_at = host_block(8)
+	checked(wasmtime_linker_instantiate(linker, context, task_module, instance, trap_at))
+	export_failed(context, instance, TASK_NAME, trap_at)
+	wasmtime_store_delete(store)
+	return
 }
 # Check whether the linker holds the module named by `from`, using its memory.
 module_started(linker: int, context: int, from: int) as bool := linker_holds(linker, context, from, byte_vector(MEMORY_NAME))
@@ -397,6 +420,8 @@ folder_part(path: text) as text := folder_of(path) + "/"
    (a compiler's GC heap gone before its program runs) unless the run's end calls its modules' finished(); its standard
    input the text given, else the command's; whether it ran */
 module_ran(module: int, arguments: list<text>, importer: text, input: text = "") as bool := {
+	global task_module = module
+	global task_importer = importer
 	global finishing
 	global interruption
 	store = store_made(arguments, input)
@@ -452,7 +477,7 @@ time_cap_begun(context: int) := wasmtime_context_set_epoch_deadline(context, tim
 law_trapped(context: int, item: int, trap_at: int) as bool := {
 	time_cap_begun(context)
 	set_long_at(trap_at, 0)
-	failed(wasmtime_func_call(context, item + EXTERN_VALUE_OFFSET, 0, 0, 0, 0, trap_at), trap_at)
+	function_failed(context, item, trap_at)
 }
 # Return a new path in the temporary folder from the template.
 temporary_path(template: text) as text := temporary_folder() + template

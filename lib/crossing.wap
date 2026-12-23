@@ -1,0 +1,54 @@
+# A value written as bytes and read back in another instance of the same program, as `go` hands a task its block, the
+# variables it reads and its result (lib/tasks.wap). The compiler writes the bodies of value_sent, value_received,
+# variables_sent and variables_received from the program's own types (wap/extensions/wasm/crossing.wap): a function value
+# crosses as its place in the program's table and what it captured, which no wap code can look into.
+
+# the bytes written so far, and how deep in the value the writer is
+class Sent { bytes: list<int> = [], depth: int = 0 }
+class Received { bytes: list<int>, at: int = 0 }
+# a value nested deeper contains itself
+DEEPEST := 10000
+
+# a number, 7 bits a byte, the low bits first, each byte but the last with its high bit set
+number_sent(to: Sent, n: int) := {
+	rest = n
+	while rest < -64 or rest > 63 {
+		to.bytes.add(rest & 127 | 128)
+		rest = rest >> 7
+	}
+	to.bytes.add(rest & 127)
+}
+number_received(from: Received): int := {
+	first = from.at
+	while from.bytes[from.at] > 127 { from.at += 1 }
+	last = from.bytes[from.at]
+	n = if last > 63 then last - 128 else last
+	at = from.at - 1
+	while at >= first {
+		n = n * 128 + from.bytes[at] - 128
+		at -= 1
+	}
+	from.at += 1
+	n
+}
+# a value's parts are written one level deeper
+entered(to: Sent) := {
+	to.depth += 1
+	if to.depth > DEEPEST { raise "a value that contains itself cannot be copied to a task" }
+}
+left(to: Sent) := { to.depth -= 1 }
+uncrossable() := { raise "this value cannot be copied to a task" }
+
+value_sent(value: any, to: Sent) := {
+	number_sent(to, 0)
+	entered(to)
+	left(to)
+	uncrossable()
+}
+value_received(from: Received): any := {
+	uncrossable()
+	number_received(from)
+}
+# every variable of the program, in the module's order
+variables_sent(to: Sent) := { value_sent(ø, to) }
+variables_received(from: Received) := { value_received(from) }

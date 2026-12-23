@@ -22,7 +22,7 @@ static void* c_function(const char* name) { return native_function("c", name); }
 // with an import's record, and the program's exported host_word answers it (glue.awk defines PROGRAM_HOST_WORD for a program exporting one)
 #ifdef PROGRAM_HOST_WORD
 // the caller of the host word in progress, whose store the words about a program's own run answer (lib/collector.wap)
-static void* calling = NULL;
+static _Thread_local void* calling = NULL;
 void* wap_host_callback(void* word, void* caller, const void* given, size_t count, void* results, size_t results_count) {
 	void* outer = calling;
 	calling = caller;
@@ -186,3 +186,69 @@ void run_main(w2c_program* program) {
 	w2c_program_main(program);
 	run_finished(program);
 }
+#ifdef PROGRAM_TASKS
+// a task of the program the native wap runs (tasks.wap): a thread with a copy of the native wap's own program as it is
+// when the task starts, its globals and its memory, which runs the program's module in a store of its own. What the
+// task is given and what it answers are bytes, which the program's module alone reads
+typedef struct {
+	pthread_mutex_t lock;
+	pthread_cond_t ended;
+	bool done;
+	char *given, *answer;
+	int64_t given_count, answer_count;
+	w2c_program program;
+	struct w2c_wasi__snapshot__preview1 wasi;
+} Task;
+static _Thread_local Task* own_task = NULL;
+static char* bytes_copied(const char* bytes, int64_t count) { return memcpy(malloc((size_t)count), bytes, (size_t)count); }
+static void* task_running(void* given) {
+	Task* task = own_task = given;
+	wasm_rt_init_thread();
+	running_wasi = &task->wasi;
+	w2c_program_task_ran(&task->program);
+	pthread_mutex_lock(&task->lock);
+	task->done = true;
+	pthread_cond_broadcast(&task->ended);
+	pthread_mutex_unlock(&task->lock);
+	return NULL;
+}
+Task* wap_task_started(const char* given, int64_t count) {
+	Task* task = calloc(1, sizeof *task);
+	pthread_mutex_init(&task->lock, NULL);
+	pthread_cond_init(&task->ended, NULL);
+	task->given = bytes_copied(given, count);
+	task->given_count = count;
+	w2c_program* starter = running_wasi->program;
+	task->wasi = *running_wasi;
+	task->wasi.program = &task->program;
+	instantiate(&task->program, &task->wasi);
+	globals_copied(&task->program, starter);
+	wasm_rt_memory_t* memory = task->wasi.memory = w2c_program_memory(&task->program);
+	wasm_rt_memory_t* copied = running_wasi->memory;
+	wasm_rt_grow_memory(memory, copied->pages - memory->pages);
+	memcpy(memory->data, copied->data, copied->size);
+	pthread_attr_t attributes;
+	pthread_t thread;
+	pthread_attr_init(&attributes);
+	pthread_attr_setstacksize(&attributes, PROGRAM_STACK_BYTES);
+	pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED);
+	if (pthread_create(&thread, &attributes, task_running, task)) return NULL;
+	return task;
+}
+int64_t wap_task_given(char* into) {
+	if (into) memcpy(into, own_task->given, (size_t)own_task->given_count);
+	return own_task->given_count;
+}
+int64_t wap_task_answered(const char* answer, int64_t count) {
+	own_task->answer = bytes_copied(answer, count);
+	return own_task->answer_count = count;
+}
+int64_t wap_task_awaited(Task* task, char* into) {
+	pthread_mutex_lock(&task->lock);
+	while (!task->done) pthread_cond_wait(&task->ended, &task->lock);
+	pthread_mutex_unlock(&task->lock);
+	if (into && task->answer) memcpy(into, task->answer, (size_t)task->answer_count);
+	return task->answer_count;
+}
+#endif
+

@@ -1,0 +1,114 @@
+/* A program's values copied to another instance of it (lib/crossing.wap, which `go` uses): the bodies of the four
+   functions that write any value as numbers and read it back, made from the module's own types. A struct is its type's
+   number and its fields, an array its type's number, its count and its items, ø a 0; a function value is a struct as any
+   other, whose table slot is the same in every instance of the program. A module without these functions stays as it is. */
+use core.emit.wasm
+use kernel.opcodes
+
+# the functions of lib/crossing.wap, by the names the module gives them
+enum Crossing { value_sent, value_received, variables_sent, variables_received, number_sent, number_received, entered, left, uncrossable }
+# the locals of a body, past its parameters
+SENT_INDEX := 2
+SENT_COUNT := 3
+TYPE_NUMBER := 1
+RECEIVED_INDEX := 2
+RECEIVED_COUNT := 3
+RECEIVED_ARRAY := 4
+
+# a struct's or an array's type: which it is, and its fields' storage types, an array's its item's alone
+class Shape { array: bool, fields: list<list<int>> }
+
+values_crossing(m: WasmModule) := {
+	if crossing_function(m, Crossing.value_sent) == ø { return }
+	shapes = m.types.map(shape_of)
+	numbers = [I32, I32]
+	bodied(m, called(m, Crossing.value_sent), numbers, value_sending(m, shapes))
+	bodied(m, called(m, Crossing.value_received), [I32, I32, I32, ANYREF], value_receiving(m, shapes))
+	variables = (0 to #m.globals - 1).filter(at => m.globals[at].mutability == MUTABLE)
+	bodied(m, called(m, Crossing.variables_sent), [], variables.flat_map(at => part_sent(m, m.globals[at].type, instruction(GLOBAL_GET, [#m.global_imports + at]), 0)))
+	bodied(m, called(m, Crossing.variables_received), [], variables.flat_map(at => part_received(m, m.globals[at].type) + instruction(GLOBAL_SET, [#m.global_imports + at])))
+}
+# a function's index, by its name before its parameters
+crossing_function(m: WasmModule, function: Crossing) as int? := {
+	at = m.functions.index_where(each => each.name.split("(")#1 == function as text)
+	if at == 0 then ø else #m.imports + at - 1
+}
+called(m: WasmModule, function: Crossing) as int := crossing_function(m, function)!
+call(m: WasmModule, function: Crossing) as list<int> := instruction(CALL, [called(m, function)])
+
+# the parts of a type as the type section writes it, ø for a function's
+shape_of(type: list<int>) as Shape? := {
+	at = 0
+	if type[0] == SUBTYPE or type[0] == FINAL_SUBTYPE { at = if type[1] == 0 then 2 else past_number(type, 2) }
+	if type[at] == FUNCTION_TYPE { return ø }
+	array = type[at] == ARRAY_TYPE
+	at = if array then at + 1 else past_number(type, at + 1)
+	fields = []
+	while at < #type {
+		end = if type[at] == NULLABLE_REFERENCE then past_number(type, at + 1) else at + 1
+		fields += [type[(at) .. end]]
+		# its storage type, then whether it changes
+		at = end + 1
+	}
+	Shape(array, fields)
+}
+# the place after the LEB128 number at the place
+past_number(bytes: list<int>, at: int) as int := {
+	end = at
+	while bytes[end] >= 0x80 { end += 1 }
+	end + 1
+}
+
+# a number handed to the bytes written, `to` the local holding them
+number_sent(m: WasmModule, number: list<int>, to: int) as list<int> := local_get(to) + number + call(m, Crossing.number_sent)
+# a part of a value of this storage type, loaded by the instructions
+part_sent(m: WasmModule, storage: list<int>, loaded: list<int>, to: int) as list<int> := {
+	if is_reference(storage) { return loaded + local_get(to) + call(m, Crossing.value_sent) }
+	number_sent(m, loaded + if storage == I64 then [] else if storage == F64 then I64_REINTERPRET_F64 else if storage == F32 then I32_REINTERPRET_F32 + I64_EXTEND_I32_U else I64_EXTEND_I32_U, to)
+}
+part_received(m: WasmModule, storage: list<int>) as list<int> := {
+	if is_reference(storage) {
+		declared = referenced(storage)
+		return local_get(0) + call(m, Crossing.value_received) + if declared == ø then [] else heap_instruction(REF_CAST_NULL, declared!)
+	}
+	number = local_get(0) + call(m, Crossing.number_received)
+	number + if storage == I64 then [] else if storage == F64 then F64_REINTERPRET_I64 else if storage == F32 then I32_WRAP_I64 + F32_REINTERPRET_I32 else I32_WRAP_I64
+}
+/* the types from the last to the first, a subtype before what it extends, so a value is written as the type it was made
+   of; the numbers written start at 1 */
+sending_order(shapes: list<Shape?>) as list<int> := (1 to #shapes).list().map(at => #shapes + 1 - at).filter(number => shapes#number != ø)
+
+value_sending(m: WasmModule, shapes: list<Shape?>) as list<int> := {
+	missing = local_get(0) + REF_IS_NULL + if_block(number_sent(m, i64_const(0), 1) + RETURN)
+	cases = sending_order(shapes).flat_map(number => {
+		value = local_get(0) + heap_instruction(REF_CAST, number - 1)
+		local_get(0) + heap_instruction(REF_TEST, number - 1) + if_block(number_sent(m, i64_const(number), 1) + shape_sent(m, (shapes#number)!, number - 1, value) + local_get(1) + call(m, Crossing.left) + RETURN)
+	})
+	missing + local_get(1) + call(m, Crossing.entered) + cases + call(m, Crossing.uncrossable) + UNREACHABLE
+}
+shape_sent(m: WasmModule, shape: Shape, type: int, value: list<int>) as list<int> := {
+	if not shape.array { return (0 to #shape.fields - 1).flat_map(at => part_sent(m, shape.fields[at], value + instruction(STRUCT_GET, [type, at]), 1)) }
+	item = shape.fields#1
+	count = value + ARRAY_LEN + local_set(SENT_COUNT) + number_sent(m, local_get(SENT_COUNT) + I64_EXTEND_I32_U, 1)
+	loaded = value + local_get(SENT_INDEX) + instruction(if item == I8 then ARRAY_GET_U else ARRAY_GET, [type])
+	count + each_item(SENT_INDEX, SENT_COUNT, part_sent(m, item, loaded, 1))
+}
+# the body run for each index below the count
+each_item(index: int, count: int, body: list<int>) as list<int> := {
+	i32_const(0) + local_set(index) + looped(local_get(index) + local_get(count) + I32_GE_U + instruction(BRANCH_IF, [1]) + body + local_get(index) + i32_const(1) + I32_ADD + local_set(index) + instruction(BRANCH, [0]))
+}
+
+value_receiving(m: WasmModule, shapes: list<Shape?>) as list<int> := {
+	number = part_received(m, I32) + local_set(TYPE_NUMBER)
+	missing = local_get(TYPE_NUMBER) + I32_EQZ + if_block(null_of(ANY_HEAP) + RETURN)
+	cases = sending_order(shapes).flat_map(number => local_get(TYPE_NUMBER) + i32_const(number) + I32_EQ + if_block(shape_received(m, (shapes#number)!, number - 1) + RETURN))
+	number + missing + cases + call(m, Crossing.uncrossable) + UNREACHABLE
+}
+shape_received(m: WasmModule, shape: Shape, type: int) as list<int> := {
+	if not shape.array { return shape.fields.flat_map(field => part_received(m, field)) + instruction(STRUCT_NEW, [type]) }
+	array = local_get(RECEIVED_ARRAY) + heap_instruction(REF_CAST, type)
+	made = part_received(m, I32) + local_set(RECEIVED_COUNT) + local_get(RECEIVED_COUNT) + instruction(ARRAY_NEW_DEFAULT, [type]) + local_set(RECEIVED_ARRAY)
+	# an item may hold arrays of its own, which its reading puts in its own call's locals
+	filled = array + local_get(RECEIVED_INDEX) + part_received(m, shape.fields#1) + instruction(ARRAY_SET, [type])
+	made + each_item(RECEIVED_INDEX, RECEIVED_COUNT, filled) + local_get(RECEIVED_ARRAY)
+}

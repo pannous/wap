@@ -59,6 +59,9 @@ function struct_type(size) {
 /^void w2c_program_host_word\(/ { glue = glue "#define PROGRAM_HOST_WORD 1\n" }
 # the program exports `finished()`, its run's end (main.c run_finished)
 /^void w2c_program_finished0x280x29\(/ { glue = glue "#define PROGRAM_FINISHED 1\n" }
+# the program runs tasks (main.c wap_task_started), each on a copy of it: its globals copied, its memory by main.c
+/^void w2c_program_task_ran\(/ { glue = glue "#define PROGRAM_TASKS 1\n" }
+/^  (u32|u64|f32|f64) w2c_g[0-9]+;/ { sub(/;/, "", $2); globals = globals sprintf("\tto->%s = from->%s;\n", $2, $2) }
 # the instantiation, the imported modules' instances in the header's order: WASI's, and each other module's wrapping it
 /^void wasm2c_[A-Za-z0-9_]+_instantiate\(/ {
 	listed = $0; sub(/^[^,]*, */, "", listed); sub(/\);.*$/, "", listed)
@@ -71,4 +74,5 @@ function struct_type(size) {
 END {
 	for (i = 1; i <= module_count; i++) printf "struct %s { struct %s wasi; };\n", order[i], WASI
 	printf "%s%s\n", glue, instantiation
+	printf "static void globals_copied(w2c_program* to, const w2c_program* from) {\n%s}\n", globals
 }
