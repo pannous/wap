@@ -16,9 +16,16 @@ repository="$(cd "$page/../.." && pwd)"
 # wap has no package registry: scripts/lib/packages.sh is warp's (pack_package_libraries, package_files)
 [ -f "$repository/scripts/lib/packages.sh" ] && source "$repository/scripts/lib/packages.sh"
 # wap's compiler: this checkout's, built from its source by the tests' helper (test/wap/compile.sh), or --compiler
-# <module>; the sources and the types module it reads are beside it, and so is the seed's compiler, wap.wasm there
-if [ "${1:-}" = --compiler ]; then COMPILER=$2; shift 2
-else COMPILER=$(set +u --; source "$repository/test/wap/compile.sh" >/dev/null && echo "$compiler"); fi
+# <module>; the sources and the types module it reads are beside it, and so are the seed's compiler, wap.wasm there, and
+# the parser, which the programs of lib/code.wap ask
+PAGE_TOOL=parse.wasm
+COMPILER_GIVEN=()
+if [ "${1:-}" = --compiler ]; then
+	[ -f "$2" ] || { echo "error: no compiler $2 (build.sh --compiler <module>)" >&2; exit 1; }
+	COMPILER_GIVEN=("$1" "$2"); shift 2
+fi
+COMPILER=$(set +u --; source "$repository/test/wap/compile.sh" "${COMPILER_GIVEN[@]}" >/dev/null &&
+	WAP_TOOLS=($(printf '%s\n' "${WAP_TOOLS[@]}" | grep "^$PAGE_TOOL:")) && wap_tools_built "$tree" "$compiler" >&2 && echo "$compiler")
 INSTALLED_LIBRARY=$(dirname "$COMPILER")
 # the sources a compiler bakes in (scripts/compiler-inputs.sh: core/ and extensions/ but not core/native/, the native
 # warp's own, and lib/'s modules): one built from a commit where they differ ships its lag to the page
@@ -26,7 +33,7 @@ COMPILER_SOURCES=(core extensions ':(exclude)core/native' 'lib/*.warp')
 # what the browser cannot use of it: wasmtime's machine code, native libraries, kept values, stale compilers
 NOT_FOR_THE_BROWSER=(--exclude='*.cwasm' --exclude='*.cwasm.key' --exclude='*.dylib' --exclude='*.so' --exclude='*.kept'
 	--exclude='*.stale' --exclude='*.inputs' --exclude='warp-self.wasm*' --exclude='data/'
-	--exclude='wap[0-9].wasm' --exclude='/bin/' --exclude='/wap-seed/')
+	--exclude='wap[0-9].wasm' --exclude='/bin/' --exclude='/wap-seed/' --exclude=/{verify,check,usage,fix}.wasm)
 # what `build.sh site <folder>` collects from web/playground into the deployed site (pages.yml)
 SITE_FILES=(index.html playground.css playground.js deploy.js assistant.js completion.js shortcuts.js entities.tsv guide.js
 	guide.md guide-expert.md primer.md markup.js markup-transitions.js markup-forms.js canvas.js worker.js task-worker.js
@@ -71,7 +78,6 @@ built_of_changed() {
 }
 
 build_compiler() {
-	[ -f "$COMPILER" ] || { echo "error: no compiler $COMPILER (test/wap/compile.sh, or build.sh --compiler <module>)" >&2; exit 1; }
 	rm -rf "$page/wap-lib"
 	rsync -aL "${NOT_FOR_THE_BROWSER[@]}" "$INSTALLED_LIBRARY/" "$page/wap-lib/"
 	cp "$COMPILER" "$page/wap-lib/wap.wasm"
