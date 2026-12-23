@@ -1152,7 +1152,7 @@ function_typed(definition: Signature, argument_types: list<Term?>, s: TypingStat
 result_given(body: Node, frame: TypeFrame, name: Node, s: TypingState) as Term? := {
 	/* a written result is the result, which each returned value fits: `return x` of an int in a function giving int?;
 	   else the body's and the returns' types joined as an if's arms are, `return ø` beside a Node a Node?, never any */
-	finishing = (if jumps(body) then [] else [value_type(body)]) + frame.returns
+	finishing = (if jumps(body) or has_fact(body, RESULT_UNKNOWN) then [] else [value_type(body)]) + frame.returns
 	# a dispatch's choices (dispatch.wap chained) may give unlike values, joined as they are; where one gives nothing, all do
 	if has_fact(body, CHOICES) { return frame.result ?? joined_all(finishing, s) ?? EMPTY_TERM }
 	joined = joined_all(finishing, s)
@@ -1204,10 +1204,12 @@ shaped_typed(definition: Signature, argument_types: list, s: TypingState, at: No
 		while retyping {
 			trial = trial_taken(s)
 			typed.called_unknown = no
+			typed.stopped = ø
 			body_typed(typed, definition, name, parameters, body, letters, written, s)
 			retyping = typed.called_unknown and (valued(typed.result) or typed.jumps)
 			if retyping { trial_undone(trial, s) }
 		}
+		if typed.stopped != ø { raise(typed.stopped!) }
 		typed.done = yes
 		s.finished += 1
 		typed.define = function_closed(typed, s)
@@ -1254,15 +1256,15 @@ body_typed(typed: TypedFunction, definition: Signature, name: Node, parameters: 
 	reading = s.reading
 	reads_entered(file_of(name) ?? reading, s)
 	# An axiom consists of its written type alone; its body is never read.
-	typed_body = if is_axiom(define_of(definition, s)) then with_type_of(body, wanted) else typed_form(letters_marked(body, items), s, frame, typed.result)
+	typed_body = if is_axiom(define_of(definition, s)) then with_type_of(body, wanted) else sought(body, () => typed_form(letters_marked(body, items), s, frame, typed.result), s, frame)
 	given = result_given(typed_body, frame, name, s)
 	# a written result stays the result, `show(x: any): text := raise(…)`; one that writes none and never returns jumps
 	typed.jumps = typed.jumps or written == ø and jumps(typed_body) and frame.returns is empty
 	# the body gives the result, the one written or the body's and the returns' types joined: an int beside `return` an int?
 	result = wanted ?? given
-	if result != ø and not typed.jumps { typed_body = body_converted(typed_body, result!, s, body, frame) }
+	if result != ø and not typed.jumps and typed.stopped == ø { typed_body = body_converted(typed_body, result!, s, body, frame) }
 	typed.result = typed.result ?? (if given != ø and given != EMPTY_TERM and base_of_optional(written) != ø then optional_type(given) else given)
-	if frame.result == ø and typed.result != ø and not frame.returns is empty {
+	if frame.result == ø and typed.result != ø and typed.stopped == ø and not frame.returns is empty {
 		typed_body = returns_converted(typed_body, typed.result!, s, frame)
 	}
 	typed.define = refitted(Define(signed_name(typed, s), with_items(parameters, typed_parameters), typed_body), define_of(definition, s))
