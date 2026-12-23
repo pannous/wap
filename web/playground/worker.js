@@ -98,11 +98,24 @@ async function loadCompiler() {
 async function evaluate(code) {
 	panicMessage = undefined;
 	try {
+		const report = await evaluatedNatively(code, self.programFile, hooks);
+		if (!report.overflowed || warming) return report;
+		// this Worker's stack is too small for the compile (Safari's): the page compiles it once, pausing meanwhile
+		stage("waiting for the page's compile");
+		const file = self.programFile || TYPED_FILE;
+		keepCompile(code, file, await compiledOnPage({ code, file, programFile: self.programFile, valueAsData: self.valueAsData, written: [...writtenFiles] }));
 		return await evaluatedNatively(code, self.programFile, hooks);
 	} catch (crash) {
 		compiler = undefined;
 		return { value: `compiler crashed: ${crash.message}`, error: true, crashed: true, warnings: [], runtime_warnings: [], hints: [], notes: [] };
 	}
+}
+
+// the page's answer to a program it is asked to compile (task-workers.js compiledOnPage)
+let pageCompiled;
+function compiledOnPage(program) {
+	post({ type: "compile", program, build: self.location.search });
+	return new Promise(resolve => pageCompiled = resolve);
 }
 
 // not over a live run (its listeners and timers stay), nor without a compiler (after a crash: the next run loads it)
@@ -208,6 +221,7 @@ self.onmessage = async ({ data }) => {
 	if (data.system) return Object.assign(self.pageSystemValues ??= {}, data.system); // host.js system_value
 	if (data.environment) return Object.assign(self, { pageEnvironment: data.environment, pageSecrets: data.secrets }); // host-files.js os.env, withPageSecret
 	if (data.stored) return Object.assign(storedValues, data.stored) && Object.assign(sessionValues, data.session); // host-files.js STD_ADAPTERS.store
+	if (data.pageCompiled) return pageCompiled(data.pageCompiled);
 	await waitedFor("waiting for the compiler", ready);
 	await waitedFor("loading the database", globalThis.loadKept?.()); // host-files.js: `database[k]`'s values and the written files, once
 	return inTurn(() => handleMessage(data));

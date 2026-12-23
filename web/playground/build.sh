@@ -37,7 +37,7 @@ NOT_FOR_THE_BROWSER=(--exclude='*.cwasm' --exclude='*.cwasm.key' --exclude='*.dy
 	--exclude='wap[0-9].wasm' --exclude='/bin/' --exclude='/wap-seed/' --exclude=/{verify,check,usage,fix}.wasm)
 # what `build.sh site <folder>` collects from web/playground into the deployed site (pages.yml)
 SITE_FILES=(index.html playground.css playground.js deploy.js assistant.js completion.js shortcuts.js entities.tsv guide.js
-	guide.md guide-expert.md primer.md markup.js markup-transitions.js markup-forms.js canvas.js worker.js task-worker.js
+	page-compiler.html guide.md guide-expert.md primer.md markup.js markup-transitions.js markup-forms.js canvas.js worker.js task-worker.js
 	task-workers.js js-members.js coi-serviceworker.js host.js "host-*.js" values.js wasi.js driver.js components.js foreign_python.py python_capi.py
 	imports.js std.js examples.js codemirror-wap-mode.js codemirror lib samples.js keywords.js
 	keywords.txt assistant.json version.js apple-touch-icon.png)

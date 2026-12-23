@@ -30,6 +30,9 @@ const compilerOptions = () => self.valueAsData ? { ...COMPILER_OPTIONS, ...TEST_
 // WAV / getpid path the page lacks.
 const programOptions = () => ({ ...(self.valueAsData ? {} : { serve: "page" }), ...(self.pageSystemValues?.heard ? {} : { "sound-nopace": "" }) });
 const FAILURE_STATUS = 1;
+const STACK_OVERFLOW_STATUS = 134; // as a native process ends whose stack overflows (SIGABRT)
+// the engine's stack overflow: a RangeError, Firefox's an InternalError
+const isStackOverflow = failure => failure instanceof RangeError || failure?.name === "InternalError";
 const CLOCK_TIMEOUT_AT = 24; // WASI's subscription to a clock: where its wait stands, in nanoseconds
 const NANOS_PER_MILLISECOND = 1e6;
 const STDOUT = 1;
@@ -75,7 +78,7 @@ function ranToEnd(exports, output, exitCode = () => undefined, awaits = false, f
 		if (failure instanceof WasiExit) return failure.code;
 		if (exitCode() !== undefined) return exitCode();
 		output(`${raisedMessage(exports, failure)}\n`, STDERR);
-		return FAILURE_STATUS;
+		return isStackOverflow(failure) ? STACK_OVERFLOW_STATUS : FAILURE_STATUS;
 	};
 	const entry = exports._start ?? exports.main;
 	const ended = value => {
@@ -326,12 +329,13 @@ function compilerRan(words, print) {
 	});
 }
 
-// warp.wasm compiles the file: { module } the bytes it wrote, else { failure } what it said
+// warp.wasm compiles the file: { module } the bytes it wrote, else { failure, overflowed } what it said and whether the
+// compile overflowed this thread's stack
 function compiledProgram(file, print) {
 	const { status, said } = compilerRan([file, COMPILED_PATH], print);
 	const module = programFiles.written.get(COMPILED_PATH);
 	programFiles.written.delete(COMPILED_PATH);
-	if (status !== 0 || !module?.length) return { failure: said || `wap.wasm wrote no module of ${file} (status ${status})` };
+	if (status !== 0 || !module?.length) return { failure: said || `wap.wasm wrote no module of ${file} (status ${status})`, overflowed: status === STACK_OVERFLOW_STATUS };
 	return { module };
 }
 
@@ -343,7 +347,7 @@ const compilesKept = new Map();
 const otherFiles = file => [...programFiles.written.entries()].filter(([path]) => path !== file && path !== COMPILED_PATH);
 const sameFiles = (kept, now) => kept.length === now.length && kept.every(([path, bytes], at) => now[at][0] === path && now[at][1] === bytes);
 function compiledOnce(code, file, print) {
-	const key = `${file}\n${code}`;
+	const key = compileKey(code, file);
 	const kept = compilesKept.get(key);
 	compilesKept.delete(key); // kept again as the newest
 	if (kept && sameFiles(kept.files, otherFiles(file))) {
@@ -351,14 +355,23 @@ function compiledOnce(code, file, print) {
 		kept.said.forEach(([text, stream]) => print(text, stream));
 		return kept.compiled;
 	}
+	const made = compiledSaying(file, print);
+	keepCompile(code, file, made);
+	return made.compiled;
+}
+const compileKey = (code, file) => `${file}\n${code}`;
+function keepCompile(code, file, made) {
+	compilesKept.set(compileKey(code, file), { files: otherFiles(file), ...made });
+	if (compilesKept.size > COMPILES_KEPT) compilesKept.delete(compilesKept.keys().next().value);
+}
+// the file compiled, with what the compiler said meanwhile: { said, compiled }
+function compiledSaying(file, print = () => {}) {
 	const said = [];
 	const compiled = compiledProgram(file, (text, stream) => {
 		said.push([text, stream]);
 		print(text, stream);
 	});
-	compilesKept.set(key, { files: otherFiles(file), said, compiled });
-	if (compilesKept.size > COMPILES_KEPT) compilesKept.delete(compilesKept.keys().next().value);
-	return compiled;
+	return { said, compiled };
 }
 
 // the run's environment: the page's own, then what the page sets (worker.js pageEnvironment: the stand-in of the
@@ -404,7 +417,7 @@ function evaluatedNatively(code, file, hooks) {
 	return withSource(code, source, () => {
 		const warnings = [];
 		const compiled = compiledOnce(code, source, withHints(code, source, warnings, hooks.print));
-		if (compiled.failure) return { ...report(withoutHints(code, source, compiled.failure, warnings), FAILURE_STATUS, source), warnings };
+		if (compiled.failure) return { ...report(withoutHints(code, source, compiled.failure, warnings), FAILURE_STATUS, source), warnings, overflowed: compiled.overflowed };
 		hooks.module?.(compiled.module);
 		let saysNothing = true;
 		const print = (text, stream) => { saysNothing = false; hooks.print(text, stream); };

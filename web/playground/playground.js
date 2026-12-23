@@ -44,6 +44,7 @@ const PROGRAM_ORIGIN = "http://program.invalid";
 const TYPING_DELAY_MS = 300;
 const PENDING_VALUE = "…"; // the value shown from the new run's first output until its value arrives
 const RUNNING = "running…"; // the status while a run goes on
+const COMPILING_ON_PAGE = "a large program for this browser: compiling it on the page, which pauses meanwhile…"; // compiledForWorker
 const DEFAULT_EXAMPLE = "hello";
 const COMMIT_URL = "https://github.com/pannous/warp/commit/";
 const SHORT_COMMIT = 9;
@@ -353,6 +354,7 @@ function newWorker(restarts = 0) {
 			if (data.type === "clipboard") return copyText(data.text);
 			if (data.type === "clipboard read") return pasteInto(data.shared);
 			if (data.type === "sound decode") return decodeSoundInto(data.shared, data.url, data.bytes); // task-workers.js
+			if (data.type === "compile") return compiledForWorker(data, starting);
 			if (data.type === "page call") return answerPageCall(data.shared, data.request, starting); // task-workers.js
 			if (data.type === "failed") return failed(new Error(data.message));
 			if (data.type === "bundle") return bundled(data.bundle); // deploy.js
@@ -388,6 +390,14 @@ function newWorker(restarts = 0) {
 		};
 	});
 	return starting;
+}
+
+// a program too large for its Worker's stack, compiled by the page (task-workers.js), the run's limit counted anew after
+async function compiledForWorker({ program, build }, asking) {
+	setStatus(COMPILING_ON_PAGE);
+	asking.postMessage({ pageCompiled: await compiledOnPage(program, build) });
+	setStatus(RUNNING);
+	if (pending) stopAfterTimeout(pending);
 }
 
 // the members to offer after the code and a dot (completion.js), from the compiler (src/lowering/data/members.rs)
