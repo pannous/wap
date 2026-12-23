@@ -443,6 +443,11 @@ again(x: Entering, keys: list<text>) as Entering := {
 own_names(keys: list<text>) as list<text> := keys.filter(key => key != NO_BINDER)
 # the names a reading entered since the one it grew from, in the order entered
 entered_since(x: Entering, outer: Entering) as list<text> := own_names(x.binders).drop(#own_names(outer.binders))
+# the binders a reading entered as free variables, as the locals its checker holds
+locals_entered(x: Entering) as list<Local> := x.entered.filter(variable => variable_id(variable) != 0).map(variable => {
+	held = hypothesis_of(x.c, variable_id(variable))
+	Local(held.binder, held.type, variable)
+})
 # a term with each of these variables read as the one at its place, the innermost first
 renamed(t: Term, from: list<Term>, to: list<Term>) as Term := (1 to #from).list().filter(at => from#at != to#at).reverse.fold(t, (read, at) => replaced_by(read, variable_id(from#at), to#at))
 # the same reading with a free variable taken for a value, in every binder's term
@@ -479,7 +484,7 @@ typing_formed(n: Node, x: Entering) as Term? := { stage_costs.formed += 1; form_
 form_term(n: Node, x: Entering) as Term? := match n {
 	Text(value) => denoted_term(n, x) ?? literal_term(n)
 	List(items, Square, separator) => list_term(n, items, x)
-	Symbol(name) => binder_term(n, x) ?? refl_term(n) ?? case_term(n, constructor_called(n), [], x) ?? function_named(n, x) ?? global_constant(n, x)
+	Symbol(name) => binder_term(n, x) ?? refl_term(n, x) ?? case_term(n, constructor_called(n), [], x) ?? function_named(n, x) ?? global_constant(n, x)
 	Get(receiver, field) => field_term(receiver, field, x)
 	Key(head, Op.None, List(items, Bracket.Curly, separator)) => instance_term(n, items, x)
 	Call(called, arguments) => body_form(n, x, no) ?? kernel_called(n, called, arguments, x, argument => term_of(argument, x)) ?? binder_called(called, arguments, x, argument => term_of(argument, x)) ?? called_term(n, called, arguments, x, argument => term_of(argument, x)) ?? case_term(n, constructor_called(called), arguments, x)
@@ -521,7 +526,7 @@ lambda_typed_now(n: Node, own: Term?, s: TypingState) as TypedFunction? := match
 # a function value's lambda over its parameters at their types, its body read under them, each standing for the local its own function entered it as
 lambda_over(read: LambdaRead, x: Entering, body: (Entering) -> Term?) as Term? := {
 	own = parameters_locals(read.typed, x.s, x.by_key).drop(1)
-	locals = (1 to #read.names).list().map(at => entered(x.c, text(read.names#at), entered_type(read.typed.arguments#(at + 1), kernel_type, x.c, x.s)))
+	locals = (1 to #read.names).list().map(at => entered(x.c, text(read.names#at), entered_type(read.typed.arguments#(at + 1), type => type_under(type, x), x.c, x.s)))
 	lambdas(locals, body(x.under(locals, read.names.map(place_key), standing: variables(own))) ?? return ø)
 }
 # a host operation's term: a value found of its own subtype, or its row's constant applied
@@ -952,9 +957,9 @@ with_needed(c: Checker, kept: list<Term>, variable: Term) as list<Term> := {
 function_named(name: text, x: Entering) as Term? := instance_entered(x.by_key.values().find(typed => text(defined_name(typed.define)) == name) ?? return ø, x.by_key, x.s)
 /* `refl`: the proof that the wanted equation's left side equals itself, Equal.refl at the equation's type and side, the
    word alone or the library's case (types/equality.wap) */
-refl_term(n: Node) as Term? := {
+refl_term(n: Node, x: Entering) as Term? := {
 	if not (question_word(n, REFL_WORD) or text(n) == REFL_WORD and constructor_called(n) != ø) { return ø }
-	sides = arguments(kernel_value(n) ?? return ø)
+	sides = arguments(kernel_value(n, x) ?? return ø)
 	if #sides != 3 then ø else reflexive(TYPES.environment, TYPE_LEVEL, sides#1, sides#2)
 }
 # The environment holds this constant by name, at these levels.
@@ -1066,7 +1071,7 @@ premised_read(condition: Term, case: Term, x: Entering, read: (Entering, Term) -
 /* a choice on a bool, an `if` or a match of yes and no: a proof by its cases where its type is a proposition, else
    bool's recursor into the type both arms give, the arm at no before the arm at yes */
 choice_term(n: Node, condition: Node, at_yes: Node?, at_no: Node?, x: Entering) as Term? := {
-	type = bool_choice_type(n, condition) ?? return ø
+	type = bool_choice_type(n, condition, x) ?? return ø
 	then_part = at_yes ?? return ø
 	else_part = at_no ?? return ø
 	# each arm a function of its premise where it is a proof by cases
@@ -1095,7 +1100,7 @@ premised_arms(condition: Node, at_yes: Node, at_no: Node, x: Entering, read: (No
 	truths = TYPES.environment.literals!
 	PremisedArms(c, premised_read(c, truths.no_case, x, (inside, holds) => read(at_no, inside)) ?? return ø, premised_read(c, truths.yes_case, x, (inside, holds) => read(at_yes, inside)) ?? return ø, x.c)
 }
-bool_choice_type(n: Node, condition: Node) as Term? := if kernel_value(condition) == BOOL_TERM then kernel_value(n) else ø
+bool_choice_type(n: Node, condition: Node, x: Entering) as Term? := if kernel_value(condition, x) == BOOL_TERM then kernel_value(n, x) else ø
 truth_arm(arms: list, held: bool) as Node? := arm_result(arms.find(arm => if held then arm_pattern(arm) is True else arm_pattern(arm) is False) ?? return ø)
 terms_applied(function: Term, arguments: list, x: Entering) as Term? := terms_read(function, arguments, x, argument => term_of(argument, x))
 /* a function applied to arguments, each read by `read` and fitted into the type its place takes after the arguments
@@ -1175,11 +1180,14 @@ condition_proved(held: Term, x: Entering) as Term? := {
 /* a type as the kernel reads a value's: every typing type becomes a kernel term here, its families headed at their
    levels on the checker its terms are of */
 kernel_settled(type: Term, s: TypingState, c: Checker = environment_checker()) as Term := entered_type(type, kernel_type, c, s)
-kernel_value(n: Node) as Term? := kernel_type(value_type(n))
-/* a value's type as the kernel reads it under a reading, as written: its letters are the reading's own; a name whose
+# a type in a body, each letter the binder standing for it, and as the kernel reads it
+letters_under(type: Term, x: Entering) as Term := if has_letters(type) then parameters_named(type, locals_entered(x)) else type
+type_under(type: Term?, x: Entering) as Term? := letters_under(kernel_type(type) ?? return ø, x)
+kernel_value(n: Node, x: Entering) as Term? := type_under(value_type(n), x)
+/* a value's type as the kernel reads it under a reading: its letters are the reading's binders; a name whose
    type reads other values, `m: int where it < n`, has the type its binder was entered with; the body of the function
    being typed has its result */
-value_headed(n: Node, x: Entering) as Term? := if reads_others(value_type(n)) and binder_local(n, x) != ø then type_of(x.c, binder_local(n, x)!) else (if is_body(n, x.s.within) then kernel_result(x.s.within!, x.by_key, x.s) else ø) ?? kernel_headed(kernel_value(n) ?? return ø, x.c, x.s)
+value_headed(n: Node, x: Entering) as Term? := if reads_others(value_type(n)) and binder_local(n, x) != ø then type_of(x.c, binder_local(n, x)!) else (if is_body(n, x.s.within) then kernel_result(x.s.within!, x.by_key, x.s) else ø) ?? kernel_headed(kernel_value(n, x) ?? return ø, x.c, x.s)
 
 /* Each subtype's condition, a definition of the parent's values named after the subtype, `int where it >= 0 holds`:
    its function typed with the program's functions, then its body read with `it` its last binder */

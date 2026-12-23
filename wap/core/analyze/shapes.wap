@@ -121,16 +121,17 @@ zipped_parts(shapes: list<Node>, patterns: list<Node>) as list<Node>? := {
 
 /* A part of a shape's value by its hole's name, `r.a` of `r: Pair`, `d.size` of `d: Dot`: the match its shape writes,
    `match r { Pair(a, _) => a }`, that hole a variable of its own; ø where the type is no shape or has no such hole */
-pattern_part(n: Node, typed: Node, key: Node, s: TypingState, case: Term? = ø) as Node? := {
-	type = case ?? value_type(typed) ?? return ø
-	taken = shape_taken(type, s) ?? return ø
+pattern_part(n: Node, typed: Node, key: Node, s: TypingState, case: Node? = ø) as Node? := {
+	type = value_type(typed) ?? return ø
+	taken = if case != ø then case_taken(case!) else shape_taken(type, s) ?? return ø
+	enum = if case != ø then parent_type(type) else shape_narrows(type, s)
 	if not (form_parts(taken, taken) ?? []).contains(symbol(HOLE_SIGN + text(key))) { return ø }
 	# The variable's id is the read's place: typing counts no definers.
 	definer = with_fact(placed_like(symbol(text(key)), n), DEFINER, Text("${file_number(file_of(n) ?? "")}@${line_of(n)}:${column_of(n)}"))
 	part = with_fact(with_binding(definer, DefinitionKind.Local), DEFINED_AT, definer)
 	# read on the case's enum, a value of another case has no such field
-	others = if case == ø then [] else [Arm(symbol(WILDCARD), field_missing(key, n, s))]
-	placed_like(Case(typed, [Arm(shape_marked(bound_shape(substituted(taken, HOLE_SIGN + text(key), part), shape_narrows(type, s), s), type, s), part)] + others), n)
+	others = if case == ø or #cases_of(record_named(s.records, enum)!) == 1 then [] else [Arm(symbol(WILDCARD), field_missing(key, n, s))]
+	placed_like(Case(typed, [Arm(shape_marked(bound_shape(substituted(taken, HOLE_SIGN + text(key), part), enum, s), type, s), part)] + others), n)
 }
 /* the shape a shape's values are taken apart by, its holes `$name`: a declared pattern's, or a case's, each field a
    hole of its name, `Dot($size)` (wiki/variant.md "A case as a type"); ø for a type that is no shape */
@@ -138,9 +139,10 @@ shape_taken(type: Term, s: TypingState) as Node? := {
 	form = form_named(type_text(type), s)
 	if form != ø { return form_taken(form, s) }
 	if narrowed_type(type) == ø or subset_condition(type) != ø { return ø }
-	case = case_declaring(s.records, case_bound(symbol(type_text(type)), shape_narrows(type, s), s))
-	Call(symbol(type_text(type)), case_fields(case).map(field => symbol(HOLE_SIGN + text(declared_name(field)))))
+	case_taken(case_declaring(s.records, case_bound(symbol(type_text(type)), shape_narrows(type, s), s)))
 }
+# a case with a hole for each of its fields, `Dot($size)`
+case_taken(case: Node) as Node := Call(symbol(text(case_name(case))), case_fields(case).map(field => symbol(HOLE_SIGN + text(declared_name(field)))))
 # A shape's pattern is marked with the declared pattern it names, whose holes then hold an arm's names.
 shape_marked(pattern: Node, type: Term, s: TypingState) as Node := if form_named(type_text(type), s) == ø then pattern else with_fact(pattern, SHAPE_OF, symbol(type_text(type)))
 
