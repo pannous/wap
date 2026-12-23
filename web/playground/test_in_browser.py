@@ -19,10 +19,12 @@ file, and compares its output with the native run's (scripts/samples.sh: data/sa
 each is! line) in the page, judged as the native `warp test` judges (extensions/commands/tests.warp: warp.wasm lists the
 cases, the page runs them, warp.wasm gives the verdicts), against the native verdicts of the stored baseline
 (scripts/baseline.sh); writes test/tests-web.txt.
+Each of the three runs one page at a time, and waits for another run of this file on the machine (`--beside-others`: not);
+past MEMORY_LIMIT the browser is closed, the example or sample at fault named, and the run goes on in a fresh one.
 `test_in_browser.py --serve` only serves (http://127.0.0.1:PORT/web/playground/), for any browser.
 Besides the repository it serves /__stub__?status=…&body=… (that response, for fetch tests) and /__include__/<header>: the C header of that name from the first include directory of
 src/formats/ffi_parser.rs INCLUDE_DIRS that holds it (the page sets WARP_INCLUDE=/include), nothing else of the machine."""
-import functools, glob, http.server, json, os, re, subprocess, sys, threading, time, urllib.parse, urllib.request
+import fcntl, functools, glob, http.server, json, os, re, signal, subprocess, sys, tempfile, threading, time, urllib.parse, urllib.request
 
 # --samples (scripts/samples-web.sh): every samples/**/*.wap in the page, its output against the native run's
 SAMPLES_WEB_RESULTS = "test/samples-web.txt"  # tracked: status and sample, one a line, like test/samples.txt
@@ -118,7 +120,12 @@ webdriver = None  # the FirefoxDriver or SafariDriver of a --firefox or --safari
 SAFARI_PORT = 4445
 SAFARI_START_SECONDS = 10
 SAFARI_SCRIPT_MS = 300_000  # an example that runs this long is stuck
-MEMORY_GROWTHS_SHOWN = 5  # the examples that grew the cgroup's memory most
+MEMORY_GROWTHS_SHOWN = 5  # the examples that grew the browser's memory most
+MEMORY_LIMIT = 3 << 30  # bytes, all the browser's processes together: past it the browser is closed, the sample at fault named
+MEMORY_POLL_SECONDS = 1
+# one run of this file at a time on a machine, so one page: five pages of samples fill a 32 GB Mac
+ONE_RUN_LOCK = os.path.join(tempfile.gettempdir(), "wap-browser-tests.lock")
+BESIDE_OTHERS = "--beside-others"  # this run does not wait for the one going on
 # agent-browser's eval for classic WebDriver: the expression's value, awaited, as JSON text ("" for undefined)
 SAFARI_EVAL = """const done = arguments[arguments.length - 1];
 Promise.resolve().then(() => (0, eval)(arguments[0])).then(value => done(value === undefined ? "" : JSON.stringify(value)), failure => done(`✗ ${failure?.message ?? failure}`));"""
@@ -403,6 +410,20 @@ KEPT_OUTPUT_FAILING = "4242 + no_such_name"
 KEPT_OUTPUT_LOOK_MS = 500
 # card run-during-load-feedback: while the worker still loads (?slow_start; 7.5 s on the user's iPad), the page's run is
 # pending as any run is: Run becomes Stop after the grace, and Stop cancels the run before it starts
+GROWING = "(a program growing without end is stopped, saying how much memory it used, and the page stays usable)"
+GROWING_LIMIT_MB = 200  # playground.js ?memory_limit: the check fills no machine
+GROWING_CODE = """use units
+row: list<float> = []
+for i in 1 to 100000 { row += i * 1.5 }
+rows: list<list<float>> = []
+while yes {
+	rows += row + [rows.count * 1.0]
+	sleep(40ms)
+}"""
+GROWING_SAID = re.compile(r"stopped: the program used \d+\.\d+ GB of memory, over the limit of 0\.20 GB")
+GROWING_WAIT_SECONDS = 90  # Chrome takes some 15 s to say how much memory a page holds
+GROWING_NEXT = ("40 + 3", "43")
+GROWING_SAMPLE = "fizzbuzz"
 STOP_WHILE_LOADING = "(Stop shows while the compiler loads, and cancels the run)"
 STOP_WHILE_LOADING_WAIT_MS = 1500  # past STOP_GRACE_MS, before SLOW_START_MS lets the worker start the run
 # each GET the server began and finished, (seconds since it started, path, finished): shown after a failed tour, which
@@ -499,10 +520,15 @@ def serve(root=REPOSITORY):
 	return server
 
 
-def port_holder(port):
-	"""` by PID 123 (python3 …)`: the process listening on the port, as lsof names it"""
+def listener(port):
+	"""the process listening on the port as lsof names it: {p: its PID, c: its command}, empty for none"""
 	found = subprocess.run(["lsof", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN", "-Fpc"], capture_output=True, text=True).stdout.split()
-	fields = {line[0]: line[1:] for line in found if line[:1] in ("p", "c")}
+	return {line[0]: line[1:] for line in found if line[:1] in ("p", "c")}
+
+
+def port_holder(port):
+	"""` by PID 123 (python3 …)`: the process listening on the port"""
+	fields = listener(port)
 	return f" by PID {fields['p']} ({fields.get('c', '?')})" if "p" in fields else ""
 
 
@@ -669,7 +695,7 @@ class SafariDriver:
 	NAME = "Safari"
 
 	def __init__(self):
-		self.driver = subprocess.Popen(["safaridriver", "-p", str(SAFARI_PORT)])
+		self.process = subprocess.Popen(["safaridriver", "-p", str(SAFARI_PORT)])
 		deadline = time.time() + SAFARI_START_SECONDS
 		while True:
 			try:
@@ -700,7 +726,7 @@ class SafariDriver:
 			return []
 		if name == "close":
 			self.call("DELETE", page)
-			self.driver.terminate()
+			self.process.terminate()
 			return ""
 		sys.exit(f"error: test_in_browser.py drives Safari without {name}")
 
@@ -1088,6 +1114,25 @@ def stop_while_loading_wrong(page_url):
 	shown = json.loads(json.loads(shown)) if shown.startswith('"') else {"loading": f"(page gave no answer: {shown or browser_complaint})"}
 	expected = {"loading": "Stop ■", "after": "Run ▶", "value": "stopped"}
 	return [f"{part}: {shown.get(part)!r}, expected {value!r}" for part, value in expected.items() if shown.get(part) != value]
+
+
+def growing_wrong(page_url):
+	"""a program that keeps all it makes is stopped with what it used and the limit; the page then runs the next program and
+	a sample"""
+	open_page(f"{page_url}&memory_limit={GROWING_LIMIT_MB}")
+	wait_for_isolation()
+	wait_for_first_run()
+	browser("eval", f"playground.runCode({json.dumps(GROWING_CODE)}); 1")
+	deadline = time.time() + GROWING_WAIT_SECONDS
+	while not GROWING_SAID.search(said := browser("eval", 'document.getElementById("value").textContent')) and time.time() < deadline:
+		time.sleep(SAMPLE_POLL_SECONDS)
+	wrong = [] if GROWING_SAID.search(said) else [f"the growing program shows {said or browser_complaint!r}"]
+	code, value = GROWING_NEXT
+	if (shown := run_code(code)) != value:
+		wrong.append(f"the next program shows {shown!r}, expected {value!r}")
+	wrong += run_sample(GROWING_SAMPLE, "")
+	open_page(page_url)
+	return wrong
 
 
 def stale_value_wrong():
@@ -1508,63 +1553,87 @@ def wait_for_isolation():
 
 
 class MemoryWatch:
-	"""the processes' own memory (anon: without the page cache) of this process's cgroup v2, on the dry run's server the
-	scope that holds the browser too, after each example, so a tour that grows it names its biggest steps; silent where
-	there is no cgroup v2 (macOS)"""
+	"""the resident memory of the browser's whole process tree, read by ps, on macOS too, every MEMORY_POLL_SECONDS and after
+	each example, so a tour that grows it names its biggest steps. Past MEMORY_LIMIT the browser is killed at once: `over`
+	then says so, until another one is opened"""
+
 	def __init__(self):
-		try:
-			with open("/proc/self/cgroup") as entries:
-				path = next(line.split("::", 1)[1].strip() for line in entries if line.startswith("0::"))
-			self.folder = f"/sys/fs/cgroup{path}"
-			self.last = self.anon()
-		except (OSError, StopIteration, ValueError):
-			self.folder = None
-		self.growths = []
-		self.at_peak = []
-	def read(self, name):
-		with open(os.path.join(self.folder, name)) as value:
-			return value.read()
-	def anon(self):
-		return next(int(line.split()[1]) for line in self.read("memory.stat").splitlines() if line.startswith("anon "))
-	def after(self, name):
-		if self.folder:
-			now = self.anon()
-			if now > max((then for _, then, _ in self.growths), default=0):
-				self.at_peak = self.processes()
-			self.growths.append((now - self.last, now, name))
-			self.last = now
-	def report(self):
-		if not self.folder:
-			return
-		try:
-			peak = f", page cache included {int(self.read('memory.peak')) >> 20} MB"
-		except OSError:
-			peak = ""  # kernels before 5.19 keep no peak
-		highest = max((now for _, now, _ in self.growths), default=self.last)
-		largest = sorted(self.growths, reverse=True)[:MEMORY_GROWTHS_SHOWN]
-		print(f"\nmemory: peak {highest >> 20} MB{peak}, at the end {self.last >> 20} MB; grew most: " + ", ".join(f"{name} +{growth >> 20} MB (to {now >> 20})" for growth, now, name in largest))
-		print("memory at the peak, by process: " + ", ".join(f"{kind} {resident >> 10} MB" for resident, kind in self.at_peak[:MEMORY_GROWTHS_SHOWN]))
+		self.root = self.over = None
+		self.last = self.before = 0  # the bytes last read, and those after the example before
+		self.growths, self.peak = [], (0, [])
+		self.reading = threading.Lock()
+		threading.Thread(target=self.watch, daemon=True).start()
+
+	def browser_pid(self):
+		"""the browser's first process: the driver's of a webdriver run, else the one listening on Chrome's debugging port"""
+		if webdriver:
+			return webdriver.process.pid
+		port = urllib.parse.urlsplit(browser("get", "cdp-url")).port
+		return int(listener(port).get("p", 0)) if port else 0
+
 	def processes(self):
-		"""the cgroup's processes, largest resident first: (KB, kind), a Chrome process by its --type (renderer, gpu-process …)"""
-		found = []
-		for pid in self.read("cgroup.procs").split():
-			try:
-				with open(f"/proc/{pid}/status") as status:
-					resident = next((int(line.split()[1]) for line in status if line.startswith("VmRSS:")), 0)
-				with open(f"/proc/{pid}/cmdline") as command:
-					words = command.read().replace("\0", " ").split()  # Chrome rewrites its arguments as one
-				if not words:
-					# kernel threads and zombies have an empty cmdline; use the comm name
-					with open(f"/proc/{pid}/comm") as comm:
-						name = comm.read().strip()
-					if not name:
-						continue
-					words = [name]
-			except OSError:
-				continue  # ended meanwhile
-			kind = next((word.split("=", 1)[1] for word in words if word.startswith("--type=")), os.path.basename(words[0]))
-			found.append((resident, kind))
-		return sorted(found, reverse=True)
+		"""the browser's processes, largest first: (bytes, kind, PID), a Chrome process by its --type (renderer, gpu-process …)"""
+		listed = subprocess.run(["ps", "-axo", "pid=,ppid=,rss=,args="], capture_output=True, text=True).stdout
+		rows = {int(row[0]): row for row in (line.split() for line in listed.splitlines()) if len(row) > 3}
+		tree = {self.root} & rows.keys()
+		while grown := {pid for pid, row in rows.items() if int(row[1]) in tree} - tree:
+			tree |= grown
+		kind = lambda words: next((word.split("=", 1)[1] for word in words if word.startswith("--type=")), os.path.basename(words[0]))
+		return sorted(((int(rows[pid][2]) << 10, kind(rows[pid][3:]), pid) for pid in tree), reverse=True)
+
+	def read(self):
+		with self.reading:
+			if self.over or not self.root:
+				return
+			found = self.processes()
+			self.last = sum(resident for resident, _, _ in found)
+			self.peak = max(self.peak, (self.last, found))
+			if self.last > MEMORY_LIMIT:
+				self.over = f"memory: the browser took {self.last / 2 ** 30:.1f} GB, over {MEMORY_LIMIT / 2 ** 30:.0f} GB, and was closed: {self.shown(found)}"
+				for _, _, pid in found:
+					try:
+						os.kill(pid, signal.SIGKILL)
+					except ProcessLookupError:
+						pass  # it went with its parent
+
+	def watch(self):
+		while True:
+			time.sleep(MEMORY_POLL_SECONDS)
+			self.read()
+
+	def opened(self):
+		"""the browser just opened is the one watched; one whose process is not found is said, never unwatched in silence"""
+		self.root, self.over = self.browser_pid(), None
+		self.read()
+		self.before = self.last
+		if not self.root:
+			print("warning: the browser's process was not found (lsof): its memory is NOT watched", file=sys.stderr)
+
+	def after(self, name):
+		"""what the browser's memory says against the example just shown"""
+		self.read()
+		self.growths.append((self.last - self.before, self.last, name))
+		self.before = self.last
+		return [self.over] if self.over else []
+
+	def shown(self, processes):
+		return ", ".join(f"{kind} {resident >> 20} MB" for resident, kind, _ in processes[:MEMORY_GROWTHS_SHOWN])
+
+	def report(self):
+		largest = sorted(self.growths, reverse=True)[:MEMORY_GROWTHS_SHOWN]
+		print(f"\nmemory: peak {self.peak[0] >> 20} MB, at the end {self.last >> 20} MB; grew most: " + ", ".join(f"{name} {growth >> 20:+} MB (to {now >> 20})" for growth, now, name in largest))
+		print("memory at the peak, by process: " + self.shown(self.peak[1]))
+
+
+memory = MemoryWatch()
+
+
+def fresh_browser():
+	"""the browser closed, so the next page opens in a new one"""
+	global webdriver
+	browser("close")
+	if webdriver:
+		webdriver = type(webdriver)()
 
 
 def guide_snippets(path=os.path.join(REPOSITORY, GUIDE_FILE)):
@@ -1679,22 +1748,26 @@ def check_examples(names, page_url=None, site=None, part=WHOLE_TOUR):
 			sys.exit("error: web/playground/wap-lib/wap.wasm is missing; build it with web/playground/build.sh")
 		server = serve()
 		page_url = f"http://127.0.0.1:{PORT}/web/playground/"
-	open_page("about:blank")
-	console = WebDriverConsole() if webdriver else ConsoleWatch()  # before the page, so its loading is watched too
 	page_url = f"{page_url}{'&' if '?' in page_url else '?'}slow_start={SLOW_START_MS}"
 	# a guide sweep must not reload mid-batch when version.js is polled
 	if GUIDE in names:
 		page_url = f"{page_url}&{NO_STALE_RELOAD}=1"
-	open_page(page_url)
-	wait_for_isolation()
-	wait_for_first_run()
+	def page_started():
+		open_page("about:blank")
+		watched = WebDriverConsole() if webdriver else ConsoleWatch()  # before the page, so its loading is watched too
+		open_page(page_url)
+		memory.opened()
+		wait_for_isolation()
+		wait_for_first_run()
+		return watched
+	console = page_started()
 	examples = json.loads(json.loads(browser("eval", "JSON.stringify(EXAMPLES)")))
 	samples = json.loads(json.loads(browser("eval", "JSON.stringify(SAMPLES)")))
 	browser_name = webdriver.NAME if webdriver else DEFAULT_BROWSER
 	known_names, passed, failures, compiles = known_failures(browser_name), [], [], []
-	memory = MemoryWatch()
 	def verdict(name, wrong, seconds=None):
-		memory.after(name)
+		nonlocal console
+		wrong += memory.after(name)
 		expected = EXPECTED_CONSOLE.get(name, [])
 		logged = console.take()
 		wrong += [f"console {message}" for message in logged if not any(line in message for line in expected)]
@@ -1704,6 +1777,10 @@ def check_examples(names, page_url=None, site=None, part=WHOLE_TOUR):
 		(failures if wrong else passed).append(name)
 		if seconds is not None:
 			compiles.append((seconds, name))
+		if memory.over:
+			console.stop()
+			fresh_browser()
+			console = page_started()
 	verdict(PAGE_LOAD, [])
 	chosen = [(name, False) for name in examples] + [(name, True) for name in sorted(samples)]
 	chosen = part_of([(name, sample) for name, sample in chosen if not names or name in names], part)
@@ -1725,7 +1802,7 @@ def check_examples(names, page_url=None, site=None, part=WHOLE_TOUR):
 	snippets = guide_snippets() if GUIDE in names else []
 	for line, code, value, printed in snippets:
 		verdict(f"{GUIDE_FILE}:{line}", snippet_wrong(code, value, printed, page_url))
-	extra_checks = [(check, wrong) for check, wrong in ((COMPLETION_KEYS, completion_keys_wrong), (STOP_BUTTON, stop_button_wrong), (CLEAR_BUTTON, clear_button_wrong), (MEMBER_COMPLETION, member_completion_wrong), (CLIPBOARD_READ, clipboard_read_wrong), (PAGE_ELEMENTS, page_elements_wrong), (GPU_PAGE, gpu_page_wrong), (VIEW_STEADY, view_steady_wrong), (GPU_JOBS, gpu_jobs_wrong), (SHADER_ERROR, shader_error_wrong), (MANY_TASKS, many_tasks_wrong), (FIX_BUTTON, fix_button_wrong), (PREVIOUS_FRAME, previous_frame_wrong), (FIELD_PASSES, field_passes_wrong), (FIELD_ATOMICS, lambda: field_passes_wrong(FIELD_ATOMICS, FIELD_ATOMICS_CODE, FIELD_ATOMICS_SHOWN)), (STALE_VALUE, stale_value_wrong), (WAITING_PICTURE, waiting_picture_wrong), (KEPT_OUTPUT, kept_output_wrong), (GUIDE_PARTS, guide_parts_wrong), (GUIDE_ADDRESS, guide_address_wrong), (GUIDE_PLACES, guide_places_wrong), (EXAMPLE_SWITCH, example_switch_wrong), (STOP_WHILE_LOADING, lambda: stop_while_loading_wrong(page_url)), (TEXT_HOLE, text_hole_wrong), (COMPONENT_HOLE, lambda: text_hole_wrong(COMPONENT_HOLE_CODE, "div", COMPONENT_HOLE_SHOWN)), (FILE_KEPT, lambda: file_kept_wrong(page_url)), (BRUSH, brush_wrong), (FINGERS, fingers_wrong), (FRAME_SHADERS, frame_shaders_wrong), (SHADER_ONE_VIEW, shader_one_view_wrong), (BUG_BUTTON, lambda: bug_button_wrong(page_url)), (REPORT, lambda: report_wrong(page_url)), (REPORT_PAGE, report_page_wrong), (STALE_DEPLOY, stale_deploy_wrong), (DEFINED_NAMES, defined_names_wrong), *([(BUILT_SITE, built_site_wrong), (DEV_VALUES, lambda: built_site_wrong(DEV_VALUES_FOLDER, ["--dev"], True, DEV_VALUES_SHOWN))] if serves_repository else [])) if not names or check in names]
+	extra_checks = [(check, wrong) for check, wrong in ((COMPLETION_KEYS, completion_keys_wrong), (STOP_BUTTON, stop_button_wrong), (CLEAR_BUTTON, clear_button_wrong), (MEMBER_COMPLETION, member_completion_wrong), (CLIPBOARD_READ, clipboard_read_wrong), (PAGE_ELEMENTS, page_elements_wrong), (GPU_PAGE, gpu_page_wrong), (VIEW_STEADY, view_steady_wrong), (GPU_JOBS, gpu_jobs_wrong), (SHADER_ERROR, shader_error_wrong), (MANY_TASKS, many_tasks_wrong), (FIX_BUTTON, fix_button_wrong), (PREVIOUS_FRAME, previous_frame_wrong), (FIELD_PASSES, field_passes_wrong), (FIELD_ATOMICS, lambda: field_passes_wrong(FIELD_ATOMICS, FIELD_ATOMICS_CODE, FIELD_ATOMICS_SHOWN)), (STALE_VALUE, stale_value_wrong), (GROWING, lambda: growing_wrong(page_url)), (WAITING_PICTURE, waiting_picture_wrong), (KEPT_OUTPUT, kept_output_wrong), (GUIDE_PARTS, guide_parts_wrong), (GUIDE_ADDRESS, guide_address_wrong), (GUIDE_PLACES, guide_places_wrong), (EXAMPLE_SWITCH, example_switch_wrong), (STOP_WHILE_LOADING, lambda: stop_while_loading_wrong(page_url)), (TEXT_HOLE, text_hole_wrong), (COMPONENT_HOLE, lambda: text_hole_wrong(COMPONENT_HOLE_CODE, "div", COMPONENT_HOLE_SHOWN)), (FILE_KEPT, lambda: file_kept_wrong(page_url)), (BRUSH, brush_wrong), (FINGERS, fingers_wrong), (FRAME_SHADERS, frame_shaders_wrong), (SHADER_ONE_VIEW, shader_one_view_wrong), (BUG_BUTTON, lambda: bug_button_wrong(page_url)), (REPORT, lambda: report_wrong(page_url)), (REPORT_PAGE, report_page_wrong), (STALE_DEPLOY, stale_deploy_wrong), (DEFINED_NAMES, defined_names_wrong), *([(BUILT_SITE, built_site_wrong), (DEV_VALUES, lambda: built_site_wrong(DEV_VALUES_FOLDER, ["--dev"], True, DEV_VALUES_SHOWN))] if serves_repository else [])) if not names or check in names]
 	extra_checks = part_of(extra_checks, part)
 	for check, wrong in extra_checks:
 		verdict(check, wrong())
@@ -1821,6 +1898,10 @@ def page_report(source, path, page_url, animation_seconds=None):
 	opened anew and asked once more, so only a sample that fails twice in a fresh page counts as stuck"""
 	for attempt in range(2):
 		report = sample_answer(source, path, animation_seconds)
+		if over := memory.after(path):
+			fresh_browser()
+			open_samples_page(page_url)
+			return {"error": True, "value": over[0]}
 		if "stuck" not in report:
 			return report
 		open_samples_page(page_url)
@@ -1837,7 +1918,7 @@ def sample_answer(source, path, animation_seconds=None):
 		return {"error": True, "stuck": None, "value": f"(the page did not start it: {(started or browser_complaint)[:200]})"}
 	started_at = time.time()
 	deadline = started_at + SAMPLE_ANSWER_SECONDS
-	while time.time() < deadline:
+	while time.time() < deadline and not memory.over:
 		time.sleep(SAMPLE_POLL_SECONDS)
 		if animation_seconds is not None and time.time() - started_at > animation_seconds:
 			browser("eval", "playground.stopAnimation()")
@@ -1853,6 +1934,7 @@ def sample_answer(source, path, animation_seconds=None):
 def open_samples_page(page_url):
 	"""the page opened, isolated and its playground API defined (after a crashed renderer the first eval met none)"""
 	open_page(page_url)
+	memory.opened()
 	wait_for_isolation()
 	if not wait_for_playground():
 		print(f"the page defined no playground API in {LAUNCH_SECONDS} s", file=sys.stderr)
@@ -1919,6 +2001,7 @@ def check_samples(paths, tree):
 		open(os.path.join(tree, SAMPLES_WEB_RESULTS), "w", encoding="utf-8").write("\n".join(lines) + "\n")
 	# a run of some samples keeps the whole run's report too
 	open(os.path.join(data, "report.txt" if written else "report-some.txt"), "w", encoding="utf-8").write("\n".join(details) + "\n")
+	memory.report()
 	counts = {status: sum(line.startswith(status) for line in lines) for status in ("ok", "drew", "DIFF", "FAIL", "EXP", "TIME", "ran", "WIN")}
 	print(f"samples in the page: {counts['ok']} of {len(lines)} print what the native warp prints; " + ", ".join(f"{count} {status}" for status, count in counts.items() if count and status != "ok") + (f" -> {os.path.join(tree, SAMPLES_WEB_RESULTS)}" if written else ""))
 
@@ -1982,6 +2065,13 @@ def cases_ran(work, runs, page_url, tree):
 					break
 				case_written(work, batch[ended][0], report, (now - last) * 1000 / len(reports))
 				ended += 1
+			if memory.over and ended < len(batch):
+				print(f"     {batch[ended][0]}: {memory.over}")
+				case_written(work, batch[ended][0], {"error": True, "value": memory.over}, 0)
+				ended += 1
+				fresh_browser()
+				page_opened(page_url)
+				break
 			if lost:
 				# a case that loses the page twice is that case's failure, so the run goes on past it
 				current = batch[ended][0]
@@ -2069,6 +2159,7 @@ def tests_judged(paths, tree):
 	if written:
 		open(os.path.join(tree, TESTS_WEB_RESULTS), "w", encoding="utf-8").write("\n".join(lines) + "\n")
 	open(os.path.join(data, "report.txt" if written else "report-some.txt"), "w", encoding="utf-8").write("\n".join(lines) + "\n")
+	memory.report()
 	counts = {status: sum(line.startswith(status) for line in lines) for status in ("ok", "PAGE", "EXP", "BOTH", "NONE")}
 	print(f"tests in the page: {counts['ok']} of {len(lines)} hold; " + ", ".join(f"{count} {status}" for status, count in counts.items() if count and status != "ok") + (f" -> {os.path.join(tree, TESTS_WEB_RESULTS)}" if written else ""))
 
@@ -2123,9 +2214,24 @@ def wait_until_deployed(url, site):
 	print(f"     {url} serves the built files")
 
 
+def one_run_at_a_time():
+	"""waits for the run of this file going on on this machine; the lock given holds until this process ends"""
+	lock = open(ONE_RUN_LOCK, "a")
+	try:
+		fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+	except BlockingIOError:
+		print(f"waiting for the browser tests already running here ({BESIDE_OTHERS} runs beside them)")
+		fcntl.flock(lock, fcntl.LOCK_EX)
+	return lock
+
+
 def main():
 	# each verdict shows in a CI log as it comes, so a stuck run shows where it stuck
 	sys.stdout.reconfigure(line_buffering=True)
+	if BESIDE_OTHERS in sys.argv:
+		sys.argv.remove(BESIDE_OTHERS)
+	elif sys.argv[1:2] in (["--examples"], ["--samples"], ["--tests"]):
+		lock = one_run_at_a_time()
 	if not chrome_allowed():
 		print(CI_ONLY)
 		return
