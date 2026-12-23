@@ -764,7 +764,8 @@ function hungWhere() {
 	const stages = workerStages.slice(-HUNG_STAGES_SHOWN).map(({ stage, at }) => `${stage} at ${at} ms`).join(", ") || "none seen";
 	return `where it hung: the worker ${worker.fromStandby ? "was the standby" : "started for the page"}, ${worker.isReady ? "ready" : "not ready"}; its last message ${heard}; last stages: ${stages}; page time ${now} ms`;
 }
-const slept = (run, milliseconds) => stopAfterTimeout(run, run.deadline - Date.now() + milliseconds);
+// (a run asked while this one still compiled is waiting for it)
+const slept = (run, milliseconds) => queued !== undefined && showsUntilNext(run) ? stopAnimating(run) : stopAfterTimeout(run, run.deadline - Date.now() + milliseconds);
 
 // a program that does not stop blocks the worker: replace it
 const ANIMATION_STOPPED = "animation stopped";

@@ -368,8 +368,8 @@ STALE_VALUE_FIRST = "4242"
 STALE_VALUE_WAIT_MS = 3000
 WAITING_PICTURE = "(a program waiting under its picture ends at the next run)"  # finger_paint before a finger comes
 WAITING_PICTURE_CODE = "use draw\ncanvas(40, 40)\nshow()\nloop { sleep(16ms) }"
-WAITING_PICTURE_NEXT = "4242"
-WAITING_PICTURE_LIMIT_MS = 15000
+WAITING_PICTURE_NEXT = {"4242": 0, "4343": STALE_VALUE_WAIT_MS}  # its value, and the milliseconds after the picture's run it is asked
+WAITING_PICTURE_LIMIT_SECONDS = 40
 GUIDE_PARTS = "(the guide groups its chapters in parts; a chapter's address opens it inside its part)"  # card playground-guide-chapters
 GUIDE_ADDRESS = "(an example's address and the example menu load it into the editor, in any part of the guide; the menu keeps naming it after a try and a reload)"  # card guide-url-sync
 GUIDE_ADDRESS_EXAMPLES = {"#loops": "loops", "#lists": "lists", "#signals": "signals"}  # Basics, Data, Events and tasks
@@ -1080,16 +1080,19 @@ def stale_value_wrong():
 
 
 def waiting_picture_wrong():
-	"""a program that painted once and sleeps on, then the next run, whose value shows"""
-	shown = browser("eval", f"""(async () => {{
-		const pause = milliseconds => new Promise(done => setTimeout(done, milliseconds));
-		playground.runCode({json.dumps(WAITING_PICTURE_CODE)});
-		await pause({STALE_VALUE_WAIT_MS});
-		await Promise.race([playground.runCode({json.dumps(WAITING_PICTURE_NEXT)}), pause({WAITING_PICTURE_LIMIT_MS})]);
-		{SHOWN_WAIT}
-		return document.getElementById("value").textContent;
-	}})()""")
-	return [] if WAITING_PICTURE_NEXT in shown else [f"the next run shows {shown or browser_complaint}, expected {WAITING_PICTURE_NEXT}"]
+	"""a program that painted once and sleeps on, then the next run, whose value shows, asked while the first compiles or after"""
+	wrong = []
+	for value, wait_ms in WAITING_PICTURE_NEXT.items():
+		browser("eval", f"void playground.runCode({json.dumps(WAITING_PICTURE_CODE)})")
+		time.sleep(wait_ms / 1000)
+		browser("eval", f"void playground.runCode({json.dumps(value)})")
+		shown, asked_at = "", time.time()
+		while value not in shown and time.time() < asked_at + WAITING_PICTURE_LIMIT_SECONDS:
+			time.sleep(SAMPLE_POLL_SECONDS)
+			shown = browser("eval", """document.getElementById("value").textContent""")
+		if value not in shown:
+			wrong.append(f"the next run, asked {wait_ms} ms later, shows {shown or browser_complaint}, expected {value}")
+	return wrong
 
 
 def guide_parts_wrong():
