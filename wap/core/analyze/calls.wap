@@ -199,13 +199,29 @@ call_typed(n: Node, called: Node, arguments: list, s: TypingState, f: TypeFrame,
 	# where no word takes the value, its field of that name holding a function is called, `m.make()` beside the library's make
 	record = if given is empty then ø else record_named(s.records, value_type(given#1))
 	if record != ø and field_named(record!, symbol(text(called))) != ø and not candidates.any(definition => takes_fitting(definition, given, s)) { return value_call_typed(n, refitted(Get(given#1, Text(text(called))), called), placed.drop(1), s, f, expected) }
-	written = fact_of(called, LEVEL_WRITTEN) ?? return call_chosen(n, called, scopes, given, expected, s, f)
+	written = fact_of(called, LEVEL_WRITTEN) ?? return broadcast_typed(n, called, scopes, given, expected, s, f)
 	/* the level the call writes is its definitions' level letters' (letters.wap level_letters) while the call chooses
 	   among them, and no other call's; where none has a level letter, the brackets read two ways */
 	if candidates.all(definition => level_names(definition) is empty) {
 		return implicit_typed(n, called, given, written, candidates, s, f, expected) ?? refused(n, "${called}[${written}](…) reads as a level written to ${called}, which has no level letter like the u of Sort(u), or as the item of a list ${called}, which is a function: give ${called} a level letter, or write the item's call as (${called}[${written}])(…)")
 	}
 	call_chosen(n, called, scopes, given, expected, s, f, Written([level_written(written, 0) ?? refused(written, "a level is a whole number from 0, Sort(0) Prop")]))
+}
+OVER_ITEMS := "map"
+/* a call of one list whose function takes no list, `square [1, 2, 3]`, calls it on every item, as `square all xs` does
+   (wiki/broadcasting.md), said in a note where the function writes no type for it; where it takes no item either, the
+   refusal is the call's own */
+broadcast_typed(n: Node, called: Node, scopes: list, given: list, expected: Term?, s: TypingState, f: TypeFrame) as Node := {
+	item = (if #given == 1 then item_type(value_type(given#1)) else ø) ?? return call_chosen(n, called, scopes, given, expected, s, f)
+	trial = trial_taken(s)
+	try call_chosen(n, called, scopes, given, expected, s, f) catch (refusal: text) {
+		trial_undone(trial, s)
+		try {
+			broadcast = word_called(n, OVER_ITEMS, [given#1, function_named_typed(called, function_type_of([item], ANY_TERM), s)], ø, s, f)
+			if scopes.any(scope => scope.any(definition => #definition.parameters == 1 and definition.parameters#1 == ø)) { noted(warning_of(n, "${called} is applied to each item")) }
+			broadcast
+		} catch (inner: text) { trial_undone(trial, s); call_chosen(n, called, scopes, given, expected, s, f) }
+	}
 }
 /* A call at a written level giving the types of a definition's letters first, `identity[1](int, 3)` of `identity(a:
    T)`: each letter an implicit parameter `T: Sort(u)` in front (wiki/universe.md), given a type at that level, and the
