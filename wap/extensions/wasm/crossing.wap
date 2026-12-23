@@ -20,6 +20,9 @@ TYPE_NUMBER := 1
 RECEIVED_INDEX := 2
 RECEIVED_COUNT := 3
 RECEIVED_ARRAY := 4
+# a float crosses as its bits' two halves, as an int past 62 bits is a handle to its digits (wap/types/big.wap)
+HALF_BITS := 32
+LOW_HALF := I32_WRAP_I64 + I64_EXTEND_I32_U
 
 # a struct's or an array's type: which it is, and its fields' storage types, an array's its item's alone
 class Shape { array: bool, fields: list<list<int>> }
@@ -28,13 +31,16 @@ values_crossing(m: WasmModule, typed: Block) := {
 	if crossing_function(m, Crossing.value_sent) == ø { return }
 	lost_writes_refused(statements_in(typed))
 	shapes = m.types.map(shape_of)
-	bodied(m, called(m, Crossing.value_sent), [I32, I32], value_sending(m, shapes))
-	bodied(m, called(m, Crossing.value_received), [I32, I32, I32, ANYREF], value_receiving(m, shapes))
-	# a program that shares values and starts no task sends no variables
-	if crossing_function(m, Crossing.variables_sent) == ø { return }
+	written(m, Crossing.value_sent, [I32, I32], () => value_sending(m, shapes))
+	written(m, Crossing.value_received, [I32, I32, I32, ANYREF], () => value_receiving(m, shapes))
 	variables = (0 upto #m.globals).filter(at => m.globals[at].mutability == MUTABLE)
-	bodied(m, called(m, Crossing.variables_sent), [], variables.flat_map(at => part_sent(m, m.globals[at].type, instruction(GLOBAL_GET, [#m.global_imports + at]), 0)))
-	bodied(m, called(m, Crossing.variables_received), [], variables.flat_map(at => part_received(m, m.globals[at].type) + instruction(GLOBAL_SET, [#m.global_imports + at])))
+	written(m, Crossing.variables_sent, [], () => variables.flat_map(at => part_sent(m, m.globals[at].type, instruction(GLOBAL_GET, [#m.global_imports + at]), 0)))
+	written(m, Crossing.variables_received, [], () => variables.flat_map(at => part_received(m, m.globals[at].type) + instruction(GLOBAL_SET, [#m.global_imports + at])))
+}
+# the function's body, where the program calls it: one that shares values and starts no task sends no variables
+written(m: WasmModule, function: Crossing, locals: list<list<int>>, body: () -> list<int>) := {
+	at = crossing_function(m, function)
+	if at != ø { bodied(m, at!, locals, body()) }
 }
 # a function's index, by its name before its parameters
 crossing_function(m: WasmModule, function: Crossing) as int? := {
@@ -72,7 +78,11 @@ number_sent(m: WasmModule, number: list<int>, to: int) as list<int> := local_get
 # a part of a value of this storage type, loaded by the instructions
 part_sent(m: WasmModule, storage: list<int>, loaded: list<int>, to: int) as list<int> := {
 	if is_reference(storage) { return loaded + local_get(to) + call(m, Crossing.value_sent) }
-	number_sent(m, loaded + if storage == I64 then [] else if storage == F64 then I64_REINTERPRET_F64 else if storage == F32 then I32_REINTERPRET_F32 + I64_EXTEND_I32_U else I64_EXTEND_I32_U, to)
+	if storage == F64 {
+		bits = loaded + I64_REINTERPRET_F64
+		return number_sent(m, bits + i64_const(HALF_BITS) + I64_SHR_U, to) + number_sent(m, bits + LOW_HALF, to)
+	}
+	number_sent(m, loaded + if storage == I64 then [] else if storage == F32 then I32_REINTERPRET_F32 + I64_EXTEND_I32_U else I64_EXTEND_I32_U, to)
 }
 part_received(m: WasmModule, storage: list<int>) as list<int> := {
 	if is_reference(storage) {
@@ -80,7 +90,8 @@ part_received(m: WasmModule, storage: list<int>) as list<int> := {
 		return local_get(0) + call(m, Crossing.value_received) + if declared == ø then [] else heap_instruction(REF_CAST_NULL, declared!)
 	}
 	number = local_get(0) + call(m, Crossing.number_received)
-	number + if storage == I64 then [] else if storage == F64 then F64_REINTERPRET_I64 else if storage == F32 then I32_WRAP_I64 + F32_REINTERPRET_I32 else I32_WRAP_I64
+	if storage == F64 { return number + i64_const(HALF_BITS) + I64_SHL + number + I64_OR + F64_REINTERPRET_I64 }
+	number + if storage == I64 then [] else if storage == F32 then I32_WRAP_I64 + F32_REINTERPRET_I32 else I32_WRAP_I64
 }
 /* the types from the last to the first, a subtype before what it extends, so a value is written as the type it was made
    of; the numbers written start at 1 */
@@ -126,20 +137,25 @@ shape_received(m: WasmModule, shape: Shape, type: int) as list<int> := {
 GO_WORD := "go"
 SHARED_TYPE := "Shared<"
 lost_writes_refused(statements: list<Node>) := {
+	shared = statements.filter(defines_shared).map(each => text(set_name(each)))
 	for write in statements.flat_map(nodes_in).flat_map(task_given).flat_map(nodes_in) {
-		match write {
-			Set(place, value) => {
-				name = declared_name(place)
-				if is_bound(name, DefinitionKind.Global) and not type_text(valued_type(name)).starts_with(SHARED_TYPE) {
-					refused(write, "the task sets its own copy of ${name}, which no other task sees: write shared ${name} = … where ${name} starts, or await the value the task gives")
-				}
-			}
-			_ => ø
+		name = set_name(write)
+		if is_bound(name, DefinitionKind.Global) and not text(name) in shared {
+			refused(write, "the task sets its own copy of ${name}, which no other task sees: write shared ${name} = … where ${name} starts, or await the value the task gives")
 		}
 	}
 }
+# the name an assignment sets, ø for other code
+set_name(n: Node) as Node := match n {
+	Set(place, value) => declared_name(place)
+	_ => Empty
+}
+defines_shared(n: Node) as bool := {
+	type = valued_type(set_name(n))
+	type != ø and type_text(type!).starts_with(SHARED_TYPE)
+}
 # what a task is made of, the arguments of `go`
 task_given(n: Node) as list<Node> := match n {
-	Call(called, arguments) => if text(called) == GO_WORD and is_bound(called, DefinitionKind.Library) then arguments else []
+	Call(called, arguments) => if text(called) == GO_WORD and names_function(called) then arguments else []
 	_ => []
 }
