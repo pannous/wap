@@ -2,7 +2,13 @@
    functions that write any value as numbers and read it back, made from the module's own types. A struct is its type's
    number and its fields, an array its type's number, its count and its items, ø a 0; a function value is a struct as any
    other, whose table slot is the same in every instance of the program. A module without these functions stays as it is. */
+use kernel.forms
+use core.stage
+use core.bindings
+use core.errors
+use core.type_notation
 use core.emit.wasm
+use core.emit.values
 use kernel.opcodes
 
 # the functions of lib/crossing.wap, by the names the module gives them
@@ -18,13 +24,15 @@ RECEIVED_ARRAY := 4
 # a struct's or an array's type: which it is, and its fields' storage types, an array's its item's alone
 class Shape { array: bool, fields: list<list<int>> }
 
-values_crossing(m: WasmModule) := {
+values_crossing(m: WasmModule, typed: Block) := {
 	if crossing_function(m, Crossing.value_sent) == ø { return }
+	lost_writes_refused(statements_in(typed))
 	shapes = m.types.map(shape_of)
-	numbers = [I32, I32]
-	bodied(m, called(m, Crossing.value_sent), numbers, value_sending(m, shapes))
+	bodied(m, called(m, Crossing.value_sent), [I32, I32], value_sending(m, shapes))
 	bodied(m, called(m, Crossing.value_received), [I32, I32, I32, ANYREF], value_receiving(m, shapes))
-	variables = (0 to #m.globals - 1).filter(at => m.globals[at].mutability == MUTABLE)
+	# a program that shares values and starts no task sends no variables
+	if crossing_function(m, Crossing.variables_sent) == ø { return }
+	variables = (0 upto #m.globals).filter(at => m.globals[at].mutability == MUTABLE)
 	bodied(m, called(m, Crossing.variables_sent), [], variables.flat_map(at => part_sent(m, m.globals[at].type, instruction(GLOBAL_GET, [#m.global_imports + at]), 0)))
 	bodied(m, called(m, Crossing.variables_received), [], variables.flat_map(at => part_received(m, m.globals[at].type) + instruction(GLOBAL_SET, [#m.global_imports + at])))
 }
@@ -87,7 +95,7 @@ value_sending(m: WasmModule, shapes: list<Shape?>) as list<int> := {
 	missing + local_get(1) + call(m, Crossing.entered) + cases + call(m, Crossing.uncrossable) + UNREACHABLE
 }
 shape_sent(m: WasmModule, shape: Shape, type: int, value: list<int>) as list<int> := {
-	if not shape.array { return (0 to #shape.fields - 1).flat_map(at => part_sent(m, shape.fields[at], value + instruction(STRUCT_GET, [type, at]), 1)) }
+	if not shape.array { return (0 upto #shape.fields).flat_map(at => part_sent(m, shape.fields[at], value + instruction(STRUCT_GET, [type, at]), 1)) }
 	item = shape.fields#1
 	count = value + ARRAY_LEN + local_set(SENT_COUNT) + number_sent(m, local_get(SENT_COUNT) + I64_EXTEND_I32_U, 1)
 	loaded = value + local_get(SENT_INDEX) + instruction(if item == I8 then ARRAY_GET_U else ARRAY_GET, [type])
@@ -111,4 +119,27 @@ shape_received(m: WasmModule, shape: Shape, type: int) as list<int> := {
 	# an item may hold arrays of its own, which its reading puts in its own call's locals
 	filled = array + local_get(RECEIVED_INDEX) + part_received(m, shape.fields#1) + instruction(ARRAY_SET, [type])
 	made + each_item(RECEIVED_INDEX, RECEIVED_COUNT, filled) + local_get(RECEIVED_ARRAY)
+}
+
+/* A task works on copies: a plain variable of the program that its block sets stays as it was for every other task, so
+   the write is refused where it is written. A shared value (lib/tasks.wap) is the one a write to is every task's. */
+GO_WORD := "go"
+SHARED_TYPE := "Shared<"
+lost_writes_refused(statements: list<Node>) := {
+	for write in statements.flat_map(nodes_in).flat_map(task_given).flat_map(nodes_in) {
+		match write {
+			Set(place, value) => {
+				name = declared_name(place)
+				if is_bound(name, DefinitionKind.Global) and not type_text(valued_type(name)).starts_with(SHARED_TYPE) {
+					refused(write, "the task sets its own copy of ${name}, which no other task sees: write shared ${name} = … where ${name} starts, or await the value the task gives")
+				}
+			}
+			_ => ø
+		}
+	}
+}
+# what a task is made of, the arguments of `go`
+task_given(n: Node) as list<Node> := match n {
+	Call(called, arguments) => if text(called) == GO_WORD and is_bound(called, DefinitionKind.Library) then arguments else []
+	_ => []
 }

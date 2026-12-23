@@ -18,20 +18,19 @@ wap_changed_since(seen: i64): i64 from "c"
 
 threads_run(): bool := yes
 # what this instance runs, when it is a task's
-thread_body: () -> any = () => ø
+global thread_body: () -> any = () => ø
 # the body started on its own thread, with the program's variables as they are now
 thread_started(body: () -> any): int := {
-	global thread_body = body
+	thread_body = body
 	to = Sent()
 	variables_sent(to)
-	wap_task_started(to.bytes, #to.bytes)
+	wap_task_started(to.bytes)
 }
 # what the host calls in a task's instance
 export task_begun() := {
 	try {
 		variables_received(Received(wap_task_given()))
-		answer = sent((thread_body)())
-		wap_task_answered(answer, #answer)
+		wap_task_answered(sent((thread_body)()))
 	} catch failure { wap_task_raised("${failure}") }
 	return
 }
@@ -41,13 +40,14 @@ thread_awaited(thread: int): any := {
 	received(wap_task_answer(thread))
 }
 
-# a value every task reads and writes, which the host holds: a task's copy of this names the same
-class Shared<T> { cell: int }
+# a value every task reads and writes, which the host holds, as a list of it alone, whose type its bytes are read back as;
+# a task's copy of this names the same
+class Shared<T> { cell: int; kind: list<T> }
 shared_value(value: T): Shared<T> := {
-	bytes = sent(value)
-	Shared(wap_shared_made(bytes, #bytes))
+	kind: list<T> = []
+	Shared(wap_shared_made(sent([value])), kind)
 }
-get(of: Shared<T>): T := received(wap_shared_value(of.cell)) as T
+get(of: Shared<T>): T := (received(wap_shared_value(of.cell)) as list<T>)#1
 text(of: Shared<T>) as text := text(get(of))
 truthy(of: Shared<T>) as bool := truthy(get(of))
 # the change made to the value as it is then, again where another task wrote meanwhile
@@ -55,8 +55,7 @@ changed(of: Shared<T>, change: (T) -> T): Shared<T> := {
 	written = 0
 	while written == 0 {
 		version = wap_shared_version(of.cell)
-		bytes = sent(change(get(of)))
-		written = wap_shared_written(of.cell, version, bytes, #bytes)
+		written = wap_shared_written(of.cell, version, sent([change(get(of))]))
 	}
 	of
 }
