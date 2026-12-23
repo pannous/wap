@@ -18,7 +18,7 @@ function serveTaskWorkers(programWorker) {
 		event.stopImmediatePropagation();
 		if (releasePageObject) return releaseFrom(programWorker, releasePageObject);
 		if (endTaskWorker !== undefined) {
-			taskWorkers.get(endTaskWorker)?.terminate();
+			if (taskWorkers.has(endTaskWorker)) endWorker(taskWorkers.get(endTaskWorker));
 			return taskWorkers.delete(endTaskWorker);
 		}
 		const made = new Worker(taskWorker.url);
@@ -38,13 +38,19 @@ function serveTaskWorkers(programWorker) {
 		taskWorker.postMessage(message, transfer);
 	};
 	reportBareErrors(programWorker, "the program's Worker");
-	const terminate = programWorker.terminate.bind(programWorker);
 	programWorker.terminate = () => {
-		taskWorkers.forEach(made => made.terminate());
+		taskWorkers.forEach(made => endWorker(made));
 		forgetHolder(programWorker);
-		terminate();
+		endWorker(programWorker);
 	};
 	return programWorker;
+}
+
+// a Worker the page ends while its scripts load says so as an error (Chrome's NetworkError): that is no failure
+const endedWorkers = new WeakSet();
+function endWorker(worker) {
+	endedWorkers.add(worker);
+	Worker.prototype.terminate.call(worker);
 }
 
 // a failure without an Error (Firefox's bare "uncaught exception: undefined") at the page or one of its Workers is said
@@ -52,6 +58,7 @@ function serveTaskWorkers(programWorker) {
 // A script of another origin loaded without CORS gives the page only "Script error." and no place: said so, naming the
 // page's scripts of other origins, none of them meaning one a browser extension put in
 const reportBareErrors = (target, label) => target.addEventListener("error", event => {
+	if (endedWorkers.has(target)) return event.preventDefault(); // else it reaches the page's own listener
 	if (event.error instanceof Error) return;
 	const what = target instanceof Worker ? "a Worker error" : event.filename ? `an error without an Error (${event.error})` : hiddenError();
 	console.error(`warp ${label}: ${what} at ${event.filename}:${event.lineno}:${event.colno}: ${event.message}`);
