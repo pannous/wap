@@ -107,6 +107,7 @@ meters = m
 seconds = s
 minutes = min
 hours = h
+days = day
 
 # the quantity's amount counted in its own unit
 shown(q: Quantity): float := round((q.si - q.unit.zero) / q.unit.size * SHOWN_DIGITS) / SHOWN_DIGITS
@@ -163,14 +164,44 @@ to(q: Quantity, written: text): Quantity := q.to(unit_named(written))
 in(q: Quantity, written: text): float := q in unit_named(written)
 # time's Duration as a quantity of seconds' dimension
 quantity(d: Duration): Quantity := d.ms * ms
+# the whole days of a duration, rounded down: `days(Duration("36h"))` is 1
+days(d: Duration): int := d.ms ÷ DAY_MS
 # a date some days on or back, `date 2024-01-31 + 1day`
 +(d: Date, time: Quantity): Date := date_of_day(day_number(d) + whole_days(time))
 -(d: Date, time: Quantity): Date := date_of_day(day_number(d) - whole_days(time))
 whole_days(time: Quantity): int := {
-	days = time in day
-	if days != floor(days) { raise "a date moves by whole days, ${time} is none" }
-	round(days)
+	count = time in day
+	if count != floor(count) { raise "a date moves by whole days, ${time} is none" }
+	round(count)
 }
+# a span of calendar months, 28 to 31 days each, and the time beyond them, `1month + 2days`
+class Months { count: int; rest: Quantity }
+month = Months(1, 0day)
+months = month
+*(n: int, span: Months): Months := Months(n * span.count, n * span.rest)
+*(span: Months, n: int): Months := n * span
++(span: Months, time: Quantity): Months := Months(span.count, span.rest + time)
++(a: Months, b: Months): Months := Months(a.count + b.count, a.rest + b.rest)
+SHORTEST_MONTH := 28
+LONGEST_MONTH := 31
+# the time of a span at a month's length in days, and a comparison where every length gives the same answer
+time_at(span: Months, length: int): Quantity := span.count * length * day + span.rest
+<(span: Months, time: Quantity): bool := on_every_date(span, time, time_at(span, LONGEST_MONTH) < time, time_at(span, SHORTEST_MONTH) < time)
+>(span: Months, time: Quantity): bool := on_every_date(span, time, time_at(span, SHORTEST_MONTH) > time, time_at(span, LONGEST_MONTH) > time)
+on_every_date(span: Months, time: Quantity, one: bool, other: bool): bool := if one == other then one else raise "${text(span)} and ${time} compare differently on different dates"
+text(span: Months): text := "${span.count}month" + (if span.rest == 0s then "" else " ${span.rest}")
+# a day the month lacks is refused, or the month's last with clamp
+enum Overflow { refuse, clamp }
+add(d: Date, span: Months, overflow: Overflow = refuse): Date := {
+	from_zero = d.year * 12 + d.month - 1 + span.count
+	year = from_zero ÷ 12
+	month_number = from_zero % 12 + 1
+	last = days_in_month(year, month_number)
+	if d.day > last and overflow == refuse { raise "${year}-${padded(month_number, 2)}-${padded(d.day, 2)} does not exist: use add(…, overflow: clamp) for ${text(Date(year, month_number, last))}" }
+	Date(year, month_number, if d.day < last then d.day else last) + span.rest
+}
++(d: Date, span: Months): Date := add(d, span)
+-(d: Date, span: Months): Date := add(d, -1 * span)
 # the program paused for a duration: sleep(50ms), sleep(1.5s)
 sleep(d: Quantity) := sleep_ms(round(d in ms))
 
