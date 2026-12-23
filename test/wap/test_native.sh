@@ -313,6 +313,9 @@ check "C's doubles cross both ways, whatever their bits" "$("$native_wap" "$(pri
 # code given in place of a file, on the command line or to the console, is read in the current folder and its errors
 # name its line alone, as no file holds it (wiki/cli.md)
 check "wap names the line of code given in place of a file" "$("$native_wap" 'x = "abc' 2>&1 | grep -c '^line 1:5: this text is never closed')" "1"
+# a listener whose event nothing emits never runs: compiling says so, naming the nearest event (wiki/signal.md)
+check "a misspelled event is named" "$("$native_wap" 'on clik { print 1 }' 2>&1 | grep -c 'nothing emits clik.*click')" "1"
+check "an event of the page is known" "$("$native_wap" 'html{ form{ on submit { print 1 } } }' 2>&1 | grep -c 'nothing emits')" "0"
 check "the console names the line of an error" "$(printf '%s\n' 'x = "abc' | "$native_wap" 2>&1 | grep -c '^line 1:5: this text is never closed')" "1"
 printf '%s\n' 'twice(x: int) as int := x * 2' >"$stage/helper.wap"
 check "code given uses a file of the current folder" "$(cd "$stage" && "$native_wap" 'use "helper.wap"; twice(21)' 2>&1)" "42"
@@ -518,6 +521,22 @@ check "the console replaces a function a later line defines again" "$(printf '%s
 # a console line defining a word for other parameter types keeps the earlier one: both overloads answer
 check "the console keeps an overload of other parameter types" "$(printf '%s\n' 'f(x: int) as int := x * 2' 'f(x: text) as text := x + x' 'f(21)' 'f("a")' | "$native_wap" 2>&1)" '42
 "aa"'
+# a console line keeps whatever it declares for the lines after it: a class, a function of untyped parameters, an enum
+check "the console keeps a class" "$(printf '%s\n' 'class P { x: int, y: int }' 'p = P(3, 4)' 'p.x + p.y' | "$native_wap" 2>&1)" "P{x: 3, y: 4}
+7"
+check "the console keeps a function without parameter types, and its replacement" "$(printf '%s\n' 'f(x) := x * 2' 'f(3)' 'f(x) := x * 3' 'f(3)' | "$native_wap" 2>&1)" "6
+9"
+check "the console keeps an enum" "$(printf '%s\n' 'enum Color { red, green }' 'c = Color.green' 'c == Color.green' | "$native_wap" 2>&1)" "green
+yes"
+check "the console keeps a library a line uses" "$(printf '%s\n' 'use units' 'a = 5' '3km + 200m' | "$native_wap" 2>&1)" "5
+3200m"
+check "the console takes a use after a value, and keeps both" "$(printf '%s\n' 'a = 5' 'use units' '3km + 200m' 'a + 1' | "$native_wap" 2>&1)" "5
+3200m
+6"
+# an entry goes on while a bracket is open
+check "the console reads a class of several lines" "$(printf '%s\n' 'class P {' 'x: int' 'y: int' '}' 'P(3, 4).y' | "$native_wap" 2>&1)" "4"
+check "the console reads an entry of several lines" "$(printf '%s\n' 'f(x: int) := {' 'x * 2' '}' 'xs = [f(1),' 'f(2)]' '#xs' | "$native_wap" 2>&1)" "[2, 4]
+2"
 # `wap format check --since <ref> <file>` lists only the lines git diff shows changed since the ref (wiki/cli.md
 # "Formatting"): a branch's check carries no old lines
 mkdir -p "$stage/since" && printf '%s\n' 'x=1+2' >"$stage/since/old.wap" && (cd "$stage/since" && git init -q && git add old.wap && git -c user.name=t -c user.email=t@t commit -qm old) && printf '%s\n' 'y=3+4' >>"$stage/since/old.wap"
