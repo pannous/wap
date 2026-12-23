@@ -1,7 +1,7 @@
 // The page: the editor, the worker that compiles and runs (worker.js), and the report shown like the CLI prints it:
 // the value, printed output, errors, warnings, hints. An ambiguity is a warning naming its explicit form; "got it"
-// silences a warning's topic in this browser (it never changes the value) until "show again". Each reading the user
-// might have meant is an "I meant: …" button that rewrites the code at the warning and runs it again (core/analysis/diagnostics.warp).
+// silences a warning's topic in this browser (it never changes the value) until "show again". Each `use` a hint
+// proposes is a button that writes it into the program and runs it again (driver.js hintOf).
 
 const ACKNOWLEDGED_KEY = "warp-playground-acknowledged";
 const SHOWN_FROM_KEY = "warp-playground-shown-from"; // the least diagnostic level shown, hint by default
@@ -922,8 +922,8 @@ function positionLink(position) {
 	return element("button", { className: "position", title: "go there", onclick: () => jumpTo(Number(line), Number(column)) }, position);
 }
 
-// a warning's label as the CLI prints it: "warning", or "warning (weak)" and "warning (severe)"
-const warningKind = level => !level || level === "normal" ? "warning" : `warning (${level})`;
+// a warning's label as the CLI prints it: "warning", "hint", or "warning (weak)" and "warning (severe)"
+const warningKind = level => !level || level === "normal" ? "warning" : level === "hint" ? level : `warning (${level})`;
 
 function diagnostic(kind, position, ...content) {
 	return element("li", { className: kind.split(" ")[0] }, element("span", { className: "label" }, kind), position ? positionLink(position) : "", ...content);
@@ -938,7 +938,7 @@ function applyFix(fix) {
 	runChanged();
 }
 
-// the "I meant: …" buttons of a warning, error or hint; a fix whose text the code does not show cannot be applied
+// the buttons of the fixes a warning, error or hint proposes; one whose text the code does not show cannot be applied
 function fixButtons(fixes = []) {
 	if (fixes.length === 0) return "";
 	return element("span", { className: "fixes" }, ...fixes.map(fix => fix.start === null
@@ -981,7 +981,7 @@ function showValue(value, error, html) {
 
 function showReport(report) {
 	showValue(report.value, report.error, report.html);
-	const errorAt = report.error ? report.error_at ?? placeInProgram(report.value) : null; // the failing place: clicking the error goes there
+	const errorAt = report.error ? report.error_at : null; // the failing place: clicking the error goes there
 	$("value").classList.toggle("located", Boolean(errorAt));
 	$("value").title = errorAt ? `go to ${at(errorAt.line, errorAt.column)}` : "";
 	$("value").onclick = errorAt ? () => jumpTo(errorAt.line, errorAt.column) : null;
@@ -1015,14 +1015,6 @@ function showReport(report) {
 	markPositions(report, errorAt);
 	showAcknowledged();
 	setStatus(report.crashed ? "the compiler crashed; reloaded" : `${Math.round(report.milliseconds ?? 0)} ms`, report.crashed);
-}
-
-// "… at samples/gpu/sdf_scene.wap:54:2": the place in the chosen sample an error message names
-const FILE_PLACE = /([\w.\/-]+\.warp):(\d+):(\d+)/g;
-function placeInProgram(message) {
-	const file = programFile();
-	const place = file && [...String(message).matchAll(FILE_PLACE)].find(([, named]) => named.replace(/^\.\//, "") === file);
-	return place ? { line: Number(place[2]), column: Number(place[3]) } : null;
 }
 
 let positionMarks = []; // the editor's underlines of the shown report
