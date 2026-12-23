@@ -828,8 +828,7 @@ by the second opinion, not by a test.
   walked in loops. Terms become interned, each with a number, when the first census asks for it.  
 - **Ambiguity.** Overloads, conversions and arguments left out meet in the elaborator. The rule stays wap's: where  
   two readings fit, refuse and name both.  
-- **Compile time.** Every fact is built through the kernel. A warm compile of `print "Hello"` on the Mac takes 350 ms in all  
-  (scripts/compile-steps.wap measures it):  
+- **Compile time.** Every fact is built through the kernel. A warm compile of `print "Hello"` on the Mac takes 350 ms in all:  
   | step | ms |  
   |---|---|  
   | the warm state brought in | 12 |  
