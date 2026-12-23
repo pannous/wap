@@ -1717,9 +1717,9 @@ def check_examples(names, page_url=None, site=None):
 	print(f"\nexamples and samples: {checked - len(failures)} of {checked} show what they promise, without console errors" + (f"; failed: {', '.join(failures)}" if failures else ""))
 	print("slowest to compile:" + "".join(f"\n  {seconds:5.1f} s  {name}" for seconds, name in sorted(compiles, reverse=True)[:SLOWEST_SHOWN]))
 	new = [name for name in failures if name not in known_names]
-	for title, listed in (("passes again, take it off " + KNOWN_FAILURES_FILE, [name for name in passed if name in known_names]), ("newly failing", new)):
-		for name in listed:
-			print(f"::{'error' if listed is new else 'warning'} title={title}::{browser_name}: {name}")
+	# GitHub shows these lines on the run's page
+	print("".join(f"::warning::{browser_name}: {name} passes again: take it off {KNOWN_FAILURES_FILE}\n" for name in passed if name in known_names)
+		+ "".join(f"::error::{browser_name}: {name} newly fails\n" for name in new), end="")
 	sys.exit(101 if new else 0)
 
 
