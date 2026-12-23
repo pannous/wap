@@ -559,14 +559,14 @@ WINDOW_ANIMATION_SECONDS = 5
 SAMPLE_POLL_SECONDS = 0.5
 # a tour's sample started, then asked after in short evals (one eval waiting out a window's frames outlasted the
 # browser daemon's answer); its animation, which runs until the next run (playground.js startsFrame), is stopped after
-# WINDOW_ANIMATION_SECONDS: {running, failed, error, compiled}: its failed status, the errors shown at its value and in
-# the list below, and whether the compiler gave a module for it
+# WINDOW_ANIMATION_SECONDS: {running, failed, error, warned, compiled}: its failed status, the errors shown at its value and
+# in the list below, the warnings there, and whether the compiler gave a module for it
 CHOOSE_SAMPLE = """window.sampleChosen = false; window.moduleBefore = playground.lastModule(); playground.chooseExample(%s).then(() => window.sampleChosen = true); "started";"""
 SAMPLE_STATUS = """(() => { const status = document.getElementById("status");
 	const running = !window.sampleChosen || status.textContent === "running…";
 	if (running && %s) playground.stopAnimation();
 	const texts = selector => running ? [] : [...document.querySelectorAll(selector)].map(element => element.textContent);
-	return JSON.stringify({ running, failed: texts("#status.failed").join(), error: texts("#value.error, #diagnostics .error").join("\\n"),
+	return JSON.stringify({ running, failed: texts("#status.failed").join(), error: texts("#value.error, #diagnostics .error").join("\\n"), warned: texts("#diagnostics .warning").join("\\n"),
 		compiled: playground.lastModule() !== window.moduleBefore }); })()"""
 
 
@@ -610,11 +610,11 @@ def checks_wrong(name, source):
 
 def sample_wrong(shown, fails_on_purpose):
 	"""what is wrong with a sample's finished run (SAMPLE_STATUS): its failed status (`cannot open mozart.mp3`), the
-	error it shows, or that nothing was compiled; a sample that fails on purpose must show its error"""
+	error it shows with the warnings beside it, or that nothing was compiled; a sample that fails on purpose must show its error"""
 	if fails_on_purpose:
 		return [] if shown["error"] else ["fails on purpose, but shows no error"]
 	if shown["failed"] or shown["error"]:
-		return [f"{part}: {shown[part][:SHOWN_DIFFERENCE]}" for part in ("failed", "error") if shown[part]]
+		return [f"{part}: {shown[part][:SHOWN_DIFFERENCE]}" for part in ("failed", "error", "warned") if shown[part]]
 	return [] if shown["compiled"] else ["compiled nothing"]
 
 

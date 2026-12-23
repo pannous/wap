@@ -128,7 +128,8 @@ refuse_lagging_compiler() {
 	exit 1
 }
 
-# the compiler with only the COMPILER_EXPORTS, without what they never reach and without names; without wasm-opt as it is
+# the compiler with only the COMPILER_EXPORTS, without what they never reach and without names, its functions optimized
+# (fewer locals each: a compile takes less of Safari's stack); without wasm-opt as it is
 slim_compiler() {
 	command -v wasm-opt >/dev/null || { echo "warning: no wasm-opt (brew install binaryen): $1 keeps all its exports" >&2; return; }
 	python3 -c 'import sys
@@ -163,7 +164,7 @@ while at < len(data):
 		out += data[at:body + size]
 	at = body + size
 open(module, "wb").write(out)' "$1" "${COMPILER_EXPORTS[@]}"
-	wasm-opt "${WASM_OPT_FEATURES[@]}" --remove-unused-module-elements --strip-debug "$1" -o "$1"
+	wasm-opt "${WASM_OPT_FEATURES[@]}" --remove-unused-module-elements --strip-debug -O2 "$1" -o "$1"
 }
 
 # <lib>/sources.json: {name: text} of the PRELOADED_SOURCES, each byte for byte: newline="" keeps a lone \r, which

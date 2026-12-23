@@ -379,7 +379,11 @@ function newWorker(restarts = 0) {
 				slept(pending, data.milliseconds);
 			}
 			if (data.type === "paint") painted(pending, paintingOf(data));
-			if (data.type === "module") lastModule = data.bytes;
+			if (data.type === "module") {
+				lastModule = data.bytes;
+				pending.compiled = true;
+				stopAfterTimeout(pending);
+			}
 			if (data.type === "report" && data.id === pending.id) finish(pending, { ...firstServed(data.report), sounded: pending.sounded, printed: pending.printed, printedWhole: pending.printedWhole ?? [], paintings: pending.paintings, listening: pending.listening ?? [], address: worker.serving ? SERVED_ROOT : undefined, milliseconds: data.milliseconds });
 		};
 	});
@@ -740,13 +744,14 @@ function printedChunk(run, chunk) {
 	showPrinted(run.printed);
 }
 
-// the runaway limit counts running time only: a sleep moves the deadline on by its milliseconds;
-// an animating run has none
-function stopAfterTimeout(run, milliseconds = runLimitMs) {
+// the runaway limit counts running time only: a sleep moves the deadline on by its milliseconds, the compile before the
+// run has a limit of its own, LONGER_RUNS times as long, and an animating run has none
+const limitOf = run => run.compiled ? runLimitMs : runLimitMs * LONGER_RUNS;
+function stopAfterTimeout(run, milliseconds = limitOf(run)) {
 	clearTimeout(run.timer);
 	if (run.animating) return;
 	run.deadline = Date.now() + milliseconds;
-	run.timer = setTimeout(() => stopRun(run, `stopped after ${runLimitMs / 1000} s: the program may not terminate`, true, [hungWhere()], true), milliseconds);
+	run.timer = setTimeout(() => stopRun(run, `stopped after ${limitOf(run) / 1000} s: the ${run.compiled ? "program" : "compiler"} may not terminate`, true, [hungWhere()], true), milliseconds);
 }
 // the run again, the limit LONGER_RUNS times longer
 function runLonger() {
