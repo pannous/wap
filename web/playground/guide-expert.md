@@ -1,10 +1,10 @@
-# The wap guide for programmers
+# The wap guide for programmers  
 
-The same chapters in short: one line on what differs from the languages you know, one snippet. Press **try ▶** to run it.
+The same chapters in short: one line on what differs from the languages you know, one snippet. Press **try ▶** to run it.  
 
-## Hello, world
+## Hello, world  
 
-A program is a value: its last line is the result; `print` writes a line; `//` comments.
+A program is a value: its last line is the result; `print` writes a line; `//` comments.  
 
 ```wap => "Hello, 🌍"
 print "Hi" // printed, not the value
@@ -14,74 +14,102 @@ print "Hi" // printed, not the value
 Hi
 ```
 
-## Numbers
+## Numbers  
 
-Unbounded ints, exact fractions, `mod`, `^`; numbers carry units.
+Unbounded ints, `mod`, `^`; a quotient is a float.  
 
-```wap => [1267650600228229401496703205376 0.5 1 2.5]
-[2 ^ 100, 1/3 + 1/6, 7 mod 2, 10 / 4]
+```wap => [1267650600228229401496703205376, 1]
+[2 ^ 100, 7 mod 2]
 ```
 
-```wap => 150min
-use units; 2h + 30min
+```wap => 2.5
+10 / 4
 ```
 
-## Text
+## Exact numbers  
 
-`+` joins, `.length` counts, `\(…)` interpolates.
+`use reals`: exact fractions, roots, π and ℯ, with a decided `==`.  
+
+```wap => [1/2, 5 + 2√6]
+use reals; [1/3 + 1/6, (√2 + √3)^2]
+```
+
+```wap => yes
+use reals; √2 * √3 == √6
+```
+
+## Units  
+
+A quantity carries its unit; `in` shows it in another.  
+
+```wap => [150min, 50km/h, 1.5h]
+use units; [2h + 30min, 100km / 2h, 90min in h]
+```
+
+## Complex numbers  
+
+`ⅈ` is the imaginary unit.  
+
+```wap => -5+10i
+use complex; (3 + 4ⅈ) * (1 + 2ⅈ)
+```
+
+## Text  
+
+`+` joins, `.length` counts, `\(…)` interpolates.  
 
 ```wap => ["abcd", 3, "1 + 1 = 2"]
 ["ab" + "cd", "wap".length, "1 + 1 = \(1 + 1)"]
 ```
 
-## Variables
+## Variables  
 
-`=` binds and rebinds, compound assignment works; constants like `pi` don't change.
+`=` binds and rebinds, compound assignment works; constants like `pi` don't change.  
 
 ```wap => 4
 x = 3; x += 1; x
 ```
 
-## Values that follow
+## Values that follow  
 
-`=` copies once, `:=` recomputes like a spreadsheet cell, `whenever` reacts.
+`=` copies once, `:=` recomputes like a spreadsheet cell, `whenever` reacts.  
 
 ```wap => [6, 8]
 x = 3; y = x * 2; z := x * 2; x = 4; [y, z]
 ```
 
-## Truth
+## Truth  
 
-Booleans are `yes` and `no`, with word operators `and`, `or`, `not`.
+Booleans are `yes` and `no`, with word operators `and`, `or`, `not`.  
 
 ```wap => [yes, no, no, no]
 [3 > 2, 2 == 3, yes and no, not yes]
 ```
 
-## Conditions
+## Conditions  
 
-`if c then a else b` is an expression; braces hold several lines.
+`if c then a else b` is an expression; braces hold several lines.  
 
 ```wap => "medium"
 x = 5; if x > 9 then "big" else if x > 3 then "medium" else "small"
 ```
 
-## Matching
+## Matching  
 
-`match` (or `switch`) takes keys with alternatives, ranges, types and guards; `other`, `_`, `default` catch the rest.
+`match` (or `switch`) takes keys with alternatives, ranges, types and guards; `other`, `_`, `default` catch the rest.  
 
 ```wap => "small"
 match 2 { 1 | 2 => "small"; 3 to 9 => "medium"; n if n < 0 => "negative"; other => "big" }
 ```
 
-Patterns destructure lists (`[first, ...rest]`), tuples and maps at any depth; `is` tests one pattern and binds.
+Patterns destructure lists (`[first, ...rest]`), tuples and maps at any depth; `is` tests one pattern and binds.  
 
 ```wap => "Ann"
 r = {status: 200, data: {user: {name: "Ann"}}}
 match r { {status: 200, data: {user: {name}}} => name; _ => "?" }
 ```
 
-A match on an enum must name every case: missing one is a compile error.
+A match on an enum must name every case: missing one is a compile error.  
 
 ```wap => 10
 enum Coin { Penny, Nickel, Dime }
@@ -89,9 +117,9 @@ cents(c: Coin) := match c { Penny: 1; Nickel: 5; Dime: 10 }
 cents(Dime)
 ```
 
-## Lists
+## Lists  
 
-Space-separated, 1-based `#i`, `#xs` counts; comprehensions filter with `where`.
+Space-separated, 1-based `#i`, `#xs` counts; comprehensions filter with `where`.  
 
 ```wap => [4, 3, 10, [1, 2, 3, 4]]
 xs = [3 1 2]; xs += [4]; [#xs, xs#1, sum xs, sort xs]
@@ -101,29 +129,29 @@ xs = [3 1 2]; xs += [4]; [#xs, xs#1, sum xs, sort xs]
 [x² for x in [1 2 3 4] where x > 2]
 ```
 
-### Whole lists at once
+### Whole lists at once  
 
-A function of a number broadcasts over a list; `map` takes a lambda `x => …`.
+A function of a number broadcasts over a list; `map` takes a lambda `x => …`.  
 
 ```wap => [[1 4 9] [2 4 6]]
 square := it * it; [square [1 2 3], [1 2 3].map(x => x * 2)]
 ```
 
-A heavy map of a linear float array runs on the GPU by itself from 10× its break-even (`GPU_AUTO_MIN_COUNT`), with a
-one-time notice: f32, approximate by design, the error grows with the item count. `@cpu` (on the map, a block or a
-function) keeps it exact in f64; `@gpu` opts in from the break-even.
+A heavy map of a linear float array runs on the GPU by itself from 10× its break-even (`GPU_AUTO_MIN_COUNT`), with a  
+one-time notice: f32, approximate by design, the error grows with the item count. `@cpu` (on the map, a block or a  
+function) keeps it exact in f64; `@gpu` opts in from the break-even.  
 
-## Objects
+## Objects  
 
-Literal objects with dot access and in-place updates.
+Literal objects with dot access and in-place updates.  
 
 ```wap => {name:"Ada" age:37}
 ada = {name: "Ada" age: 36}; ada.age += 1; ada
 ```
 
-## Loops
+## Loops  
 
-`for … in` ranges and lists, `while`; a loop's value is its last body value.
+`for … in` ranges and lists, `while`; a loop's value is its last body value.  
 
 ```wap => 3
 for i in 1 to 3 { print i }; n = 0; while n < 3 { n += 1 }; n
@@ -134,62 +162,62 @@ for i in 1 to 3 { print i }; n = 0; while n < 3 { n += 1 }; n
 3
 ```
 
-## Functions
+## Functions  
 
-`def f(x) { … }`, calls without parentheses, `:=` with the implicit parameter `it`, recursion.
-`parse(text)` is the compiler's own parser, written in wap: code as a tree for `match … data($a + $b)`.
+`def f(x) { … }`, calls without parentheses, `:=` with the implicit parameter `it`, recursion.  
+`parse(text)` is the compiler's own parser, written in wap: code as a tree for `match … data($a + $b)`.  
 
 ```wap => [55, 42]
 def fib(n: int) as int { if n < 2 then n else fib(n - 1) + fib(n - 2) }; twice := it * 2; [fib 10, twice 21]
 ```
 
-## Closures
+## Closures  
 
-Lambdas capture their surroundings.
+Lambdas capture their surroundings.  
 
 ```wap => 7
 def adder(k) { x => x + k }; adder(3)(4)
 ```
 
-## Types and classes
+## Types and classes  
 
-`type`, `is` tests, `as` converts; classes declare typed fields.
+`type`, `is` tests, `as` converts; classes declare typed fields.  
 
 ```wap => [class int yes 3 1]
 class Point { x: int y: int }; [type(3), "3" is text, "3" as int, Point{x: 1 y: 2}.x]
 ```
 
-## Data and storage
+## Data and storage  
 
-`stored x default v` (or `stored x = v`) survives runs; `local[k]` (localStorage), `database[k]` (IndexedDB / SQLite) are key-value stores;
-`stored xs: [C]` is a table: `add` inserts, `where` queries (SQL natively), field writes go through.
+`stored x default v` (or `stored x = v`) survives runs; `local[k]` (localStorage), `database[k]` (IndexedDB / SQLite) are key-value stores;  
+`stored xs: [C]` is a table: `add` inserts, `where` queries (SQL natively), field writes go through.  
 
 ```wap => "Bo"
 class Person{name: text; age: int}; stored people: [Person]; people.add(Person("Bo", 30)); (people where age > 18)#1.name
 ```
 
-## Errors
+## Errors  
 
-Errors are values; `raise` makes one; ambiguous lines are questions, not guesses.
+Errors are values; `raise` makes one; ambiguous lines are questions, not guesses.  
 
 ```wap => Error("divide by zero at 1:1")
 1 / 0
 ```
 
-Warnings have levels hint < weak < normal < severe: `--warnings=<level>` shows from a level, `--no-hints` from weak,
-and `use strict` or `--strict[=<level>]` makes warnings from normal (or that level) up errors.
+Warnings have levels hint < weak < normal < severe: `--warnings=<level>` shows from a level, `--no-hints` from weak,  
+and `use strict` or `--strict[=<level>]` makes warnings from normal (or that level) up errors.  
 
-## Modules
+## Modules  
 
-`use` imports a module's words.
+`use` imports a module's words.  
 
 ```wap => 1.4142135623730951
 use math; sqrt 2
 ```
 
-## Events and timers
+## Events and timers  
 
-`on event : …` handles, `emit event` fires.
+`on event : …` handles, `emit event` fires.  
 
 ```wap
 on ping : print "pong"; emit ping
@@ -198,56 +226,56 @@ on ping : print "pong"; emit ping
 pong
 ```
 
-## Tasks and channels
+## Tasks and channels  
 
-`go { … }` runs a task concurrently; channels pass messages between tasks.
+`go { … }` runs a task concurrently; channels pass messages between tasks.  
 
-## Web pages
+## Web pages  
 
-Markup is written inside `html{…}`: `tag{attributes children}`, `li all xs` repeats a tag over a list.
+Markup is written inside `html{…}`: `tag{attributes children}`, `li all xs` repeats a tag over a list.  
 
 ```wap => <html><h1>Fruit</h1><ul><li>apple</li><li>pear</li></ul></html>
 fruits = ["apple" "pear"]; html{ h1{"Fruit"} ul{ li all fruits } }
 ```
 
-## Servers
+## Servers  
 
-Routes answer requests; `wap serve` serves them, `wap deploy` deploys them (Cloudflare Workers or the playground's Deploy).
+Routes answer requests; `wap serve` serves them, `wap deploy` deploys them (Cloudflare Workers or the playground's Deploy).  
 
-## Paint
+## Paint  
 
-`use draw` keeps a pixel canvas that `show()` paints.
+`use draw` keeps a pixel canvas that `show()` paints.  
 
-## Shaders
+## Shaders  
 
-`paint(f, width, height)` compiles a wap function of (x, y) returning [r, g, b] to a WGSL fragment shader
-(`shader_of(f)` shows it); `shader { … }` is WGSL written in place, `$name` a wap variable read at each paint;
-a compute.toys kernel (`fn main_image`) paints as it is, its pictures as `{channel0: picture}`. WebGPU in the page.
+`paint(f, width, height)` compiles a wap function of (x, y) returning [r, g, b] to a WGSL fragment shader  
+(`shader_of(f)` shows it); `shader { … }` is WGSL written in place, `$name` a wap variable read at each paint;  
+a compute.toys kernel (`fn main_image`) paints as it is, its pictures as `{channel0: picture}`. WebGPU in the page.  
 
-## GPU
+## GPU  
 
-Number lists run as SIMD loops; heavy float maps move to the GPU by themselves above a size threshold (notes/gpu.md); `@gpu` asks for it explicitly.
+Number lists run as SIMD loops; heavy float maps move to the GPU by themselves above a size threshold (notes/gpu.md); `@gpu` asks for it explicitly.  
 
-## Raylib and SDL
+## Raylib and SDL  
 
-C functions imported by name (`import InitWindow from "raylib"`, `'SDL2'`) open a native window; native `wap` only.
+C functions imported by name (`import InitWindow from "raylib"`, `'SDL2'`) open a native window; native `wap` only.  
 
-## Sound and music
+## Sound and music  
 
-`use sound`: notes, chords, scales, beats, envelopes and filters; a function of time computes a signal sample by sample.
+`use sound`: notes, chords, scales, beats, envelopes and filters; a function of time computes a signal sample by sample.  
 
-## WebAssembly
+## WebAssembly  
 
-Programs compile to WebAssembly GC; Rust and C code is called alike.
+Programs compile to WebAssembly GC; Rust and C code is called alike.  
 
-## Laws
+## Laws  
 
-`law` states a property that is proved with Lean when it is installed.
+`law` states a property that is proved with Lean when it is installed.  
 
 ```wap => 9
 square(x) := x * x; law square(-x) == square(x); square(3)
 ```
 
-## Advanced
+## Advanced  
 
-Whole programs combining the chapters: see the samples in the example menu.
+Whole programs combining the chapters: see the samples in the example menu.  
