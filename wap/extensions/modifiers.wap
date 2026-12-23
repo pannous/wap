@@ -1,50 +1,38 @@
-/* Other languages' modifiers (wiki/keyword.md Modifiers) say nothing in wap: `private bonus = 8` is `bonus = 8`, with a
-   warning. They stay names of the program's own: `private = 3`, `open(door)`. `abstract` has a meaning of its own. */
+/* Other languages' modifiers (wiki/keyword.md Modifiers) mean nothing in wap: `private bonus = 8` is refused, saying to
+   leave the word out. They stay names of the program's own: `private = 3`, `open(door)`. `abstract` has a meaning of
+   its own. */
 use kernel.forms
 use core.stage
 use core.bindings
 use core.errors
 use core.language
-use core.parse.cascade
 use core.parse.operator_table
-use core.analyze.declarations
-use core.rules.lowering
-use core.rules.matcher
 use extensions.names
 
 FOREIGN_MODIFIERS := ["private", "protected", "internal", "fileprivate", "open", "sealed", "override", "virtual", "inline", "extern", "external", "local", "native", "atomic", "synchronized", "transient", "volatile", "thread_local", "constexpr"]
 # the words that lead a definition written without a sign, `fun f(x) { … }`, `class P { … }`
 DECLARING_WORDS := ["def", "class", "enum"]
-MEMBERS_WORD := "class"
 DEFINING_SIGNS := [text(Op.Define), text(Op.Assign)]
 
-# The language drops them before any other rule reads the definitions.
-modifiers_skipped(language: Language) := language.build.shapers.add(program => rebuilt_statements(program, top_level_statements(program).map(unmodified)))
-unmodified(statement: Node) as Node := match statement {
-	Call(sign, parts) => if #parts == 2 and DEFINING_SIGNS.contains(text(sign)) and not takes_parameter(sign, parts#1, parts#2) then replaced(statement, parts#1, without_modifiers(parts#1)) else statement
-	List(items, Bracket.None, Space) => {
-		if items#1 == symbol(MEMBERS_WORD) { return members_unmodified(statement) }
-		if is_modifier(items#1) and items.any(item => DECLARING_WORDS.contains(canonical_word(text(item)))) then unmodified(without_modifiers(statement)) else statement
-	}
-	_ => statement
+# The language refuses them before any other rule reads the definitions.
+modifiers_refused(language: Language) := language.build.shapers.add(program => {
+	for n in nodes_in(program) { for word in modifiers_in(n) { refused(word, "${word} has no meaning in wap, leave it out") } }
+	program
+})
+# the foreign modifier leading a definition, `private bonus = 8`, a declaration, `private class P { … }`, or a class's typed field
+modifiers_in(n: Node) as list<Node> := match n {
+	Call(sign, parts) => if #parts == 2 and DEFINING_SIGNS.contains(text(sign)) and not takes_parameter(sign, parts#1, parts#2) then leading_modifier(parts#1) else []
+	List([word, declared, ...rest], Bracket.None, Space) => if is_typed(declared) or DECLARING_WORDS.contains(canonical_word(text(declared))) then leading_modifier(n) else []
+	_ => []
+}
+is_typed(member: Node) as bool := match member { Key(name, Colon, type) => yes; _ => no }
+leading_modifier(phrase: Node) as list<Node> := match phrase {
+	List([word, ...rest], Bracket.None, Space) => if word is symbol and FOREIGN_MODIFIERS.contains(text(word)) then [word] else []
+	Key(head, Colon, type) => leading_modifier(head)
+	_ => []
 }
 # `open door := "open " + door` defines a function open: its body reads the name after it, as no value reads itself
 takes_parameter(sign: Node, head: Node, body: Node) as bool := match head {
 	List([word, parameter], Bracket.None, Space) => parameter is symbol and text(sign) == text(Op.Define) and reads(body, text(parameter))
 	_ => no
-}
-members_unmodified(part: Node) as Node := rebuilt(part, match part { List(members, Curly, separator) => member_unmodified; _ => members_unmodified })
-# a class's member may be a field alone, `private n: int`
-member_unmodified(member: Node) as Node := match member {
-	List([word, Key(name, Colon, type)], Bracket.None, Space) => without_modifiers(member)
-	_ => unmodified(member)
-}
-is_modifier(word: Node) as bool := word is symbol and FOREIGN_MODIFIERS.contains(text(word))
-without_modifiers(phrase: Node) as Node := match phrase {
-	List([word, ...rest], Bracket.None, Space) => {
-		if rest is empty or not is_modifier(word) { return phrase }
-		hint(warning_of(word, "${word} has no meaning in wap"))
-		without_modifiers(if #rest == 1 then rest#1 else refitted(phrase_list(rest), phrase))
-	}
-	_ => phrase
 }
