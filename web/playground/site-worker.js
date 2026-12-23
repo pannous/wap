@@ -31,7 +31,7 @@ const hooks = {
 
 // a timer fired (driver.js timerFired): the page anew, or the failure, which stops the timers
 function timerShown(holder, id) {
-	const { failure } = timerFired(holder, id);
+	const failure = timerFired(holder, id);
 	if (failure === undefined) return post({ html: pageHtml(holder) });
 	post({ failure });
 	holder.stopTimers();
