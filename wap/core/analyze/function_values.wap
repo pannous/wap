@@ -179,9 +179,8 @@ members_called(n: Node, called: Node, arguments: list, member: Term, s: TypingSt
    giving a value the type's result holds converted, `x => 1` where `(any) -> any` is: a function the typing stage
    writes once, taking the function value's closure if it has one and those types, calling it and giving the type's
    result, so each shape is checked where the value is called, as a direct call checks it
-   DEBT: an overloaded function is not a value, so `parts.map(text)` types only as `parts.map(each => text(each))`;
-     a name with several definitions is refused until a written function type picks one.
-     Fix: the expected `(Node) -> text` picks the overload, and `.map(text)` types again. */
+   DEBT: a word that is a type too is read as the type, so `parts.map(text)` types only as `parts.map(each => text(each))`.
+     Fix: a type's word where a function is wanted is its conversion's overload set. */
 shape_taking(typed: TypedFunction, parts: FunctionType, s: TypingState) as TypedFunction := {
 	definition = typed.function
 	word = definition.name
@@ -207,24 +206,25 @@ called_beyond(n: Node, called: Node, type: Term, arguments: list, s: TypingState
 }
 /* A function's name as a value, `apply(inc, 2)`: of a type of its own like a function value's, capturing nothing, so a
    call of the value is a call of that function; a name of several functions is the one the function type expected
-   takes, `g: (int) -> text = quoted` */
-function_named_typed(n: Node, expected: Term?, s: TypingState) as Node := {
-	named = if fact_of(n, CANDIDATES) == ø then n else overload_meant(n, expected, s)
-	with_type_of(named, function_value_type(place_key(defined_at(named)), []))
-}
-# This selects the name's definition that takes the expected function type's parameters and gives its result.
-overload_meant(n: Node, expected: Term?, s: TypingState) as Node := {
+   takes, `g: (int) -> text = quoted`, or where none is, its overload set, `shapes.map(area)` */
+function_named_typed(n: Node, expected: Term?, s: TypingState, f: TypeFrame) as Node := {
+	if fact_of(n, CANDIDATES) == ø { return name_as_value(n) }
 	scopes = scoped_definitions(n, s)
 	parts = function_wanted(expected)
 	# the innermost scope's one function of the name is the one meant: a program's `next` beside the types' iterator word
-	chosen = if parts == ø and #scopes#1 == 1 then scopes#1#1 else {
-		taken = parts ?? refused(n, "several functions have this name: write the function type wanted, ${scopes#1.map(each => typed_value_written(each, n)).join(" or ")}")
-		chosen_definition(n, n, scopes, taken.parameters.map(type => with_type_of(placed_like(symbol(PARAMETER_WORD), n), type)), taken.result, s, ø)
-	}
-	with_fact(with_binding(placed_like(symbol(text(n)), n), DefinitionKind.Function), DEFINED_AT, defined_name(define_of(chosen, s)))
+	if parts == ø and #scopes#1 > 1 { return overload_set(n, scopes#1, s, f) }
+	chosen = if parts == ø then scopes#1#1 else chosen_definition(n, n, scopes, parts!.parameters.map(type => with_type_of(placed_like(symbol(PARAMETER_WORD), n), type)), parts!.result, s, ø)
+	name_as_value(with_fact(with_binding(placed_like(symbol(text(n)), n), DefinitionKind.Function), DEFINED_AT, defined_name(define_of(chosen, s))))
 }
-# a function's name given its function's type, `f: (int) -> int = twice`, a fix-it for a name of several functions
-typed_value_written(definition: Signature, name: Node) as text := "`f: ${type_text(function_type_of(definition.parameters.map(type => type ?? ANY_TERM), definition.result ?? ANY_TERM))} = ${name}`"
+name_as_value(n: Node) as Node := with_type_of(n, function_value_type(place_key(defined_at(n)), []))
+# A name's functions as one value, each call of it choosing among them: `each => area(each)`, of as many arguments as the shortest takes.
+overload_set(n: Node, definitions: list<Signature>, s: TypingState, f: TypeFrame) as Node := {
+	fewest = definitions.map(definition => #definition.parameters).filter(count => count > 0).min
+	untyped: Term? = ø
+	keyed = with_fact(n, DEFINER, Text("${declaration_place(n)} ${n}"))
+	reads = parameters_of(keyed, (1 to fewest).map(at => untyped))
+	typed_form(with_fact(placed_like(Fn(List(reads, Round, Comma), Call(n, reads)), n), DEFINER, fact_of(keyed, DEFINER)!), s, f, ø)
+}
 /* whether what a call calls is a value, a name holding one or any other code giving one, `make(1)(2)`, rather than a
    function's name */
 holds_value(called: Node) as bool := not called is symbol or has_fact(called, BINDING) and not names_function(called)
