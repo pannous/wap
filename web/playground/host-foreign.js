@@ -312,8 +312,7 @@ function wasmLibraryImports(holder, library, exportsOf, missing = "") {
 	});
 }
 
-// a package's C library the page has as lib/<name>.wasm (build.sh pack_package_libraries; natively lib<name> beside
-// warp, scripts/link-packages.sh): instantiated once per worker at its first call, else undefined
+// a C library the page has as lib/<name>.wasm (build.sh uniscript_fetched): instantiated once per worker at its first call, else undefined
 const packedLibraries = new Map();
 function packedLibraryImports(holder, name) {
 	const file = `${PAGE_PREFIX}lib/${name}.wasm`;

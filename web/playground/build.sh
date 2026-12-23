@@ -13,8 +13,9 @@ set -euo pipefail
 
 page="$(cd "$(dirname "$0")" && pwd)"
 repository="$(cd "$page/../.." && pwd)"
-# wap has no package registry: scripts/lib/packages.sh is warp's (pack_package_libraries, package_files)
-[ -f "$repository/scripts/lib/packages.sh" ] && source "$repository/scripts/lib/packages.sh"
+# lib/uniscript.wap's C library as WebAssembly, from its releases (github.com/pannous/uniscript)
+UNISCRIPT_RELEASE=v1.0.11
+UNISCRIPT_SHA256=2395bfb26581d5f52f3812989ac100259d8e82911477d0ceab9818c78eafb5a1
 # wap's compiler: this checkout's, built from its source by the tests' helper (test/wap/compile.sh), or --compiler
 # <module>; the sources and the types module it reads are beside it, and so are the seed's compiler, wap.wasm there, and
 # the parser, which the programs of lib/code.wap ask
@@ -85,7 +86,7 @@ build_compiler() {
 	# the source of a module it uses (transitively, as core/passes/library.warp built_of_texts) changed is compiled
 	# from its source (its prebuilt modules/<name>.wasm dropped)
 	rsync -aL "${NOT_FOR_THE_BROWSER[@]}" --exclude=compiler/ --exclude=modules/ --exclude="*.wasm" "$repository/lib/" "$page/wap-lib/lib/"
-	# and the page's own window and GPU over the native ones, which call C libraries a browser lacks
+	# and the page's own window, GPU, sound and requests over the native ones, which call what a browser lacks
 	rsync -a "$page/native/" "$page/wap-lib/lib/host/native/"
 	local module name
 	for module in "$page/wap-lib/modules/"*.wasm; do
@@ -99,26 +100,19 @@ build_compiler() {
 	done
 	write_sources "$page/wap-lib"
 	slim_compiler "$page/wap-lib/wap.wasm"
-	pack_package_libraries
+	uniscript_fetched
 	echo "built $page/wap-lib from $COMPILER and lib/ ($(du -sh "$page/wap-lib" | cut -f1))"
 }
 
-# each package's C library as the page has it, lib/<name>.wasm (host-foreign.js packedLibraryImports): a proxy's
-# `library: "dir/name"` prebuilt as <clone>/dir/name.wasm; natively scripts/link-packages.sh builds it beside warp
-pack_package_libraries() {
-	local manifest clone library
-	declare -F package_clone >/dev/null || return 0
-	# a fresh worktree has no packages/ (git ignores it): linked first, else the page lacks uniscript_c.wasm and
-	# samples/text/uniscript_text.wap fails "uniscript_c.uniscript_error is not available in the browser"; the served
-	# list, written after, then holds the packages samples use by path (samples/modules/packages.wap)
-	compgen -G "packages/*/package.warp" > /dev/null || "$repository/scripts/link-packages.sh" "$repository"
-	for manifest in packages/*/package.warp; do
-		[ -f "$manifest" ] || continue
-		library=$(manifest_field "$manifest" library)
-		[ -n "$library" ] && clone=$(package_clone "$manifest") && [ -f "$clone/$library.wasm" ] || continue
-		cmp -s "$clone/$library.wasm" "$page/lib/$(basename "$library").wasm" ||
-			{ cp "$clone/$library.wasm" "$page/lib/" && echo "packed $page/lib/$(basename "$library").wasm"; }
-	done
+# uniscript's library as the page has it, lib/uniscript.wasm (host-foreign.js packedLibraryImports): 10 MB, so fetched,
+# never in git
+uniscript_fetched() {
+	local file="$page/lib/uniscript.wasm"
+	uniscript_right() { [ "$(shasum -a 256 "$1" 2>/dev/null | cut -d' ' -f1)" = "$UNISCRIPT_SHA256" ]; }
+	uniscript_right "$file" && return
+	curl -fsSL "https://github.com/pannous/uniscript/releases/download/$UNISCRIPT_RELEASE/uniscript_c.wasm" -o "$file.new" && uniscript_right "$file.new" ||
+		{ echo "error: no uniscript_c.wasm $UNISCRIPT_RELEASE of the hash UNISCRIPT_SHA256: use uniscript would fail in the page" >&2; exit 1; }
+	mv "$file.new" "$file"
 }
 
 # the compiler's commit (warp.wasm.inputs) must have this checkout's COMPILER_SOURCES, else the page runs an older
