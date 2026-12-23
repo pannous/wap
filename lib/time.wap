@@ -38,6 +38,10 @@ now(): Instant := Instant(wall_clock_ms())
 class LocalTime { hour: int; minute: int }
 local_time(hour: int, minute: int): LocalTime := if hour < 24 and minute < 60 then LocalTime(hour, minute) else raise("${hour}:${minute} is no time of a day")
 text(t: LocalTime): text := padded(t.hour, 2) + ":" + padded(t.minute, 2)
+# a day and a time of day on no zone's clock yet, `date 2024-01-31T10:30`: the instant whose UTC clock shows it
+class DateTime { wall: Instant }
+# an instant as a zone's clock shows it, that clock's offset in seconds east of UTC
+class Zoned { wall: Instant, offset: int, zone: Zone }
 
 # --- the calendar: a day number (days since 1970-01-01) and its proleptic Gregorian date
 
@@ -97,6 +101,24 @@ time(i: Instant): text := format(i, Pattern("HH:mm:ss"))
 text(i: Instant): text := if i.ms % DAY_MS == 0 then date(i) else "${date(i)}T${time(i)}Z"
 # "2026-10-07" or "2026-10-07T13:05:09Z" as an Instant
 Instant(t: text): Instant := if #t > 10 then parse(t, Pattern("yyyy-MM-dd'T'HH:mm:ss'Z'")) else parse(t, Pattern("yyyy-MM-dd"))
+
+year(i: Instant): int := date_of(i).year
+hour(i: Instant): int := i.ms % DAY_MS ÷ HOUR_MS
+minute(i: Instant): int := i.ms % HOUR_MS ÷ MINUTE_MS
+wall_clock(t: DateTime | Zoned): Instant := t.wall
+year(t: DateTime | Zoned): int := wall_clock(t).year
+hour(t: DateTime | Zoned): int := wall_clock(t).hour
+minute(t: DateTime | Zoned): int := wall_clock(t).minute
+weekday(t: DateTime | Zoned): int := wall_clock(t).weekday
+# a date with a time as extensions/clock_times.wap writes it, and the instant it is in UTC, `date 2024-06-01T12:00Z`
+date_time(year: int, month: int, day: int, hour: int, minute: int): DateTime := DateTime(Instant("${padded(year, 4)}-${padded(month, 2)}-${padded(day, 2)}T${text(local_time(hour, minute))}:00Z"))
+Instant(t: DateTime): Instant := t.wall
+# 2024-06-01T14:00, its seconds only when there are any
+wall_text(i: Instant): text := format(i, Pattern(if i.ms % MINUTE_MS < SECOND_MS then "yyyy-MM-dd'T'HH:mm" else "yyyy-MM-dd'T'HH:mm:ss"))
+text(t: DateTime): text := wall_text(t.wall)
+text(z: Zoned): text := "${wall_text(z.wall)}${offset_text(z.offset)}[${z.zone.name}]"
+# +02:00
+offset_text(seconds: int): text := (if seconds < 0 then "-" else "+") + text(LocalTime(abs(seconds) ÷ HOUR_SECONDS, abs(seconds) % HOUR_SECONDS ÷ 60))
 
 # --- patterns
 
@@ -409,3 +431,12 @@ zone_instant(zone: Zone, wall: int, choice: Disambiguation = Reject): int := {
 		Reject: raise(if earlier_holds then "that wall time is ambiguous in ${zone.name}: it occurs twice, the clocks are set back by a daylight saving transition; choose disambiguation: earlier or later" else "that wall time does not exist in ${zone.name}: it is skipped by a daylight saving transition; choose disambiguation: earlier or later")
 	}
 }
+# an instant on a zone's clock, `t in "Europe/Berlin"`, and the zoned time a wall time means there
+in(i: Instant, zone: text): Zoned := in_zone(i, zone_named(zone))
+in_zone(i: Instant, zone: Zone): Zoned := {
+	offset = zone_offset(zone, i.ms ÷ SECOND_MS)
+	Zoned(Instant(i.ms + offset * SECOND_MS), offset, zone)
+}
+zoned(t: DateTime, zone: text, disambiguation: Disambiguation = Reject): Zoned := zoned(t, zone_named(zone), disambiguation)
+zoned(t: DateTime, zone: Zone, disambiguation: Disambiguation = Reject): Zoned := in_zone(Instant(zone_instant(zone, t.wall.ms ÷ SECOND_MS, disambiguation) * SECOND_MS), zone)
+Instant(z: Zoned): Instant := Instant(z.wall.ms - z.offset * SECOND_MS)
