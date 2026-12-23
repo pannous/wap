@@ -317,6 +317,7 @@ FINGER_DRAG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "touch_dr
 FINGERS_BROWSER_TOUCH = (0.1, 0.4)
 FINGERS_PAINTED = (0.6, 0.9)
 FINGERS_WAIT_MS = 5000
+FINGERS_START_SECONDS = 60  # finger_paint compiles for seconds, the check before's picture dimmed above it meanwhile
 # cards https-pannous, very-fast: the `on frame` shader samples keep painting, as the user saw them stop at once in
 # Chromium and Safari; their canvas still changes between two looks, the pointer moving over it
 FRAME_SHADERS = "(the on frame shader samples keep painting)"
@@ -1337,7 +1338,13 @@ def fingers_wrong():
 	}})()""")
 	drag = lambda share: subprocess.run(["node", FINGER_DRAG, browser("get", "cdp-url"), *map(str, share)], capture_output=True, text=True, timeout=60).stdout.strip()
 	touch_action = lambda value: browser("eval", f'[...document.querySelectorAll("#paintings canvas")].at(-1).style.touchAction = "{value}"')
-	pixel_painted(0)  # the canvas is shown
+	own_picture = """document.getElementById("output").getAttribute("aria-busy") !== "true" && document.getElementById("status").classList.contains("running")"""
+	chosen_at = time.time()
+	while browser("eval", own_picture) != "true":
+		if time.time() > chosen_at + FINGERS_START_SECONDS:
+			return [f"samples/{FINGERS_SAMPLE} shows no picture of its own within {FINGERS_START_SECONDS} s"]
+		time.sleep(SAMPLE_POLL_SECONDS)
+	print(f"{FINGERS}: its own picture after {time.time() - chosen_at:.1f} s")
 	dragged = drag(FINGERS_PAINTED)
 	shown = pixel_painted(sum(FINGERS_PAINTED) / 2)
 	touch_action("auto")
