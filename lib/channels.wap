@@ -1,36 +1,52 @@
 # The standard module channels (wiki/async.md "Channels"): `ch = channel()` hands values from one task to another
-# within one run. A task runs to its end once started (lib/tasks.wap), so `ch.send(v)` leaves the value waiting in the
-# channel; `ch.receive()` takes the oldest, running the tasks until one sent a value; `for v in ch {…}` receives until
+# within one run. `ch.send(v)` leaves the value waiting in the channel, which every task reaches (lib/tasks.wap
+# shared); `ch.receive()` takes the oldest, waiting until a task sent one; `for v in ch {…}` receives until
 # the channel is closed and empty. Sending on a closed channel is an error, and so is waiting when no task is left to
 # send.
 use tasks
 use list
+use lib.host.native.threads
 
 class Channel {
-	waiting: list<any> = []
-	closed: bool = no
+	waiting: Shared<list<any>>
+	closed: Shared<bool>
 }
 
-channel(): Channel := Channel()
+channel(): Channel := {
+	unsent: list<any> = []
+	Channel(shared_value(unsent), shared_value(no))
+}
 
 send(ch: Channel, value: any) := {
-	if ch.closed { raise "send on a closed channel" }
-	ch.waiting.add(value)
+	if get(ch.closed) { raise "send on a closed channel" }
+	changed(ch.waiting, values => values + [value])
 }
 # `send 5 to ch` is `ch.send(5)`
 rule send ($value to $channel) => $channel.send($value)
-close(ch: Channel) := { ch.closed = yes }
+close(ch: Channel) := changed(ch.closed, before => yes)
 
-# the tasks run until one sent a value or the channel closed: whether a value waits
+# the oldest value waiting taken out, a list of one, empty where none waits
+taken(ch: Channel): list<any> := {
+	oldest: list<any> = []
+	changed(ch.waiting, values => {
+		oldest.clear
+		oldest.extend(values[0 .. min(1, #values)])
+		values[1:]
+	})
+	oldest
+}
+# waits until a task sent a value or closed the channel: whether a value waits
 more(ch: Channel): bool := {
-	while #ch.waiting == 0 and not ch.closed and task_ran() { }
-	#ch.waiting > 0
+	seen = changes()
+	while #get(ch.waiting) == 0 and not get(ch.closed) and others_ran(seen) { seen = changes() }
+	#get(ch.waiting) > 0
 }
 receive(ch: Channel): any := {
-	if not more(ch) { raise "receive on a channel no task sends to: every task has ended" }
-	oldest = ch.waiting#1
-	ch.waiting = ch.waiting[1:]
-	oldest
+	while more(ch) {
+		oldest = taken(ch)
+		if oldest is not empty { return oldest#1 }
+	}
+	raise "receive on a channel no task sends to: every task has ended"
 }
 # `for v in ch {…}`: the next value, ø once the channel is closed and empty
 next(ch: Channel): any := if more(ch) then receive(ch) else ø

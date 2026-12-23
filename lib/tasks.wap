@@ -1,25 +1,43 @@
 # The standard module tasks (wiki/task.md, wiki/async.md), in plain wap: `go { … }` makes a Task of the block,
-# `await job` (or `finish job`) runs it to its end and gives its value, an error inside it raised by the await. A task
-# runs when it is awaited, its value kept, so a second await gives the same value without running it again.
+# `await job` (or `finish job`) waits for its end and gives its value, an error inside it raised by the await. A task runs
+# on its own thread from its `go` on, with copies of the program's variables as they are then (lib/host/native/threads.wap);
+# on a host without threads it runs when it is awaited. Its value is kept, so a second await gives the same.
 # `pause job` (or `stop job`, which says so) holds it (an await resumes it), `cancel job` ends it without a result:
 # awaiting it raises "job was cancelled", while a task already done keeps its value. `once_finished(job, act)` runs act
 # when it is done.
-# A task nobody awaits runs at the program's end, unless it is paused or cancelled.
-# Not yet (they need the host's threads): tasks that overlap, a task giving the others their turn at its sleep.
+# The program waits at its end for each task nobody awaited, unless it is paused or cancelled; so does a task for its own.
 use events
+use lib.host.native.threads
 
 CANCELLED := "job was cancelled"
 
-# `shared n = 0` is the program's variable, which every task reaches (wiki/async.md)
-rule shared ($name = $value) => global ($name = $value)
-rule shared ($name: $type = $value) => global ($name: $type = $value)
-# `shared hits: 8 * int`, a list every task reaches as it is
-rule shared $name: $type => $name: $type
+# `shared n = 0` is a value every task reads and writes (wiki/async.md), used as any variable: `n += 1` adds in one step
+rule shared ($name = $value) => global ($name = shared($value))
+rule shared ($name: $type = $value) => global ($name = shared(($value) as $type))
+# `shared hits: 8 * int`, a list every task reaches
+rule shared $name: $type => global ($name = shared((() => { items: $type; items[0 ..] })()))
+shared(value: T): Shared<T> := shared_value(value)
+set(to: T, of: Shared<T>) := changed(of, held => to)
++=(of: Shared<T>, more: T) as Shared<T> := changed(of, held => held + more)
+-=(of: Shared<T>, less: T) as Shared<T> := changed(of, held => held - less)
+# an item of a shared list, read, set and added to as the item itself
+class SharedItem<T> { items: Shared<list<T>>; at: int }
+#(xs: Shared<list<T>>, at: int) as SharedItem<T> := SharedItem(xs, at)
+get(of: SharedItem<T>): T := get(of.items)#(of.at)
+changed(of: SharedItem<T>, change: (T) -> T): SharedItem<T> := {
+	changed(of.items, items => { items#(of.at) = change(items#(of.at)); items })
+	of
+}
+set(to: T, of: SharedItem<T>) := changed(of, held => to)
++=(of: SharedItem<T>, more: T) as SharedItem<T> := changed(of, held => held + more)
+-=(of: SharedItem<T>, less: T) as SharedItem<T> := changed(of, held => held - less)
+text(of: SharedItem<T>) as text := text(get(of))
 # `await job or "none"`: the fallback of a task that failed or was cancelled
 rule await ($job or $fallback) => try await($job) else $fallback
 
 class Task {
 	body: () -> any
+	thread: int
 	started: bool = no
 	done: bool = no
 	cancelled: bool = no
@@ -30,7 +48,7 @@ class Task {
 }
 
 # the tasks not awaited yet, oldest first: a channel's receive runs them till one sends
-unfinished: list<Task> = []
+global unfinished: list<Task> = []
 # whether the run's end runs the tasks nobody awaited, as the first task started asks it to
 global end_awaited = no
 
@@ -39,9 +57,16 @@ go(body: () -> any): Task := {
 		end_awaited = yes
 		listen(RUN_END, ended => while task_ran() {}, yes)
 	}
-	job = Task(body)
+	job = Task(body, thread_started(() => ran(body)))
 	unfinished.add(job)
 	job
+}
+# a task's body run, then the tasks it started itself
+ran(body: () -> any): any := {
+	global unfinished = []
+	value = body()
+	while task_ran() {}
+	value
 }
 # the oldest task nobody awaited yet run to its end: whether there was one
 task_ran(): bool := {
@@ -51,7 +76,15 @@ task_ran(): bool := {
 	yes
 }
 # `go { wait { done }; "third" }`: the other tasks run until the condition holds
-wait(condition: block) := { while not condition() { if not task_ran() { raise "no task is left to make it so" } } }
+wait(condition: block) := {
+	seen = changes()
+	while not condition() {
+		if not others_ran(seen) { raise "no task is left to make it so" }
+		seen = changes()
+	}
+}
+# the other tasks run till one ended or changed something shared: whether there was one
+others_ran(seen: int): bool := if threads_run() then changed_since(seen) else task_ran()
 
 # the task run to its end, once: its value, its error raised again, a cancelled one's refusal
 await(job: Task): any := {
@@ -59,7 +92,7 @@ await(job: Task): any := {
 	if not job.done {
 		job.paused = no
 		job.started = yes
-		job.value = try job.body() catch e { job.failure = text(e); ø }
+		job.value = try (if threads_run() then thread_awaited(job.thread) else job.body()) catch e { job.failure = text(e); ø }
 		job.done = yes
 		for act in job.finish_handlers { act() }
 	}

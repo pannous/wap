@@ -14,6 +14,17 @@ QUOTE := 34
 NEWLINE := 10
 MODULE_ENDING := ".wap"
 PROGRAM_CACHE := "program"
+# of a program that starts tasks, whose engine is another (run.wap tasks_engine_started), named so before it is read
+TASKS_CACHE := "tasks"
+# the C function a module that starts tasks imports (lib/host/native/threads.wap)
+TASK_START := "wap_task_started"
+starts_tasks(module: text) as bool := {
+	size_at = host_block(8)
+	bytes = file_read(module, size_at)
+	found = bytes != 0 and memmem(bytes, long_at(size_at), c_text(TASK_START), byte_count(TASK_START)) != 0
+	free(bytes)
+	found
+}
 # The real paths of the files hashed so far.
 hashed_files: list<text> = []
 
@@ -21,11 +32,20 @@ hashed_files: list<text> = []
    the run's module file and its machine code kept; 0 where it was not, said */
 program_module(program: text, compiler_hash: int, code: text = "") as int := {
 	global module_file
-	cache = cache_named(seed_part(PROGRAM_CACHE), program_hashed(compiler_hash, program, code))
+	hash = program_hashed(compiler_hash, program, code)
+	cache = cache_named(seed_part(PROGRAM_CACHE), hash)
+	tasks_cache = cache_named(seed_part(TASKS_CACHE), hash)
 	# a compile given options runs anew, so it says what they ask for
-	cached = if compile_options is empty then deserialized(cache) else 0
+	cached = if compile_options is not empty then 0 else if access(tasks_cache, EXISTS) == 0 then {
+		tasks_engine_started()
+		deserialized(tasks_cache)
+	} else deserialized(cache)
 	if cached != 0 { return cached }
 	if not compiled_collecting(program, code) { return 0 }
+	if starts_tasks(module_file) {
+		tasks_engine_started()
+		cache = tasks_cache
+	}
 	module = module_compiled(module_file)
 	# an uncertified program's machine code is not kept, so each run says so until wap verify certifies it
 	if module != 0 and uncertified_note(module_file) == "" { cache_written(module, cache) }

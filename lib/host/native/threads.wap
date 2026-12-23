@@ -1,0 +1,65 @@
+# Tasks natively, each on its own thread in a fresh instance of the program (lib/tasks.wap; the threads:
+# wap/extensions/native/tasks.h). A page without threads answers these words with web/playground/native/threads.wap
+use foreign
+use crossing
+
+wap_task_started(given: bytes, count: length): i64 from "c"
+wap_task_given(): bytes from "c"
+wap_task_answered(answer: bytes, count: length): ø from "c"
+wap_task_raised(message: text): ø from "c"
+wap_task_failed(thread: i64): i64 from "c"
+wap_task_answer(thread: i64): bytes from "c"
+wap_shared_made(value: bytes, count: length): i64 from "c"
+wap_shared_version(cell: i64): i64 from "c"
+wap_shared_value(cell: i64): bytes from "c"
+wap_shared_written(cell: i64, version: i64, value: bytes, count: length): i64 from "c"
+wap_changes(): i64 from "c"
+wap_changed_since(seen: i64): i64 from "c"
+
+threads_run(): bool := yes
+# what this instance runs, when it is a task's
+thread_body: () -> any = () => ø
+# the body started on its own thread, with the program's variables as they are now
+thread_started(body: () -> any): int := {
+	global thread_body = body
+	to = Sent()
+	variables_sent(to)
+	wap_task_started(to.bytes, #to.bytes)
+}
+# what the host calls in a task's instance
+export task_begun() := {
+	try {
+		variables_received(Received(wap_task_given()))
+		answer = sent((thread_body)())
+		wap_task_answered(answer, #answer)
+	} catch failure { wap_task_raised("${failure}") }
+	return
+}
+# waits for the thread's end: its value, or its error raised again
+thread_awaited(thread: int): any := {
+	if wap_task_failed(thread) != 0 { raise wap_task_answer(thread) }
+	received(wap_task_answer(thread))
+}
+
+# a value every task reads and writes, which the host holds: a task's copy of this names the same
+class Shared<T> { cell: int }
+shared_value(value: T): Shared<T> := {
+	bytes = sent(value)
+	Shared(wap_shared_made(bytes, #bytes))
+}
+get(of: Shared<T>): T := received(wap_shared_value(of.cell)) as T
+text(of: Shared<T>) as text := text(get(of))
+truthy(of: Shared<T>) as bool := truthy(get(of))
+# the change made to the value as it is then, again where another task wrote meanwhile
+changed(of: Shared<T>, change: (T) -> T): Shared<T> := {
+	written = 0
+	while written == 0 {
+		version = wap_shared_version(of.cell)
+		bytes = sent(change(get(of)))
+		written = wap_shared_written(of.cell, version, bytes, #bytes)
+	}
+	of
+}
+# how much changed so far, and whether anything did since: no when every task waits
+changes(): int := wap_changes()
+changed_since(seen: int): bool := wap_changed_since(seen) != 0
