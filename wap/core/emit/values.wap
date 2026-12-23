@@ -155,8 +155,8 @@ layout_refused(type: Term?, at: Node?, why: text = NO_LAYOUT) as list<int> := {
 map_index(type: Term, m: WasmModule, records: Records) as int? := {
 	if key_type(type) == ø { return ø }
 	why = "the emitter has no value layout for this type yet"
-	field = part => field_type(nullable(items_list(part, m, records) ?? refused_type(part, why)), MUTABLE)
-	collection_type(type, map_base(m), map_parts(type).map(field), m, records)
+	field = part => field_type(nullable(list_index(part, m, records) ?? refused_type(part, why)), MUTABLE)
+	collection_type(type, map_base(m), map_lists(type).map(field), m, records)
 }
 # the GC type of a list or a map of these fields, kept for the equality of two values of any (equality.wap)
 collection_type(type: Term, base: int, fields: list<list<int>>, m: WasmModule, records: Records) as int := {
@@ -165,13 +165,7 @@ collection_type(type: Term, base: int, fields: list<list<int>>, m: WasmModule, r
 	index
 }
 map_base(m: WasmModule) as int := made_once(m.named, MAP_TYPE, () => added_type(m, open_type([], struct_type([]))))
-/* a map type's parts, each held as a list: its keys (field 0), its values (field 1) and its slots (field 2), the places
-   of its keys by their hash (types/maps.wap key_place) */
-map_parts(type: Term) as list<Term> := {
-	why = "a map type names its key and value types, `map<text, int>`"
-	key_and_value = [key_type(type), held_type(type)].map(part => part ?? refused_type(type, why))
-	key_and_value + [word_term(INT_TYPE)]
-}
+# a map's fields, in the order of its lists (type_notation.wap map_lists)
 MAP_KEYS := 0
 MAP_VALUES := 1
 MAP_SLOTS := 2
@@ -262,15 +256,14 @@ known_layout(type: Term, m: WasmModule, records: Records, at: Node? = ø) as lis
 /* The GC type of a list, `list<int>`: a struct of its count, an array of its items, where in the array its items
    start and how many other lists share the array, the array's places past the count spare (lists.wap); ø for a type
    that is no list. A slice is a list of its own over the array it is cut from. Every list's type extends the list
-   base, its count alone, so `#` of any list reads it. */
-list_index(type: Term, m: WasmModule, records: Records) as int? := items_list(item_type(type) ?? return ø, m, records)
-/* the list of items of a type, its base built before its items: items of a record being built open a recursion group,
-   and a type that refers to none of its records stays out of it */
-items_list(item: Term, m: WasmModule, records: Records) as int? := {
+   base, its count alone, so `#` of any list reads it. The base is built before the items: items of a record being
+   built open a recursion group, and a type that refers to none of its records stays out of it. */
+list_index(type: Term, m: WasmModule, records: Records) as int? := {
+	if item_type(type) == ø { return ø }
 	base = list_base(m)
-	items = item_array(item, m, records) ?? return ø
+	items = items_index(type, m, records) ?? return ø
 	fields = [LIST_WORD_FIELD, field_type(nullable(items), MUTABLE), LIST_WORD_FIELD, LIST_WORD_FIELD]
-	collection_type(list_type(item), base, fields, m, records)
+	collection_type(type, base, fields, m, records)
 }
 list_base(m: WasmModule) as int := {
 	made_once(m.named, LIST_TYPE, () => added_type(m, open_type([], struct_type([LIST_WORD_FIELD]))))
@@ -278,11 +271,10 @@ list_base(m: WasmModule) as int := {
 # a list's count, start and share count are each an i32
 LIST_WORD_FIELD = field_type(I32, MUTABLE)
 enum ListField { Count, Items, Offset, Shares }
-# A list's items use this GC array; a type that is not a list returns ø.
-items_index(type: Term, m: WasmModule, records: Records) as int? := item_array(item_type(type) ?? return ø, m, records)
-# a plain value's array is its type word's own (plain_typed), so a list<bool> held as an any is told from a list<char>
-item_array(written: Term, m: WasmModule, records: Records) as int? := {
-	item = unrefined(written)
+/* A list's items use this GC array; a type that is not a list returns ø. A plain value's array is its type word's own
+   (plain_typed), so a list<bool> held as an any is told from a list<char>. */
+items_index(type: Term, m: WasmModule, records: Records) as int? := {
+	item = unrefined(item_type(type) ?? return ø)
 	array = layout => array_type(field_type(layout, MUTABLE))
 	if type_text(item) in BOXED_WORDS then plain_typed(m, type_text(item), array)
 	else added_type(m, array(layout_of(item, m, records) ?? return ø))

@@ -22,8 +22,12 @@ QUOTED_VALUE := "quoted_code"
 # The language quotes data before its shape rules.
 data_quoted(language: Language) := language.build.shapers.add(n => quotes_built(n, value_built))
 
-# `data (1 + 2)` quotes what its brackets hold
-unbracketed(code: Node) as Node := match code { List([item], Round, separator) => item; _ => code }
+# `data (1 + 2)` and `data (3 times { f })` quote what their brackets hold, one item or one phrase
+unbracketed(code: Node) as Node := match code {
+	List([item], Round, separator) => item
+	List(items, Round, Space) => phrase_list(items)
+	_ => code
+}
 value_built(code: Node) as Node := {
 	start = beginning(code)
 	Key(with_fact(symbol(QUOTED_VALUE), DERIVED, True), Op.None, List([code_built(code), Number(start.line), Number(start.column)], Round, Comma))
@@ -33,7 +37,20 @@ beginning(code: Node) as Position := {
 	first = nodes_in(code).filter(part => position_of(part) != ø).fold(code, (first, part) => if written_before(part, first) then part else first)
 	position_of(first) ?? Position(NO_LINE, NO_LINE)
 }
-code_built(code: Node) as Node := shape_code(rest_parted(code), hole => symbol(hole_variable(hole)))
+code_built(code: Node) as Node := {
+	computed: map<text, Node> = {}
+	shape = computed_named(rest_parted(code), computed)
+	shape_code(shape, hole => computed.get(hole) ?? symbol(hole_variable(hole)))
+}
+# each `$(expr)` a hole of its own name, which is written as the expression: its value is spliced
+computed_named(n: Node, computed: map<text, Node>) as Node := match n {
+	Key(Symbol("$"), Op.None, List([expression], Round, separator)) => {
+		hole = HOLE_SIGN + text(fresh_symbol("computed"))
+		computed[hole] = expression
+		placed_like(symbol(hole), n)
+	}
+	_ => rebuilt(n, part => computed_named(part, computed))
+}
 # arguments that are one rest hole, `f($rest...)`, are parted by commas, as the arguments it stands for
 rest_parted(n: Node) as Node := match n {
 	List([part], Round, Separator.None) => if is_rest_hole(part) then replaced(n, List([part], Round, Comma)) else rebuilt(n, rest_parted)
@@ -41,7 +58,7 @@ rest_parted(n: Node) as Node := match n {
 }
 /* n with each `data(code)` in it, and each phrase led by data, `data [a, b]`, replaced by what `built` makes of its code */
 quotes_built(n: Node, built: (Node) -> Node) as Node := match n {
-	Key(Symbol(name), Op.None, List([code], Round, separator)) => if name == DATA_WORD then replaced(n, built(code)) else parts_quoted(n, built)
+	Key(Symbol(name), Op.None, List(items, Round, separator)) => if name == DATA_WORD and (#items == 1 or separator == Space) then replaced(n, built(unbracketed(List(items, Round, separator)))) else parts_quoted(n, built)
 	List([Symbol(name), code], bracket, Space) => {
 		if name != DATA_WORD { return parts_quoted(n, built) }
 		made = built(unbracketed(code))

@@ -344,7 +344,7 @@ effects_in(n: Node, caught: bool, own: Own, x: Joining) := match n {
 		effects_in_each(arguments, caught, own, x)
 		name = text(operation)
 		if DIVIDING.contains(name) {
-			if not divisor_met(arguments#2, caught, own) and not caught { own.effects += [Effect.Fail] }
+			divided(arguments#2, caught, own)
 		} else if Primitive.Foreign == name {
 			effect_added(if text(arguments#1) == WASI then Effect.IO else Effect.FFI, caught, own)
 		} else {
@@ -353,8 +353,12 @@ effects_in(n: Node, caught: bool, own: Own, x: Joining) := match n {
 		}
 	}
 	If(condition, then_part, else_part) => {
-		effects_in_each([condition, else_part], caught, own, x)
-		effects_in(then_part, caught or fails_where(condition, own), own, x)
+		effects_in(condition, caught, own, x)
+		divisor = if is_raise(then_part) then zero_tested(condition, own) else ø
+		if divisor != ø { divided(divisor!, caught, own) }
+		effects_in(then_part, caught or divisor != ø, own, x)
+		# the else part is read last, as a tail call: a choice of many arms is read in the stack of one
+		effects_in(else_part, caught, own, x)
 	}
 	_ => {
 		if n is While { own.loops.add(n) }
@@ -537,11 +541,19 @@ makes_record(called: Node, x: Joining) as bool := {
 }
 # A name identifies a function parameter by its position, or 0 if it identifies none.
 parameter_at(n: Node, own: Own) as int := if fact_of(n, DEFINED_AT) == ø then 0 else own.parameters.index_of(local_key(n))
-# whether the function is known to fail wherever this condition holds, `b == 0` of its divisor b: a raise there adds nothing
-fails_where(condition: Node, own: Own) as bool := match condition {
-	Call(called, arguments) => text(called) == EQUALITY_WORD and text(arguments.last) == "0" and (own.divisors ?? []).contains(parameter_at(arguments#1, own))
+# the parameter a condition finds to be 0, b of `b == 0`: a raise there fails as a division by it does
+zero_tested(condition: Node, own: Own) as Node? := match condition {
+	Call(called, arguments) => if text(called) == EQUALITY_WORD and text(arguments.last) == "0" and parameter_at(arguments#1, own) > 0 then arguments#1 else ø
+	_ => ø
+}
+# whether a part ends in a raise
+is_raise(n: Node) as bool := match unwrapped(n) {
+	Call(called, arguments) => text(called) == RAISE_WORD
+	Block(statements) => is_raise(statements.last)
 	_ => no
 }
+# a division by this divisor, which fails unless it is met
+divided(divisor: Node, caught: bool, own: Own) := if not divisor_met(divisor, caught, own) and not caught { added_once(own.effects, Effect.Fail) }
 # Add an item to a list only if the list does not already contain it.
 added_once(items: list<T>, item: T) := if not items.contains(item) { items.add(item) }
 # A name's key identifies the variable's defining place; a defining name uses its own place.
