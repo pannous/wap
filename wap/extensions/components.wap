@@ -15,6 +15,7 @@ use extensions.listeners
 MARKUP_TYPE := "html"
 HANDLER_WORD := "on"
 BINDING_WORD := "bind"
+LOOP_WORD := "for"
 STATE_WORD := "state"
 STATE_ENDING := "State"
 
@@ -25,7 +26,7 @@ is_component(statement: Node) as bool := {
 	clause.result != ø and text(clause.result!) == MARKUP_TYPE and is_braces(clause.body)
 }
 component_kept(component: Clause, program: Node) as list<Node> := {
-	changed = nodes_in(component.body).flat_map(names_changed)
+	changed = with_lists(nodes_in(component.body).flat_map(names_changed), nodes_in(component.body).flat_map(loop_places))
 	prefix = text(component.name) + "."
 	kept = items_of(component.body).flat_map(item => operands(item, Op.Assign).take(1)).flat_map(places_in).filter(place => text(place) in changed)
 	body = rebuilt(component.body, item => variable_kept(item, prefix, kept))
@@ -39,7 +40,7 @@ component_kept(component: Clause, program: Node) as list<Node> := {
 # the names a handler, `on click { count += 1 }`, or a bound field, `bind: name`, changes
 names_changed(n: Node) as list<text> := match n {
 	Key(head, Colon, value) => if text(head) == BINDING_WORD then names_used(value).take(1) else []
-	List(items, Bracket.None, Space) => if items.any(item => text(item) == HANDLER_WORD) then nodes_in(n).flat_map(changed_by) else []
+	List(items, bracket, Space) => if items.any(item => text(item) == HANDLER_WORD) then nodes_in(n).flat_map(changed_by) else []
 	_ => []
 }
 # the names a write, `items#1.done = yes`, or a method's call, `items.add("milk")`, may change
@@ -55,13 +56,28 @@ variable_of(place: Node) as text := match place {
 	Key(head, op, rest) => variable_of(head)
 	_ => text(place)
 }
+# the item and the list of a loop, `todo` and `todos` of `for todo in todos { … }`
+loop_places(n: Node) as list<list<Node>> := match n {
+	List([word, header, ...rest], bracket, Space) => if text(word) == LOOP_WORD then (match header { Call(link, places) => [places]; _ => [] }) else []
+	_ => []
+}
+# the names changed and the lists they are items of: `todo.done = yes` in a loop changes `todos`
+with_lists(changed: list<text>, loops: list<list<Node>>) as list<text> := {
+	lists = loops.filter(places => text(places#1) in changed).map(places => variable_of(places#2)).filter(name => not name in changed)
+	if lists is empty then changed else with_lists(changed + lists, loops)
+}
 # `count = start` as `count = state(start, "Counter.count")`, `items: list<text> = []` with its type at its value
 variable_kept(item: Node, prefix: text, kept: list<Node>) as Node := {
 	parts = operands(item, Op.Assign)
 	if parts is empty or not places_in(parts#1).any(place => place in kept) { return item }
 	name = places_in(parts#1)#1
-	start = match parts#1 { Key(typed, Colon, type) => Call(symbol(RESULT_WORD), [parts#2, type]); _ => parts#2 }
+	start = match parts#1 { Key(typed, Colon, type) => Call(symbol(RESULT_WORD), [parts#2, type]); _ => items_typed(parts#2) }
 	replaced(replaced(item, parts#2, library_call(STATE_WORD, [start, Text(prefix + text(name))], parts#2)), parts#1, name)
+}
+# `[]`, whose items nothing tells yet, as a list of any
+items_typed(start: Node) as Node := match start {
+	List([], Square, separator) => Call(symbol(RESULT_WORD), [start, Key(symbol("list"), Op.None, List([symbol("any")], Less, Comma))])
+	_ => start
 }
 # a definition or an assignment with one of its two sides another
 replaced(n: Node, side: Node, other: Node) as Node := rebuilt(n, part => if part === side then other else part)
