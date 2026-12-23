@@ -8,7 +8,7 @@ let program;
 self.onmessage = ({ data }) => {
 	if (data.paintCanvas) return paintCanvasArrived(data.paintCanvas); // host-gpu.js, from the page
 	program = data.port;
-	program.onmessage = ({ data }) => gpuJobInto(data);
+	program.onmessage = ({ data }) => data.givenBack ? gpuGivenBack() : gpuJobInto(data); // host-gpu.js
 	program.postMessage(TASK_WORKER_READY); // the pool takes this Worker only once it has loaded (host-tasks.js prepareTaskPool)
 };
 

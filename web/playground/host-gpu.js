@@ -58,6 +58,7 @@ const DEPTH_FORMAT = "depth32float";
 // a quad's color over the ones drawn before it: source alpha, as `vec4f(color, alpha)` says
 const OVER = { color: { srcFactor: "src-alpha", dstFactor: "one-minus-src-alpha" }, alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha" } };
 const PIXEL_BYTES = 4;
+const CANVAS_IMAGES = 2; // a page canvas: the image shown and the one drawn
 const ROW_ALIGNMENT = 256; // a copied row is padded to 256 bytes
 const OPAQUE = 0xFF000000;
 // what a painting shows before a shader colored it: the paper of lib/draw.warp (host-media.js PAINT_PAPER, in dark mode
@@ -152,8 +153,33 @@ function wordPadded(array) {
 	return bytes;
 }
 
-const storageBuffer = (device, size) => device.createBuffer({ size, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
-const readbackBuffer = (device, size) => device.createBuffer({ size, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+// every buffer and texture is made here, so each counts (host-memory.js) until it is destroyed
+const TEXEL_BYTES = { rgba16float: 8, rgba32float: 16 }; // the other formats used here: PIXEL_BYTES
+const gpuBuffer = (device, wanted) => counted(wanted.size, () => device.createBuffer(wanted));
+const gpuTexture = (device, wanted) => counted(imageBytes(wanted.size[0], wanted.size[1], wanted.format), () => device.createTexture(wanted));
+const imageBytes = (width, height, format) => width * height * (TEXEL_BYTES[format] ?? PIXEL_BYTES);
+function counted(bytes, make) {
+	roomFor(bytes);
+	const made = make();
+	holds(made, bytes);
+	made.destroy = () => {
+		holds(made, 0);
+		Object.getPrototypeOf(made).destroy.call(made);
+	};
+	return made;
+}
+// everything the run before left on the GPU (task-worker.js), its compiled shaders kept
+function gpuGivenBack() {
+	givesBackMemory();
+	[fields, fieldSets, previousFrames, paintCanvases, arrivingCanvases].forEach(kept => kept.clear());
+	keptDepth = keptPyramid = openEncoder = undefined;
+	pendingBuffers.length = 0;
+	atlasCacheKey = "";
+	atlasCacheBytes = null;
+}
+
+const storageBuffer = (device, size) => gpuBuffer(device, { size, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
+const readbackBuffer = (device, size) => gpuBuffer(device, { size, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
 
 // one pass of the compute shader over the buffers bound as [{binding, buffer}], after `before(encoder)`'s copies;
 // the encoder, for the copies that read the results back
@@ -207,6 +233,7 @@ async function gpuCanvas({ id, replaces }) {
 	const device = await theGpuDevice(); // without an adapter that error, as gpu_render's
 	const canvas = await answeredWithin(arrivingCanvas(id).canvas, "canvas from the page");
 	arrivingCanvases.delete(id);
+	if (paintCanvases.has(replaces)) holds(paintCanvases.get(replaces).context, 0);
 	paintCanvases.delete(replaces);
 	// the program's fields go on into the canvas of its new size
 	for (const [key, buffer] of [...fields]) if (key.startsWith(`${replaces}\n`)) {
@@ -216,6 +243,9 @@ async function gpuCanvas({ id, replaces }) {
 	const context = canvas.getContext("webgpu");
 	if (!context) throw new Error(NO_CANVAS_CONTEXT); // the program paints through pixels then (gpuPainted)
 	const format = navigator.gpu.getPreferredCanvasFormat();
+	const bytes = CANVAS_IMAGES * imageBytes(canvas.width, canvas.height, format);
+	roomFor(bytes);
+	holds(context, bytes);
 	// COPY_DST: a shader reading $previous draws into a texture it keeps, copied here
 	context.configure({ device, format, alphaMode: "opaque", usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_DST });
 	paintCanvases.set(id, { context, format });
@@ -271,7 +301,7 @@ async function gpuRendered({ shader, width, height, values, canvas }) {
 	const format = painted?.format ?? "rgba8unorm";
 	const usage = GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC | (readsPrevious ? GPUTextureUsage.TEXTURE_BINDING : 0);
 	const canvasImage = painted?.context.getCurrentTexture();
-	const image = canvasImage && !readsPrevious ? canvasImage : device.createTexture({ size: [width, height], format, usage });
+	const image = canvasImage && !readsPrevious ? canvasImage : gpuTexture(device, { size: [width, height], format, usage });
 	device.pushErrorScope("validation");
 	const blendQuads = !!ownVertexStage && !(indexed && withDepth);
 	const { pipeline, groupLayout } = compiledOnce(compiledPipelines, `${format}\n${withDepth ? 1 : 0}\n${indexed ? 1 : 0}\n${code}`, () => {
@@ -299,14 +329,15 @@ async function gpuRendered({ shader, width, height, values, canvas }) {
 	const released = () => {
 		uniform?.buffers.forEach(buffer => buffer.destroy());
 		textures.forEach(texture => texture.destroy());
+		previous?.destroy();
 		indexBuffer?.destroy();
 		indirectBuffer?.destroy();
 	};
 	const depth = withDepth ? depthTarget(device, width, height) : undefined;
 	const indexUsage = GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST | (compute ? GPUBufferUsage.STORAGE : 0);
-	const indexBuffer = indexed && device.createBuffer({ size: indexed.length * PIXEL_BYTES, usage: indexUsage });
+	const indexBuffer = indexed && gpuBuffer(device, { size: indexed.length * PIXEL_BYTES, usage: indexUsage });
 	if (indexBuffer) device.queue.writeBuffer(indexBuffer, 0, new Uint32Array(indexed));
-	const indirectBuffer = indirect && device.createBuffer({ size: indirect.length * PIXEL_BYTES, usage: GPUBufferUsage.INDIRECT | GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+	const indirectBuffer = indirect && gpuBuffer(device, { size: indirect.length * PIXEL_BYTES, usage: GPUBufferUsage.INDIRECT | GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
 	if (indirectBuffer) device.queue.writeBuffer(indirectBuffer, 0, new Uint32Array(indirect));
 	const encoder = device.createCommandEncoder();
 	if (withDepth) pyramidBuffer(device, width, height);
@@ -334,7 +365,7 @@ async function gpuRendered({ shader, width, height, values, canvas }) {
 	// a painting into the page's canvas answers once the GPU drew it, as the native window's surface waits for the
 	// display: a program painting each frame no faster than its shader draws (#ocean queued
 	// frames far ahead of its heavy shader and showed two)
-	if (painted) return gpuSubmitted(device, encoder).then(() => answeredWithin(device.queue.onSubmittedWorkDone(), "drawn frame", GPU_WORK_WAIT_MS)).finally(released);
+	if (painted) return gpuSubmitted(device, encoder).then(() => gpuDrawn(device)).finally(released);
 	const rowBytes = Math.ceil(width * PIXEL_BYTES / ROW_ALIGNMENT) * ROW_ALIGNMENT;
 	const readback = readbackBuffer(device, rowBytes * height);
 	encoder.copyTextureToBuffer({ texture: image }, { buffer: readback, bytesPerRow: rowBytes, rowsPerImage: height }, [width, height]);
@@ -456,7 +487,7 @@ function picturesRead(shader, pictures) {
 }
 // a picture's texture, its pixels written into it
 function pictureTexture(device, { width, height, pixels }) {
-	const texture = device.createTexture({ size: [width, height], format: PICTURE_FORMAT, usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
+	const texture = gpuTexture(device, { size: [width, height], format: PICTURE_FORMAT, usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
 	device.queue.writeTexture({ texture }, pixels, { bytesPerRow: width * PIXEL_BYTES, rowsPerImage: height }, [width, height]);
 	return texture;
 }
@@ -494,7 +525,7 @@ const bindingsGroupLayout = (device, takesValues, readsPrevious, arrayCount, pic
 // layout says; the buffers are destroyed once the frame is read
 function uniformBinding(device, groupLayout, bytes, previous, arrays, extras = [], pictureEntries = []) {
 	const filled = (data, usage) => {
-		const buffer = device.createBuffer({ size: data.byteLength, usage: usage | GPUBufferUsage.COPY_DST });
+		const buffer = gpuBuffer(device, { size: data.byteLength, usage: usage | GPUBufferUsage.COPY_DST });
 		device.queue.writeBuffer(buffer, 0, data);
 		return buffer;
 	};
@@ -546,7 +577,7 @@ async function dispatchCull(device, encoder, shader, workgroups, named) {
 function previousFrame(device, shader, image) {
 	const kept = previousFrames.get(shader);
 	const fits = kept?.width === image.width && kept?.height === image.height;
-	const previous = fits ? kept : device.createTexture({ size: [image.width, image.height], format: image.format, usage: GPUTextureUsage.TEXTURE_BINDING });
+	const previous = fits ? kept : gpuTexture(device, { size: [image.width, image.height], format: image.format, usage: GPUTextureUsage.TEXTURE_BINDING });
 	if (!fits) kept?.destroy();
 	previousFrames.delete(shader);
 	compiledOnce(previousFrames, shader, () => image);
@@ -556,7 +587,11 @@ function previousFrame(device, shader, image) {
 // the value made for `key` before, or made now; the oldest of more than MOST_COMPILED goes
 function compiledOnce(cache, key, make) {
 	if (!cache.has(key)) cache.set(key, make());
-	if (cache.size > MOST_COMPILED) cache.delete(cache.keys().next().value);
+	if (cache.size > MOST_COMPILED) {
+		const [oldest, dropped] = cache.entries().next().value;
+		dropped.destroy?.();
+		cache.delete(oldest);
+	}
 	return cache.get(key);
 }
 
@@ -597,7 +632,7 @@ function forgetDevice(device) {
 function depthTarget(device, width, height) {
 	if (keptDepth?.width === width && keptDepth?.height === height) return keptDepth.texture;
 	keptDepth?.texture.destroy();
-	const texture = device.createTexture({ size: [width, height], format: DEPTH_FORMAT, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
+	const texture = gpuTexture(device, { size: [width, height], format: DEPTH_FORMAT, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
 	keptDepth = { texture, width, height };
 	return texture;
 }
@@ -610,7 +645,7 @@ function pyramidBuffer(device, width, height) {
 	const n = tilesX * tilesY;
 	if (keptPyramid?.n === n && keptPyramid.width === width && keptPyramid.height === height) return keptPyramid.buffer;
 	keptPyramid?.buffer.destroy();
-	const buffer = device.createBuffer({ size: n * PIXEL_BYTES, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+	const buffer = gpuBuffer(device, { size: n * PIXEL_BYTES, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
 	device.queue.writeBuffer(buffer, 0, new Float32Array(n).fill(1));
 	keptPyramid = { buffer, n, width, height };
 	return buffer;
@@ -694,6 +729,9 @@ async function gpuSubmitted(device, encoder) {
 	const invalid = await answeredWithin(device.popErrorScope(), "validation report");
 	if (invalid) throw new Error(invalid.message);
 }
+
+// once the GPU did all it was given, so no program runs ahead of it, its frames piling up there
+const gpuDrawn = device => answeredWithin(device.queue.onSubmittedWorkDone(), "drawn frame", GPU_WORK_WAIT_MS);
 
 // as gpuReadBack, the bytes of each readback buffer
 async function gpuReadBacks(device, encoder, readbacks) {
@@ -797,7 +835,7 @@ async function textureRenderable(device, format) {
 	device.pushErrorScope("validation");
 	let texture;
 	try {
-		texture = device.createTexture({ size: [1, 1], format, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
+		texture = gpuTexture(device, { size: [1, 1], format, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
 	} catch (failure) {
 		await device.popErrorScope();
 		return false;
@@ -908,7 +946,7 @@ async function drawInto(device, shader, values, set, target, format) {
 	const pipeline = await passPipeline(device, code, format, ownVertex);
 	const entries = [];
 	const written = (data, usage) => {
-		const buffer = device.createBuffer({ size: data.byteLength, usage: usage | GPUBufferUsage.COPY_DST });
+		const buffer = gpuBuffer(device, { size: data.byteLength, usage: usage | GPUBufferUsage.COPY_DST });
 		device.queue.writeBuffer(buffer, 0, data);
 		pendingBuffers.push(buffer);
 		return { buffer };
@@ -943,8 +981,8 @@ async function gpuFields(job) {
 	const usage = GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING;
 	for (const name of names) {
 		fields[name] = {
-			front: device.createTexture({ size: [width, height], format: choice.name, usage }),
-			back: device.createTexture({ size: [width, height], format: choice.name, usage }),
+			front: gpuTexture(device, { size: [width, height], format: choice.name, usage }),
+			back: gpuTexture(device, { size: [width, height], format: choice.name, usage }),
 		};
 	}
 	const encoder = device.createCommandEncoder();
@@ -977,6 +1015,7 @@ async function finishPasses(device) {
 	const encoder = openEncoder;
 	openEncoder = null;
 	await gpuSubmitted(device, encoder);
+	await gpuDrawn(device);
 	releasePending();
 }
 function packedPixels(bytes, width, height, rowBytes) {
@@ -1001,7 +1040,7 @@ async function gpuShow(job) {
 	await drawInto(device, job.shader, values, set, canvasImage, painted.format);
 	const encoder = takeEncoder(device);
 	await gpuSubmitted(device, encoder);
-	await answeredWithin(device.queue.onSubmittedWorkDone(), "drawn frame", GPU_WORK_WAIT_MS);
+	await gpuDrawn(device);
 	closePassFrame();
 	releasePending();
 	return 1;
@@ -1011,7 +1050,7 @@ async function gpuPicture(job) {
 	const set = setOf(device, job.id);
 	const width = job.width ?? set.width, height = job.height ?? set.height;
 	const values = fieldValues(job.shader, width, height, job.values);
-	const image = device.createTexture({ size: [width, height], format: "rgba8unorm", usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
+	const image = gpuTexture(device, { size: [width, height], format: "rgba8unorm", usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
 	await drawInto(device, job.shader, values, set, image, "rgba8unorm");
 	const encoder = takeEncoder(device);
 	const rowBytes = Math.ceil(width * PIXEL_BYTES / ROW_ALIGNMENT) * ROW_ALIGNMENT;
@@ -1123,6 +1162,7 @@ function gpuTaskWorker() {
 }
 
 addHostPart({
+	givenBack: () => new Set([...taskPool, ...gpuWorker ? [gpuWorker] : []]).forEach(worker => worker.postMessage({ givenBack: true })),
 	systemValue: (value, holder) => value === GPU_PAINTS ? gpuPaints(holder) : value === GPU_DRAWING ? gpuDrawing() : undefined,
 	words: (holder, hooks, { program }) => {
 		// (a value host-page.js read already: {plain})
@@ -1320,8 +1360,13 @@ addHostPart({
 		const picturedSized = (...pass) => newGuestInts(program(), pixelsOf(sizedJob(...pass)));
 		const formatNamed = () => gpuJob("gpu_fields_format", {});
 		const fieldsFormat = () => newGuestValue(program(), formatNamed());
+		// the page canvas the fields were drawn into, by its id, else their pixels, as gpuPainted gives them
+		const fieldsPainted = (...pass) => {
+			const job = sizedJob(...pass);
+			return shownAt(job) ? paintCanvas.id : pixelsOf(job);
+		};
 		// the same for the page's own library (host-page.js), whose values are read already
-		holder.gpuFields = { made: fieldsMade, recorded: passRecorded, shown: (...pass) => shownAt(sizedJob(...pass)), pictured: (...pass) => pixelsOf(sizedJob(...pass)), format: formatNamed };
+		holder.gpuFields = { made: fieldsMade, recorded: passRecorded, shown: fieldsPainted, pictured: (...pass) => pixelsOf(sizedJob(...pass)), format: formatNamed };
 		// a compute shader over named lists or one list, the lists it left as JSON, a float written as one
 		holder.gpuArraysComputed = (code, arrays, workgroups) => {
 			const written = (values, Elements) => `[${Array.from(values, value => Elements === Float32Array && Number.isInteger(value) ? value.toFixed(1) : String(value)).join()}]`;

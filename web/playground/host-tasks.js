@@ -263,6 +263,8 @@ addHostPart({
 			new BroadcastChannel(name).postMessage(value);
 		},
 	}),
+	// (a buffer grown for a big answer; the small ones stay, as Safari runs out of memory with many made)
+	givenBack: () => freeAnswerBuffers.splice(0, Infinity, ...freeAnswerBuffers.filter(shared => shared.byteLength <= TASK_HEADER + TASK_RESULT_BYTES)),
 	stopped: holder => {
 		holder.channels?.forEach(({ channel }) => channel.close());
 		holder.sockets?.forEach(({ socket }) => socket.close());

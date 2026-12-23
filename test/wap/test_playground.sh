@@ -5,6 +5,8 @@
 source "$(dirname "$0")/compile.sh"
 # the tour's examples checked: its first, a text, and a refusal the page shows
 EXAMPLES="hello text conditions"
+# the node that runs the page's compiler; it traps in 22 (unreachable)
+NODE_RUNS_PAGE=26
 bash "$tree/web/playground/build.sh" --compiler "$compiler" >/dev/null || { check "the playground builds" "no" "yes"; exit 1; }
 # programs run by the page's worker code in node (page_programs.mjs), where no browser is
 programs=$(mktemp -d "$data/page-programs.XXXXXX")
@@ -30,15 +32,24 @@ cat >"$programs/spelled.wap" <<'WAP'
 use uniscript
 print uniscript("<:alpha> <:fracture A>")
 WAP
-paged=$(node "$tree/test/wap/page_programs.mjs" "$tree" "$tree/samples" "$programs"/{window,circle,fetched,spelled}.wap 2>&1)
-check "the page's window takes the width a program gives it" "$(echo "$paged" | grep -o 'window 320 by .*')" "window 320 by 480"
-check "a raylib program paints its frames in the page" "$(echo "$paged" | grep -c 'circle.wap  frames 6')" "1"
-check "fetch gives a program the text of a file the page serves" "$(echo "$paged" | grep -cF "$(cat "$tree/wap-seed.lock")")" "1"
-check "uniscript is spelled out in the page" "$(echo "$paged" | grep -o 'α 𝔄')" "α 𝔄"
-checked=$(cd "$tree" && python3 web/playground/test_in_browser.py --examples $EXAMPLES 2>&1)
-check "the tour's first examples show what they promise in the page" "$(echo "$checked" | grep '^FAIL' | head -3)" ""
-check "the page loads" "$(echo "$checked" | grep -c '^ok   (loading the page)')" "1"
-# a program the compiler does not compile shows what the compiler said, never only its status
-refused=$(cd "$tree" && python3 web/playground/test_in_browser.py --examples "changing variables" 2>&1)
-check "the page shows the compiler's own words for a program it does not compile" "$(echo "$refused" | grep -c 'wrote no module')" "0"
+if [ "$(node -p 'process.versions.node.split(".")[0]')" -lt $NODE_RUNS_PAGE ]; then echo "⊘ page programs: node $(node --version) traps in the page's compiler, they need $NODE_RUNS_PAGE"; else
+	paged=$(node "$tree/test/wap/page_programs.mjs" "$tree" "$tree/samples" "$programs"/{window,circle,fetched,spelled}.wap 2>&1) || echo "$paged"
+	check "the page's window takes the width a program gives it" "$(echo "$paged" | grep -o 'window 320 by .*')" "window 320 by 480"
+	check "a raylib program paints its frames in the page" "$(echo "$paged" | grep -c 'circle.wap  frames 6')" "1"
+	check "fetch gives a program the text of a file the page serves" "$(echo "$paged" | grep -cF "$(cat "$tree/wap-seed.lock")")" "1"
+	check "uniscript is spelled out in the page" "$(echo "$paged" | grep -o 'α 𝔄')" "α 𝔄"
+fi
+# no browser is started on the Mac, and the cloud has none: the Playground workflow runs the whole tour
+if [ "$(uname)" = Darwin ] || ! command -v agent-browser >/dev/null; then echo "⊘ the tour in the page: skipped, no browser here"; else
+	checked=$(cd "$tree" && python3 web/playground/test_in_browser.py --examples $EXAMPLES 2>&1)
+	check "the tour's first examples show what they promise in the page" "$(echo "$checked" | grep '^FAIL' | head -3)" ""
+	check "the page loads" "$(echo "$checked" | grep -c '^ok   (loading the page)')" "1"
+	# a program the compiler does not compile shows what the compiler said, never only its status
+	refused=$(cd "$tree" && python3 web/playground/test_in_browser.py --examples "changing variables" 2>&1)
+	check "the page shows the compiler's own words for a program it does not compile" "$(echo "$refused" | grep -c 'wrote no module')" "0"
+	# a program that keeps all it makes is stopped, the page saying how much memory it used, and runs the next program and a sample
+	growing="(a program growing without end is stopped, saying how much memory it used, and the page stays usable)"
+	stopped=$(cd "$tree" && python3 web/playground/test_in_browser.py --examples "$growing" 2>&1)
+	check "a program over the page's memory limit is stopped, the page usable after it" "$(echo "$stopped" | grep -cF "ok   $growing")" "1"
+fi
 exit $((failures > 0))

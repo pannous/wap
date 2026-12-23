@@ -3,7 +3,7 @@
 After the login the launch agent com.pannous.wap-supervisor-resume resumes wap-supervisor once and removes itself.  
 wap-supervisor then resumes each session below that is not running, from its folder:  
 `FORCE_SPAWN=1 CLAUDE_MODEL=<model> CLAUDE_EFFORT=medium CLAUDE_RESUME=<id> ~/dev/bin/claude-remote.sh <session> <folder> "<RESUME prompt>"`  
-(`CLAUDE_NO_PREFIX=1` for Voynich and wean). RESUME prompt: "RESUME after a restart. You are <session> again. Check your worktrees with  
+(`CLAUDE_NO_PREFIX=1` for Voynich, wean and wasm2c-gc). RESUME prompt: "RESUME after a restart. You are <session> again. Check your worktrees with  
 git status --short -uall, rerun what was interrupted, then carry on; report only landed, blocked or a decision."  
 wap-notes stays idle on purpose.  
 
@@ -20,6 +20,7 @@ wap-notes stays idle on purpose.
 | wap-simplifier | e0250493-fa67-42a1-81aa-5e4896edda36 | claude-opus-5-6 | /Volumes/Worktrees/prune-notes |  
 | wap-supervisor | b16a6386-352e-4ea2-99ee-3c077fe9aac6 | claude-opus-5-6 | /Users/me/dev/angles/wap |  
 | wap-wasmtime | f6303472-5234-41dc-8685-a5598451d4cf | claude-opus-5-6 | /Volumes/Worktrees/wasmtime-tuning |  
+| wasm2c-gc | 319e23a0-0770-4fdf-b805-49e519e80a1c | claude-opus-5-6 | /Users/me/dev/angles/wabt |  
 | wean | 2bf3f7f4-a769-433c-95bd-79a4e7778b8a | claude-opus-5-6 | /Users/me/dev/angles/wean |  
 
 State, decisions and open questions: data/night/2026-12-22.md. Session crons die with the session: make them again.  
