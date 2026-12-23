@@ -194,14 +194,12 @@ function showPageEvent({ value, html, error, events }) {
 	if (events) post({ type: "listening", events: events.map(event => `on ${event}`) });
 }
 
-// a timer fired (driver.js timerFired): what it printed went out meanwhile, the program's value shown anew (its
-// page_value, main's last expression again), a page of markup rendered anew; a failing one is shown and stops the timers
+// a timer fired (driver.js timerFired): what it printed went out meanwhile; a failing one is shown and stops the timers
 function timerShown(holder, id) {
-	const { failure, value } = timerFired(holder, id);
-	if (failure === undefined && value === undefined) return;
-	const html = failure === undefined ? pageHtml(holder) : undefined;
-	post({ type: "handled", value: failure ?? value, html, error: failure !== undefined });
-	if (failure !== undefined) holder.stopTimers();
+	const failure = timerFired(holder, id);
+	if (failure === undefined) return;
+	post({ type: "handled", value: failure, error: true });
+	holder.stopTimers();
 }
 
 // the run's timers (host.js addTimer), each running its handler until the next run

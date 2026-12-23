@@ -8,7 +8,7 @@ playground instead, with --site once it serves those built files.
 (firefox_driver.mjs, WebDriver BiDi) instead of agent-browser's Chrome; `--safari` in Safari (safaridriver, classic
 WebDriver: macOS CI runners, after `sudo safaridriver --enable`; its console is not watched).
 Its known failures are the lines of web/playground/tour-reds.txt, `<browser>: <name>`: only another one fails the run, and a
-listed one that passes is named, to be taken off. Beside each example stand the seconds its compile took.
+listed one that passes is named, to be taken off. `--part 2/8` runs one of eight parts (pages.yml runs them side by side). Beside each example stand the seconds its compile took.
 `test_in_browser.py --examples --guide` checks the guide instead (guide.md: each snippet's `=> value` and ```printed
 lines); with example names, both.
 `test_in_browser.py --examples --site _site [name…]` checks it in a collected site (pages.yml), served as its root: a file
@@ -138,6 +138,7 @@ NO_GPU = "offers no WebGPU adapter"
 NO_GPU_FEATURE = "this GPU offers no "
 PAGE_LOAD = "(loading the page)"
 KNOWN_FAILURES_FILE = "web/playground/tour-reds.txt"  # the tour's known failures, `<browser>: <name>`, one a line
+EVERY_BROWSER = "Any"  # a listed name's browser when each one fails it
 DEFAULT_BROWSER = "Chrome"  # the browser of a run without a webdriver
 SLOWEST_SHOWN = 10  # the examples whose compile took longest, listed at the end
 # the seconds the shown run's compile took, between its stages (worker.js); null for one that compiled
@@ -558,12 +559,15 @@ WINDOW_ANIMATION_SECONDS = 5
 SAMPLE_POLL_SECONDS = 0.5
 # a tour's sample started, then asked after in short evals (one eval waiting out a window's frames outlasted the
 # browser daemon's answer); its animation, which runs until the next run (playground.js startsFrame), is stopped after
-# WINDOW_ANIMATION_SECONDS: {running, failed}
-CHOOSE_SAMPLE = """window.sampleChosen = false; playground.chooseExample(%s).then(() => window.sampleChosen = true); "started";"""
+# WINDOW_ANIMATION_SECONDS: {running, failed, error, compiled}: its failed status, the errors shown at its value and in
+# the list below, and whether the compiler gave a module for it
+CHOOSE_SAMPLE = """window.sampleChosen = false; window.moduleBefore = playground.lastModule(); playground.chooseExample(%s).then(() => window.sampleChosen = true); "started";"""
 SAMPLE_STATUS = """(() => { const status = document.getElementById("status");
 	const running = !window.sampleChosen || status.textContent === "running…";
 	if (running && %s) playground.stopAnimation();
-	return JSON.stringify({ running, failed: !running && status.classList.contains("failed") ? status.textContent : "" }); })()"""
+	const texts = selector => running ? [] : [...document.querySelectorAll(selector)].map(element => element.textContent);
+	return JSON.stringify({ running, failed: texts("#status.failed").join(), error: texts("#value.error, #diagnostics .error").join("\\n"),
+		compiled: playground.lastModule() !== window.moduleBefore }); })()"""
 
 
 # the sample shown anew (%s: its name), each step done on its rendered page as lib/markup.warp's click and type_into
@@ -604,9 +608,18 @@ def checks_wrong(name, source):
 	return wrong
 
 
-def run_sample(name):
-	"""what is wrong with the sample's run: its failed status (`cannot open mozart.mp3`), as the console
-	shows no error for it"""
+def sample_wrong(shown, fails_on_purpose):
+	"""what is wrong with a sample's finished run (SAMPLE_STATUS): its failed status (`cannot open mozart.mp3`), the
+	error it shows, or that nothing was compiled; a sample that fails on purpose must show its error"""
+	if fails_on_purpose:
+		return [] if shown["error"] else ["fails on purpose, but shows no error"]
+	if shown["failed"] or shown["error"]:
+		return [f"{part}: {shown[part][:SHOWN_DIFFERENCE]}" for part in ("failed", "error") if shown[part]]
+	return [] if shown["compiled"] else ["compiled nothing"]
+
+
+def run_sample(name, source):
+	"""what is wrong with the sample's run"""
 	browser("eval", CHOOSE_SAMPLE % json.dumps(name))
 	started_at = time.time()
 	while time.time() < started_at + SAMPLE_ANSWER_SECONDS:
@@ -616,7 +629,7 @@ def run_sample(name):
 			return [f"status: (page gave no answer: {answer or browser_complaint})"]
 		shown = json.loads(json.loads(answer))
 		if not shown["running"]:
-			return [f"status: {shown['failed']}"] if shown["failed"] else []
+			return sample_wrong(shown, bool(EXPECTED_FAILURE.search(source)))
 	return [f"status: still running after {SAMPLE_ANSWER_SECONDS} s"]
 
 
@@ -1637,13 +1650,22 @@ def compile_seconds():
 
 
 def known_failures(browser_name):
-	"""the names of the browser's lines in KNOWN_FAILURES_FILE"""
+	"""the names of the browser's lines in KNOWN_FAILURES_FILE, EVERY_BROWSER's included"""
 	with open(os.path.join(REPOSITORY, KNOWN_FAILURES_FILE), encoding="utf-8") as listed:
-		lines = [line.rstrip("\n").split(": ", 1) for line in listed if line.strip()]
-	return {name for listed_browser, name in lines if listed_browser == browser_name}
+		lines = [line.rstrip("\n").split(": ", 1) for line in listed if line.strip() and not line.startswith("#")]
+	return {name for listed_browser, name in lines if listed_browser in (browser_name, EVERY_BROWSER)}
 
 
-def check_examples(names, page_url=None, site=None):
+WHOLE_TOUR = "1/1"
+
+
+def part_of(items, part):
+	"""the items of one part, `2/8`: every eighth from the second on, so slow neighbours spread over the parts"""
+	number, count = map(int, part.split("/"))
+	return items[number - 1::count]
+
+
+def check_examples(names, page_url=None, site=None, part=WHOLE_TOUR):
 	"""every example of the tour shows its value and prints its text in the playground (the local build, the collected
 	`site` directory, or the deployed one at `page_url`), and neither loading the page nor showing an example or a sample
 	writes an error or warning to the console; exit code 101 on a difference KNOWN_FAILURES_FILE does not list"""
@@ -1667,7 +1689,7 @@ def check_examples(names, page_url=None, site=None):
 	wait_for_isolation()
 	wait_for_first_run()
 	examples = json.loads(json.loads(browser("eval", "JSON.stringify(EXAMPLES)")))
-	samples = json.loads(json.loads(browser("eval", "JSON.stringify(Object.keys(SAMPLES).sort())")))
+	samples = json.loads(json.loads(browser("eval", "JSON.stringify(SAMPLES)")))
 	browser_name = webdriver.NAME if webdriver else DEFAULT_BROWSER
 	known_names, passed, failures, compiles = known_failures(browser_name), [], [], []
 	memory = MemoryWatch()
@@ -1683,8 +1705,8 @@ def check_examples(names, page_url=None, site=None):
 		if seconds is not None:
 			compiles.append((seconds, name))
 	verdict(PAGE_LOAD, [])
-	chosen = [(name, False) for name in examples] + [(name, True) for name in samples]
-	chosen = [(name, sample) for name, sample in chosen if not names or name in names]
+	chosen = [(name, False) for name in examples] + [(name, True) for name in sorted(samples)]
+	chosen = part_of([(name, sample) for name, sample in chosen if not names or name in names], part)
 	for name, sample in chosen:
 		if sample and isinstance(webdriver, FirefoxDriver) and name in FIREFOX_SKIPPED_SAMPLES:
 			print(f"skip samples/{name} in Firefox: {FIREFOX_SKIPPED_SAMPLES[name]}")
@@ -1693,7 +1715,7 @@ def check_examples(names, page_url=None, site=None):
 			print(f"skip samples/{name}, memory hungry: {MEMORY_HUNGRY_SAMPLES[name]}")
 			continue
 		if sample:
-			verdict(f"samples/{name}", run_sample(name), compile_seconds())
+			verdict(f"samples/{name}", run_sample(name, samples[name]), compile_seconds())
 		else:
 			expected, shown = examples[name], show_example(name, examples[name].get("after", ""))
 			if NO_GPU in str(shown.get("value")):
@@ -1704,6 +1726,7 @@ def check_examples(names, page_url=None, site=None):
 	for line, code, value, printed in snippets:
 		verdict(f"{GUIDE_FILE}:{line}", snippet_wrong(code, value, printed, page_url))
 	extra_checks = [(check, wrong) for check, wrong in ((COMPLETION_KEYS, completion_keys_wrong), (STOP_BUTTON, stop_button_wrong), (CLEAR_BUTTON, clear_button_wrong), (MEMBER_COMPLETION, member_completion_wrong), (CLIPBOARD_READ, clipboard_read_wrong), (PAGE_ELEMENTS, page_elements_wrong), (GPU_PAGE, gpu_page_wrong), (VIEW_STEADY, view_steady_wrong), (GPU_JOBS, gpu_jobs_wrong), (SHADER_ERROR, shader_error_wrong), (MANY_TASKS, many_tasks_wrong), (FIX_BUTTON, fix_button_wrong), (PREVIOUS_FRAME, previous_frame_wrong), (FIELD_PASSES, field_passes_wrong), (FIELD_ATOMICS, lambda: field_passes_wrong(FIELD_ATOMICS, FIELD_ATOMICS_CODE, FIELD_ATOMICS_SHOWN)), (STALE_VALUE, stale_value_wrong), (WAITING_PICTURE, waiting_picture_wrong), (KEPT_OUTPUT, kept_output_wrong), (GUIDE_PARTS, guide_parts_wrong), (GUIDE_ADDRESS, guide_address_wrong), (GUIDE_PLACES, guide_places_wrong), (EXAMPLE_SWITCH, example_switch_wrong), (STOP_WHILE_LOADING, lambda: stop_while_loading_wrong(page_url)), (TEXT_HOLE, text_hole_wrong), (COMPONENT_HOLE, lambda: text_hole_wrong(COMPONENT_HOLE_CODE, "div", COMPONENT_HOLE_SHOWN)), (FILE_KEPT, lambda: file_kept_wrong(page_url)), (BRUSH, brush_wrong), (FINGERS, fingers_wrong), (FRAME_SHADERS, frame_shaders_wrong), (SHADER_ONE_VIEW, shader_one_view_wrong), (BUG_BUTTON, lambda: bug_button_wrong(page_url)), (REPORT, lambda: report_wrong(page_url)), (REPORT_PAGE, report_page_wrong), (STALE_DEPLOY, stale_deploy_wrong), (DEFINED_NAMES, defined_names_wrong), *([(BUILT_SITE, built_site_wrong), (DEV_VALUES, lambda: built_site_wrong(DEV_VALUES_FOLDER, ["--dev"], True, DEV_VALUES_SHOWN))] if serves_repository else [])) if not names or check in names]
+	extra_checks = part_of(extra_checks, part)
 	for check, wrong in extra_checks:
 		verdict(check, wrong())
 	console.stop()
@@ -2051,8 +2074,8 @@ def tests_judged(paths, tree):
 
 
 WEBDRIVERS = {"--firefox": FirefoxDriver, "--safari": SafariDriver}
-# where --examples runs: a deployed URL, a collected site folder (each followed by its value)
-PLACE_OPTIONS = ("--url", "--site")
+# where --examples runs: a deployed URL, a collected site folder, and which part of it, `2/8` (each followed by its value)
+PLACE_OPTIONS = ("--url", "--site", "--part")
 
 
 def chrome_allowed():
@@ -2120,7 +2143,7 @@ def main():
 				names, given = names + [given[0]], given[1:]
 		if "--url" in place and "--site" in place:
 			wait_until_deployed(place["--url"], place.pop("--site"))
-		check_examples(names, place.get("--url"), place.get("--site"))
+		check_examples(names, place.get("--url"), place.get("--site"), place.get("--part", WHOLE_TOUR))
 	if sys.argv[1:2] == ["--samples"]:
 		return check_samples(sys.argv[2:], REPOSITORY)
 	if sys.argv[1:2] == ["--tests"]:
