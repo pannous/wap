@@ -23,12 +23,19 @@ static void* c_function(const char* name) { return native_function("c", name); }
 #ifdef PROGRAM_HOST_WORD
 // the caller of the host word in progress, whose store the words about a program's own run answer (lib/collector.wap)
 static _Thread_local void* calling = NULL;
+// why the host word in progress is refused, which ends its call as a trap saying it
+static _Thread_local char* refusal = NULL;
+void wap_call_refused(const char* reason) { refusal = strdup(reason); }
 void* wap_host_callback(void* word, void* caller, const void* given, size_t count, void* results, size_t results_count) {
 	void* outer = calling;
 	calling = caller;
 	w2c_program_host_word(running_wasi->program, (u64)word, (u64)caller, (u64)given, count, (u64)results, results_count);
 	calling = outer;
-	return NULL;
+	if (!refusal) return NULL;
+	void* trap = ((void* (*)(const char*, size_t))c_function("wasmtime_trap_new"))(refusal, strlen(refusal));
+	free(refusal);
+	refusal = NULL;
+	return trap;
 }
 static void* calling_store(void) { return ((void* (*)(void*))c_function("wasmtime_caller_context"))(calling); }
 // a collection of the calling program's heap now, and whether a full heap collects or stops its run

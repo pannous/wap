@@ -1,0 +1,69 @@
+/* A task works on copies (wiki/async.md), so what its code writes into a variable from outside it, itself or by a
+   function it calls, no other task sees: refused, the write named. `x = 5`, `p.name = "a"` and `xs.add(1)` write; so does
+   `fill(xs)` where fill writes into what it is given. The joined effects (core/analyze/effects.wap) say what each function
+   writes into. A write into a value the task made, or into a copy it is given, `fill(copy(xs))`, stays the task's own. */
+use kernel.forms
+use kernel.primitives
+use types.effects
+use core.stage
+use core.bindings
+use core.errors
+use core.type_notation
+use core.analyze.types
+use core.analyze.effects
+use core.analyze.function_values
+use extensions.reflection
+
+GO_WORD := "go"
+# the classes of lib/tasks.wap whose values are the same one in every task
+EVERYWHERE := ["Shared<", "Task"]
+
+lost_writes_checked() := { TERMS.asks = lost_writes_refused }
+lost_writes_refused(statements: list<Node>, x: Joining) := {
+	functions = x.by_key.values
+	if not functions.any(typed => typed.function.name == GO_WORD) { return }
+	for given in (statements + functions.map(typed => typed.define)).flat_map(nodes_in).flat_map(task_given) {
+		for task in lambda_keys(given, x.s).flat_map(key => instances_named(key, x)) { task_checked(task, x) }
+	}
+}
+# what a task is made of, the arguments of `go`
+task_given(n: Node) as list<Node> := match n {
+	Call(called, arguments) => if text(called) == GO_WORD and names_function(called) then arguments else []
+	_ => []
+}
+task_checked(task: text, x: Joining) := {
+	outer = captures_of(x.by_key[task].define).map(place_key)
+	reached = [task]
+	at = 1
+	while at <= #reached {
+		own = own_of(reached#at, x)
+		for name in nodes_in(body_of(x.by_key[reached#at])).flat_map(n => written_names(n, own, x)) {
+			if (local_key(name) in outer or is_bound(name, DefinitionKind.Global) and not of_library(definer_of(name) ?? name)) and not is_everywhere(name) {
+				refused(name, "the task changes its own copy of ${name}, which no other task sees: write shared ${name} = … where ${name} starts, give the task copy(${name}), or await the value the task gives")
+			}
+		}
+		for call in own.calls { if x.by_key.has(call.key) { added_once(reached, call.key) } }
+		at += 1
+	}
+}
+is_everywhere(name: Node) as bool := {
+	type = type_text(value_type(name) ?? return no)
+	EVERYWHERE.any(shared => type.starts_with(shared))
+}
+# the names whose values this code writes into itself, or gives a function that does
+written_names(n: Node, own: Own, x: Joining) as list<Node> := match n {
+	Set(place, value) => match place {
+		Get(subject, key) => reached_from(subject, own, x)
+		_ => [declared_name(place)]
+	}
+	Prim(operation, arguments) => if text(operation) in STATE_OPERATIONS then reached_from(arguments#1, own, x) else []
+	Call(called, arguments) => {
+		callee = callee_of(called, x) ?? return []
+		callee.written.filter(at => at <= #arguments).flat_map(at => reached_from(arguments#at, own, x))
+	}
+	_ => []
+}
+reached_from(target: Node, own: Own, x: Joining) as list<Node> := {
+	root = written_root(target, 0, own, x, yes) ?? return []
+	if root.fresh then [] else [root.name]
+}

@@ -24,6 +24,8 @@ static pthread_cond_t tasks_changed = PTHREAD_COND_INITIALIZER;
 // for a task or a change does not
 static int64_t changes = 0;
 static int working = 1;
+// how many tasks started and have not ended, each holding its share of the memory, one that waits too
+static int holding = 0;
 // the tasks that wait for a thread, oldest first
 static Task* waiting_first = NULL;
 static Task* waiting_last = NULL;
@@ -70,14 +72,16 @@ static void* task_running(void* given) {
 	pthread_mutex_lock(&tasks_lock);
 	task->done = true;
 	working--;
+	holding--;
 	tasks_begun();
 	change_told();
 	pthread_mutex_unlock(&tasks_lock);
 	return NULL;
 }
-// the waiting tasks started while a core is free
+// the waiting tasks started while their share of the memory is free; past it only one, and only when every thread waits,
+// as what they wait for may be a task not started
 static void tasks_begun(void) {
-	while (waiting_first && working < wap_tasks_at_once()) {
+	while (waiting_first && (holding < wap_tasks_at_once() || !working)) {
 		Task* task = waiting_first;
 		pthread_attr_t attributes;
 		pthread_t thread;
@@ -87,10 +91,11 @@ static void tasks_begun(void) {
 		if (pthread_create(&thread, &attributes, task_running, task)) { fprintf(stderr, "wap: no thread for a task\n"); exit(1); }
 		waiting_first = task->next;
 		working++;
+		holding++;
 	}
 }
-// this thread gives its core to a waiting task until something changed
-static void core_given(void) {
+// this thread waits until something changed
+static void change_awaited(void) {
 	working--;
 	tasks_begun();
 	// when no thread works, each that waits for a change learns that none will come
@@ -126,7 +131,7 @@ void wap_task_raised(const char* message) { task_answered(message, (int64_t)strl
 // waits for the task's end: whether it failed, its answer then the error's text
 int64_t wap_task_failed(Task* task) {
 	pthread_mutex_lock(&tasks_lock);
-	while (!task->done) core_given();
+	while (!task->done) change_awaited();
 	pthread_mutex_unlock(&tasks_lock);
 	return task->failed;
 }
@@ -171,7 +176,7 @@ int64_t wap_changes(void) {
 // waits until something changed since: whether it did, no when no thread is left to change anything
 int64_t wap_changed_since(int64_t seen) {
 	pthread_mutex_lock(&tasks_lock);
-	while (changes == seen && working > 1) core_given();
+	while (changes == seen && working > 1) change_awaited();
 	bool changed = changes != seen;
 	pthread_mutex_unlock(&tasks_lock);
 	return changed;

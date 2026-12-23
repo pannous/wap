@@ -12,7 +12,7 @@ use core.emit.values
 use kernel.opcodes
 
 # the functions of lib/crossing.wap, by the names the module gives them
-enum Crossing { value_sent, value_received, variables_sent, variables_received, number_sent, number_received, entered, left, uncrossable }
+enum Crossing { value_sent, value_received, variables_sent, variables_received, number_sent, number_received, entered, left, contains_itself, uncrossable }
 # the locals of a body, past its parameters
 SENT_INDEX := 2
 SENT_COUNT := 3
@@ -27,9 +27,8 @@ LOW_HALF := I32_WRAP_I64 + I64_EXTEND_I32_U
 # a struct's or an array's type: which it is, and its fields' storage types, an array's its item's alone
 class Shape { array: bool, fields: list<list<int>> }
 
-values_crossing(m: WasmModule, typed: Block) := {
+values_crossing(m: WasmModule) := {
 	if crossing_function(m, Crossing.value_sent) == ø { return }
-	lost_writes_refused(statements_in(typed))
 	shapes = m.types.map(shape_of)
 	written(m, Crossing.value_sent, [I32, I32], () => value_sending(m, shapes))
 	written(m, Crossing.value_received, [I32, I32, I32, ANYREF], () => value_receiving(m, shapes))
@@ -99,11 +98,14 @@ sending_order(shapes: list<Shape?>) as list<int> := (1 to #shapes).list().map(at
 
 value_sending(m: WasmModule, shapes: list<Shape?>) as list<int> := {
 	missing = local_get(0) + REF_IS_NULL + if_block(number_sent(m, i64_const(0), 1) + RETURN)
+	names: map<int, text> = {}
+	for name in m.named.keys { names[m.named[name] + 1] = name.split(" ")#1 }
 	cases = sending_order(shapes).flat_map(number => {
 		value = local_get(0) + heap_instruction(REF_CAST, number - 1)
-		local_get(0) + heap_instruction(REF_TEST, number - 1) + if_block(number_sent(m, i64_const(number), 1) + shape_sent(m, (shapes#number)!, number - 1, value) + local_get(1) + call(m, Crossing.left) + RETURN)
+		ended = local_get(1) + call(m, Crossing.entered) + if_block(text_literal(names.get(number) ?? "value", m).instructions + call(m, Crossing.contains_itself))
+		local_get(0) + heap_instruction(REF_TEST, number - 1) + if_block(ended + number_sent(m, i64_const(number), 1) + shape_sent(m, (shapes#number)!, number - 1, value) + local_get(1) + call(m, Crossing.left) + RETURN)
 	})
-	missing + local_get(1) + call(m, Crossing.entered) + cases + call(m, Crossing.uncrossable) + UNREACHABLE
+	missing + cases + call(m, Crossing.uncrossable) + UNREACHABLE
 }
 shape_sent(m: WasmModule, shape: Shape, type: int, value: list<int>) as list<int> := {
 	if not shape.array { return (0 upto #shape.fields).flat_map(at => part_sent(m, shape.fields[at], value + instruction(STRUCT_GET, [type, at]), 1)) }
@@ -130,32 +132,4 @@ shape_received(m: WasmModule, shape: Shape, type: int) as list<int> := {
 	# an item may hold arrays of its own, which its reading puts in its own call's locals
 	filled = array + local_get(RECEIVED_INDEX) + part_received(m, shape.fields#1) + instruction(ARRAY_SET, [type])
 	made + each_item(RECEIVED_INDEX, RECEIVED_COUNT, filled) + local_get(RECEIVED_ARRAY)
-}
-
-/* A task works on copies: a plain variable of the program that its block sets stays as it was for every other task, so
-   the write is refused where it is written. A shared value (lib/tasks.wap) is the one a write to is every task's. */
-GO_WORD := "go"
-SHARED_TYPE := "Shared<"
-lost_writes_refused(statements: list<Node>) := {
-	shared = statements.filter(defines_shared).map(each => text(set_name(each)))
-	for write in statements.flat_map(nodes_in).flat_map(task_given).flat_map(nodes_in) {
-		name = set_name(write)
-		if is_bound(name, DefinitionKind.Global) and not text(name) in shared {
-			refused(write, "the task sets its own copy of ${name}, which no other task sees: write shared ${name} = … where ${name} starts, or await the value the task gives")
-		}
-	}
-}
-# the name an assignment sets, ø for other code
-set_name(n: Node) as Node := match n {
-	Set(place, value) => declared_name(place)
-	_ => Empty
-}
-defines_shared(n: Node) as bool := {
-	type = valued_type(set_name(n))
-	type != ø and type_text(type!).starts_with(SHARED_TYPE)
-}
-# what a task is made of, the arguments of `go`
-task_given(n: Node) as list<Node> := match n {
-	Call(called, arguments) => if text(called) == GO_WORD and names_function(called) then arguments else []
-	_ => []
 }
