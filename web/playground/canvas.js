@@ -43,6 +43,9 @@ function wholePainting(painting) {
 }
 
 // a canvas of the painting's size, shown scaled up by a whole factor; the GPU's own canvas of a painted shader as it is
+// the paintings of the run before let go
+const forgetPaintings = () => { lastPainting = undefined; };
+
 const paintingCanvas = painting => painting.canvas ?? drawnWhole(paintingElement(painting), painting);
 
 // A painting drawn at the display's pixels (paint_scale, lib/draw.warp) shows at its size in CSS pixels and is pointed

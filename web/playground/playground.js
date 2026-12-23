@@ -16,6 +16,8 @@ const MAX_VOICES = 32;
 const STEAL_SECONDS = 0.005;
 const RESIZE_STEP = 20; // pixels per arrow key on a focused resizer
 const OLD_ANSWERS_KEY = "warp-playground-answers"; // the Ask era kept {topic: form, "ack:<topic>": "acknowledged"}
+// ?memory_limit=<MB>: a program is stopped at another limit than host-memory.js MEMORY_LIMIT (test_in_browser.py)
+const MEMORY_LIMIT_PARAMETER = "memory_limit";
 // ?run_seconds=<s>: runs stop that much later (scripts/samples-web.sh, whose samples compile on a loaded machine)
 const RUN_SECONDS_PARAMETER = "run_seconds";
 const RUN_TIMEOUT_MS = 1000 * Number(new URLSearchParams(location.search).get(RUN_SECONDS_PARAMETER) ?? 10);
@@ -117,7 +119,7 @@ const CONSOLE_KEPT = 200;
 const CONSOLE_ENTRY_LENGTH = 400;
 const CONSOLE_LEVELS = ["log", "info", "warn", "error", "debug"];
 // the worker's messages each frame or print sends, which would push every other entry out
-const FREQUENT_WORKER_MESSAGES = new Set(["print", "paint", "live loops", "sleep", "loading"]);
+const FREQUENT_WORKER_MESSAGES = new Set(["memory", "print", "paint", "live loops", "sleep", "loading"]);
 const consoleKept = [];
 function keepConsoleEntry(kind, parts) {
 	const text = parts.map(part => typeof part === "string" ? part : part instanceof Error ? `${part.name}: ${part.message}` : (() => {
@@ -305,6 +307,7 @@ function newWorker(restarts = 0) {
 	if (slowStart) options.set(SLOW_START_PARAMETER, slowStart);
 	if (PLAYGROUND_VERSION) options.set(BUILD_PARAMETER, PLAYGROUND_VERSION.built); // host.js ofThisBuild
 	const starting = serveTaskWorkers(new Worker(options.size ? `worker.js?${options}` : "worker.js")); // task-workers.js
+	starting.memory = new Map(); // what its Workers hold for the run, by Worker (host-memory.js), and what the browser measured
 	starting.liveLoops = new Map(); // its run's live loops: name → {start, period} of their last cycle (liveCycled)
 	starting.ready = new Promise((resolve, reject) => {
 		let stalled;
@@ -350,6 +353,7 @@ function newWorker(restarts = 0) {
 				if (shown) stageBegan("ready");
 				return ready();
 			}
+			if (data.type === "memory") return memoryTold(starting, data.holder, data.bytes);
 			if (data.type === "stored") return keepValue(data.name, data.value, data.file);
 			if (data.type === "clipboard") return copyText(data.text);
 			if (data.type === "clipboard read") return pasteInto(data.shared);
@@ -602,6 +606,7 @@ let playingFiles = [];
 function playSoundFile(url, handle, bytes) {
 	if (beforeUserActivation()) return;
 	const player = new Audio(bytes ? URL.createObjectURL(new Blob([bytes], { type: WAV_TYPE })) : url);
+	if (bytes) player.onpause = () => URL.revokeObjectURL(player.src); // ended or stopped, it never plays again
 	player.handle = handle;
 	player.onended = () => playingFiles = playingFiles.filter(other => other !== player);
 	player.play().catch(error => console.error(`play "${url}": ${error.message}`));
@@ -742,6 +747,7 @@ function painted(run, painting) {
 	stopAfterTimeout(run); // a painting is progress, as a sound is (soundMade)
 	clearPreviousRun();
 	showFrame(run.paintings);
+	checkMemory();
 }
 
 // what a run prints shows at once and stays, a sleep between or not: a text animation starts
@@ -814,16 +820,73 @@ function showStop(stoppable) {
 const showsStop = () => $("run").classList.contains("stop");
 
 // Stop pressed: a run going on ends as stopped; a program left listening to its timers stops listening
-function stopPressed() {
+const stopPressed = () => stopProgram(STOPPED);
+function stopProgram(why, failed = false) {
 	queued = undefined; // a run asked meanwhile goes too
 	retiredWorkers.forEach(retire);
 	silence();
-	if (pending) return stopRun(pending, STOPPED, false);
+	if (pending) return stopRun(pending, why, failed);
 	worker.terminate();
 	startWorker();
 	listenTo([]);
-	setStatus(STOPPED);
+	if (listened && failed) {
+		Object.assign(listened.report, { value: why, error: true });
+		listenedEnd();
+	}
+	if (failed) showValue(why, true);
+	setStatus(STOPPED, failed);
 }
+
+// ---- memory: a running program over its budget (host-memory.js MEMORY_LIMIT) is stopped --------------------------
+
+const memoryLimit = Number(new URLSearchParams(location.search).get(MEMORY_LIMIT_PARAMETER) ?? 0) * 2 ** 20 || MEMORY_LIMIT;
+const MEASURED = "measured"; // the page's memory as the browser measures it: its own and all its Workers' heaps and buffers
+const MEMORY_PAUSE_MS = 2000; // between an answer of the browser's, which takes it some 15 s, and the next question
+const MEMORY_WAIT_MS = 60_000; // a Worker that never pauses keeps the browser from answering: asked again
+const measuresMemory = Boolean(self.crossOriginIsolated && performance.measureUserAgentSpecificMemory);
+
+// all the program holds: what the browser measured, what its Workers hold beside that, the canvases it is shown in
+const canvasBytes = () => [...$("paintings").querySelectorAll("canvas")].reduce((bytes, { width, height }) => bytes + width * height * 4, 0);
+const programRuns = () => pending || showsStop() || listening.size > 0;
+const memoryUsed = running => [...running.memory.values()].reduce((sum, bytes) => sum + bytes, canvasBytes());
+function memoryTold(running, holder, bytes) {
+	running.memory.set(holder, bytes);
+	if (running === worker) checkMemory();
+}
+function checkMemory() {
+	const used = memoryUsed(worker);
+	if (!programRuns() || used <= memoryLimit) return;
+	if (pending) pending.paintings = []; // they hold memory too
+	showPaintings([]);
+	stopProgram(overMemory(used, memoryLimit), true);
+}
+
+async function watchMemory() {
+	const pause = milliseconds => new Promise(done => setTimeout(done, milliseconds));
+	while (measuresMemory) {
+		await pause(MEMORY_PAUSE_MS);
+		// (no question while nothing runs: one a page left behind still waits for holds up the next page's)
+		if (!programRuns()) continue;
+		const running = worker;
+		let measured;
+		try {
+			measured = await Promise.race([performance.measureUserAgentSpecificMemory(), pause(MEMORY_WAIT_MS)]);
+		} catch (refusal) {
+			return console.info(`the heap of programs is not watched here: ${refusal.message}`);
+		}
+		if (measured) memoryTold(running, MEASURED, measured.bytes);
+	}
+}
+
+// a playground left behind, which the browser keeps for the Back button with all its program holds, is dropped once the next
+// one opens and says so: a kept page cannot take the message. It also stopped the browser from measuring the page after it.
+// Back then loads it anew, with the code it had
+const playgrounds = globalThis.BroadcastChannel && new BroadcastChannel("playground opened");
+if (playgrounds) playgrounds.onmessage = () => {}; // (the playgrounds of other tabs go on)
+playgrounds?.postMessage("");
+addEventListener("pagehide", () => history.replaceState({ ...history.state, code: editor?.getValue() }, ""));
+const codeLeft = () => performance.getEntriesByType("navigation")[0]?.type === "back_forward" ? history.state?.code : undefined;
+
 // ⌘ . (Ctrl . elsewhere) stops the run, as the stop button does; so does Ctrl C, as in a terminal,
 // unless some text is selected, which it copies as usual
 const selectedText = () => {
@@ -906,9 +969,13 @@ function startInWorker(run, code, file, asData) {
 	stopAfterTimeout(run);
 	silence(false);
 	Object.assign(worker, { runId: run.id, liveLoops: new Map() });
+	paintCanvases.clear();
+	forgetPaintings(); // canvas.js
+	forgetFiles();
+	worker.memory.delete(MEASURED);
 	paintingWindow = undefined; // canvas.js: each run's paintings at their own size until it sets window.width
 	tellSystemValues();
-	worker.postMessage({ id: run.id, code, acknowledged: acknowledgements(), file, arguments: SAMPLE_ARGUMENTS[file] ?? [], liveHandover, asData });
+	worker.postMessage({ id: run.id, code, acknowledged: acknowledgements(), file, arguments: SAMPLE_ARGUMENTS[file] ?? [], liveHandover, asData, yields: measuresMemory });
 	liveHandover = {};
 }
 
@@ -1252,7 +1319,10 @@ function showEventOutput(data) {
 	}
 	// a frame of `on frame` (cards https-pannous, very-fast: its GPU canvas showed as its id, and a pixel frame made a
 	// new canvas each time)
-	if (data.type === "paint") showFrame([paintingOf(data)]);
+	if (data.type === "paint") {
+		showFrame([paintingOf(data)]);
+		checkMemory();
+	}
 	if (data.type !== "handled") return;
 	if (data.value !== undefined) showValue(data.value, data.error, data.html);
 	if (data.html !== undefined) showRendered(data.html);
@@ -1569,6 +1639,12 @@ function showVersion() {
 
 // a file the program rendered (save sound's WAV): a download link beside the wasm's, one per path, the latest bytes
 const offeredFiles = new Map();
+function forgetFiles() {
+	offeredFiles.forEach(link => URL.revokeObjectURL(link.href));
+	offeredFiles.clear();
+	$("written-files").replaceChildren();
+	$("written-files").hidden = true;
+}
 function offerFile(path, bytes, type = WAV_TYPE) {
 	if (offeredFiles.has(path)) URL.revokeObjectURL(offeredFiles.get(path).href);
 	const name = path.split("/").pop();
@@ -1710,8 +1786,9 @@ function initialize() {
 	startBugButton();
 	fillExamples();
 	startWorker();
+	watchMemory();
 	startAssistant(editor, tellEnvironment, startCompletion(editor, askMembers));
-	const reloadedCode = sessionStorage.getItem(RELOADED_CODE);
+	const reloadedCode = sessionStorage.getItem(RELOADED_CODE) ?? codeLeft() ?? null;
 	sessionStorage.removeItem(RELOADED_CODE);
 	// (the menu names the example the address names, as before the reload, never the first one, hello)
 	if (reloadedCode !== null) {

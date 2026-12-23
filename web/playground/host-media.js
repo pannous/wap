@@ -159,13 +159,21 @@ const pageKeysOf = key => RAYLIB_PAGE_KEYS[key] !== undefined ? [RAYLIB_PAGE_KEY
 // a window opened shows at once, black until the program draws, as a native one does
 const WINDOW_GROUND = "black";
 function windowOpened(holder, hooks, width, height) {
+	const bytes = Number(width) * Number(height) * Uint32Array.BYTES_PER_ELEMENT;
+	roomFor(bytes);
+	windowClosed(holder);
 	const canvas = new OffscreenCanvas(Number(width), Number(height));
+	holds(canvas, bytes);
 	const context = canvas.getContext("2d", { willReadFrequently: true });
 	context.fillStyle = WINDOW_GROUND;
 	context.fillRect(0, 0, canvas.width, canvas.height);
 	holder.window = { canvas, context, opened: performance.now(), frameStarted: performance.now(), frameSeconds: 0, frameMilliseconds: 0, pressedSeen: pointerValue("keys pressed") };
 	holder.paintedFrame = undefined;
 	windowShown(holder, hooks);
+}
+function windowClosed(holder) {
+	if (holder.window) holds(holder.window.canvas, 0);
+	holder.window = undefined;
 }
 function openWindow(holder) {
 	if (!holder.window) throw new Error("no window: InitWindow (or SDL_CreateWindow) opens it first");
@@ -199,7 +207,7 @@ const keyPressed = holder => holder.window && pointerValue("keys pressed") !== h
 
 const raylibWords = (holder, hooks) => ({
 	InitWindow: (width, height) => { windowOpened(holder, hooks, width, height); },
-	CloseWindow: () => { holder.window = undefined; },
+	CloseWindow: () => windowClosed(holder),
 	WindowShouldClose: () => heldKeys().includes(RAYLIB_PAGE_KEYS[RAYLIB_EXIT_KEY]),
 	IsWindowReady: () => holder.window !== undefined,
 	SetTargetFPS: fps => { openWindow(holder).frameMilliseconds = Number(fps) > 0 ? 1000 / Number(fps) : 0; },
@@ -234,12 +242,12 @@ const raylibWords = (holder, hooks) => ({
 
 const sdlWords = (holder, hooks) => ({
 	SDL_Init: () => { holder.sdlStarted = performance.now(); return 0; },
-	SDL_Quit: () => { holder.window = undefined; },
+	SDL_Quit: () => windowClosed(holder),
 	SDL_GetError: () => "",
 	SDL_GetTicks: () => Math.round(performance.now() - (holder.sdlStarted ?? 0)),
 	SDL_Delay: milliseconds => { holder.sleep(Number(milliseconds)); },
 	SDL_CreateWindow: (title, x, y, width, height) => { windowOpened(holder, hooks, width, height); return SDL_WINDOW; },
-	SDL_DestroyWindow: () => { holder.window = undefined; },
+	SDL_DestroyWindow: () => windowClosed(holder),
 	SDL_CreateRenderer: () => { openWindow(holder).color = 0xFF000000; return SDL_RENDERER; },
 	SDL_DestroyRenderer: () => {},
 	SDL_SetRenderDrawColor: (renderer, red, green, blue, alpha) => { openWindow(holder).color = (Number(alpha) << 24 | Number(blue) << 16 | Number(green) << 8 | Number(red)) >>> 0; return 0; },

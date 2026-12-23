@@ -387,16 +387,21 @@ function programRan(bytes, file, hooks) {
 	const saying = (text, stream) => { if (stream === STDERR) wrote += text; hooks.print(text, stream); };
 	const wasi = wasiImports(() => holder.exports.memory, [file, ...(self.programArguments ?? [])], saying, programFiles, holder.environment, parentOf(file ?? ""));
 	// sleep_ms (wap/types/system.wap) waits on one clock of WASI: its nanoseconds as the page's own sleep
-	wasi.poll_oneoff = subscription => {
-		holder.sleep(Number(new DataView(holder.exports.memory.buffer).getBigUint64(subscription + CLOCK_TIMEOUT_AT, true)) / NANOS_PER_MILLISECOND);
-		return 0;
+	const slept = subscription => {
+		const milliseconds = Number(new DataView(holder.exports.memory.buffer).getBigUint64(subscription + CLOCK_TIMEOUT_AT, true)) / NANOS_PER_MILLISECOND;
+		return afterwards(holder.suspendable ? (hooks.sleeping?.(milliseconds), holder.pause(milliseconds)) : holder.sleep(milliseconds), () => 0);
 	};
+	const yields = JSPI && Boolean(hooks.yields);
+	holder.pausing = word => yields ? new WebAssembly.Suspending(word) : word; // a host word that may give a promise
+	wasi.poll_oneoff = holder.pausing(slept);
 	try {
 		const module = new WebAssembly.Module(bytes);
 		holder.run = { module, bytes };
 		self.joinVoice?.();
 		eachHostPart("started", holder.run);
 		holder.run.awaits &&= Boolean(hooks.waits);
+		holder.run.awaits ||= yields;
+		holder.suspendable = yields; // main's own sleeps, until it ended
 		// (kept: a module the run links on a host word's first call, unicode for canonical_text, takes the same imports)
 		holder.imports = withWasi(programImports(holder, hooks), wasi);
 		holder.exports = new WebAssembly.Instance(module, withRuntime(bytes, holder.imports, holder.linked)).exports;
@@ -405,6 +410,7 @@ function programRan(bytes, file, hooks) {
 	}
 	const ran = ranSaying(holder.exports, hooks.print, () => holder.exitCode, holder.run.awaits, holder.finishers);
 	return afterwards(ran, ran => {
+		holder.suspendable = false;
 		eachHostPart("finished", holder, hooks);
 		return { ...ran, said: ran.said || wrote.trimEnd(), holder };
 	});
