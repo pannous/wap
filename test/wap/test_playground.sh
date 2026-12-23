@@ -47,5 +47,9 @@ if [ "$(uname)" = Darwin ] || ! command -v agent-browser >/dev/null; then echo "
 	# a program the compiler does not compile shows what the compiler said, never only its status
 	refused=$(cd "$tree" && python3 web/playground/test_in_browser.py --examples "changing variables" 2>&1)
 	check "the page shows the compiler's own words for a program it does not compile" "$(echo "$refused" | grep -c 'wrote no module')" "0"
+	# a program that keeps all it makes is stopped, the page saying how much memory it used, and runs the next program and a sample
+	growing="(a program growing without end is stopped, saying how much memory it used, and the page stays usable)"
+	stopped=$(cd "$tree" && python3 web/playground/test_in_browser.py --examples "$growing" 2>&1)
+	check "a program over the page's memory limit is stopped, the page usable after it" "$(echo "$stopped" | grep -cF "ok   $growing")" "1"
 fi
 exit $((failures > 0))
