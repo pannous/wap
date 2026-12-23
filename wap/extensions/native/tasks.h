@@ -26,9 +26,9 @@ static int64_t changes = 0;
 static int working = 1;
 // how many tasks started and have not ended, each holding its share of the memory, one that waits too
 static int holding = 0;
-// the tasks that wait for a thread, oldest first
+// the tasks that wait for a thread, oldest first but for those another task waits for, and where the next one is put
 static Task* waiting_first = NULL;
-static Task* waiting_last = NULL;
+static Task** waiting_end = &waiting_first;
 // what each task's copy starts as
 static Task* first_copy = NULL;
 static _Thread_local Task* own_task = NULL;
@@ -90,9 +90,21 @@ static void tasks_begun(void) {
 		pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED);
 		if (pthread_create(&thread, &attributes, task_running, task)) { fprintf(stderr, "wap: no thread for a task\n"); exit(1); }
 		waiting_first = task->next;
+		if (!waiting_first) waiting_end = &waiting_first;
 		working++;
 		holding++;
 	}
+}
+// a task that waits for a thread is the next to start, as another waits for it and holds its memory till then
+static void begun_next(Task* task) {
+	if (!waiting_first || waiting_first == task) return;
+	Task* before = waiting_first;
+	while (before->next && before->next != task) before = before->next;
+	if (!before->next) return;
+	before->next = task->next;
+	if (!task->next) waiting_end = &before->next;
+	task->next = waiting_first;
+	waiting_first = task;
 }
 // this thread waits until something changed
 static void change_awaited(void) {
@@ -114,8 +126,8 @@ Task* wap_task_started(const char* given, int64_t count) {
 		first_copy = calloc(1, sizeof *first_copy);
 		program_copied(first_copy, running_wasi->program, running_wasi);
 	}
-	if (waiting_first) waiting_last->next = task; else waiting_first = task;
-	waiting_last = task;
+	*waiting_end = task;
+	waiting_end = &task->next;
 	tasks_begun();
 	pthread_mutex_unlock(&tasks_lock);
 	return task;
@@ -131,6 +143,7 @@ void wap_task_raised(const char* message) { task_answered(message, (int64_t)strl
 // waits for the task's end: whether it failed, its answer then the error's text
 int64_t wap_task_failed(Task* task) {
 	pthread_mutex_lock(&tasks_lock);
+	begun_next(task);
 	while (!task->done) change_awaited();
 	pthread_mutex_unlock(&tasks_lock);
 	return task->failed;
