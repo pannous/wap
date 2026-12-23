@@ -527,7 +527,11 @@ check "the console keeps an enum" "$(printf '%s\n' 'enum Color { red, green }' '
 yes"
 check "the console keeps a library a line uses" "$(printf '%s\n' 'use units' 'a = 5' '3km + 200m' | "$native_wap" 2>&1)" "5
 3200m"
+check "the console takes a use after a value, and keeps both" "$(printf '%s\n' 'a = 5' 'use units' '3km + 200m' 'a + 1' | "$native_wap" 2>&1)" "5
+3200m
+6"
 # an entry goes on while a bracket is open
+check "the console reads a class of several lines" "$(printf '%s\n' 'class P {' 'x: int' 'y: int' '}' 'P(3, 4).y' | "$native_wap" 2>&1)" "4"
 check "the console reads an entry of several lines" "$(printf '%s\n' 'f(x: int) := {' 'x * 2' '}' 'xs = [f(1),' 'f(2)]' '#xs' | "$native_wap" 2>&1)" "[2, 4]
 2"
 # `wap format check --since <ref> <file>` lists only the lines git diff shows changed since the ref (wiki/cli.md
