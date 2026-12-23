@@ -48,7 +48,10 @@ const hooks = {
 	// a program's main may wait for a JS promise (driver.js programRan): evaluate awaits its run
 	waits: true,
 	print: (text, stream) => post({ type: "print", text, stream }),
-	module: bytes => post({ type: "module", bytes }),
+	module: bytes => {
+		if (!warming) stage("running the compiled program"); // test_in_browser.py COMPILE_SECONDS
+		post({ type: "module", bytes });
+	},
 	// host-media.js paintFrame: its words move to the page, not copied
 	paint: (frame, width, height, canvas, shaded, scale) => post({ type: "paint", frame, width, height, canvas, shaded, scale }, frame && [frame.words.buffer]),
 	gpuCanvas: canvas => post({ type: "gpu canvas", ...canvas }), // host-gpu.js gpuPainted
