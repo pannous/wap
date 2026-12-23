@@ -115,11 +115,15 @@ global decay = 0.0
 global sustain = 1.0
 global release = 0.005
 
-# the words of music: `beats 2`, `bar 1` are seconds at the tempo, `dB -6` the gain factor of decibels
-beat(beats: float): float := beats * SECONDS_PER_MINUTE / tempo
-beats(n: float): float := beat(n)
-bar(bars: float): float := beat(bars * float(beats_per_bar))
-bars(n: float): float := bar(n)
+# the words of music: `2 beats`, `1/2 bar`, `beats 2`, `bar(1)` are seconds at the tempo, `dB -6` the gain factor of decibels
+suffix operator beat(count: float): float := count * SECONDS_PER_MINUTE / tempo
+suffix operator beats(count: float): float := count beat
+suffix operator bar(count: float): float := count * float(beats_per_bar) beat
+suffix operator bars(count: float): float := count bar
+operator beat has precedence below *
+operator beats has precedence below *
+operator bar has precedence below *
+operator bars has precedence below *
 decibels(level: float): float := 10.0 ^ (level / 20.0)
 dB(level: float): float := decibels(level)
 
@@ -138,6 +142,8 @@ midi_hertz(n: int): float := round(tuning * 2.0 ^ (float(n - A4_KEY) / float(SEM
 key_of(octave: int, semitone: int): int := SEMITONES * (octave + 1) + semitone
 natural(letter: PitchClass, octave: int): Note := Note(key_of(octave, letter.key))
 #(letter: PitchClass, octave: int): Note := Note(key_of(octave, letter.key + 1))
+infix operator ♯(letter: PitchClass, octave: int): Note := letter#octave
+operator ♯ has precedence above *
 flat(letter: PitchClass, octave: int): Note := Note(key_of(octave, letter.key - 1))
 
 C := PitchClass(0)
@@ -534,7 +540,7 @@ melody_cycle(written: text): int := {
 melody_text(steps: list<any>): text := steps.map(step => text(step)).join(" ")
 silent_samples(n: int): list<int> := spread(SAMPLE_OFFSET, n)
 # the samples of a melody, each step its seconds times the length it is tied to
-melody_samples(notes: list<any>, seconds: float, shape: text): list<int> := {
+melody_samples(notes: list<any>, seconds: float, shape: text = wave_shape): list<int> := {
 	steps = melody_steps(notes, melody_cycle(melody_text(notes)))
 	samples: list<int> = []
 	elapsed = 0.0
@@ -702,7 +708,7 @@ class MidiHeld { start: int, key: int, length: int, velocity: int }
 # a delay or a length as MIDI writes it, its value and the byte after it
 class MidiLength { value: int, after: int }
 
-save(tune: MidiFile, path: text) := write_bytes(path, midi_bytes(tune.notes))
+save(tune: MidiFile, as: text) := write_bytes(as, midi_bytes(tune.notes))
 midi_file(path: text): MidiFile := MidiFile(midi_notes(read_bytes(path)))
 midi_ticks(seconds: float): int := round(max(0.0, seconds) * float(MIDI_TICKS_PER_QUARTER) * MICROSECONDS / float(MIDI_MICROSECONDS_PER_QUARTER))
 seconds_of(time: float): float := time
@@ -865,9 +871,9 @@ seconds_of(n: int): float := float(n)
 osc(pitch: any, duration: any, shape: text): list<float> := chord_amplitudes(pitches_of(pitch), seconds_of(duration), shape)
 osc(pitch: any, duration: any): list<float> := osc(pitch, duration, wave_shape)
 osc(pitch: any): list<float> := osc(pitch, note_seconds, wave_shape)
-lowpass(signal: list<float>, frequency: float, q: float = BUTTERWORTH_Q): list<float> := effected(signal, lowpass_effect(frequency, q))
-highpass(signal: list<float>, frequency: float, q: float = BUTTERWORTH_Q): list<float> := effected(signal, highpass_effect(frequency, q))
-bandpass(signal: list<float>, frequency: float, q: float = BUTTERWORTH_Q): list<float> := effected(signal, bandpass_effect(frequency, q))
+lowpass(signal: list<float>, frequency, q: float = BUTTERWORTH_Q): list<float> := effected(signal, lowpass_effect(hertz(frequency), q))
+highpass(signal: list<float>, frequency, q: float = BUTTERWORTH_Q): list<float> := effected(signal, highpass_effect(hertz(frequency), q))
+bandpass(signal: list<float>, frequency, q: float = BUTTERWORTH_Q): list<float> := effected(signal, bandpass_effect(hertz(frequency), q))
 delay(signal: list<float>, seconds: float, feedback: float = 0.4, mix: float = 0.5): list<float> := effected(signal, delay_effect(seconds, feedback, mix))
 reverb(signal: list<float>, mix: float = 0.3): list<float> := effected(signal, reverb_effect(mix))
 distort(signal: list<float>, drive: float = 0.5): list<float> := effected(signal, distortion_effect(drive))
@@ -895,17 +901,17 @@ with_effect(b: Bus, effect: Effect): Bus := {
 	bus_chains[b.id] = chain
 	Bus(b.id, chain)
 }
-lowpass(b: Bus, frequency: float, q: float = BUTTERWORTH_Q): Bus := with_effect(b, lowpass_effect(frequency, q))
-highpass(b: Bus, frequency: float, q: float = BUTTERWORTH_Q): Bus := with_effect(b, highpass_effect(frequency, q))
-bandpass(b: Bus, frequency: float, q: float = BUTTERWORTH_Q): Bus := with_effect(b, bandpass_effect(frequency, q))
+lowpass(b: Bus, frequency, q: float = BUTTERWORTH_Q): Bus := with_effect(b, lowpass_effect(hertz(frequency), q))
+highpass(b: Bus, frequency, q: float = BUTTERWORTH_Q): Bus := with_effect(b, highpass_effect(hertz(frequency), q))
+bandpass(b: Bus, frequency, q: float = BUTTERWORTH_Q): Bus := with_effect(b, bandpass_effect(hertz(frequency), q))
 delay(b: Bus, seconds: float, feedback: float = 0.4, mix: float = 0.5): Bus := with_effect(b, delay_effect(seconds, feedback, mix))
 reverb(b: Bus, mix: float = 0.3): Bus := with_effect(b, reverb_effect(mix))
 distort(b: Bus, drive: float = 0.5): Bus := with_effect(b, distortion_effect(drive))
 gain(b: Bus, share: float): Bus := with_effect(b, gain_effect(share))
 # an EQ band: the frequencies around `frequency` (peak) or below or above it (the shelves) raised or lowered by the dB
-peak(b: Bus, frequency: float, db: float, q: float = 1.0): Bus := with_effect(b, filter_effect("peak", peak_biquad, frequency, q, db))
-low_shelf(b: Bus, frequency: float, db: float, q: float = BUTTERWORTH_Q): Bus := with_effect(b, filter_effect("low_shelf", low_shelf_biquad, frequency, q, db))
-high_shelf(b: Bus, frequency: float, db: float, q: float = BUTTERWORTH_Q): Bus := with_effect(b, filter_effect("high_shelf", high_shelf_biquad, frequency, q, db))
+peak(b: Bus, frequency, db: float, q: float = 1.0): Bus := with_effect(b, filter_effect("peak", peak_biquad, hertz(frequency), q, db))
+low_shelf(b: Bus, frequency, db: float, q: float = BUTTERWORTH_Q): Bus := with_effect(b, filter_effect("low_shelf", low_shelf_biquad, hertz(frequency), q, db))
+high_shelf(b: Bus, frequency, db: float, q: float = BUTTERWORTH_Q): Bus := with_effect(b, filter_effect("high_shelf", high_shelf_biquad, hertz(frequency), q, db))
 # a compressor: a level over the threshold (dB, 0 is full scale) comes out ratio times closer to it, following a rise in
 # attack seconds and a fall in release
 compress(b: Bus, threshold: float = -18.0, ratio: float = 4.0, rising: float = 0.01, falling: float = 0.1): Bus :=
@@ -1033,7 +1039,7 @@ seconds(made: Recording): float := voice_place - rendered_until
 
 # The sounds since the last save, each at its place, mixed into one WAV at the highest rate and the most channels of
 # them (a mono sound on both speakers alike), their fades applied; its seconds
-save(made: Recording, path: text): float := {
+save(made: Recording, as: text): float := {
 	if takes is empty { return 0.0 }
 	rate = takes.map(take => take.rate).max()
 	channels = takes.map(take => take.channels).max()
@@ -1055,7 +1061,7 @@ save(made: Recording, path: text): float := {
 			}
 		}
 	}
-	write_bytes(path, wav_bytes(mixed.map(level => clamp(level, QUIETEST_SAMPLE, LOUDEST_SAMPLE) + SAMPLE_OFFSET), rate, channels))
+	write_bytes(as, wav_bytes(mixed.map(level => clamp(level, QUIETEST_SAMPLE, LOUDEST_SAMPLE) + SAMPLE_OFFSET), rate, channels))
 	seconds = float(#mixed ÷ channels) / float(rate)
 	global rendered_until = first + seconds
 	global takes = []

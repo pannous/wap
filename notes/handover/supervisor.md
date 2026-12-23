@@ -1,37 +1,38 @@
-# Supervisor handover (reboot, 2026-12-15 afternoon)
+# Supervisor handover (restart for the macOS update, night of 2026-12-23)  
 
-Read this first after the reboot, then each session's notes/handover/<session>.md.
+After the login the launch agent com.pannous.wap-supervisor-resume resumes wap-supervisor once and removes itself.  
+wap-supervisor then resumes each session below that is not running, from its folder:  
+`FORCE_SPAWN=1 CLAUDE_MODEL=<model> CLAUDE_EFFORT=medium CLAUDE_RESUME=<id> ~/dev/bin/claude-remote.sh <session> <folder> "<RESUME prompt>"`  
+(`CLAUDE_NO_PREFIX=1` for Voynich and wean). RESUME prompt: "RESUME after a restart. You are <session> again. Check your worktrees with  
+git status --short -uall, rerun what was interrupted, then carry on; report only landed, blocked or a decision."  
+wap-notes stays idle on purpose.  
 
-## Restart
-Resume each session in its own tmux session with ~/dev/bin/claude-remote.sh (same name), resuming its Claude id:
-`claude --name <name> --remote-control <name> --permission-mode bypassPermissions --effort medium --resume <id>`
-Prompt for each: "RESUME after a reboot. You are <name> again. Read notes/handover/<name>.md, check your worktrees
-with git status --short -uall, rerun what was interrupted (heavy runs in scripts/job-slot.sh), then carry on;
-report to wap-supervisor only for landed, blocked or a decision."
+| session | Claude id | model | folder |  
+|---|---|---|---|  
+| Voynich | a0b29459-9278-4fa1-9d01-24e11a531c0f | claude-opus-5-5 | /Users/me/Documents/uruk_egypt.nosync/texts/voynich |  
+| wap-bigint | 5882335f-74f8-4a1f-9b68-9a511da97909 | claude-opus-5-6 | /Volumes/Worktrees/bigint |  
+| wap-finds | 7d3687c8-fc89-49b8-901e-fb4c624307f2 | claude-opus-5-6 | /Volumes/Worktrees/codepoint-literal |  
+| wap-fixer | f989d10d-7f5b-4cef-8821-ee89cfe14b61 | claude-opus-5-6 | /Volumes/Worktrees/types-shadow |  
+| wap-integrator | 0a41e21a-f954-440a-af77-b2df2dd1e4b2 | claude-opus-5-6 | /Volumes/Worktrees/integrator |  
+| wap-notes | 577ba584-0447-4a76-b71d-dbe0d8a6b58d | claude-haiku-5-5 | /Volumes/Worktrees/notes-cleanup |  
+| wap-samples-basics | 9f38c8b4-1fa8-4dba-8bc2-2cd4745ea5ad | claude-opus-5-6 | /Volumes/Worktrees/samples-basics |  
+| wap-samples-numbers | 71a06dcb-e9e3-4e2b-9e7c-f989f24c8d34 | claude-opus-5-6 | /Volumes/Worktrees/samples-numbers |  
+| wap-simplifier | e0250493-fa67-42a1-81aa-5e4896edda36 | claude-opus-5-6 | /Volumes/Worktrees/prune-notes |  
+| wap-supervisor | b16a6386-352e-4ea2-99ee-3c077fe9aac6 | claude-opus-5-6 | /Users/me/dev/angles/wap |  
+| wap-wasmtime | f6303472-5234-41dc-8685-a5598451d4cf | claude-opus-5-6 | /Volumes/Worktrees/wasmtime-tuning |  
+| wean | 2bf3f7f4-a769-433c-95bd-79a4e7778b8a | claude-opus-5-6 | /Users/me/dev/angles/wean |  
 
-| session | Claude id | handover | state |
-|---|---|---|---|
-| wap-supervisor | 6da45e55-38e1-4a6b-bdb0-6dea8553060d | this file | rounds (crons die with the session: re-create integration + vitals rounds) |
-| wap-integrator | 40284324-0337-4013-8c55-dc6cc9b00cde | wap-integrator.md | integ-remerge at 23f15abd7, clean, queue empty |
-| wap-integrator-2 | 6544e2df-c56e-4ece-b8a3-9c0d8c264e7a | wap-integrator-2.md | enum-fields-native merge d13e0e296 on 23f15abd7, hello green, NOT pushed: push after reboot |
-| wap-99 | (find by name: /sessions wap-99) | wap-99.md | walkless A landed with 23f15abd7; free |
-| wap-memory | 612e90d6-7b0f-4fad-883b-6723125059c1 | wap-memory.md | #260 choice join, wip-s7-choice-join d7686a044 |
-| wap-worker-4 | 79fc6cf6-d7b5-4be6-9381-acbd3183b3d6 | wap-worker-4.md | enum sound wip-enum-fields-sound 9fc0c99e2; then gpu.wap |
-| wap-t4e-port | fb1249d1-0d1b-4ba4-9ea5-2d1dab805881 | wap-t4e-port.md | #255 wip-s7-nat-narrowing 83c17cde2 (real tip 032e86845); meters rose, rebase on b21e4ca13+ and explain |
-| wap-fable-match | 801bc21f-9f67-42e3-83a3-bbc58f62b086 | wap-fable-match.md | #262 HELPERS/TYPED_HELPERS probe (interrupted) |
-| wap-int-split | 8534d63d-5498-4c11-8709-16df5f3de8c7 | wap-int-split.md | #258 wip-s7-body-headed 5311f8629: 127:35 gone (rejected 2); rerun main baseline + walked, then shape/tip to me |
-| wap-worker | dd3d499b-c415-41e0-98e3-6412d55a2731 | wap-worker.md | walkless D wip-walkless-d e74c6aa53; cloud land-cloud-walkless-d running |
-| wap-worker-5 | 98ad2445-85ca-4169-95ae-8acbd5b16a48 | wap-worker-5.md | group C: last red = match_term ø on generic Stack<T> (family-index check?); rerun probe; then walk deletion |
-| wap-miner | 4d044b4e-22e1-457f-afa7-77aefe2b2379 | wap-miner.md | walk map fixed; owes: error-fact site count + buckets |
-| wap-tests | de6ad463-dbda-4641-8316-d2f4a858ecef | wap-tests.md | all on main |
-| wap-vitals | fcf7d2bb-f502-4944-ba24-22e3853da8de | wap-vitals.md | warp commit 9e1d989a74 unpushed on warp main |
-| wap-samples | (find by name) | wap-samples.md | samples-bend playground-bend e8d29fa5e, clean |
-| bin-alexa-plus-migration | ab111832-aea2-4322-90ec-82a7fc72a62d (cwd ~/dev/bin) | ~/dev/bin/alexa-plus-migration.md | Alexa+ migration |
+State, decisions and open questions: data/night/2026-12-22.md. Session crons die with the session: make them again.  
 
-## State
-- main 23f15abd7 (+ later): walked 0 (K7 gate in), rejected 3 (HELPERS primitives.wap:137, lists.wap:27; core_place type_notation.wap:127), empty roots 8, by effect 2.
-- Job slots: 3 (memory free 36% at 14:53); back to 4 when ≥ 40%.
-- Waiting on me: t4e-port #255 site list; int-split core_place shape/tip; wap-worker walkless D list; miner error-fact count (vitals line if > 0); worker-4 sound/native results.
-- User decisions today: rewrite rejected sites (rows 1–4 done); by-effect own meter now, state theory later (#261); all `*_AT` constants → enums (emit, types landed; native OKed; sound, gpu next); core_place core fix OK; #263 dropped ("we don't do edge cases").
-- Cards: #250, #260 (wap-memory), #261, #264 (subset erased in type-as-value, unowned).
-- After the walk deletion lands clean: major tag, iMessage to info@pannous.com, then the ?? → or sweep.
+## Rerun after the restart  
+
+- wap-bigint: hello on proof-function-any-2 (1294bb04a, the lib/logic.wap fix), read its cloud report, hand off (the certificates wait for it); then the traced prover build for nonzero-quotient-untested. Cloud: land-cloud-optional-and-logic, land-cloud-law-named-quotient-2.  
+- wap-samples-basics: only read the report of land-cloud-text-patterns, then hand off (wip-text-patterns 7ce6fecf1).  
+- wap-simplifier: only read the report of land-cloud-reached-once; is-one-pattern 5c30459c2 is queued at wap-integrator.  
+- wap-fixer: `bash probes/un/run.sh` in /Volumes/Worktrees/types-shadow (unknown-event-note, 93aac283a, local only).  
+- wap-samples-numbers: `bash probes/tour_new.sh` in /Volumes/Worktrees/samples-numbers-kind (then the build.sh fix lands alone); `bash test/wap/run.sh --wait hello element_wise math julia_page lists` in /Volumes/Worktrees/samples-numbers. Reports to read: generic-class, page-3, word-in-default.  
+- wean: `bash scripts/wasm.sh wean` in /Users/me/dev/angles/wean, then the checks of commit 116458e64 (structuralNamedF, kernel_maxheartbeats, instruction counts, the sample, the kernel comparison).  
+- wap-finds: the last 66 of the 240 other samples (count so far in data/samples/count.md); the list, dynamic, library, maps, markup and loops tests for mixed-numbers-in-lists. Reports to read: assigned-name-reads-back, mixed-numbers-in-lists, main-reds-2, samples-census.  
+- wap-wasmtime: only read cloud runs 51192810819 (law timings), 51195396024 (two full suites), 51203752325 (nine censuses); sorted-listing dd0e6494d is pushed for wap-integrator.  
+- wap-integrator: read the reports land-cloud-{types,keys,widening,dispatch,optional,patterns}-landed, set SIZE_NODES, then land sorted-listing dd0e6494d. narrowed-types and is-one-pattern are on main.  
+- wap-supervisor: remove the worktree /Volumes/Worktrees/narrowed-types (landed).  

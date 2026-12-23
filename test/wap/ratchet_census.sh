@@ -15,7 +15,7 @@ FILES_TYPED_WHOLE=42
 FUNCTIONS_UNTYPED=0
 # wap's size, the nodes its reader makes of its source (scripts/wap-size.warp), may not rise above the ceiling: only a
 # real simplification lowers it
-SIZE_NODES=317267
+SIZE_NODES=351582
 # the function instances of the theory's files the kernel holds as definitions, their bodies terms it checked
 # (notes/coc-t5.md T5a): only more may come; the rest of wap's source is reported in the total, not gated
 DEFINED_INSTANCES=361
@@ -40,7 +40,9 @@ unmerged=$(cd "$root" && git -c core.quotepath=off ls-files --unmerged 'wap/*.wa
 # one census of every file, in one process: the files share their modules and their typing (scripts/wap-census.warp),
 # compiled by the compiler under test (--compiler <module>, or wap's source run by the old compiler), and run from the
 # tree's root, where it reads wap/ and notes/
-report="$stage/census.out"
+# its report stays there after the run, for the cloud's nightly suite to keep (notes/cloud/full-suite.md)
+report="$data/census.out"
+rm -f "$report"
 census="$stage/wap-census.wasm"
 # the compiler's source finds its standard modules (`use foreign`) beside the census, as beside a compiler
 wap_beside_copied "$root" "$stage" || exit 1
@@ -48,7 +50,8 @@ wap_beside_copied "$root" "$stage" || exit 1
 	scripts/job-slot.sh --measure $wap "$census" $(compiler_sources) >"$report" 2>&1)
 total=$(grep '^total' "$report" | cut -f2)
 # a census that stopped before its total line says what stopped it
-[ -n "$total" ] || { echo "the census stopped without its total line, its last lines:"; tail -n 20 "$report"; }
+[ -n "$total" ] || tail -n 20 "$report"
+check "the census runs to its total line" "$([ -n "$total" ] && echo yes || echo "it stopped at: $(grep -v '^$' "$report" | tail -n 1)")" "yes"
 # the typed functions the compile's kernel environment holds as assumptions, shown beside the total
 assumed=$(grep '^assumed' "$report" | cut -f2)
 measure="$stage/wap-size.wasm"

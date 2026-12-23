@@ -1,0 +1,25 @@
+;; the shapes wap's compiled code is made of: a field read, a loop over a chain, an array read, a cast, an allocation
+(module
+  (rec (type $any (sub (struct (field $tag i32))))
+       (type $item (sub $any (struct (field i32) (field $value i32) (field $next (ref null $item)))))
+       (type $ints (array (mut i64)))
+       (type $list (sub final (struct (field $items (mut (ref $ints))) (field $size (mut i32))))))
+  (func $total (export "total") (param $at (ref null $item)) (result i32) (local $sum i32)
+    (block $done (loop $again
+      (br_if $done (ref.is_null (local.get $at)))
+      (local.set $sum (i32.add (local.get $sum) (struct.get $item $value (local.get $at))))
+      (local.set $at (struct.get $item $next (local.get $at)))
+      (br $again)))
+    (local.get $sum))
+  (func $add (export "add") (param $xs (ref $list)) (result i64) (local $i i32) (local $sum i64)
+    (block $done (loop $again
+      (br_if $done (i32.ge_s (local.get $i) (struct.get $list $size (local.get $xs))))
+      (local.set $sum (i64.add (local.get $sum) (array.get $ints (struct.get $list $items (local.get $xs)) (local.get $i))))
+      (local.set $i (i32.add (local.get $i) (i32.const 1)))
+      (br $again)))
+    (local.get $sum))
+  (func $narrow (export "narrow") (param $x (ref null $any)) (result i32)
+    (if (result i32) (ref.test (ref $item) (local.get $x))
+      (then (struct.get $item $value (ref.cast (ref $item) (local.get $x)))) (else (i32.const 0))))
+  (func $make (export "make") (param $next (ref null $item)) (result (ref $item))
+    (struct.new $item (i32.const 7) (i32.const 1) (local.get $next))))
