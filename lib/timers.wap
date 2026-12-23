@@ -2,6 +2,7 @@
 # period. A handler never runs in the middle of main: the timers run once the run's main is over, each at its beat, and
 # keep the run going until one ends it with exit(code).
 use units
+use time
 use c
 use list
 use events
@@ -23,6 +24,20 @@ every(interval: Quantity): Timing := {
 # `every day at 9:00`
 every(interval: Quantity, time: LocalTime): Timing := if interval == day then Timing(next_shown(time, wall_clock_ms()), (due: int, now: int) => next_shown(time, now)) else raise("every ${interval} at ${time}: a time comes once a day")
 
+# the days `every friday at 17:00` names
+monday := Weekday.monday
+tuesday := Weekday.tuesday
+wednesday := Weekday.wednesday
+thursday := Weekday.thursday
+friday := Weekday.friday
+saturday := Weekday.saturday
+sunday := Weekday.sunday
+# `every friday at 17:00`
+every(weekday: Weekday, time: LocalTime): Timing := {
+	coming = (due: int, now: int) => next_shown(time, now, weekday)
+	Timing(coming(0, wall_clock_ms()), coming)
+}
+
 on(timing: Timing, handler: () -> any) := { timers.add(Timer(timing, handler)); ø }
 # `at 21:30 { … }` runs once, at the next 21:30
 at(time: LocalTime, handler: () -> any) := on(Timing(next_shown(time, wall_clock_ms()), (due: int, now: int) => ø), handler)
@@ -30,19 +45,23 @@ at(time: LocalTime, handler: () -> any) := on(Timing(next_shown(time, wall_clock
 # C's calendar, struct tm, at most 64 bytes: 32 bit numbers, the second, minute, hour and day of the month first
 localtime_r(seconds: handle, calendar: handle): handle from 'c'
 mktime(calendar: handle): i64 from 'c'
-enum CalendarField { Day = 12, SummerTime = 32 }
+enum CalendarField { Day = 12, Weekday = 24, SummerTime = 32 }
 calendar = calloc(1, 64)
-# the next moment after now at which the local clock shows the time, in milliseconds since 1970
-next_shown(time: LocalTime, now: int) as int := {
+# the next moment after now at which the local clock shows the time, on that day of the week if one is given, in
+# milliseconds since 1970
+next_shown(time: LocalTime, now: int, weekday: Weekday? = ø) as int := {
 	set_field_i64(calendar, 0, now ÷ 1000)
 	localtime_r(calendar, calendar)
 	today = field_i32(calendar, CalendarField.Day as int)
-	[today, today + 1].map(date => {
+	for date in today to today + 7 {
 		for place, value in [0, time.minute, time.hour, date] { set_field_i32(calendar, (place - 1) * 4, value) }
 		# -1: C finds out whether it is summer time that day
 		set_field_i32(calendar, CalendarField.SummerTime as int, -1)
-		mktime(calendar) * 1000
-	}).find(moment => moment > now)!
+		moment = mktime(calendar) * 1000
+		falls = weekday == ø or (weekday as int) % 7 == field_i32(calendar, CalendarField.Weekday as int)
+		if falls and moment > now { return moment }
+	}
+	raise "no day of the week shows ${time}"
 }
 
 # the run's end: the timers fire in turn, the one due first next
@@ -56,4 +75,4 @@ timers_run() := {
 		next.handler()
 	}
 }
-listen(RUN_END, ended => timers_run(), no)
+listen(RUN_END, ended => timers_run(), yes)
