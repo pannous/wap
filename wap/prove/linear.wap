@@ -33,7 +33,7 @@ use prove.apart
 
 # The maximum number of rows elimination keeps before it gives up.
 ROW_LIMIT := 400
-# The largest number a product by a number is spread into copies for, `3 * x` as `x + x + x`; a larger one stays an unknown.
+# The largest number of copies one is spread into, `3 * x` as `x + x + x`, which else stays an unknown, and a refutation or a cut is built of.
 COPIES_LIMIT := 64
 # The cuts a whole-number case split tries, each at most this deep.
 CUT_TRIES := 3
@@ -487,13 +487,13 @@ eliminated(s: Sums, hypotheses: list<Bound>, t: Term, u: Term) as Gap? := {
 	fractional: list<Row> = []
 	sources = refuted(rows, #unknowns, fractional)
 	if sources is ø {
-		s.cuts.extend(fractional.map(row => cut_of(s, unknowns, row)))
+		s.cuts.extend(fractional.filter(row => summands(row.coefficients) <= COPIES_LIMIT).map(row => cut_of(s, unknowns, row)))
 		return ø
 	}
 	common = sources.fold(0, divisor)
-	times = sources.map(source => source ÷ common)
+	times = without_opposites(rows, sources.map(source => source ÷ common))
 	# the goal's row once, or not at all where the hypotheses refute themselves and the goal's row says nothing
-	if times[#bounds] > 1 { return ø }
+	if times[#bounds] > 1 or summands(times) > COPIES_LIMIT { return ø }
 	refuting = ((0) .. total).map(at => times[at] * rows[at].number).fold(0, (sum, part) => sum + part)
 	used = ((0) .. #bounds).flat_map(at => copies(bounds[at], times[at]))
 	kept = Part(int_numeral(s.c.environment, -refuting - 1), truth_computed(s))
@@ -528,9 +528,17 @@ refuted(rows: list<Row>, unknowns: int, fractional: list<Row>) as list<int>? := 
 		above = current.filter(row => row.coefficients[at] > 0)
 		below = current.filter(row => row.coefficients[at] < 0)
 		kept = current.filter(row => row.coefficients[at] == 0)
+		cancelled = (p: Row, q: Row) => row_sum(p, -q.coefficients[at], q, p.coefficients[at])
+		# an equation giving the unknown exactly puts its value into each other row once, so no rows multiply
+		over = above.find(p => p.coefficients[at] == 1 and below.any(q => opposite_rows(p, q)))
+		if over is not ø {
+			under = below.find(q => opposite_rows(over!, q))!
+			current = kept + above.map(p => cancelled(p, under)) + below.map(q => cancelled(over!, q))
+			continue
+		}
 		# Count the rows before making them; if they exceed the limit, make none.
 		if #kept + #above * #below > ROW_LIMIT { return ø }
-		current = kept + above.flat_map(p => below.map(q => row_sum(p, -q.coefficients[at], q, p.coefficients[at])))
+		current = kept + above.flat_map(p => below.map(q => cancelled(p, q)))
 	}
 	(current.find(row => row.number < 0) ?? return ø).sources
 }
@@ -541,6 +549,19 @@ elimination_order(rows: list<Row>, unknowns: int) as list<int> := {
 	exact = ((0) .. unknowns).filter(at => rows.any(row => abs(row.coefficients[at]) == 1 and rows.any(other => opposite_rows(row, other))))
 	exact + ((0) .. unknowns).filter(at => not exact.contains(at))
 }
+# how many of each row a sum takes, less the rows it takes with their opposites, which add nothing to it
+without_opposites(rows: list<Row>, times: list<int>) as list<int> := {
+	left = times.map(count => count)
+	for at in (0) .. #rows {
+		other = (at + 1 .. #rows).find(place => left[at] > 0 and left[place] > 0 and opposite_rows(rows[at], rows[place])) ?? continue
+		both = min(left[at], left[other])
+		left[at] -= both
+		left[other] -= both
+	}
+	left
+}
+# how many terms a sum by these numbers has, each copied as often as its number says
+summands(times: list<int>) as int := times.fold(0, (sum, count) => sum + abs(count))
 # whether two rows sum to `0 >= 0`, an equation read both ways
 opposite_rows(p: Row, q: Row) as bool := p.number == -q.number and paired(p.coefficients, q.coefficients, (a, b) => a + b).all(sum => sum == 0)
 # a row `g·x + n >= 0` whose coefficients' divisor g divides no n: over the rationals x may lie between two whole numbers
