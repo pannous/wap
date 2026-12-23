@@ -729,6 +729,7 @@ function painted(run, painting) {
 		animates(run);
 	}
 	run.paintings.push(painting);
+	stopAfterTimeout(run); // a painting is progress, as a sound is (soundMade)
 	clearPreviousRun();
 	showFrame(run.paintings);
 }
