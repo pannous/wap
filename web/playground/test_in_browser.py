@@ -354,7 +354,7 @@ frame()
 frame()
 frame()#2"""
 FIELD_PASSES_SHOWN = str(0xFFBF_BF00)
-# a field of atomics: every invocation counts into it, the draw reads the count; 2 renders of 2 workgroups of 64, 256
+# a field of atomics: every invocation counts into it, two computed calls of 2 workgroups of 64 each, 256
 FIELD_ATOMICS = "(a field of atomics counts every invocation)"
 FIELD_ATOMICS_CODE = """use shaders
 count = shader { @group(0) @binding(0) var<storage, read_write> hits: array<atomic<u32>>; @compute @workgroup_size(64) fn main() { atomicAdd(&hits[0], 1u); } }
