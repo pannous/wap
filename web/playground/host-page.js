@@ -31,6 +31,8 @@ addHostPart({
 			if (typeof shown === "number") return hooks.paint(undefined, width, height, shown);
 			hooks.paint(paintFrame(holder, halvesOf(shown), width, height), width, height, undefined, true);
 		};
+		// a word that paints a frame, the program's pause after it (host.js framePainted)
+		const frame = paint => holder.pausing((...values) => { paint(...values); return holder.framePainted(); });
 		const covered = (words, size) => textCoverage(textAt(words), Number(size));
 		// the answer of the last compute shader as the program's codepoints, read by answer_filled
 		let answer = "";
@@ -39,25 +41,25 @@ addHostPart({
 		return { page: {
 			system_value: name => holder.imports.host.system_value(name),
 			set_system_value: (name, value) => holder.imports.host.set_system_value(name, value),
-			picture_painted: (pixels, width, height) => {
+			picture_painted: frame((pixels, width, height) => {
 				[width, height] = painting([Number(width), Number(height)]);
 				const halves = new Int32Array(2 * width * height);
 				cellsAt(pixels, width * height).forEach((word, at) => { halves[2 * at] = word; });
 				const scale = holder.paintScale ?? 1;
 				holder.paintScale = undefined;
 				pixelsPainted(shadedWords(halves, width * height), width, height, scale);
-			},
-			shader_painted: (shader, width, height, values) => {
+			}),
+			shader_painted: frame((shader, width, height, values) => {
 				[width, height] = painting([Number(width), Number(height)]);
 				shaderShown((holder.gpuPainted ?? holder.gpuRendered)(textAt(shader), width, height, jsonAt(values)), width, height);
-			},
+			}),
 			shader_rendered: (shader, width, height, values, pixels) =>
 				cellsGiven(pixels, holder.gpuRendered(textAt(shader), Number(width), Number(height), jsonAt(values))),
 			gpu_ready: () => BigInt(gpuPaints(holder)),
 			fields_made: (width, height, names) => holder.gpuFields.made(width, height, jsonAt(names)),
 			pass_recorded: (shader, fields, into, values) => holder.gpuFields.recorded(given(textAt(shader)), fields, given(textAt(into)), jsonAt(values)),
-			fields_shown: (shader, fields, width, height, values) =>
-				shaderShown(holder.gpuFields.shown(given(textAt(shader)), fields, width, height, jsonAt(values)), Number(width), Number(height)),
+			fields_shown: frame((shader, fields, width, height, values) =>
+				shaderShown(holder.gpuFields.shown(given(textAt(shader)), fields, width, height, jsonAt(values)), Number(width), Number(height))),
 			fields_pictured: (shader, fields, width, height, values, pixels) =>
 				cellsGiven(pixels, holder.gpuFields.pictured(given(textAt(shader)), fields, width, height, jsonAt(values))),
 			fields_narrow: () => BigInt(holder.gpuFields.format() === "rgba8unorm"),

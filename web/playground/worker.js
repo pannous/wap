@@ -251,6 +251,7 @@ async function handleMessage(data) {
 	}
 	if (live) stopListening(live);
 	live = undefined;
+	giveBackRun(); // host.js
 	if (!compiler) await loadCompiler(); // (it names its download as a stage)
 	stage("preparing foreign runtimes");
 	await prepareForeignRuntimes(data.code); // host.js: a runtime that loads asynchronously loads before the run
@@ -262,7 +263,9 @@ async function handleMessage(data) {
 	self.programFile = data.file; // host-files.js besideProgram
 	self.programArguments = data.arguments ?? []; // host-files.js os.args
 	self.valueAsData = Boolean(data.asData); // driver.js: the value printed as data after the value mark (warp test)
+	hooks.yields = data.yields;
 	const started = performance.now();
 	const report = await evaluate(data.code, data.acknowledged ?? {});
+	if (!live) giveBackRun();
 	post({ type: "report", id: data.id, report, milliseconds: performance.now() - started });
 }

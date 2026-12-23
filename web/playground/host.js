@@ -15,6 +15,7 @@ const TEXT_HEAP_EXPORT = "text_heap";
 const TRAP_DETAIL_EXPORT = "trap_detail";
 // a program with a `try` exports it: the runtime error that raises the Error left in trap_detail (runtime_errors.rs)
 const RETURNED_ERROR_EXPORT = "returned_error";
+const FRAME_PAUSE_MILLISECONDS = 100; // between two pauses after a painted frame
 const SHARED_CHECK_MILLISECONDS = 10; // how often a busy sleep looks at its check points
 const PAGE_BITS = 16;
 const STDERR = 2;
@@ -84,9 +85,9 @@ function writeBytes(program, bytes) {
 // name) an import module by its name (a .wasm path), else undefined; adapters, std modules for STD_ADAPTERS;
 // systemValue(name, holder) a system value it knows, else undefined; started(run) as a run begins; poll(holder) at each check point (sleep, signal_poll); finished(holder, hooks) after a
 // call into the run returned, a failure nobody read or nothing; ended(holder) after the call failed; stopped(holder)
-// when the page drops the run (stopListening); navigated(holder) when the page goes to another path (navigate)
+// when the page drops the run (stopListening); givenBack() once a run is over, everything it allocated; navigated(holder) when the page goes to another path (navigate)
 // values.js first: not a part, the reader and builders of self-hosted modules' values the parts' words use
-const HOST_PART_FILES = ["values.js", "host-files.js", "host-sound.js", "host-hashes.js", "host-tasks.js", "host-foreign.js", "host-sqlite.js", "host-compiler.js", "host-routes.js", "host-gpu.js", "host-page.js", "host-timers.js", "host-random.js", "host-media.js"];
+const HOST_PART_FILES = ["values.js", "host-memory.js", "host-files.js", "host-sound.js", "host-hashes.js", "host-tasks.js", "host-foreign.js", "host-sqlite.js", "host-compiler.js", "host-routes.js", "host-gpu.js", "host-page.js", "host-timers.js", "host-random.js", "host-media.js"];
 const hostParts = [];
 function addHostPart(part) {
 	hostParts.push(part);
@@ -109,6 +110,25 @@ function programImports(holder, hooks) {
 			}
 		}
 		checkPoint();
+	};
+	// a run the browser can suspend (driver.js) gives the Worker's thread back in its sleeps and, now and then, after a
+	// painted frame, as one slower than its frames never sleeps: only then does the browser measure the memory the program
+	// holds (playground.js watchMemory)
+	holder.pausing ??= word => word; // driver.js: a host word that may pause the run
+	let nextFramePause = 0;
+	holder.framePainted = () => {
+		if (!holder.suspendable || Date.now() < nextFramePause) return;
+		nextFramePause = Date.now() + FRAME_PAUSE_MILLISECONDS;
+		return holder.pause(0);
+	};
+	holder.pause = async milliseconds => {
+		const until = Date.now() + milliseconds;
+		holder.suspendable = false; // (what a check point runs meanwhile is not the suspended run)
+		do {
+			await new Promise(done => setTimeout(done, Math.min(until - Date.now(), SHARED_CHECK_MILLISECONDS)));
+			checkPoint();
+		} while (Date.now() < until);
+		holder.suspendable = true;
 	};
 	const text = (pointer, length) => readText(program(), pointer, length);
 	const cString = pointer => {
@@ -291,6 +311,8 @@ function stopListening(holder) {
 	eachHostPart("stopped", holder);
 	holder.stopTimers?.();
 }
+// a run is over: what its host words allocated goes
+const giveBackRun = () => eachHostPart("givenBack");
 
 // a program using standard modules imports its runtime words, memory and error tag from runtime.wasm and their words
 // from modules/<name>.wasm (beside warp.wasm, build.sh), which import theirs the same way: one instance of each for a
