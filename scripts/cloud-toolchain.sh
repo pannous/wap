@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/cloud-toolchain.sh: wap's toolchain on a Linux x86_64 box (a Claude cloud run, notes/cloud-toolchain.md): the
-# prebuilt archive of warp (with `wap` beside it), wasmtime, wabt, llvm-dwarfdump, lean and Pillow (.github/workflows/
+# prebuilt archive of warp (with `wap` beside it), wasmtime, wabt, llvm-dwarfdump, lean, node 26 (`node26`) and Pillow (.github/workflows/
 # cloud-toolchain.yml) under /opt, python3 told where Pillow is, `cc` as clang (wap's C needs -std=gnu23, which Ubuntu's
 # gcc lacks), PATH set for login shells, then the seed wap-seed.lock of the checkout names, beside the native wap, where
 # the tests find it (scripts/refresh-seed.sh). Each part is installed once: a second run checks them in a second.
@@ -8,7 +8,10 @@
 # then, in a shell started before it: . /etc/profile.d/wap-toolchain.sh
 set -euo pipefail
 REPOSITORY=pannous/wap
-ARCHIVE_URL=https://github.com/$REPOSITORY/releases/download/cloud-toolchain/wap-cloud-toolchain-linux-x86_64.tar.gz
+# the archive this script installs, by its version: the workflow builds the one named here when the release lacks it and
+# never replaces one, so a pin changed there takes the next version here
+ARCHIVE=wap-cloud-toolchain-2-linux-x86_64.tar.gz
+ARCHIVE_URL=https://github.com/$REPOSITORY/releases/download/cloud-toolchain/$ARCHIVE
 ROOT=/opt/wap-toolchain
 PROFILE=/etc/profile.d/wap-toolchain.sh
 # the commands wap's runs take from the system, as <apt package>:<command>: clang required, from apt when missing;
@@ -28,7 +31,7 @@ SEED_ASSETS=(wap.wasm wap-seed-beside.tar.gz)
 PATH_FOLDERS=("$ROOT/bin" "$ROOT/warp" "$ROOT/wasmtime" "$ROOT/wabt/bin" "$ROOT/llvm/bin" "$ROOT/binaryen/bin" "$ROOT/lean/bin")
 # a command (Pillow: its folder) of each part of the archive: a box missing one (a snapshot of an older archive)
 # installs the archive anew
-ARCHIVE_COMMANDS=(warp/warp wasmtime/wasmtime wabt/bin/wasm2c llvm/bin/llvm-dwarfdump binaryen/bin/wasm-opt bin/rsync bin/time bin/ssh-keygen lean/bin/lean python/PIL)
+ARCHIVE_COMMANDS=(warp/warp wasmtime/wasmtime wabt/bin/wasm2c llvm/bin/llvm-dwarfdump binaryen/bin/wasm-opt bin/rsync bin/time bin/ssh-keygen bin/node26 lean/bin/lean python/PIL)
 # the archive's python library (Pillow, a wheel for Ubuntu 24.04's python3), named to python3 by a path file in its
 # site folder
 PYTHON_LIBRARY=$ROOT/python
