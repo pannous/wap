@@ -494,6 +494,9 @@ function animates(run) {
 	run.animating = true;
 	clearTimeout(run.timer);
 }
+// a run the next run ends: one that animates, or one sleeping frame by frame under its picture until a finger comes
+const showsUntilNext = run => Boolean(run && (run.animating || (run.frame > 0 && run.paintings.length > 0)));
+const stopAnimating = run => stopRun(run, ANIMATION_STOPPED, false);
 
 // ---- sound ----------------------------------------------------------------------------------------------------
 
@@ -1373,7 +1376,7 @@ function withSliderValues(source) {
 async function show(code) {
 	if (showing) {
 		queued = code; // only the newest code is worth running next
-		if (pending?.animating) stopRun(pending, ANIMATION_STOPPED);
+		if (showsUntilNext(pending)) stopAnimating(pending);
 		else if (playsLive(pending)) handOver(pending);
 		return;
 	}
@@ -1719,7 +1722,7 @@ window.playground = { evaluate, applyFix, chooseExample, exampleSource, runCode,
 	},
 	// an animation that runs until stopped (a raylib window's `while not WindowShouldClose()`) ends with its report, as
 	// the next run would end it (test_in_browser.py sample_answer); yes when one ran
-	stopAnimation: () => Boolean(pending?.animating && (stopRun(pending, ANIMATION_STOPPED), true)),
+	stopAnimation: () => showsUntilNext(pending) && (stopAnimating(pending), true),
 	// what a run waits for, for the Firefox driver's timeout report
 	state: () => ({ worker: workerStage, stages: workerStages, ready: workerSettled, pending: pending?.id, queued: queued !== undefined, showing }) };
 
