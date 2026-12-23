@@ -480,6 +480,9 @@ printf '%s\n' 'use "adding.wasm"' 'print "Hello ${add(1, 2)}"' >"$stage/linked/a
 for linked in app.full.wasm app.wasm; do
 	check "wap build --wasm links a program and its modules into $linked, which runs alone" "$(cd "$stage" && $WASMTIME_RUN "linked/$linked" 2>&1)" "Hello 3"
 done
+# a linked module starts before the program using it, so its values are made, and `try` catches what it raises
+printf '%s\n' 'use code' 'print parse("1 + 2")' 'print try { parse("f(a, a") } else "does not parse"' >"$stage/linked/parsing.wap" && (cd "$stage/linked" && "$native_wap" build --wasm parsing.wap >/dev/null 2>&1)
+check "a module linked by wap build --wasm is started, its raise caught by the program" "$($WASMTIME_RUN "$stage/linked/parsing.wasm" 2>&1)" $'1 + 2\ndoes not parse'
 # --trim=none keeps app.wasm as linked, as big as app.full.wasm, where the default trim drops what nothing reaches
 module_bytes() { wc -c <"$stage/linked/$1" | tr -d ' '; }
 trimmed=$(module_bytes app.wasm)

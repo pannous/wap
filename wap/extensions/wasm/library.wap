@@ -13,6 +13,7 @@ use core.emit.functions
 use kernel.forms
 use core.language
 use core.emit.emitter
+use core.emit.host
 use core.emit.erasure
 use extensions.c.functions
 use extensions.warm
@@ -29,10 +30,13 @@ library_held(folder: text, bytes: text) := { if bytes { held_modules[in_folder(f
 library_file(folder: text, program: text) as text := if is_library(folder, program) or not held_modules.has(in_folder(folder, LIBRARY_MODULE)) then TYPES_FILE else LIBRARY_MODULE
 # Return the files the library carries when the types module is being compiled.
 library_carried(folder: text, program: text) as list<text> := if is_library(folder, program) then carried_files(program) else []
-/* A program shares its raise tag with the library when it reads the compiled library, which defines its tag even
-   when it raises nothing. The program can then catch a raise in the library or a module compiled against it; otherwise,
-   the program has its own tag. */
-raise_module(folder: text, library: text) as text := if library == LIBRARY_MODULE then linked_name(in_folder(folder, LIBRARY_MODULE)) else ""
+/* A program shares its raise tag with the compiled library, which defines its tag even when it raises nothing, when it
+   reads that library or, carrying the library's source itself, calls a compiled module. The program can then catch a
+   raise in the library or a module compiled against it; otherwise, the program has its own tag. */
+raise_module(folder: text, library: text, typed: Block) as text := {
+	held = in_folder(folder, LIBRARY_MODULE)
+	if library == LIBRARY_MODULE or held_modules.has(held) and foreign_calls(typed).any(call => written_text(call, 1).ends_with(MODULE_ENDING)) then linked_name(held) else ""
+}
 # Check whether the program being compiled is the library, the types module.
 is_library(folder: text, program: text) as bool := library_place(program) == library_place(in_folder(folder, TYPES_FILE))
 
@@ -60,7 +64,7 @@ warmed(language: Language, folder: text, state: text, rules: text, held: text, p
 module_written(language: Language, folder: text, warm: Warmed, modules: list<Module>, typed: Block, file: text) as list<int> := {
 	own = modules.last
 	exported = compiled_once(own, added_records(Records(), statements_in(typed)))
-	m = emitted(typed, file, (exported + library_exports(language.modules.values.filter(module => module.file != file) + [modules.last])).map(signature => export_key(signature.definer)), language.build.memory, raise_module(folder, warm.library), is_library(folder, file), language.build.debug, language.build.fast)
+	m = emitted(typed, file, (exported + library_exports(language.modules.values.filter(module => module.file != file) + [modules.last])).map(signature => export_key(signature.definer)), language.build.memory, raise_module(folder, warm.library, typed), is_library(folder, file), language.build.debug, language.build.fast)
 	m.header = module_section(language, file, own, module_exports(m), library_carried(folder, file), statements_in(erased_program(typed)))
 	costed(Stage.Encode, () => c_described(m, module_bytes(m)) + (if shares_library(m) then library_section(folder) else []) + debug_sections(m, file))
 }
