@@ -1,0 +1,86 @@
+diff --git a/wap/core/emit/patterns.wap b/wap/core/emit/patterns.wap
+index b156ae0d8..86609ab5b 100644
+--- a/wap/core/emit/patterns.wap
++++ b/wap/core/emit/patterns.wap
+@@ -54,7 +54,7 @@ class Part {
+ 	value: list<int>
+ 	type: list<int>
+ }
+-/* the parts of a case pattern, `Circle(r)`, each field of the value cast to the case, or of a list pattern, each item
++/* the parts of a case pattern, `Circle(r)`, each field of the value cast to the case (case_seen), or of a list pattern, each item
+    and the rest; none for any other pattern */
+ field_parts(pattern: Node, value: list<int>, p: Emission) as list<Part> := match pattern {
+ 	List(items, Square, separator) => item_parts(items, value, type_of(pattern), p)
+@@ -66,12 +66,23 @@ field_parts(pattern: Node, value: list<int>, p: Emission) as list<Part> := match
+ 		# A constant's call is a value pattern and has no parts.
+ 		if not is_case(called) { return [] }
+ 		record = enum_declaring(p.records, called)
+-		cast = case_struct_of(record, case_declaring(p.records, called), p.m, p.records)
++		struct = pattern_struct(called, p)
+ 		types = case_fields(case_declaring(p.records, called)).map(field => known_layout(field_declared(field, record), p))
+-		(1 to #patterns).map(at => Part(patterns#at, value + case_field_read(cast, record, at), types#at))
++		(1 to #patterns).map(at => Part(patterns#at, value + case_field(struct, record, at), types#at))
+ 	}
+ 	_ => []
+ }
++pattern_struct(case: Node, p: Emission) as int := case_struct_of(enum_declaring(p.records, case), case_declaring(p.records, case), p.m, p.records)
++# The parts of a case pattern read the value cast to its case once, in a local of its own; another pattern's read the value.
++case_seen(pattern: Node, value: list<int>, p: Emission, f: Frame) as Seen := match pattern {
++	Call(called, _) => {
++		if has_fact(pattern, INVERSE) or not is_case(called) { return Seen([], value) }
++		struct = pattern_struct(called, p)
++		slot = slotted(f, "case seen in slot ${#f.slots}", nullable(struct)).index
++		Seen(value + heap_instruction(REF_CAST_NULL, struct) + local_set(slot), local_get(slot))
++	}
++	_ => Seen([], value)
++}
+ # A list pattern's parts are its items by their places, and the remaining items as a new list.
+ item_parts(items: list<Node>, value: list<int>, type: Term, p: Emission) as list<Part> := {
+ 	fixed = #fixed_items(items)
+@@ -95,9 +106,12 @@ pattern_test(pattern: Node, written: list<int>, p: Emission, f: Frame) as list<i
+ 	value = seeing.value
+ 	shape = shape_test(pattern, value, p)
+ 	if shape != ø {
+-		tested = field_parts(pattern, value, p).filter(part => not names_any(part.pattern))
+-		conjoined = (fits, part) => fits + IF + I32 + pattern_test(part.pattern, part.value, p, f) + ELSE + i32_const(0) + END
+-		return seeing.before + tested.fold(shape, conjoined)
++		held = case_seen(pattern, value, p, f)
++		tested = field_parts(pattern, held.value, p).filter(part => not names_any(part.pattern))
++		if tested is empty { return seeing.before + shape }
++		conjoined = (fits, test) => fits + IF + I32 + test + ELSE + i32_const(0) + END
++		tests = tested.map(part => pattern_test(part.pattern, part.value, p, f))
++		return seeing.before + ([held.before + tests#1] + tests[1 ..]).fold(shape, conjoined)
+ 	}
+ 	given = if has_fact(pattern, VALUED) then code(pattern, p, f) else literal(pattern, p.m) ?? if valued_type(pattern) != ø then code(pattern, p, f) else refused(pattern, "wap matches literals, names, cases and _ so far")
+ 	value + given.instructions + type_equality(type_of(pattern), p)
+@@ -119,8 +133,9 @@ names_held(pattern: Node, value: list<int>, type: list<int>, p: Emission, f: Fra
+ 	if text(pattern) == WILDCARD { return [] }
+ 	if names_any(pattern) { return value + kept(added_variable(pattern, type, p, f)) + DROP }
+ 	seeing = seen(pattern, value, p, f)
+-	bound_parts = field_parts(pattern, seeing.value, p)
+-	seeing.before + bound_parts.flat_map(part => names_held(part.pattern, part.value, part.type, p, f))
++	held = case_seen(pattern, seeing.value, p, f)
++	bound = field_parts(pattern, held.value, p).flat_map(part => names_held(part.pattern, part.value, part.type, p, f))
++	seeing.before + (if bound is empty then [] else held.before + bound)
+ }
+ /* A node's facts live in Meta, never in its shape: a pattern of another Node case, `List(items, b, s)`, tests the node
+    inside the Meta wrappers, so a pattern written for one stage matches in the next (core/stage.wap). The node has
+diff --git a/wap/core/emit/values.wap b/wap/core/emit/values.wap
+index 5eee50777..3049d2939 100644
+--- a/wap/core/emit/values.wap
++++ b/wap/core/emit/values.wap
+@@ -329,10 +329,10 @@ enum_layout(m: WasmModule) as list<int> := memory_layout(m, ENUM_TYPE) ?? nullab
+ # An enum's case with no fields is its tag alone.
+ plain_enums(m: WasmModule) as bool := memory_layout(m, ENUM_TYPE) != ø
+ tagged(m: WasmModule) as list<int> := if plain_enums(m) then [] else instruction(STRUCT_GET, [enum_base(m), 0])
+-# the field `at` of a case's own fields, after its record's, of the value on the stack cast to the case's struct
+-case_field_read(cast: int, record: Record, at: int) as list<int> := {
+-	heap_instruction(REF_CAST_NULL, cast) + instruction(STRUCT_GET, [cast, at + #fields_of(record)])
+-}
++# the field `at` of a case's own fields, after its record's, of the value on the stack, its type the case's struct
++case_field(struct: int, record: Record, at: int) as list<int> := instruction(STRUCT_GET, [struct, at + #fields_of(record)])
++# the same of a value on the stack cast to the case's struct
++case_field_read(cast: int, record: Record, at: int) as list<int> := heap_instruction(REF_CAST_NULL, cast) + case_field(cast, record, at)
+ /* a field's type as its record lays it out: a field varying with the record's parameters, `item: T`, `items: list<T>`,
+    holds any value, whatever its uses fill the parameter with */
+ field_declared(field: Node, record: Record) as Term := {

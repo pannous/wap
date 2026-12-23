@@ -117,12 +117,14 @@ tools_built() {
 	echo "$wap"
 }
 # native_wap_built <folder> [--standalone]: the tree's native wap (wap/extensions/native/driver.wap) built into the
-# folder, bin/wap with a copy of the compiler's seed folder beside it and wasmtime's library, the seed built into it too
-# with --standalone (build.sh); prints its path or the build's error
+# folder, bin/wap with a copy of the compiler's seed folder beside it, wasmtime's library and, where the installed wap
+# has it, wgpu's, the seed built into it too with --standalone (build.sh); prints its path or the build's error
 native_wap_built() {
+	local libraries="$(cd -P "$(dirname "$wap")/lib" && pwd -P)"
 	wap_linked "$1"
 	seed_folder_built && mkdir -p "$1/lib" && cloned "$seed_folder" "$1/wap-seed" \
-		&& cp "$(cd -P "$(dirname "$wap")/lib" && pwd -P)"/libwarp_wasmtime.* "$1/lib/" \
+		&& cp "$libraries"/libwarp_wasmtime.* "$1/lib/" \
+		&& find "$libraries" -maxdepth 1 -name 'libwgpu_native.*' -exec cp {} "$1/lib/" \; \
 		&& "$tree/wap/extensions/native/build.sh" --fast ${2-} "$1/wap-seed/wap.wasm" "$tree/wap/extensions/native/driver.wap" "$1/wap" "${WAP_LINKED[@]}" >"$1/build.log" 2>&1 \
 		|| { echo "the tree's native wap did not build: $(tail -3 "$1/build.log")" >&2; return 1; }
 	echo "$1/wap"

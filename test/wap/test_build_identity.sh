@@ -28,6 +28,8 @@ refused() {
 	output=$(wap_compiler_key "$first" "$scratch/seed/wap.wasm" 2>"$scratch/refusal.log"); status=$?
 	check "$1" "$([ "$status" != 0 ] && [ -z "$output" ] && [ -s "$scratch/refusal.log" ] && echo refused)" refused
 }
+# root reads every file, whatever its mode
+unreadable_refused() { if [ "$(id -u)" = 0 ]; then skipped "$1" "root reads every file"; else refused "$1"; fi; }
 check "identical relocated source trees share a key" "$(key "$second")" "$baseline"
 mv "$first/wap/one.wap" "$first/wap/renamed.wap"
 changed "a source rename changes build identity"
@@ -59,11 +61,11 @@ mv "$scratch/seed/wap.wasm" "$scratch/seed-held.wasm"
 refused "a missing seed produces no key"
 mv "$scratch/seed-held.wasm" "$scratch/seed/wap.wasm"
 chmod 000 "$first/wap/one.wap"
-refused "an unreadable source produces no key"
+unreadable_refused "an unreadable source produces no key"
 chmod 644 "$first/wap/one.wap"
 cp "$scratch/seed/wap.wasm" "$scratch/seed/types-example.wasm"
 chmod 000 "$scratch/seed/types-example.wasm"
-refused "an unreadable seed runtime module produces no key"
+unreadable_refused "an unreadable seed runtime module produces no key"
 chmod 644 "$scratch/seed/types-example.wasm"
 mv "$scratch/seed/types-example.wasm" "$scratch/types-example.wasm"
 mv "$first/wap/one.wap" "$first/wap/a source.wap"
@@ -93,6 +95,6 @@ before_alias=$(key "$third") || exit 1
 ln -s z-target "$third/wap/zz-alias"
 check "each directory alias contributes its logical path" "$(different_key "$third" "$before_alias")" changed
 chmod 000 "$first/lib"
-refused "an unreadable source directory produces no key"
+unreadable_refused "an unreadable source directory produces no key"
 chmod 755 "$first/lib"
 exit "$failures"
