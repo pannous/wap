@@ -586,6 +586,9 @@ check "wap --stage-costs says what each stage of the program's compile cost" "$(
 printf '\x00asm\x01\x00\x00\x00\x01\x06\x01\x60\x01\x7f\x01\x7f\x03\x02\x01\x00\x07\x0a\x01\x06square\x00\x00\x0a\x09\x01\x07\x00\x20\x00\x20\x00\x6c\x0b' >"$stage/plain.wasm"
 check "a program uses a plain wasm module's exported function" "$("$native_wap" "use \"$stage/plain.wasm\"
 print square(7)" 2>&1)" "49"
+check "a wasm module is used by its file's name, and takes a program's ints" "$(cd "$stage" && "$native_wap" 'use plain.wasm
+n = 7
+print square(n)' 2>&1)" "49"
 # a program is named as its author likes, the types module's own path included
 mkdir -p "$stage/named/types" && echo 'print "mine: ${1 + 2}"' >"$stage/named/types/types.wap"
 check "a program may be named types/types.wap" "$("$native_wap" "$stage/named/types/types.wap" 2>&1)" "mine: 3"
