@@ -23,3 +23,16 @@ wap-notes stays idle on purpose.
 | wean | 2bf3f7f4-a769-433c-95bd-79a4e7778b8a | claude-opus-5-6 | /Users/me/dev/angles/wean |  
 
 State, decisions and open questions: data/night/2026-12-22.md. Session crons die with the session: make them again.  
+
+## Rerun after the restart  
+
+- wap-bigint: hello on proof-function-any-2 (1294bb04a, the lib/logic.wap fix), read its cloud report, hand off (the certificates wait for it); then the traced prover build for nonzero-quotient-untested. Cloud: land-cloud-optional-and-logic, land-cloud-law-named-quotient-2.  
+- wap-samples-basics: only read the report of land-cloud-text-patterns, then hand off (wip-text-patterns 7ce6fecf1).  
+- wap-simplifier: only read the report of land-cloud-reached-once; is-one-pattern 5c30459c2 is queued at wap-integrator.  
+- wap-fixer: `bash probes/un/run.sh` in /Volumes/Worktrees/types-shadow (unknown-event-note, 93aac283a, local only).  
+- wap-samples-numbers: `bash probes/tour_new.sh` in /Volumes/Worktrees/samples-numbers-kind (then the build.sh fix lands alone); `bash test/wap/run.sh --wait hello element_wise math julia_page lists` in /Volumes/Worktrees/samples-numbers. Reports to read: generic-class, page-3, word-in-default.  
+- wean: `bash scripts/wasm.sh wean` in /Users/me/dev/angles/wean, then the checks of commit 116458e64 (structuralNamedF, kernel_maxheartbeats, instruction counts, the sample, the kernel comparison).  
+- wap-finds: the last 66 of the 240 other samples (count so far in data/samples/count.md); the list, dynamic, library, maps, markup and loops tests for mixed-numbers-in-lists. Reports to read: assigned-name-reads-back, mixed-numbers-in-lists, main-reds-2, samples-census.  
+- wap-wasmtime: only read cloud runs 51192810819 (law timings), 51195396024 (two full suites), 51203752325 (nine censuses); sorted-listing dd0e6494d is pushed for wap-integrator.  
+- wap-integrator: read the reports land-cloud-{types,keys,widening,dispatch,optional,patterns}-landed, set SIZE_NODES, then land sorted-listing dd0e6494d. narrowed-types and is-one-pattern are on main.  
+- wap-supervisor: remove the worktree /Volumes/Worktrees/narrowed-types (landed).  
