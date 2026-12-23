@@ -671,4 +671,6 @@ area(r)
 ,
 [yes, yes]
 no value'
+check "a program that is a function takes the result piped into it" "$("$native_wap" "2+2" | "$native_wap" "square" 2>&1)" "16"
+check "a function of a text takes the piped text as it is" "$(printf 'hello\n' | "$native_wap" "upper" 2>&1)" '"HELLO"'
 exit $((failures > 0))
