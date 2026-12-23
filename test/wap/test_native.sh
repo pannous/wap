@@ -366,9 +366,11 @@ libraries_beyond_system() {
 	esac
 }
 check "a standalone wap needs no library but the system's" "$(libraries_beyond_system "$stage/standalone/wap")" ""
-# `wap format <file>` prints the program in canonical spelling, by the compiler beside it
+# `wap format <file>` writes the program in canonical spelling in place, by the compiler beside it (wiki/cli.md "Formatting"):
+# a copy of a program of the stage, formatted and read, a refusal said
+format_read() { (cd "$stage" && cp "$1" "$2" && "$native_wap" format "$2" 2>/dev/null || echo "format failed"; cat "$2"); }
 printf '%s\n' 'x = 1+2' 'f(a)= a*2' >"$stage/unformatted.wap"
-check "wap format prints the program in canonical spelling" "$(cd "$stage" && "$native_wap" format unformatted.wap 2>&1)" "x = 1 + 2
+check "wap format prints the program in canonical spelling" "$(format_read unformatted.wap spelled.wap)" "x = 1 + 2
 f(a) = a * 2"
 # a record's instance is the C struct of its fields: C reads each at C's offset, and sees a field the program sets
 check "a native record crosses to C as the struct its fields make" "$(native_ran record_struct 'class Pair { tag: int32; weight: float; label: text }
@@ -423,7 +425,7 @@ check "a native program calls C from a library named by its path" "$(native_ran 
 exit(doubled(21))" >/dev/null; echo $?)" "42"
 # wap format keeps an else-if chain written over lines as it reads, and the formatted program runs (card format-else-if)
 printf '%s\n' 'x = 2' 'if x == 1 { print 1 }' 'else if x == 2 { print 2 }' 'else { print 3 }' >"$stage/else_if.wap"
-check "wap format keeps an else-if chain over lines" "$(cd "$stage" && "$native_wap" format else_if.wap >else_if_formatted.wap && cat else_if_formatted.wap)
+check "wap format keeps an else-if chain over lines" "$(format_read else_if.wap else_if_formatted.wap)
 $(cd "$stage" && "$native_wap" else_if_formatted.wap 2>&1)" "x = 2
 if x == 1 { print 1 }
 else if x == 2 { print 2 }
@@ -431,11 +433,11 @@ else { print 3 }
 2"
 # wap format writes a function's result type after `as`, the canonical spelling; the colon is its alias (wiki/function.md)
 printf '%s\n' 'f(x: int) as int := x + 1' 'g(x: int): int := x * 2' >"$stage/result_type.wap"
-check "wap format writes a result type after as" "$(cd "$stage" && "$native_wap" format result_type.wap 2>&1)" "f(x: int) as int := x + 1
+check "wap format writes a result type after as" "$(format_read result_type.wap result_type_formatted.wap)" "f(x: int) as int := x + 1
 g(x: int) as int := x * 2"
 # wap format keeps a range's atom unbracketed, `"abc"[1 .. 2]`, and the formatted program runs
 printf '%s\n' 'print("abc"[1 .. 2])' >"$stage/range_index.wap"
-check "wap format keeps an atom before .. unbracketed" "$(cd "$stage" && "$native_wap" format range_index.wap >range_index_formatted.wap && cat range_index_formatted.wap && "$native_wap" range_index_formatted.wap 2>&1)" 'print("abc"[1 .. 2])
+check "wap format keeps an atom before .. unbracketed" "$(format_read range_index.wap range_index_formatted.wap; cd "$stage" && "$native_wap" range_index_formatted.wap 2>&1)" 'print("abc"[1 .. 2])
 b'
 # a program compiled by a compiler named by a path from the current folder runs from any folder: its library is named
 # from the root (the user's rule 2026-11-26: a compiler's modules are found through its own folder)
@@ -469,7 +471,7 @@ check "wap release runs the program" "$(cd "$stage" && "$native_wap" release hel
 # used module's refusal leaves it reading the same (card refusal-partway)
 for refused in no yes; do
 	mkdir -p "$stage/format_$refused" && printf '%s\n' 'infix operator ⊕ := left + right' "$([ $refused = yes ] && echo 'to move piece from a to b := piece + a - b')" >"$stage/format_$refused/m.wap" && printf '%s\n' 'use "m.wap"' 'x = 1⊕2' >"$stage/format_$refused/p.wap"
-	check "wap format spaces an operator of a used module$([ $refused = yes ] && echo ' that refuses a form')" "$(cd "$stage/format_$refused" && "$native_wap" format p.wap 2>&1)" 'use "m.wap"
+	check "wap format spaces an operator of a used module$([ $refused = yes ] && echo ' that refuses a form')" "$(format_read "format_$refused/p.wap" "format_$refused/q.wap")" 'use "m.wap"
 x = 1 ⊕ 2'
 done
 # a file is one definition: one both included and used is refused, naming both (wiki/use.md)
@@ -547,7 +549,7 @@ check "a program is compiled anew when a module it uses by name changes" "$(cd "
 ho"
 # wap format writes an escape and a nul of a text as \e and \0, never the raw bytes
 printf '%s\n' 'x = "a\eb\0c"' >"$stage/escapes.wap"
-check "wap format keeps \e and \0 written as escapes" "$(cd "$stage" && "$native_wap" format escapes.wap 2>&1 | head -1)" 'x = "a\eb\0c"'
+check "wap format keeps \e and \0 written as escapes" "$(format_read escapes.wap escapes_formatted.wap | head -1)" 'x = "a\eb\0c"'
 # wap format check names each line format rewrites, the lines after one it drops or joins not shifted with it
 printf 'x = 1\n\n\n\ny = 2\nz=3+4\nw = 5\n' >"$stage/dropped.wap"
 check "wap format check lists the lines format drops and rewrites, not the unchanged ones after them" "$(cd "$stage" && "$native_wap" format check dropped.wap 2>&1; echo $?)" "dropped.wap:3: layout: 
@@ -572,7 +574,7 @@ check "a program that resumed collecting runs on" "$(heap_heard --heap-mb 64 res
 check "a program collecting itself while paused runs on" "$(heap_heard --heap-mb 64 collected.wap)" "done"
 # wap format keeps a postfix operator's operand unbracketed before a dot, `#ys!.last` counts ys!.last, and the formatted program runs
 printf '%s\n' 'ys: list<text>? = ["ab", "cde"]' 'print(#ys!.last)' >"$stage/postfix_dot.wap"
-check "wap format keeps #ys!.last as it reads" "$(cd "$stage" && "$native_wap" format postfix_dot.wap >postfix_dot_formatted.wap && tail -1 postfix_dot_formatted.wap && "$native_wap" postfix_dot_formatted.wap 2>&1)" "print(#ys!.last)
+check "wap format keeps #ys!.last as it reads" "$(format_read postfix_dot.wap postfix_dot_formatted.wap | tail -1; cd "$stage" && "$native_wap" postfix_dot_formatted.wap 2>&1)" "print(#ys!.last)
 3"
 # a script a test run starts finds the tree's wap of the compiler under test leading PATH, and tests that compiler,
 # never building one from it
