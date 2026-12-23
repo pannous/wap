@@ -217,7 +217,11 @@ write_site_served_files() {
 }
 
 # the samples' tracked files at their paths here: samples/ is a repository of its own, linked or cloned in
-sample_files() { git -C samples -c core.quotepath=off ls-files | sed 's|^|samples/|'; }
+# and the tree meshes and textures in SAMPLE_ASSETS, which its git ignores (pages.yml fetches them)
+SAMPLE_ASSETS=samples/graphics/ez_trees
+sample_files() {
+	{ git -C samples -c core.quotepath=off ls-files | sed 's|^|samples/|'; find "$SAMPLE_ASSETS" -type f -not -name .DS_Store; } | sort -u
+}
 
 # the repository's tracked files of these paths copied into <site> at their paths; the regular ones, not the links
 shipped_tracked() {
