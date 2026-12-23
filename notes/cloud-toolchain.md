@@ -4,8 +4,8 @@ A cloud box gets wap's toolchain as one prebuilt archive, `wap-cloud-toolchain-l
 the pre-release `cloud-toolchain` on pannous/wap, which `.github/workflows/cloud-toolchain.yml` builds and  
 `scripts/cloud-toolchain.sh` installs:  
 
-- `/opt/wap-toolchain/warp/`: warp, its wasmtime library (`lib/libwarp_wasmtime.so`, which the native wap links) and  
-  `wap`, a host that runs wap's modules until the tests build the tree's own native wap (test/wap/compile.sh). Installed  
+- `/opt/wap-toolchain/warp/`: warp, its wasmtime library (`lib/libwarp_wasmtime.so`, which the native wap links), built  
+  from warp's source at `WARP_LIBRARY`, and `wap`, a host that runs wap's modules until the tests build the tree's own native wap (test/wap/compile.sh). Installed  
   for a checkout, `wap` is wasmtime's command with the native wap's 4 GB heap (scripts/lib/wap-host.sh  
   `wasmtime_wap_written`)  
 - `/opt/wap-toolchain/wasmtime/`: the wasmtime command (scripts/lib/wap-host.sh)  
