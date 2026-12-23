@@ -1,0 +1,31 @@
+/* A named pattern that builds no value, a map or a list with an open part, stands for the pattern written after it
+   (wiki/pattern-matching.md "Named patterns"): with `pattern Adult = {age: >= 18}`, `ada is Adult` is
+   `ada is {age: >= 18}`, and so in an arm and after `find`. */
+use kernel.forms
+use core.stage
+use core.language
+use core.parse.cascade
+use core.analyze.declarations
+use core.rules.patterns
+
+# what leaves a part of a list pattern open
+OPEN_PARTS := [WILDCARD, ".."]
+
+# The language puts an open pattern in the place of its name before its match rules.
+patterns_named(language: Language) := language.build.shapers.add(program => names_replaced(program, language.grammar.patterns.values.filter(pattern => is_open(pattern.shape))))
+
+names_replaced(program: Node, patterns: list<Declared>) as Node := {
+	if patterns is empty { return program }
+	named: map<text, Node> = {}
+	for pattern in patterns { named[pattern.name] = holes_bared(pattern.shape) }
+	builds = (statement: Node) => anywhere(statement, n => has_fact(n, PATTERN_TAKEN) and named.has(text(n)))
+	rebuilt_statements(program, top_level_statements(program).filter(statement => not builds(statement)).map(statement => name_replaced(statement, named)))
+}
+name_replaced(n: Node, named: map<text, Node>) as Node := if n is symbol and named.has(text(n)) then placed_like(named[text(n)], n) else rebuilt(n, part => name_replaced(part, named))
+is_open(shape: Node) as bool := match shape {
+	List(items, Square, separator) => items.any(item => item is symbol and OPEN_PARTS.contains(text(item)))
+	List(items, Curly, separator) => not items.all(is_hole_word)
+	_ => no
+}
+# In an arm a hole is its name, `$label` the name label.
+holes_bared(n: Node) as Node := if is_hole_word(n) then placed_like(symbol(hole_variable(text(n))), n) else rebuilt(n, holes_bared)
