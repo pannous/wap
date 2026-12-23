@@ -292,7 +292,8 @@ call_chosen(n: Node, called: Node, scopes: list, given: list, expected: Term?, s
 	}) {
 		given = given.map(argument => got(argument, s, f))
 	}
-	beside = numerals_beside(given)
+	# one definition leaves no choice, its parameters say what each numeral is
+	beside = if #scopes.flat_map(scope => scope) == 1 then given else numerals_beside(given)
 	of_word = chosen_definition(n, called, scopes, beside, expected, s, f, written)
 	# a numeral only read from the word's type is the int it is: `c + 0` of a code point c joins texts, as `c + n` does
 	meant = if (1 to #beside).any(at => given#at is Number and refines_int(value_type(beside#at)) and reads_as(of_word.parameters#at ?? ANY_TERM, value_type(beside#at)!, s)) then chosen_definition(n, called, scopes, given, expected, s, f, written) else of_word
@@ -360,7 +361,7 @@ result_wanted(argument: Node, at: int, outer: list<Signature>, s: TypingState) a
 	# a function's name is the function where one definition takes its type there: `on exit {…}` beside exit();
 	# a map written out is of the map type one definition takes there, `paint(glow, {speed: 2})` a map<text, any>
 	taken = outer.map(definition => parameter_type_at(definition, at)).compact().unique()
-	named = if names_function(argument) then taken.filter(type => case_named(type, argument, s) != ø or function_parts(type) != ø and scoped_definitions(argument, s).flat_map(scope => scope).any(definition => definition.parameters == (function_parts(type)!).parameters)) else if is_map_written(argument) then taken.filter(type => key_type(type) != ø and not has_letters(type)) else []
+	named = if names_function(argument) then taken.filter(type => case_named(type, argument, s) != ø or function_wanted(type) != ø and scoped_definitions(argument, s).flat_map(scope => scope).any(definition => definition.parameters == (function_wanted(type)!).parameters)) else if is_map_written(argument) then taken.filter(type => key_type(type) != ø and not has_letters(type)) else []
 	if #named == 1 { return named#1 }
 	results = results_written(argument, s)
 	if #results < 2 { return ø }
@@ -472,7 +473,9 @@ statement_at(statement: Term, typed: TypedFunction, given: list, s: TypingState,
 }
 /* a value's own word, a function of that name taking one parameter as takes has it: a map's, `m.keys`, beside its
    entries, `m.name` (wiki/map.md); an any's, `e.message` of a caught value, before the field of a record of that name */
-own_word(key: Node, s: TypingState, takes: (Node) -> bool) as bool := definitions_named(text(key), s).any(definition => takes_count(definition, 1, s) and takes(parameters_in(definition, s)#1))
+own_word(key: Node, s: TypingState, takes: (Node) -> bool) as bool := definitions_named(text(key), s).any(definition => is_of_one(definition, s) and takes(parameters_in(definition, s)#1))
+# whether a word is said of one value: a tag, `a(set = {}, …)`, is called of none, so it leaves `m.a` the map's entry
+is_of_one(definition: Signature, s: TypingState) as bool := takes_count(definition, 1, s) and not takes_count(definition, 0, s)
 takes_map(parameter: Node) as bool := {
 	type = type_given(parameter) ?? return no
 	type_word(type) == MAP_TYPE
@@ -512,7 +515,7 @@ part_typed(n: Node, typed: Node, key: Node, s: TypingState, f: TypeFrame, expect
 	# a word no function has read as its alias's word, `xs.length` count(xs), beside a type named length too
 	word = if definitions_named(text(key), s).any(computes) then key else refitted(symbol(word_aliased(text(key))), key)
 	named = definitions_named(text(word), s)
-	if named is empty {
+	if named is empty or read_as_any and not named.any(definition => is_of_one(definition, s)) {
 		# an any's key named like no word is a map's entry, chosen when the program runs (wiki/map.md): `json.parse(t).name`;
 		# a value whose type a `#` reads by a text key, its entry too: a tag's, `cat.x` (wiki/data.md)
 		if read_as_any or text_keyed(record, s) { return entry_read_typed(n, if holds_map(held) then converted(typed, ANY_TERM, s, typed, ITEM_HOLDS, f) else typed, key_text(key), TEXT_TERM, s, f) }
@@ -766,7 +769,7 @@ plain_places(definition: Signature, given: list, el: Elaboration) as list<int> :
 takes_fitting(definition: Signature, given: list, s: TypingState, written: Written = UNWRITTEN) as bool := takes(definition, given, s, (argument, wanted) => fits(argument, wanted, s), written)
 argument_taken(argument: Node, parameters: list<Node>, at: int, held: Term?, wanted: Term?, s: TypingState, fit: function) as bool := {
 	if held != ø { return fit(with_answers(argument, s), held!) }
-	function_parts(wanted) != ø or conforms(value_type(argument), type_given(parameters#at), s) or fit(with_answers(argument, s), wanted) or is_held_place(parameters, at) and in_prop(value_type(argument))
+	function_parts(wanted) != ø or function_wanted(wanted) != ø and is_function_type(value_type(argument)) or conforms(value_type(argument), type_given(parameters#at), s) or fit(with_answers(argument, s), wanted) or is_held_place(parameters, at) and in_prop(value_type(argument))
 }
 /* a place whose type the parameters before it hold, a hypothesis's, `nonzero: b != 0`, or a family's at their values,
    `e: Even(m)`: a proof there chooses no overload, its argument is read at the call as the type there (held_at) */
@@ -932,14 +935,16 @@ taken_alike(word: Signature, signature: Signature, s: TypingState) as bool := {
 either_takes(a: Term?, b: Term?, s: TypingState) as bool := a == ø or b == ø or (base_of_optional(a) == ø) == (base_of_optional(b) == ø) and [[a!, b!], [b!, a!]].any(pair => converts_freely(pair#2, pair#1, s) or binds(pair#1, pair#2, s) or conforms(pair#2, pair#1, s))
 # whether a written type names one of these types, inside list<…>, an optional or a function type too
 mentions_type(type: Term?, names: list<text>) as bool := type != ø and (names.contains(type_text(type!)) or (type_parts(type) ?? []).any(part => mentions_type(part, names)))
-# the protocol words these types lack for these definitions' protocol parameters, each once
+/* the protocol words these types lack for these definitions' protocol parameters, each once; beside a definition
+   that asks for no protocol, one whose word takes a value of no written type, `widen(n)`, is not what refuses the call */
 words_missing(definitions: list<Signature>, types: list, s: TypingState, written: Written = UNWRITTEN) as list<Lack> := {
 	lacking = []
+	plain = definitions.any(definition => #definition.parameters == #types and definition.parameters.all(type => protocol_named(s.records, type) == ø))
 	for definition in definitions {
 		if #definition.parameters == #types {
 			for at in 1 to #types {
 				protocol = protocol_named(s.records, definition.parameters#at)
-				if protocol != ø { lacking += words_lacking(types#at, protocol, s) }
+				if protocol != ø and not (plain and fields_of(protocol).any(word => word_taken(word, types#at).any(type => is_word(type) and not names_type(written_of(type), s)))) { lacking += words_lacking(types#at, protocol, s) }
 			} # todo All prepositions are reserved words in WAP and should say so, rename to pos
 			lacking += bound_lacking(definition, taken_back(s.el, () => letters_unbounded(definition, types, s, [], written)) ?? [], s)
 		}
