@@ -76,7 +76,9 @@ placed() {
 # <store>/job-slots/count when present (43 parallel test runs of ten workers drove the load to 106)
 FREE_CORES=2
 JOB_PEAK_MEMORY=$((4608 * 1024 * 1024))
-MEMORY_RESERVED=$((8 * 1024 * 1024 * 1024))
+# the memory kept free: on the Mac, where people work beside the jobs, more than on a box that only runs jobs
+[ "$(uname)" = Darwin ] && RESERVED_GB=8 || RESERVED_GB=2
+MEMORY_RESERVED=$((RESERVED_GB * 1024 * 1024 * 1024))
 # one slot's memory budget, which its command's processes share (scripts/guarded.sh): twice a compile's peak; past it a
 # command runs away
 SLOT_MEMORY_CAP_GB=$((2 * JOB_PEAK_MEMORY / 1024 / 1024 / 1024))

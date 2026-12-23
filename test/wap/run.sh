@@ -220,12 +220,18 @@ one_run() {
 		*) bash "$1" ${2:+--compiler "$2"} ;;
 	esac
 }
+# the seconds a test's last run took, by its output; none where the runner was killed with it
+seconds_taken() { sed -n "s/^$TOOK \([0-9]*\) s$/\1/p" "$(outputs "$1")" 2>/dev/null | tail -1; }
 # the tests, the longest of their last run first (a test not run before counts as quick)
 longest_first() {
-	for test in "$@"; do printf '%s\t%s\n' "$(sed -n "s/^$TOOK \([0-9]*\) s$/\1/p" "$(outputs "$test")" 2>/dev/null | tail -1)" "$test"; done | sort -t $'\t' -k1,1nr | cut -f2-
+	for test in "$@"; do printf '%s\t%s\n' "$(seconds_taken "$test")" "$test"; done | sort -t $'\t' -k1,1nr | cut -f2-
 }
-# a test whose output does not end with ENDED was cut short: one ✗ says so, whoever killed it
-ended() { [ "$(tail -n 1 "$(outputs "$1")" 2>/dev/null)" = "$ENDED" ] || echo "✗ $(basename "$1") ran to its end" >>"$(outputs "$1")"; }
+# a test whose output does not end with ENDED was cut short: one ✗ says so, after how long and what the guard said of it
+ended() {
+	[ "$(tail -n 1 "$(outputs "$1")" 2>/dev/null)" = "$ENDED" ] && return
+	local seconds=$(seconds_taken "$1") killed=$(grep -m1 '^guarded.sh: killed' "$(outputs "$1")")
+	echo "✗ $(basename "$1") ran to its end: got stopped${seconds:+ after $((seconds / 60)) minutes}${killed:+, $killed}" >>"$(outputs "$1")"
+}
 # every test run in a job slot, niced (all_run <module or ""> <all: yes or no> <known: yes or no> <tests>), then the
 # summary written, compared with the baseline; a test waiting for its slot says so in its output
 all_run() {
