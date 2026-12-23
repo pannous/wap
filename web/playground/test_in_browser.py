@@ -934,8 +934,9 @@ def page_elements_wrong():
 		const root = document.getElementById("rendered").shadowRoot;
 		root.getElementById("who").value = {json.dumps(PAGE_ELEMENTS_NAME)};
 		root.querySelector("button").click();
-		await new Promise(done => setTimeout(done, {CLICK_MILLISECONDS}));
-		return root.querySelector("p").textContent;
+		const clicked = performance.now(), seen = [];
+		while (performance.now() < clicked + 20000 && root.querySelector("p").textContent === "-") await new Promise(done => setTimeout(done, 20));
+		return `${{root.querySelector("p").textContent}} after ${{Math.round(performance.now() - clicked)}} ms, value ${{document.getElementById("value").textContent}}, html ${{root.innerHTML}}, status ${{document.getElementById("status").textContent}}, console ${{JSON.stringify(playground.state())}}`;
 	}})()""")
 	shown = json.loads(shown) if shown.startswith('"') else f"(page gave no answer: {shown or browser_complaint})"
 	return [] if shown == PAGE_ELEMENTS_SHOWN else [f"typed {PAGE_ELEMENTS_NAME!r} and clicked: shown {shown!r}, expected {PAGE_ELEMENTS_SHOWN!r}"]
