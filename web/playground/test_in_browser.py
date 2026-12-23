@@ -95,6 +95,7 @@ LAUNCH_SECONDS = 90  # a page that is not loaded by then did not start: relaunch
 # playground-verify: right after a deploy the CDN served a mix of old and new files, 58 examples failing)
 DEPLOYED_WAIT_SECONDS = 600
 DEPLOYED_POLL_SECONDS = 10
+VERSION_FILE = "version.js"  # the commit and time of a build (build.sh)
 INCLUDE_PREFIX = "/__include__/"
 # where /__include__/<header> looks (wasi.js WARP_INCLUDE): the Rust compiler's FFI parser read its list from
 # src/formats/ffi_parser.rs, gone with src/
@@ -2001,10 +2002,23 @@ def live_differences(url, site):
 	return [f"{name} ({reply})" if isinstance(reply, OSError) else name for name, reply in differing if reply != open(os.path.join(site, name), "rb").read()]
 
 
+def build_time(version):
+	"""when the build of this version.js was made, as sortable UTC text"""
+	return re.search(r'built: "([^"]*)"', version)[1]
+
+
 def wait_until_deployed(url, site):
-	"""waits until `url` serves the files built into `site`; fails naming those still old after DEPLOYED_WAIT_SECONDS"""
+	"""waits until `url` serves the files built into `site`; fails naming those still old after DEPLOYED_WAIT_SECONDS.
+	A later build served there ends the run well: that build's own run checks it"""
 	deadline = time.time() + DEPLOYED_WAIT_SECONDS
+	with open(os.path.join(site, VERSION_FILE)) as version:
+		built = build_time(version.read())
 	while differing := live_differences(url, site):
+		with urllib.request.urlopen(urllib.parse.urljoin(url, VERSION_FILE), timeout=30) as reply:
+			served = build_time(reply.read().decode())
+		if served > built:
+			print(f"     {url} serves a later build ({served}, this one is {built}): its own run checks it")
+			sys.exit()
 		if time.time() > deadline:
 			sys.exit(f"{url} still serves other files than the build after {DEPLOYED_WAIT_SECONDS} s: {', '.join(differing)}")
 		print(f"     waiting for the deploy: {url} serves {len(differing)} files otherwise ({', '.join(differing[:5])})")
