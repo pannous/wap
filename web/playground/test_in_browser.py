@@ -305,9 +305,6 @@ FIREFOX_TERMINATED_PROMISING = ["uncaught exception: undefined"]  # card firefox
 # WebAssembly.promising, so whichever run replaces that worker next logs Firefox's anonymous uncaught exception (on the swirl
 # itself, also with a 3 s loop, or on the sample after it)
 FIREFOX_SKIPPED_SAMPLES = {"warp_compiled_wgsl_shader": "its worker, replaced, logs 'uncaught exception: undefined'"}
-# samples no tour runs : the largest growths of the tour's memory
-MEMORY_HUNGRY_SAMPLES = {"ringed_planet": "+211 MB: a 1920×1080 compute_toy painted on the CPU in headless Chrome",
-	"uniscript_text": "+195 MB: reads uniscript's 10 MB entities index", "sound_patterns": "+100 MB"}
 EXPECTED_CONSOLE = {SHADER_ERROR: ["Error while parsing WGSL", "errors while creating shader module", "parsing error"],
 	STOP_BUTTON: FIREFOX_TERMINATED_PROMISING, CLIPBOARD_READ: FIREFOX_TERMINATED_PROMISING,
 	BUG_BUTTON: ["403"]}  # the browser logs the refused wrong token itself
@@ -1787,9 +1784,6 @@ def check_examples(names, page_url=None, site=None, part=WHOLE_TOUR):
 	for name, sample in chosen:
 		if sample and isinstance(webdriver, FirefoxDriver) and name in FIREFOX_SKIPPED_SAMPLES:
 			print(f"skip samples/{name} in Firefox: {FIREFOX_SKIPPED_SAMPLES[name]}")
-			continue
-		if sample and name in MEMORY_HUNGRY_SAMPLES:
-			print(f"skip samples/{name}, memory hungry: {MEMORY_HUNGRY_SAMPLES[name]}")
 			continue
 		if sample:
 			verdict(f"samples/{name}", run_sample(name, samples[name]), compile_seconds())
