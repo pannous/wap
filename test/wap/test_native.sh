@@ -30,6 +30,20 @@ while n < 5 {
 	if n > 2 { k = k + 1 }
 }
 exit(k)' >/dev/null; echo $?)" "3"
+# the run's end, the program's `finished()`, which `on exit`, events and timers export (lib/events.wap): after a run that
+# went well, its exit(0) too, never after a failure
+finished_ran() {
+	native_ran "$1" "export finished() := {
+	print \"last\"
+	return
+}
+print \"first\"
+$2"
+	echo "exit $?"
+}
+check "a native program's finished() runs after its main" "$(finished_ran finished_main)" $'first\nlast\nexit 0'
+check "a native program's finished() runs after exit(0)" "$(finished_ran finished_exit 'exit(0)')" $'first\nlast\nexit 0'
+check "a native program's finished() stays out of a failed run" "$(finished_ran finished_failed 'exit(3)')" $'first\nexit 3'
 # the native wap (driver.wap, built by wap): `wap <program>` compiles with the wap.wasm beside it and runs the module;
 # the one compile.sh built once for the compiler under test, shared by every script, which a check copies before changing,
 # its tools beside it (tools_built)

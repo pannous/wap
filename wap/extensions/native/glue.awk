@@ -57,6 +57,8 @@ function struct_type(size) {
 }
 # the program answers host words (main.c wap_host_callback): `void w2c_program_host_word(w2c_program*, u64, …);`
 /^void w2c_program_host_word\(/ { glue = glue "#define PROGRAM_HOST_WORD 1\n" }
+# the program exports `finished()`, its run's end (main.c run_finished)
+/^void w2c_program_finished0x280x29\(/ { glue = glue "#define PROGRAM_FINISHED 1\n" }
 # the instantiation, the imported modules' instances in the header's order: WASI's, and each other module's wrapping it
 /^void wasm2c_[A-Za-z0-9_]+_instantiate\(/ {
 	listed = $0; sub(/^[^,]*, */, "", listed); sub(/\);.*$/, "", listed)

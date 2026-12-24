@@ -28,6 +28,8 @@ static struct w2c_wasi__snapshot__preview1* running_wasi;
 
 void instantiate(w2c_program* program, struct w2c_wasi__snapshot__preview1* wasi);
 void run_main(w2c_program* program);
+// the end of a run that went well, after the program's main or its exit(0)
+void run_finished(w2c_program* program);
 
 static uint8_t* at(struct w2c_wasi__snapshot__preview1* wasi, uint32_t address) { return wasi->memory->data + address; }
 static uint32_t load32(struct w2c_wasi__snapshot__preview1* wasi, uint32_t address) {
@@ -154,7 +156,7 @@ uint32_t w2c_wasi__snapshot__preview1_poll_oneoff(struct w2c_wasi__snapshot__pre
 	return 0;
 }
 void w2c_wasi__snapshot__preview1_proc_exit(struct w2c_wasi__snapshot__preview1* wasi, uint32_t code) {
-	(void)wasi;
+	if (code == 0) run_finished(wasi->program);
 	exit((int)code);
 }
 

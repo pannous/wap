@@ -174,4 +174,15 @@ void time_cap_set(int64_t seconds, const char* said, const char* file) {
 	if (!watching) { watching = 1; thread_started(cap_watching, NULL); }
 }
 
-void run_main(w2c_program* program) { w2c_program_main(program); }
+// the program's `finished()` runs its events, frames and timers (lib/events.wap), as after a module's run (run.wap ended)
+void run_finished(w2c_program* program) {
+#ifdef PROGRAM_FINISHED
+	w2c_program_finished0x280x29(program);
+#else
+	(void)program;
+#endif
+}
+void run_main(w2c_program* program) {
+	w2c_program_main(program);
+	run_finished(program);
+}
