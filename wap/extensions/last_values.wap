@@ -1,0 +1,44 @@
+/* `it` and `result` are the value of the line before, at a program's top level (wiki/it.md, wiki/result.md): `3 + 4`
+   then `it * 2` is `last = 3 + 4` then `last * 2`, under a name of its own, so no block, loop or function reads it. In
+   a block, `{ it * 10 }`, after `where` and in `f := it * 2`, `it` stays theirs, and a program's own `result` its own. */
+use kernel.forms
+use core.stage
+use core.bindings
+use core.language
+use core.parse.cascade
+use core.analyze.declarations
+use core.rules.lowering
+use extensions.modifiers
+
+LAST_WORDS := [IT_WORD, "result"]
+
+# The language holds last values before its shape rules.
+last_values_held(language: Language) := language.build.shapers.add(program => {
+	statements = top_level_statements(program)
+	words = LAST_WORDS.filter(word => not statements.any(statement => names_defined(statement).contains(word)))
+	made = statements.take(1)
+	for at in 2 to #statements {
+		last = fresh_symbol(IT_WORD)
+		reading = if gives_value(statements#(at - 1)) then last_read(statements#at, words, last) else statements#at
+		if reading != statements#at { made = made.take(at - 2) + [refitted(Set(last, made.last), statements#(at - 1))] }
+		made = made + [reading]
+	}
+	if made == statements then program else rebuilt_statements(program, made)
+})
+# the names a definition's or an assignment's left side writes, `f` and `x` of `f(x) := …`, none of any other line
+names_defined(statement: Node) as list<text> := match statement { Call(sign, parts) => if #parts == 2 and DEFINING_SIGNS.contains(text(sign)) then names_used(parts#1) else []; _ => [] }
+# a line that is code giving a value, `3 + 4`, `f(3)`, no definition and no phrase, which may be a statement
+gives_value(statement: Node) as bool := match statement {
+	Call(sign, parts) => names_defined(statement) is empty
+	Key(name, Op.None, List(given, Round, separator)) => yes
+	List(items, Square, separator) => yes
+	_ => statement is Number or statement is Text
+}
+# code with the last value's words written as its name where they are the line's own
+last_read(n: Node, words: list<text>, last: Node) as Node := match n {
+	Symbol(name) => if words.contains(name) then placed_like(last, n) else n
+	Call(sign, parts) => if text(sign) in [text(Op.Define), "=>"] then n else rebuilt(n, part => last_read(part, words, last))
+	List(items, Curly, separator) => n
+	List(items, Bracket.None, Space) => if items.any(item => text(item) == text(Where)) then n else rebuilt(n, part => last_read(part, words, last))
+	_ => rebuilt(n, part => last_read(part, words, last))
+}
