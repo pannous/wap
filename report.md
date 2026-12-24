@@ -20,7 +20,9 @@ What was wrong:
 - **`3m`**: the unit now wins and a note names the variable, as wiki/unit.md says. A parameter is still taken as the variable without a word: `f(m) := 3m` gives 6 for `f(2)`, because the reader that glues units sees definitions, not parameters.
 - **`try`**: `try y = 10 % x else 5` is still refused, as before ("nothing defines else"): the operator takes `x else 5` as its operand. `(10 % x)` in brackets works, and so does a call or an item.
 
-Tested on Linux x86-64: hello, the whole suite once, and after the last rebase the areas touched again. Nothing is red that plain main does not have red. Twelve lines looked new in the whole suite. Two came from a wrong word in my refusal text, since corrected. The other ten are red on plain main on this machine too: test_dev_wanted (2), test_uniscript, test_world_alone (no network), test_branch_review, test_native (2), test_samples (no samples folder linked) and test_universe_refusals_wanted (2).
+Tested on Linux x86-64: hello, the whole suite once, and after the last rebase the areas touched again. Nothing is red that plain main does not have red. Twelve lines looked new in the whole suite. Two came from a wrong word in my refusal text, since corrected. Nine are red on plain main on this machine too: test_dev_wanted (2), test_uniscript, test_world_alone (no network), test_branch_review, test_native (2) and test_universe_refusals_wanted (2). The last was test_samples, which had no samples folder.
+
+With the samples linked, test_samples has two red checks, neither from these fixes. Seven samples do not compile, the same seven the part file names. Six print nothing, because this machine lacks wgpu, SDL3, the uniscript library or the tree meshes; a compiler without the fixes fails on the same six.
 
 ## BIGGER
 
