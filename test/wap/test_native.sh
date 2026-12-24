@@ -531,6 +531,13 @@ print f(xs[0])
 print xs.map(x => "${x}")'
 for folder in here there/deeper; do mkdir -p "$stage/$folder" && printf '%s\n' "$same" >"$stage/$folder/same.wap" && $wap "$compiler" "$stage/$folder/same.wap" "$stage/$folder/same.wasm" >/dev/null 2>&1; done
 check "a program compiles to the same bytes in any folder" "$(cmp "$stage/here/same.wasm" "$stage/there/deeper/same.wasm" && grep -c "$stage\|$(dirname "$compiler")" "$stage/here/same.wasm")" "0"
+# app.wasm exports the program's own functions, none of the modules it uses, and holds only what they reach: a hello
+# is under 30 KB
+printf '%s\n' 'print "hello"' >"$stage/linked/small.wap" && (cd "$stage/linked" && "$native_wap" build --wasm small.wap >/dev/null 2>&1)
+check "wap build --wasm drops what a program never reaches" "$([ "$(module_bytes small.wasm)" -lt 30000 ] && $WASMTIME_RUN "$stage/linked/small.wasm" 2>&1)" "hello"
+printf '%s\n' 'export shout(t: text) as text := t.upper() + "!"' 'print shout("hi")' >"$stage/linked/shouting.wap" && (cd "$stage/linked" && "$native_wap" build --wasm shouting.wap >/dev/null 2>&1)
+printf '%s\n' 'use "shouting.wasm"' 'print shout("over there")' >"$stage/linked/calling.wap"
+check "a trimmed module keeps the functions it exports, which another program calls" "$(cd "$stage/linked" && "$native_wap" calling.wap 2>&1 | tail -1)" "OVER THERE!"
 check "a linked module names no folder to find modules in" "$(grep -c wap.library "$stage/linked/app.full.wasm")" "0"
 # `wap verify file.wap out.wasm` also compiles the program to out.wasm, which runs as a compile's module does (wiki/cli.md)
 (cd "$stage/linked" && "$native_wap" verify app.wap verified.wasm >/dev/null 2>&1)
