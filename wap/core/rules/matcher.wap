@@ -62,8 +62,8 @@ hole_matches(m: Matcher, n: Node, bindings: map<text, Node>) as bool := {
    refuses a local that hides that declaration (core/bindings.wap Fact.ReadWith); one taken as a type says so, as a
    variable of that name is a value (core/analyze/scope.wap variable_tested). */
 taken_by_hole(m: Matcher, n: Node) as Node := {
-	if is_type_hole(m) { return typed_hole(n, m.type) }
 	if m.stage != DECLARED_STAGE { return n }
+	if is_type_hole(m) { return typed_hole(n, m.type) }
 	declaration = hole_declaration(m, n)!
 	with_fact(typed_hole(if spelling_written(m.type) == CLASS_HOLE then declaration.record! else n, m.type), Fact.ReadWith, declaration.definer)
 }
@@ -166,7 +166,7 @@ of_shape(m: Matcher, n: Node) as bool := {
 # The code must have the shape named by a hole's type: Symbol, List, Key, Text, Number, Node or a case of the enum it names.
 of_type(m: Matcher, n: Node) as bool := {
 	type = spelling_written(m.type)
-	if m.type == Empty or ANY_SHAPES.contains(type) { return yes }
+	if m.type == Empty or type == NODE_TYPE { return yes }
 	match type {
 		"Symbol" => n is symbol
 		"List" => n is List
@@ -176,13 +176,15 @@ of_type(m: Matcher, n: Node) as bool := {
 	}
 }
 
-is_type_hole(m: Matcher) as bool := [TYPE_HOLE, TYPE_SHAPE].contains(spelling_written(m.type))
-# A type's name is a type word, a class or a type named for another (`type Long = int`) among the
-# declarations in force; a name that is an enum's case too, `Equal`, is the case.
+is_type_hole(m: Matcher) as bool := spelling_written(m.type) == TYPE_HOLE
+# A type is written with arguments or signs, `list<int>`, `int?`, or is a letter or a type's name: a type word, a
+# class or a type named for another (`type Long = int`) among the
+# declarations in force; a name that is an enum's case too, `Equal`, `Type(level)`, is the case.
 is_type_name(m: Matcher, n: Node) as bool := {
-	word = spelling_written(n)
+	word = spelling_written(match n { Call(called, items) => called; _ => n })
+	is_case = m.declarations.cases.contains(word)
 	declared = m.declarations.by_name.get(word) ?? []
-	is_name(n) and (TYPE_WORDS.contains(word) or declared.any(signature => signature.kind == DefinitionKind.Record or universe_level(signature.result) != ø) and not m.declarations.cases.contains(word))
+	if not is_name(n) then not is_case and is_type_written(n) else is_type_word(word) or is_letter_text(word) or declared.any(signature => signature.kind == DefinitionKind.Record or universe_level(signature.result) != ø) and not is_case
 }
 /* A declaration hole asks for the declaration of a function, a test of one
    value with result bool, or none written where it takes no type (`greet(x) := …` does), or a class; the lookup returns ø when the code is no such name. */
@@ -221,7 +223,7 @@ weight(m: Matcher) as int := LITERAL_WEIGHT * #m.annotations + match m.test {
 	Test.Literal => LITERAL_WEIGHT
 	Test.Hole => {
 		word = spelling_written(m.type)
-		if m.type == Empty or ANY_SHAPES.contains(word) then 0
+		if m.type == Empty or word == NODE_TYPE then 0
 		else if word == VALUE_HOLE or m.stage == TYPED_STAGE and has_letters(type_term(m.type)) then 1
 		else 2
 	}
