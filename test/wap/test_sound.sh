@@ -58,4 +58,6 @@ check "the MIDI outputs are listed, none sounding" "$(muted ports 'use sound
 print #midi_outputs() >= 0')" "yes"
 check "--muted is --mute, said" "$(cd "$stage" && $wap --muted --no-window ports.wap 2>&1)" "got it: --muted is --mute
 yes"
+check "a file played gives a sound of the file's length" "$(muted file_length 'use sound
+print play("tone.wav")' | tail -1)" "♪ 0.5 s"
 exit $((failures > 0))
