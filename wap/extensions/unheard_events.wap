@@ -1,5 +1,7 @@
 /* `on clik { … }` of a name that no file of the program emits and that is no word the library's `on` takes, `click`,
-   never runs, so compiling says it (wiki/signal.md). A program emitting a name found at run time is told nothing. */
+   never runs, so compiling says it (wiki/signal.md). A program emitting a name found at run time is told nothing.
+   `emit stored` of an event no file of the program handles does nothing, so compiling says that too, and refuses one
+   computed with, `1 + emit tax_rate`, which has no value (wiki/effect.md "Effect handlers"). */
 use kernel.forms
 use core.stage
 use core.pipeline
@@ -9,25 +11,59 @@ use core.bindings
 use core.language
 use core.errors
 use core.analyze.modules
+use core.analyze.declarations
+use core.parse.operator_table
+use core.parse.operators
+use types.operators
+use extensions.components
 
 ON_WORD := "on"
 EMIT_WORD := "emit"
 EMITTED_WORD := "emitted"
+# the words that give an event a listener called, `listen("alarm", data => …, no)`
+LISTENING_WORDS := [ON_WORD, "listen"]
+# the operators computing with their operands' values, by their groups in the table (types/operators.wap)
+ARITHMETIC_GROUPS := ["additive", "multiplicative", "power"]
 # the run's end, heard by the word of the types module that ends it, which is compiled and lists no words here
 EXIT_WORD := "exit"
 
 unheard_said(language: Language) := language.build.shapers.add(program => {
 	handlers = nodes_in(program).filter(n => event_heard(n) != "")
 	if handlers is not empty { unemitted_said(handlers, language) }
+	emits = nodes_in(program).filter(n => event_emitted(n) != "")
+	if emits is not empty { unhandled_said(emits, program, language) }
 	program
 })
+# the event an emit sends, a phrase as written, the call the rules make of it (sugar/events.wap) after a listener's
+event_emitted(emit: Node) as text := events_sent(ungrouped(emit)).find(event => event != "") ?? ""
+events_sent(n: Node) as list<text> := events_after(EMIT_WORD, n) + events_called([EMITTED_WORD], n)
+# the files of the program, none of the library's and none beside the compiler
+own_files(language: Language) as list<Operated> := {
+	standard = language.build.standard.values
+	language.operated.keys.filter(file => not file.starts_with(program.folder + "/") and not standard.any(modules => file in modules)).map(file => language.operated[file])
+}
+/* the emits no file handles: a file of definitions alone leaves its events to the program using it, and a page's own
+   script may listen to what the program emits */
+unhandled_said(emits: list<Node>, program: Node, language: Language) := {
+	own = own_files(language)
+	written = own.flat_map(file => nodes_in(file.code))
+	handled = written.flat_map(n => events_after(ON_WORD, n) + events_called(LISTENING_WORDS, n))
+	if "" in handled or not own.any(file => runs_statements(file.code)) or written.any(n => text(n) == MARKUP_TYPE) { return ø }
+	computed = nodes_in(program).flat_map(n => match n { Call(called, parts) => if group_of(language, text(called), Infix) in ARITHMETIC_GROUPS then parts else []; _ => [] })
+	for emit in emits.filter(emit => not event_emitted(emit) in handled) {
+		event = event_emitted(emit)
+		said = "no handler for event ${event}"
+		if computed.any(part => event_emitted(part) == event) { refused(emit, "${said}: `emit ${event}` gives no value to compute with; add on ${event} {…}") }
+		hint(warning_of(emit, said))
+	}
+}
 event_heard(handler: Node) as text := events_after(ON_WORD, handler).find(event => event != "") ?? ""
 names_of(event: text) as list<text> := ["", event, event.split(" ")#1]
 unemitted_said(handlers: list<Node>, language: Language) := {
 	standard = language.build.standard
 	taken = [EXIT_WORD] + standard.keys.filter(word => standard[word].any(file => file in standard[ON_WORD]))
-	own = language.operated.keys.filter(file => not standard.values.any(modules => file in modules)).map(file => language.operated[file])
-	emitted = own.flat_map(file => nodes_in(file.code)).flat_map(n => events_after(EMIT_WORD, n) + events_called(n))
+	own = own_files(language)
+	emitted = own.flat_map(file => nodes_in(file.code)).flat_map(events_sent)
 	heard = emitted + taken + language.operated.values.flat_map(file => enum_words(file.code))
 	known = heard + own.flat_map(file => file.words)
 	unheard = handlers.filter(handler => not names_of(event_heard(handler)).any(name => name in known))
@@ -54,8 +90,8 @@ events_after(word: text, n: Node) as list<text> := match n {
 	_ => []
 }
 name_word(item: Node) as text := match item { List(items, bracket, separator) => ""; Key(name, Op.None, data) => text(name); _ => text(item) }
-# the name `emitted("alarm", data)` gives, "" where the run finds it
-events_called(n: Node) as list<text> := match n {
-	Key(called, Op.None, List(given, Round, separator)) => if text(called) == EMITTED_WORD and given is not empty then [match given#1 { Text(event) => event; _ => "" }] else []
+# the name a call of one of the words gives, `emitted("alarm", data)`, "" where the run finds it
+events_called(words: list<text>, n: Node) as list<text> := match n {
+	Key(called, Op.None, List(given, Round, separator)) => if text(called) in words and given is not empty then [match given#1 { Text(event) => event; _ => "" }] else []
 	_ => []
 }
