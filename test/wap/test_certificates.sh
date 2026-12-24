@@ -101,5 +101,9 @@ own_text_changed() { "$wap" "$seed/verify.wasm" --seed "$seed" --certificates --
 check "a class's own text keeps the certificates of what calls it" "$(own_text_changed; own_text_changed; own_text_changed)" "0
 0
 0"
+# the first verify in a fresh build folder, before anything is compiled there: its tools come with the library module they link
+fresh="$folder/fresh" && mkdir -p "$fresh" && cloned "$(dirname "$(dirname "$wap")")/wap-seed" "$fresh/wap-seed" && cloned "$(dirname "$wap")" "$fresh/bin"
+(cd "$fresh/bin/wap-seed" && rm -f "${WAP_TOOLS[@]%%:*}" $WAP_LIBRARY_LINKED)
+check "the first wap verify in a fresh build folder proves a law" "$(wap_tools_beside "$fresh/bin/wap" 2>&1 && "$fresh/bin/wap" verify --again "$folder/let_result.wap" 2>&1 | grep -E '^r: |no module' | head -1)" "r: Proved"
 rm -rf "$folder"
 exit $((failures > 0))

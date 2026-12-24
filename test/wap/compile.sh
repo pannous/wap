@@ -107,13 +107,10 @@ machine_code_copied() {
 }
 # tools_built: the native wap with the tools beside it (scripts/lib/wap-beside.sh WAP_TOOLS), for a script that runs
 # them (`wap verify`, `wap usage`): each compiled the first time a script asks, into the compiler's seed folder, which
-# every native wap built from then on copies, and copied beside this one; prints the native wap. With no wasm2c the
+# every native wap built from then on copies, and copied beside this one (wap_tools_beside); prints the native wap. With no wasm2c the
 # installed wap runs the modules, its own tools beside it
 tools_built() {
-	local module
-	command -v wasm2c >/dev/null || { echo "$wap"; return; }
-	wap_tools_built "$tree" "$seed_folder/wap.wasm" || return 1
-	for module in "${WAP_TOOLS[@]%%:*}"; do tree_copied "$seed_folder/$module" "$(dirname "$compiler")/$module" || return 1; done
+	! command -v wasm2c >/dev/null || wap_tools_beside "$wap" || return 1
 	echo "$wap"
 }
 # native_wap_built <folder> [--standalone]: the tree's native wap (wap/extensions/native/driver.wap) built into the
