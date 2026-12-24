@@ -189,12 +189,30 @@ settled_term(n: Node, x: Entering) as Term? := {
 proof_by(statement: Term, laws: list<Node>, x: Entering, quiet: bool = no) as Term? := {
 	if x.typing { return waiting(x.s, proof: yes) }
 	prover = TYPES.prove ?? return ø
+	acting = acting_in([statement], if quiet then CONDITION_EFFECTS else PROOF_EFFECTS, effects_joined(x.s))
+	if acting != ø { return if quiet then ø else raise acting! }
 	given = after_changes(x)
 	read = anew(given) ?? return ø
 	values = laws.map(law => match law { Get(subject, _) => { t = term_of(subject, given) ?? return ø; renamed(t, given.variables, read.variables) }; _ => ø })
 	found = prover(ByHole(x.c, scope_closed(x.c, read.variables.filter(variable => variable_id(variable) != 0)), renamed(statement, given.variables, read.variables), laws, name => function_named(name, x), quiet, values)) ?? return ø
 	renamed(found, read.variables, given.variables)
 }
+# The refusal of a proof using these terms, `refused by effect: now has IO, …`, for the first function with an effect not allowed they name, or a declaration they name does in its type or its value; a definition the kernel took in ends, `^` by its kernel meaning, so what may not end under it is in its value; ø where there is none
+acting_in(terms: list<Term>, allowed: list<Effect> = PROOF_EFFECTS, joined: Joining = TYPED.state!.final!) as text? := {
+	waiting = terms.flat_map(constants_in)
+	seen: map<int, bool> = {}
+	while waiting is not empty {
+		id = constant_id(waiting.pop())
+		d = if seen.has(id) then continue else declared_at(TYPES.environment, id) ?? continue
+		seen[id] = yes
+		found = (joined.found.get(d.name) ?? []).filter(effect => not (if unfolding(d) == ø then allowed else CONDITION_EFFECTS).contains(effect))
+		if found is not empty { return refusal_text(EFFECT, "${key_word(d.name)} has ${effects_text(found)}, and a proof uses only functions that are pure and end") }
+		waiting.extend([d.type, unfolding(d)].compact().flat_map(constants_in))
+	}
+	ø
+}
+class Typed { state: TypingState? = ø }  # the program's typing, whose effects are joined at its end
+TYPED: Typed = Typed()
 /* the same reading as a proof reads it, no function's Γ any more (one that is none is as it is): a variable entered
    again (terms.wap again) that a binder before speaks of, in its type or the value it is taken for, is a new one of its
    type from there on, and each binder after it whose type reads it a new one of that type read of it, so what was known
@@ -278,6 +296,7 @@ open_met(obligation: Obligation, statement: Term, reading: Entering) as bool := 
    (extensions/wasm/modules.wap kernel_entry), its theorems and laws and the obligations where the provers answer; a
    proof and `effects of` ask as they are typed. Every function where all are judged */
 typing_settled(conditions: list<Condition>, own: list<TypedFunction>, s: TypingState) := {
+	TYPED.state = s
 	pending_resumed(s.late, s)
 	by_key = instances_keyed(s.functions)
 	theorems_entered(by_key, s)
