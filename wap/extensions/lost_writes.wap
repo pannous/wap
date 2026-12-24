@@ -12,6 +12,8 @@ use core.bindings
 use core.errors
 use core.type_notation
 use core.analyze.types
+use core.analyze.fits
+use core.analyze.terms
 use core.analyze.effects
 use core.analyze.function_values
 use core.emit.functions
@@ -31,10 +33,11 @@ lost_writes_refused(statements: list<Node>, x: Joining) := {
 	functions = x.by_key.values
 	if not functions.any(typed => typed.function.name == GO_WORD) { return }
 	followed = yes
-	for given in (statements + functions.map(typed => typed.define)).flat_map(nodes_in).flat_map(task_given) {
-		tasks = functions_given(given, x)
-		if tasks is empty { followed = no }
-		for task in tasks { if not task_followed(task, x) { followed = no } }
+	nodes = (statements + functions.map(typed => typed.define)).flat_map(nodes_in)
+	at_once = nodes.flat_map(n => called_at_once(n, x))
+	values = nodes.filter(n => has_fact(n, ADAPTED) and not at_once.any(argument => same_object(argument, n)))
+	for given in nodes.flat_map(task_given) {
+		if not task_followed(given, x, values) { followed = no }
 	}
 	if followed { return }
 	for name in statements.flat_map(variable_given) {
@@ -53,34 +56,80 @@ functions_given(given: Node, x: Joining) as list<text> := {
 	named = fact_of(given, DEFINED_AT)
 	(if given is Fn then lambda_keys(given, x.s) else if named == ø then [] else [callee_key(named!, x)]).flat_map(key => instances_named(key, x))
 }
-# a write of the task's into a variable from outside it is refused; whether each function it calls is known
-task_followed(task: text, x: Joining) as bool := {
-	reached = [task]
-	followed = yes
+# the function values a call gives a function that only calls them, `xs.each(x => …)`: none is kept for a task to call
+called_at_once(n: Node, x: Joining) as list<Node> := match n {
+	Call(called, arguments) => {
+		named = fact_of(called, DEFINED_AT) ?? return []
+		given = instances_named(callee_key(named, x), x).map(key => x.by_key[key])
+		if given is empty { return [] }
+		only_calls = (at: int) => given.all(typed => only_called(body_of(typed), place_key(parameter_nodes(typed)#at)))
+		(1 to #arguments).filter(at => has_fact(arguments#at, ADAPTED) and only_calls(at)).map(at => arguments#at)
+	}
+	_ => []
+}
+# whether code uses the parameter of that key only to call it, and in no function value, which may outlive the call
+only_called(n: Node, parameter: text) as bool := match n {
+	Fn(parameters, body) => not nodes_in(body).any(part => is_named(part, parameter))
+	Call(called, arguments) => (is_named(called, parameter) or only_called(called, parameter)) and arguments.all(argument => only_called(argument, parameter))
+	_ => not is_named(n, parameter) and direct_parts(n).all(part => only_called(part, parameter))
+}
+is_named(n: Node, parameter: text) as bool := n is Symbol and fact_of(n, DEFINED_AT) != ø and local_key(n) == parameter
+/* functions and all they call: what they define, the names whose values they write, the function values they call
+   which no code names, and the names whose values those are handed */
+class Reach {
+	functions: list<text>
+	read: int = 0
 	inside: map<text, bool> = {}
-	written = []
-	at = 1
-	while at <= #reached {
-		own = own_of(reached#at, x)
-		for n in nodes_in(x.by_key[reached#at].define) {
-			if has_fact(n, DEFINER) { inside[place_key(n)] = yes }
-			if is_unknown_call(n, x) { followed = no }
-			written += written_names(n, own, x)
+	written: list<Node> = []
+	unnamed: list<Node> = []
+	handed: list<Node> = []
+}
+reach_read(reach: Reach, x: Joining) := while reach.read < #reach.functions {
+	reach.read += 1
+	key = reach.functions#(reach.read)
+	own = own_of(key, x)
+	for n in nodes_in(x.by_key[key].define) {
+		if has_fact(n, DEFINER) { reach.inside[place_key(n)] = yes }
+		match n {
+			Call(called, arguments) => if is_unknown(called, x) {
+				reach.unnamed.add(called)
+				reach.handed += arguments.filter(argument => not is_plain(value_type(argument))).flat_map(argument => reached_from(argument, own, x))
+			}
+			_ => ø
 		}
-		for call in own.calls { if x.by_key.has(call.key) { added_once(reached, call.key) } }
-		at += 1
+		reach.written += written_names(n, own, x)
 	}
-	for name in written {
-		outer = is_bound(name, DefinitionKind.Global) and not of_library(definer_of(name) ?? name) or is_bound(name, DefinitionKind.Capture) and not inside.has(local_key(name))
-		if outer and not is_everywhere(name) { refused(name, lost_said(name)) }
+	for call in own.calls { if x.by_key.has(call.key) { added_once(reach.functions, call.key) } }
+}
+# the names of a kind among these that come from outside the functions reached
+from_outside(names: list<Node>, reach: Reach, kind: DefinitionKind) as list<Node> := names.filter(name => {
+	outside = is_bound(name, kind) and not reach.inside.has(local_key(name))
+	outside and not of_library(definer_of(name) ?? name) and not is_everywhere(name)
+})
+/* a write of the task's into a variable from outside it is refused; whether each function it calls is known. Where one
+   is not, it may be any function made a value of a written function type: refused too when such a one writes into a
+   function's own variable, which nothing compares at the task's end */
+task_followed(task: Node, x: Joining, values: list<Node>) as bool := {
+	reach = Reach(functions_given(task, x))
+	if reach.functions is empty { reach.unnamed = [task] }
+	reach_read(reach, x)
+	for name in from_outside(reach.written, reach, Global) + from_outside(reach.written, reach, Capture) { refused(name, lost_said(name)) }
+	if reach.unnamed is empty { return yes }
+	while reach.unnamed is not empty {
+		count = taken_count(reach.unnamed.pop())
+		for key in values.filter(value => taken_count(value) == count).flat_map(value => functions_given(value, x)) {
+			if own_of(key, x).written is not empty { reach.written += reach.handed }
+			added_once(reach.functions, key)
+		}
+		reach_read(reach, x)
 	}
-	followed
+	for name in from_outside(reach.written, reach, Capture) { refused(name, "a task may call this by a function value, and " + lost_said(name)) }
+	no
 }
-# whether this calls a value of a function type, which any function of that type may be
-is_unknown_call(n: Node, x: Joining) as bool := match n {
-	Call(called, arguments) => callee_of(called, x) == ø and function_parts(value_type(called) ?? return no) != ø
-	_ => no
-}
+# how many values a function value takes
+taken_count(value: Node) as int := match function_parts(value_type(value)) { ø => 0; parts => #parts.parameters }
+# whether what is called is a value of a function type, which any function of that type may be
+is_unknown(called: Node, x: Joining) as bool := callee_of(called, x) == ø and function_parts(value_type(called) ?? return no) != ø
 is_everywhere(name: Node) as bool := {
 	type = type_text(value_type(name) ?? return no)
 	EVERYWHERE.any(shared => type.contains(shared))
