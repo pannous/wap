@@ -363,6 +363,9 @@ check "a law whose trial runs out of stack is Untested, saying why" "$(cd "$stag
 printf '%s\n' 'double(n: nat): nat := match n { zero => 0; successor(k) => double(k) + 2 }' 'print "hello"' 'law double(n) == n + n' 'law later(i: int): i + 1 > i' >"$stage/nameless.wap"
 check "a law without a name whose trial stops is shown once, by its statement" "$(cd "$stage" && "$native_wap" verify nameless.wap 2>/dev/null | grep -v '^rests on: ')" "double(n) == n + n, for every n: nat: Untested, its trial ran out of stack
 later: Proved"
+printf '%s\n' 'double(n: nat): nat := match n { zero => 0; successor(k) => double(k) + 2 }' 'law wrong(n: nat): double(n) == n' 'law both(a: nat, b: nat): double(b) == b or a > 5' >"$stage/wrong.wap"
+check "a counterexample is found before a larger trial runs out of stack" "$(cd "$stage" && "$native_wap" verify wrong.wap 2>/dev/null | grep -v '^rests on: ')" "wrong: FAILED, counterexample n = 1
+both: FAILED, counterexample a = 0, b = 1"
 printf '%s\n' 'at(i: int): int := if i > 5 then raise "past" else i' 'law kept(i: int): at(i) == i' >"$stage/raising.wap"
 check "a law whose trial raises is FAILED" "$(cd "$stage" && "$native_wap" verify raising.wap 2>/dev/null | grep -c '^kept: FAILED')" "1"
 # `wap verify` ends with the line of what the verdicts rest on (wiki/cli.md "Proofs"): a program's axioms its laws rest
