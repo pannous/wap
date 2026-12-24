@@ -8,6 +8,7 @@ use extensions.native.linking
 use extensions.native.compiler
 use extensions.wasm.sections
 use prove.verdicts
+use extensions.native.sandbox
 
 # The run calls the used modules' `finished()` functions at its end, using their context, count and host extern block.
 finishing: int = 0
@@ -107,6 +108,7 @@ ended(status: int) as never := {
 	global module_file
 	if status == 0 { each_finished() }
 	unlink(module_file)
+	if sandboxed { rmdir(folder_of(module_file)) }
 	exit(status)
 }
 time_cap_said() as text := {
@@ -241,11 +243,20 @@ store_made(arguments: list<text>, input: text = "", output: text = "") as int :=
 	if input is empty { wasi_config_inherit_stdin(wasi) } else { wasi_config_set_stdin_bytes(wasi, byte_vector(input)) }
 	if output is empty { wasi_config_inherit_stdout(wasi) } else { wasi_config_set_stdout_file(wasi, output) }
 	wasi_config_inherit_stderr(wasi)
-	wasi_config_inherit_env(wasi)
-	wasi_config_preopen_dir(wasi, ".", realpath(".", 0), 1)
-	wasi_config_preopen_dir(wasi, "/", "/", 1)
+	if not sandboxed { wasi_config_inherit_env(wasi) }
+	for folder in opened_folders() { wasi_config_preopen_dir(wasi, folder.path, folder.name, 1) }
 	checked(wasmtime_context_set_wasi(context, wasi))
 	store
+}
+# a folder a run may open, and the name it knows it by
+class OpenedFolder { path: text; name: text }
+/* the folders a run may open, the current one first (types/host.wap CURRENT_FOLDER): every one from the root; under
+   `--sandbox` the program's none, its compile's the run's own folder and wap's (sandbox.wap) */
+opened_folders() as list<OpenedFolder> := {
+	if confined { return [] }
+	if not sandboxed { return [OpenedFolder(".", realpath(".", 0)), OpenedFolder("/", "/")] }
+	own = folder_of(module_file)
+	[OpenedFolder(own, own), OpenedFolder(own, own), OpenedFolder(seed_folder, seed_folder)]
 }
 # Return a text's bytes as a new wasm byte vector owned by the call that receives it.
 byte_vector(t: text) as int := {
@@ -283,10 +294,12 @@ instance_ran(linker: int, context: int, module: int, importer: text, main: bool)
 	if failed(wasmtime_linker_instantiate(linker, context, module, instance, trap_at), trap_at) { return 0 }
 	finisher_kept(context, instance)
 	item = host_block(EXTERN_BYTES)
-	name = if main then MAIN_NAME else INIT_NAME
-	if wasmtime_instance_export_get(context, instance, name, byte_count(name), item) % BOOL_BYTE == 0 { return instance }
+	if not exports_function(context, instance, if main then MAIN_NAME else INIT_NAME, item) { return instance }
 	if failed(wasmtime_func_call(context, item + EXTERN_VALUE_OFFSET, 0, 0, 0, 0, trap_at), trap_at) then 0 else instance
 }
+# Whether the instance exports a function of that name, put into the extern at `item`; a module may export anything as main.
+EXTERN_FUNCTION := 0
+exports_function(context: int, instance: int, name: text, item: int) as bool := wasmtime_instance_export_get(context, instance, name, byte_count(name), item) % BOOL_BYTE != 0 and host_byte(item) == EXTERN_FUNCTION
 /* each module the module imports by a .wasm name (`use "m.wasm"`) the linker holds no instance of yet run and kept in
    it under its name, whether each was, a module that is not tried once; each C import as that C function
    (host_words.wap), the WASI calls main.c answers as its */
@@ -303,8 +316,12 @@ imports_linked(linker: int, context: int, module: int, importer: text) as bool :
 			if not started { unlinked += [module_name] }
 			linked = started and (linker_holds(linker, context, from, name) or missing_word_said(name, module_name)) and linked
 		}
+		else if confined and not module_name.ends_with(MODULE_SUFFIX) and not is_allowed(module_name, vector_text(name), imported) {
+			if import_type(imported) != 0 { c_function_defined(linker, imported, from, name, denied: yes) }
+		}
 		else if is_c_import(module_name) and not held { c_function_defined(linker, imported, from, name) }
-		else if module_name == WASI_MODULE and wasi_answers().has(vector_text(name)) {
+		# (a confined program gets wasmtime's own, which checks the types the module gives the call; main.c's trust them)
+		else if module_name == WASI_MODULE and not confined and wasi_answers().has(vector_text(name)) {
 			import_defined(linker, imported, from, name, wasi_answers()[vector_text(name)], 0)
 		}
 	}
@@ -318,7 +335,7 @@ imported_modules(module: int) as list<text> := {
 finisher_kept(context: int, instance: int) as int := {
 	global finisher_count
 	item = finishers + EXTERN_BYTES * finisher_count
-	if finisher_count < FINISHERS and wasmtime_instance_export_get(context, instance, FINISHED_NAME, byte_count(FINISHED_NAME), item) % BOOL_BYTE != 0 {
+	if finisher_count < FINISHERS and exports_function(context, instance, FINISHED_NAME, item) {
 		global finishing = context
 		global finisher_count = finisher_count + 1
 	}
@@ -429,7 +446,7 @@ laws_ran(module: int, path: text, output: text) as list<text> := {
 	trap_at = host_block(8)
 	trapped: list<text> = []
 	for name in names {
-		if wasmtime_instance_export_get(context, instance, name, byte_count(name), item) % BOOL_BYTE == 0 {
+		if not exports_function(context, instance, name, item) {
 			raise "law export ${name} is listed by the module but not found in its instance"
 		}
 		if law_trapped(context, item, trap_at) { trapped += [trap_verdict(long_at(trap_at))] }

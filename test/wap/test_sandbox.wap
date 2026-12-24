@@ -1,0 +1,42 @@
+/* wap --sandbox runs a program nobody vouches for (wiki/cli.md "Sandbox"): it computes and prints, and each other ability
+   it asks for is refused by name, the run ended there with status 1 */
+use test.check
+use test.wap.scripted
+
+secret = staged("secret.txt")
+write(secret, "secret")
+made = staged("made.txt")
+sandboxed(name: text, program: text) as Ran := run(["wap", "--sandbox", written(name, program)], merged: yes)
+DENIED := "needs the [a-zA-Z ]* capability"
+denied(name: text, program: text) as list<text> := {
+	answer = sandboxed(name, program)
+	matches_of(answer.out, DENIED) + ["${answer.status}"]
+}
+check("a program that computes and prints runs", sandboxed("plain", "xs = [1, 2, 3]\nprint xs.map(x => x * 2)\nsqrt(16.0)").out, "[2, 4, 6]\n4")
+check("reading a file is refused", denied("reads", "print read(\"${secret}\")"), ["needs the file capability", "1"])
+check("writing a file is refused", denied("writes", "write(\"${made}\", \"x\")"), ["needs the file capability", "1"])
+check("and nothing is written", exists(made), no)
+check("listing a folder is refused", denied("lists", "print list_files(\".\")"), ["needs the file capability", "1"])
+check("a process is refused", denied("runs", "exec(\"sh\", \"echo hi\")"), ["needs the process capability", "1"])
+check("a network request is refused", denied("asks", "print fetch(\"https://example.com\")"), ["needs the network capability", "1"])
+check("the environment is refused", denied("environment", "print env(\"HOME\")"), ["needs the environment capability", "1"])
+check("a C function is refused", denied("calls_c", "use c\nprint malloc(8)"), ["needs the C library capability", "1"])
+check("a C function no list names is refused too", denied("unknown_c", "getpgrp(): i32 from 'c'\nprint getpgrp()"), ["needs the C library capability", "1"])
+check("try does not catch a refusal", denied("catches", "print(try read(\"${secret}\") else \"caught\")"), ["needs the file capability", "1"])
+check("a file built into the program as it compiles is refused", [sandboxed("embeds", "print embedded(\"${secret}\")").status, lines_with(sandboxed("embeds", "print embedded(\"${secret}\")").out, "cannot read")], [1, 1])
+check("a word the program only could call is no refusal", sandboxed("may_read", "if no { print read(\"${secret}\") }\nprint \"on\"").out, "on")
+compiled("module", "print read(\"${secret}\")")
+check("a compiled module is refused the same", lines_with(wap_said(["--sandbox", module_of("module")]), "needs the file capability"), 1)
+# a module made by hand, in WebAssembly's text, gives a name any types it likes
+by_hand(name: text, module: text) as Ran := {
+	write(staged(name + ".wat"), "(module ${module})")
+	run(["wat2wasm", staged(name + ".wat"), "-o", module_of(name)])
+	run(["wap", "--sandbox", module_of(name)], merged: yes)
+}
+hypot_as(name: text, types: text, values: text) as list<text> := matches_of(by_hand(name, "(import \"m\" \"hypot\" (func $f ${types})) (func (export \"main\") ${values} call $f drop)").out, DENIED)
+check("an allowed word given more numbers than a call holds is refused", hypot_as("many", "(param${" i64" * 60}) (result f64)", " i64.const 1" * 60), ["needs the C library capability"])
+check("an allowed word given an address is refused", hypot_as("address", "(param i32) (result f64)", "i32.const 1"), ["needs the C library capability"])
+check("an allowed word giving a reference is refused", hypot_as("reference", "(param i64) (result externref)", "i64.const 1"), ["needs the C library capability"])
+check("a word of an older system interface is refused", matches_of(by_hand("older", "(import \"wasi_unstable\" \"path_open\" (func $f)) (func (export \"main\") call $f)").out, DENIED), ["needs the C library capability"])
+check("a module whose main is no function runs nothing", by_hand("no_main", "(memory (export \"main\") 1)").status, 0)
+check("only a program runs in the sandbox", run(["wap", "--sandbox", "build", staged("plain.wap")], merged: yes).status, 2)

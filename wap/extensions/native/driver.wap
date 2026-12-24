@@ -17,6 +17,7 @@ use extensions.native.console
 use extensions.native.programs
 use extensions.native.host_words
 use extensions.native.commands
+use extensions.native.sandbox
 use prove.verdicts
 use extensions.options
 
@@ -529,14 +530,16 @@ options_taken(given: list<text>) as list<text> := {
 	global collector
 	global interruption
 	global compile_options
+	global sandboxed
 	words = given
 	told = ""
-	while #words > 1 and (is_told_option(words#2) or is_compile_option(words#2)) or #words > 2 and is_cap_option(words#2) {
+	while #words > 1 and (is_told_option(words#2) or is_compile_option(words#2) or is_sandbox_option(words#2)) or #words > 2 and is_cap_option(words#2) {
 		option = canonical_option(words#2)
 		if option != words#2 { eprint("got it: ${words#2} is ${option}") }
 		if MemoryGb == option { memory_cap_gb = cap_given(words) }
 		else if Seconds == option { time_cap_seconds = cap_given(words) }
 		else if HeapMb == option { heap_mb = cap_given(words) }
+		else if is_sandbox_option(option) { sandboxed = yes }
 		else if is_compile_option(option) { compile_options = compile_options + [option] }
 		else {
 			told = told + bytes_between(option, 2, byte_count(option)) + "=yes\n"
@@ -546,7 +549,7 @@ options_taken(given: list<text>) as list<text> := {
 		}
 		words = followed(words#1, words, if is_cap_option(option) then 4 else 3)
 	}
-	wap_run_options_set(told)
+	if not sandboxed { wap_run_options_set(told) }
 	words
 }
 # the whole number a cap option is given, a value of any other form refused: `--seconds 1x` stops the run
@@ -583,20 +586,38 @@ console_started(words: list<text>) := {
 }
 # a compiled module, `wap m.wasm [arguments…]`: run as it is, its arguments from its file on
 module_file_ran(words: list<text>) := {
+	global sandboxed
 	global run_input = words#2
-	if not module_ran(module_loaded(words#2), followed(words#2, words, 3), words#2) { ended(run_status()) }
+	module = if sandboxed then module_compiled(words#2) else module_loaded(words#2)
+	global confined = sandboxed
+	if not module_ran(module, followed(words#2, words, 3), words#2) { ended(run_status()) }
 }
 /* the program's module, compiled or kept from an earlier run; then run: the module, the program's arguments after its
    name (source_named), which is its first */
 program_ran(words: list<text>) := {
+	global sandboxed
 	run_begun(words#2)
+	if sandboxed { return stranger_ran(words) }
 	code = code_of(words#2)
 	built_ran(program_module(words#2, compiler_hash(), code), words, code)
 }
+/* `wap --sandbox <program>`: the program's text compiled on the compiler's standard input, so no file it names is read,
+   its module never taken from machine code an earlier, open run kept; then run, refused what sandbox.wap does not list */
+stranger_ran(words: list<text>) := {
+	from_file = is_program_file(words#2)
+	if from_file and access(words#2, EXISTS) != 0 { eprint("wap: cannot read ${words#2}"); ended(FAILED_STATUS) }
+	# (a line end, so an empty file is a text too, never the compiler's to read)
+	code = if from_file then file_text(words#2) + "\n" else code_of(words#2)
+	global module_file
+	module = if compiled_collecting(words#2, code) then module_compiled(module_file) else 0
+	global confined = yes
+	built_ran(module, words, code)
+}
 # a program's run begun: its input named, the file its module goes to made and given
 run_begun(program: text) as text := {
+	global sandboxed
 	global run_input = program
-	global module_file = temporary_made(MODULE_TEMPLATE, MODULE_SUFFIX)
+	global module_file = if sandboxed then realpath(mkdtemp(temporary_path(SANDBOX_TEMPLATE)), 0) + SANDBOX_MODULE else temporary_made(MODULE_TEMPLATE, MODULE_SUFFIX)
 	module_file
 }
 # a program's module run, or the run ended where there is none; a program given as code has no file to be told
@@ -619,6 +640,11 @@ if command.words is not empty and words.drop(2).any(word => HELP_OPTIONS.contain
 	ended(0)
 }
 compile_options = compile_options + command.compiled_with
+# (a build, a check or the console would run the stranger's code, or tools on it, outside the sandbox)
+if sandboxed and command.action != Action.Program and command.action != Action.Module {
+	eprint("wap: ${CommandOption.Sandbox} runs a program: wap ${CommandOption.Sandbox} program.wap")
+	exit(2)
+}
 ran(command.action, if command.words is empty then words else followed(words#1, words, 3))
 # (an exit, not a value: the program shows none, so its module holds no text)
 ended(0)

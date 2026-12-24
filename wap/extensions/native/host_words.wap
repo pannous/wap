@@ -6,6 +6,7 @@
 use foreign
 use extensions.native.c
 use extensions.native.run
+use extensions.native.sandbox
 
 # A wasmtime value holds its kind and then its number in VALUE_BYTES (wasmtime_val_t).
 VALUE_BYTES := 32
@@ -29,7 +30,9 @@ LIBRARY_SLOT := FLOATS_SLOT + 8 * REGISTERS
 NAME_SLOT := LIBRARY_SLOT + 8
 STRUCT_SLOT := NAME_SLOT + 8
 DEVICE_SLOT := STRUCT_SLOT + 8
-RECORD_BYTES := DEVICE_SLOT + 8
+# 1 for a word a confined program is refused (sandbox.wap)
+DENIED_SLOT := DEVICE_SLOT + 8
+RECORD_BYTES := DENIED_SLOT + 8
 # An import's name contains the C name, then its marks: a struct's size `40*byte`, the effect Device.
 STRUCT_MARK := " "
 DEVICE_MARK := "Device"
@@ -57,6 +60,7 @@ native_call_struct(function: i64, integers: i64, count: i64, bytes: i64, size: i
 wasm_importtype_type(imported: i64): i64 from "c"
 wasm_externtype_as_functype_const(type: i64): i64 from "c"
 wasm_externtype_as_globaltype_const(type: i64): i64 from "c"
+wasm_functype_params(type: i64): i64 from "c"
 wasm_functype_results(type: i64): i64 from "c"
 wasm_valtype_kind(type: i64): i64 from "c"
 wasmtime_linker_define_func(linker: i64, module: i64, module_size: i64, name: i64, name_size: i64, type: i64, callback: i64, data: i64, finalizer: i64): i64 from "c"
@@ -77,7 +81,7 @@ slot_text(word: int, slot: int) as text := c_copied(long_at(word + slot), strlen
 # The function checks whether an import from the named module is a C function.
 is_c_import(module: text) as bool := module != WASI_MODULE and module != "host"
 # the import, `from` and `name` its host name vectors (size, data), defined in the linker as the C function of its name
-c_function_defined(linker: int, imported: int, from: int, name: int) as int := {
+c_function_defined(linker: int, imported: int, from: int, name: int, denied: bool = no) as int := {
 	type = import_type(imported)
 	record = host_block(RECORD_BYTES)
 	set_long_at(record + FUNCTION_SLOT, 0)
@@ -87,12 +91,25 @@ c_function_defined(linker: int, imported: int, from: int, name: int) as int := {
 	sizes = parts.filter(part => part.contains(STRUCT_TIMES))
 	set_long_at(record + STRUCT_SLOT, if sizes is empty then 0 else int(sizes#1.split(STRUCT_TIMES)#1))
 	set_long_at(record + DEVICE_SLOT, if parts.contains(DEVICE_MARK) then 1 else 0)
+	set_long_at(record + DENIED_SLOT, if denied then 1 else 0)
 	set_long_at(record + RESULT_SLOT, result_kind(type))
 	import_defined(linker, imported, from, name, callback_name(), record)
 }
 # the import defined in the linker as the C function of the executable's at `callback`, called with `data`
 import_defined(linker: int, imported: int, from: int, name: int, callback: int32, data: int) as int := wasmtime_linker_define_func(linker, long_at(from + 8), long_at(from), long_at(name + 8), long_at(name), import_type(imported), native_function(host_of(c_library()), host_of(callback)), data, 0)
 import_type(imported: int) as int := wasm_externtype_as_functype_const(wasm_importtype_type(imported))
+/* whether the import, by the types its own module gives it, is a call of plain numbers a record holds: at most REGISTERS
+   of them and one back, none an i32, which would be an address; a stranger's module may write any type beside a name
+   (sandbox.wap) */
+PLAIN_KINDS := [KIND_I64, KIND_F32, KIND_F64]
+is_plain_call(imported: int) as bool := {
+	type = import_type(imported)
+	if type == 0 { return no }
+	given = value_kinds(wasm_functype_params(type))
+	results = value_kinds(wasm_functype_results(type))
+	#given <= REGISTERS and #results <= 1 and (given + results).all(kind => PLAIN_KINDS.contains(kind))
+}
+value_kinds(types: int) as list<int> := (0 .. long_at(types)).map(at => wasm_valtype_kind(vector_item(types, at)) % 256)
 # A function type's result has this kind, or NO_RESULT if it has no result.
 result_kind(type: int) as int := {
 	results = wasm_functype_results(type)
@@ -102,7 +119,9 @@ result_kind(type: int) as int := {
 /* the call of an import's C function (its record `word`) with the `count` values at the host's `given`, its result
    written to the host's `results`: driver.wap's export host_word, which main.c's wap_host_callback calls */
 host_word_answered(word: int, caller: int, given: int, count: int, results: int, results_count: int) := {
-	memory = caller_memory(caller, word + EXTERN_SLOT)
+	if long_at(word + DENIED_SLOT) == 1 { capability_denied(slot_text(word, LIBRARY_SLOT), slot_text(word, NAME_SLOT)) }
+	# (a confined program gives no address, and its module may export no memory: is_plain_call)
+	memory = if confined then 0 else caller_memory(caller, word + EXTERN_SLOT)
 	integer_count = 0
 	float_count = 0
 	i = 0

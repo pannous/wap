@@ -1,0 +1,51 @@
+/* `wap --sandbox program.wap` (wiki/cli.md "Sandbox"): a stranger's program may compute, print, read its standard input
+   and tell the time. What it may do is decided here, where the host links the words the program's module imports
+   (run.wap imports_linked), never by what the compiler says of the program: a word on the list below is linked, any
+   other, a new one too, ends the run where it is called. Its compile is confined as well: it reads wap's own folder and
+   the program's text, no file the text names. */
+use extensions.native.c
+use extensions.native.run
+use extensions.native.host_words
+use extensions.native.linking
+use extensions.options
+
+# what the program's file is in place of the current folder: a new folder of the run's own, holding only its module
+SANDBOX_TEMPLATE := "/wap-sandbox-XXXXXX"
+SANDBOX_MODULE := "/program.wasm"
+SANDBOX_REFUSAL_STATUS := 1
+
+# `--sandbox` was given; the run now is the program's own, its compile over
+sandboxed: bool = no
+confined: bool = no
+
+# the WASI words a confined program may call: they reach only its arguments, its standard input and output, the clocks and randomness
+ALLOWED_WASI := ["args_get", "args_sizes_get", "clock_time_get", "fd_close", "fd_read", "fd_seek", "fd_write", "poll_oneoff", "proc_exit", "random_get"]
+# the C functions it may call: libm's, numbers in and a number out, no pointer among them (lib/native/m.wap)
+MATH_LIBRARY := "m"
+ALLOWED_MATH := ["cbrt", "fabsf", "fmin", "hypot", "ldexp", "ldexpf", "sqrtf"]
+# the run's options, of which a confined program is told none (driver.wap options_taken): it gets NULL, no address to read
+OPTIONS_LIBRARY := "c"
+OPTIONS_WORD := "wap_run_options"
+is_allowed(module: text, name: text, imported: int) as bool := {
+	if module == WASI_MODULE { return ALLOWED_WASI.contains(name) }
+	(module == MATH_LIBRARY and ALLOWED_MATH.contains(name) or module == OPTIONS_LIBRARY and name == OPTIONS_WORD) and is_plain_call(imported)
+}
+
+# what a refused word asks for, only said, never decided by: the words named here, else a file for WASI's and a C library for C's
+enum Ability {
+	Process = "process"
+	Network = "network"
+	Environment = "environment"
+	Files = "file"
+	Library = "C library"
+}
+ENVIRONMENT_WORDS := ["environ_get", "environ_sizes_get", "getenv", "setenv", "unsetenv"]
+PROCESS_WORDS := ["process_environment", "posix_spawn", "posix_spawnp", "system", "popen", "fork", "execv", "execve", "execvp", "waitpid", "kill", "proc_raise"]
+NETWORK_WORDS := ["network_asked", "socket", "connect", "bind", "listen", "accept", "getaddrinfo", "send", "recv", "sock_accept", "sock_recv", "sock_send", "sock_shutdown"]
+FILE_WORDS := ["fopen", "open", "read", "write", "unlink", "rename", "rmdir", "mkdir", "mkstemps", "mkdtemp", "chdir", "getcwd", "realpath"]
+ability_of(module: text, name: text) as Ability := if ENVIRONMENT_WORDS.contains(name) then Environment else if PROCESS_WORDS.contains(name) then Process else if NETWORK_WORDS.contains(name) then Network else if module == WASI_MODULE or FILE_WORDS.contains(name) then Files else Library
+# the run ended at a refused word, naming what it asks for
+capability_denied(module: text, name: text) as never := {
+	eprint("wap: capability denied: ${name} needs the ${ability_of(module, name)} capability, which wap ${CommandOption.Sandbox} does not grant")
+	ended(SANDBOX_REFUSAL_STATUS)
+}

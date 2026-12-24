@@ -194,6 +194,7 @@ wap/
       memory.wap              values in the memory, as wasm2c takes no GC type: layouts, literal words, the raise
       programs.wap            a program's machine code kept beside wap.wasm, program-<hash>.cwasm by its sources
       run.wap                 modules run by wasmtime's C API, their .wasm imports linked; the program's memory
+      sandbox.wap             `wap --sandbox`: the host words a program nobody vouches for may call, any other refused
     packed.wap                a Node as compact bytes and back, pack and unpack: each text and repeated subtree once
     warm.wap                  the compiler's warm state: the files it reads before a program, operated, packed
     rule_words.wap            the modules a file's rule words, operators and units bring in without a `use`
