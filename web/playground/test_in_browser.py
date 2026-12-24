@@ -190,10 +190,10 @@ REPORTED_EXAMPLE = "loops"
 BUG_BUTTON = "(the bug button sends a comment with the program; ?bug_token stores the token, a wrong one is refused)"  # card bug-report
 BUG_TOKEN = "wrong-probe-token"  # never the real one: the endpoint refuses it, so no card is made
 BUG_COMMENT = "probe comment"
-FIX_BUTTON = "(a button writes the use a hint proposes and runs the program again)"  # playground.js applyFix
-FIX_BUTTON_CODE = "gcd(12, 18)"
-FIX_BUTTON_LABEL = "use math"
-FIX_BUTTON_FIXED = ("6", "use math\ngcd(12, 18)")
+FIX_BUTTON = "(a button writes the use an error proposes and runs the program again)"  # playground.js applyFix
+FIX_BUTTON_CODE = "xs = [1, 2]\non add xs { print it }\nxs += 3\nprint xs"
+FIX_BUTTON_LABEL = "use signals"
+FIX_BUTTON_FIXED = ("3\n[1, 2, 3]", f"{FIX_BUTTON_LABEL}\n{FIX_BUTTON_CODE}")
 STALE_DEPLOY = "(a deploy under an open page reloads it before the next run, which runs the code kept)"  # card math-wasm-link
 STALE_DEPLOY_CODE = "40 + 3"
 # version.js as a later deploy serves it: another build than the page's
@@ -1317,7 +1317,7 @@ def gpu_jobs_wrong():
 
 
 def fix_button_wrong():
-	"""the button of a hint's `use`, clicked as a person clicks it (pointer events, not element.click(): the user's click
+	"""the button of an error's `use`, clicked as a person clicks it (pointer events, not element.click(): the user's click
 	had no effect while the probe's passed), leaves the fixed code and its value"""
 	run_code(FIX_BUTTON_CODE)
 	found = browser("eval", f"""(() => {{
