@@ -99,22 +99,27 @@ data = '''# Written by scripts/gen-unicode-tables.py (Unicode %s), do not edit: 
 # entries (gap from the last code point, 1 when compatibility, its code points) split by ;, a run of keys each one
 # code point at one distance written "gap flag *count distance". exclusions: CompositionExclusions.txt. folding: runs
 # (gap from the last run's last code point, count, stride, delta) of CaseFolding.txt's one-to-one C+F mappings, then
-# its F mappings to several code points (code point, those). upper and lower: the full case mappings the same way,
-# UnicodeData.txt's simple ones and SpecialCasing.txt's unconditional ones. letters: runs (gap from the last run's
-# end, length) of the code points of categories L*
+# its F mappings to several code points (code point, those). letters: runs (gap from the
+# last run's end, length) of the code points of categories L*
 unicode_version := "%s"
 unicode_ccc_text(): text := "%s"
 unicode_decomposition_text(): text := "%s"
 unicode_exclusion_text(): text := "%s"
 unicode_folding_text(): text := "%s"
 unicode_folding_multi_text(): text := "%s"
-unicode_upper_text(): text := "%s"
-unicode_upper_multi_text(): text := "%s"
-unicode_lower_text(): text := "%s"
-unicode_lower_multi_text(): text := "%s"
 unicode_letter_text(): text := "%s"
-''' % (VERSION, VERSION, ccc_text, decomp_text, excl_text, fold_text, multi_text, upper_text, upper_multi_text, lower_text, lower_multi_text, letter_text)
+''' % (VERSION, VERSION, ccc_text, decomp_text, excl_text, fold_text, multi_text, letter_text)
 open(os.path.join(root, "lib", "unicode_data.wap"), "w", encoding="utf-8").write(data)
+case_data = '''# Written by scripts/gen-unicode-tables.py (Unicode %s), do not edit: the full upper and lower case mappings,
+# UnicodeData.txt's simple ones and SpecialCasing.txt's unconditional ones, as texts of decimal numbers
+# types/characters.wap reads at the first text past ASCII. Runs (gap from the last run's last code point, count,
+# stride, delta), then the mappings to several code points (code point, those) split by ;
+upper_runs() as text := "%s"
+upper_several() as text := "%s"
+lower_runs() as text := "%s"
+lower_several() as text := "%s"
+''' % (VERSION, upper_text, upper_multi_text, lower_text, lower_multi_text)
+open(os.path.join(root, "wap", "types", "case_data.wap"), "w", encoding="utf-8").write(case_data)
 print("lib/unicode_data.wap", len(data.encode()), "bytes;", len(runs), "ccc runs,", len(decomp), "decompositions,", len(folding), "foldings,", len(upper), "upper,", len(lower), "lower")
 
 # --- the sampled test: NormalizationTest.txt's Part 0 whole, every SPARSE-th line of the other parts, the Hangul

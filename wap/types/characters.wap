@@ -33,7 +33,49 @@ bytes_mapped(t: text, mapped: (int) -> int) as text := {
 	for at in (first) .. byte_count(t) { set_text_byte(result, at, mapped(byte_at(t, at))) }
 	result
 }
-/* DEBT: lower and upper change ASCII letters only; the full Unicode mapping (wiki/Footguns.md "Case mapping",
-   uniscript) requires on-use linking so only programs calling them link uniscript. */
-lower(t: text) as text := ascii_lower(t)
-upper(t: text) as text := ascii_upper(t)
+/* The full Unicode mapping, the same in every language (wiki/Footguns.md "Case mapping"): `upper("straße")` is
+   "STRASSE". A text of ASCII letters needs no table; the first other one reads the table from case_data.wap. */
+lower(t: text) as text := if is_ascii(t) then ascii_lower(t) else case_mapped(t, lower_mapping())
+upper(t: text) as text := if is_ascii(t) then ascii_upper(t) else case_mapped(t, upper_mapping())
+is_ascii(t: text) as bool := {
+	for at in (0) .. byte_count(t) { if byte_at(t, at) >= CONTINUATION_FROM { return no } }
+	yes
+}
+kept_uppers: map<int, list<int>> = {}
+kept_lowers: map<int, list<int>> = {}
+upper_mapping() as map<int, list<int>> := {
+	global kept_uppers
+	if #kept_uppers == 0 { kept_uppers = case_mapping(upper_runs(), upper_several()) }
+	kept_uppers
+}
+lower_mapping() as map<int, list<int>> := {
+	global kept_lowers
+	if #kept_lowers == 0 { kept_lowers = case_mapping(lower_runs(), lower_several()) }
+	kept_lowers
+}
+codepoint_numbers(t: text) as list<int> := t.codepoints.map(c => ord(c))
+text_of_codepoints(ns: list<int>) as text := ns.map(n => text(codepoint(n))).join("")
+numbers_in(t: text) as list<int> := t.split(" ").filter(part => part != "").map(part => int(part))
+# the text with each code point the mapping changes replaced by what it maps to
+case_mapped(t: text, mapping: map<int, list<int>>) as text := text_of_codepoints(codepoint_numbers(t).flat_map(n => mapping.get(n) ?? [n]))
+# a case mapping read from its runs and its mappings to several code points: every code point it changes
+case_mapping(runs_text: text, multi_text: text) as map<int, list<int>> := {
+	table: map<int, list<int>> = {}
+	runs = numbers_in(runs_text)
+	edge = 0
+	for i in 0 upto #runs ÷ 4 {
+		start = edge + runs[4 * i]
+		count = runs[4 * i + 1]
+		stride = runs[4 * i + 2]
+		for j in 0 upto count {
+			n = start + j * stride
+			table[n] = [n + runs[4 * i + 3]]
+		}
+		edge = start + (count - 1) * stride
+	}
+	for entry in multi_text.split(";") {
+		ns = numbers_in(entry)
+		table[ns[0]] = ns.drop(1)
+	}
+	table
+}
