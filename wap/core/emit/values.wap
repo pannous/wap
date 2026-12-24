@@ -132,8 +132,7 @@ compound_layout(type: Term, at: Node?, m: WasmModule, records: Records) as list<
 		addressed = function_value_parts(type) != ø or function_parts(type) != ø or base_of_optional(type) != ø
 		return if addressed then I32 else layout_refused(type, at, MEMORY_NO_LAYOUT)
 	}
-	list_or_function_index = list_index(type, m, records) ?? function_value_index(type, m, records)
-	index = list_or_function_index ?? signature_value_index(type, m, records) ?? map_index(type, m, records)
+	index = list_index(type, m, records) ?? function_value_index(type, m, records) ?? signature_value_index(type, m, records) ?? map_index(type, m, records)
 	# a generic record's value, `Stack<int>`, is laid out as its record, its letters' fields any values
 	if index != ø then nullable(index)
 	else optional_layout(type, m, records) ?? (if declared_by(type) != ø then word_layout(head(type), m, records) else ø)
@@ -154,14 +153,16 @@ layout_refused(type: Term?, at: Node?, why: text = NO_LAYOUT) as list<int> := {
    for a type that is no map. Every map's type extends the map base, so `x is map` tests any map at once */
 map_index(type: Term, m: WasmModule, records: Records) as int? := {
 	if key_type(type) == ø { return ø }
-	why = "the emitter has no value layout for this type yet"
-	field = part => field_type(nullable(list_index(part, m, records) ?? refused_type(part, why)), MUTABLE)
-	collection_type(type, map_base(m), map_lists(type).map(field), m, records)
+	fields = () => map_lists(type).map(part => field_type(known_layout(part, m, records), MUTABLE))
+	collection_index(type, map_base(m), fields, m, records)
 }
-# the GC type of a list or a map of these fields, kept for the equality of two values of any (equality.wap)
-collection_type(type: Term, base: int, fields: list<list<int>>, m: WasmModule, records: Records) as int := {
-	index = added_type(m, final_type(base, struct_type(fields)))
+# the GC type of a list or a map, its fields asked for the first time only, kept for the equality of two values of any (equality.wap)
+collection_index(type: Term, base: int, fields: () -> list<list<int>>?, m: WasmModule, records: Records) as int? := {
+	placed = records.placed.get(type.hash)
+	if placed != ø and same(records.collections[placed!], type) { return placed }
+	index = added_type(m, final_type(base, struct_type(fields() ?? return ø)))
 	records.collections[index] = type
+	records.placed[type.hash] = index
 	index
 }
 map_base(m: WasmModule) as int := made_once(m.named, MAP_TYPE, () => added_type(m, open_type([], struct_type([]))))
@@ -260,10 +261,8 @@ known_layout(type: Term, m: WasmModule, records: Records, at: Node? = ø) as lis
    built open a recursion group, and a type that refers to none of its records stays out of it. */
 list_index(type: Term, m: WasmModule, records: Records) as int? := {
 	if item_type(type) == ø { return ø }
-	base = list_base(m)
-	items = items_index(type, m, records) ?? return ø
-	fields = [LIST_WORD_FIELD, field_type(nullable(items), MUTABLE), LIST_WORD_FIELD, LIST_WORD_FIELD]
-	collection_type(type, base, fields, m, records)
+	fields = () => [LIST_WORD_FIELD, field_type(nullable(items_index(type, m, records) ?? return ø), MUTABLE), LIST_WORD_FIELD, LIST_WORD_FIELD]
+	collection_index(type, list_base(m), fields, m, records)
 }
 list_base(m: WasmModule) as int := {
 	made_once(m.named, LIST_TYPE, () => added_type(m, open_type([], struct_type([LIST_WORD_FIELD]))))
