@@ -178,15 +178,14 @@ effects_of_group(group: list<text>, x: Joining) := {
 	writes_passed(group, x)
 	effects: list<Effect> = if may_not_end(group, x) then [Effect.Div] else []
 	for member in group {
-		effects += settled_of(member, x).effects
-		if shares_globals(own_of(member, x), x) { effects += [Effect.State] }
-		for call in own_of(member, x).calls {
-			if not group.contains(call.key) {
-				effects += found_of(call.key, x).filter(effect => not (call.caught and effect == Effect.Fail))
-			}
+		own = settled_of(member, x)
+		for effect in own.effects { added_once(effects, effect) }
+		if shares_globals(own, x) { added_once(effects, Effect.State) }
+		for call in own.calls.filter(call => not group.contains(call.key)) {
+			for effect in found_of(call.key, x) { if not (call.caught and effect == Effect.Fail) { added_once(effects, effect) } }
 		}
 	}
-	for member in group { x.found[member] = effects.unique }
+	for member in group { x.found[member] = effects }
 }
 /* whether a variable of the program gives different values at its reads: the program gives it another, or its value is one
    changed in place, a list, a map or a class instance */
@@ -221,7 +220,8 @@ shown_of(key: text, x: Joining) as list<Effect> := found_of(key, x) + (if own_of
 found_of(key: text, x: Joining) as list<Effect> := x.found.get(key) ?? raise "effects: ${key} is read before its group is joined"
 # A typed function's body is read once for its own effects and calls.
 own_of(key: text, x: Joining) as Own := {
-	if x.own.has(key) { return x.own[key] }
+	known = x.own.get(key)
+	if known != ø { return known! }
 	# A call back to the function may fail for any input while its body is being read.
 	x.own[key] = Own([], [], [], ø)
 	# the types module compiled as the program is its own library, with no scopes around it (pipeline.wap typed_modules)
@@ -337,7 +337,7 @@ effects_in(n: Node, caught: bool, own: Own, x: Joining) := match n {
 			safe = divisors != ø and (divisors!).map(at => divisor_met(arguments#at, caught, own)).all(met => met)
 			if divisors == ø { divisor_met(Empty, taken, own) }
 			own.passes.add(Pass(key, arguments, caught))
-			own.calls += [Callee(key, taken or safe)]
+			added_once(own.calls, Callee(key, taken or safe))
 		}
 	}
 	Prim(operation, arguments) => {
@@ -410,8 +410,8 @@ writes_passed(group: list<text>, x: Joining) := {
    and what it writes into is State (writes_passed) */
 value_given(key: text, caught: bool, own: Own, x: Joining) := {
 	if own_of(key, x).divisors != [] { divisor_met(Empty, caught, own) }
-	own.values += [Callee(key, caught)]
-	own.calls += [Callee(key, caught)]
+	added_once(own.values, Callee(key, caught))
+	added_once(own.calls, Callee(key, caught))
 }
 /* the variables of the functions around it a callee writes into, which are state of the function defining them: a
    list it made itself keeps the write, `seen = []; xs.map(x => { seen.add(x); x })`, any other of its variables is
