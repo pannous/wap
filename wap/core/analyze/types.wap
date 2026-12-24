@@ -309,9 +309,9 @@ class TypeFrame {
 	sets: list<text> = []
 	# whether what is typed is a typed rule's output, on which the typed rules do not fire (core/rules/typed.wap)
 	rewritten: bool = no
-	# the names this path gives a binding of their own, and the loop's around it as its round began (core/analyze/flow.wap)
+	# the names this path gives a binding of their own, and those a break or continue leaves the loop's round with (core/analyze/flow.wap)
 	bound: list<Bound> = []
-	loop_entry: list<Bound> = []
+	jumped: list<Bound> = []
 	# The names a pattern gives through a cast, set where its arm starts (matching.wap part_typed).
 	casts: list<Node> = []
 }
@@ -478,8 +478,7 @@ form_typed(n: Node, s: TypingState, f: TypeFrame, expected: Term?) as Node := ma
 	While(condition, body) => {
 		given_anew(given_in(n, s), f)
 		if f.gamma != ø { s.gamma_at[loop_place(if f.typed_function == ø then PROGRAM_KEY else instance_key(f.typed_function!), n)] = f.gamma! }
-		tested = condition_typed(condition, s, f)
-		typed = refitted(While(tested, looped(body, found(condition, tested, s, f).filter(finding => finding.arm == 1), s, f)), n)
+		typed = looped(n, condition, body, (tested, round) => refitted(While(tested, round), n), s, f)
 		# a loop on yes with no break in it ends only by a return or a raise: `loop { … return x }` gives no value of its own
 		if condition is True and not nodes_in(body).any(part => part is Break) then jumping(typed) else typed
 	}
@@ -492,8 +491,8 @@ form_typed(n: Node, s: TypingState, f: TypeFrame, expected: Term?) as Node := ma
 		if_typed(n, parts.condition, parts.then_part, parts.else_part, s, f, expected)
 	}
 	Return(value) => return_typed(n, value, s, f)
-	Break() => { jump_checked(n, f); jumping(n) }
-	Continue() => { jump_checked(n, f); jumping(n) }
+	Break() => { f.jumped += f.bound; jumping(n) }
+	Continue() => { f.jumped += f.bound; jumping(n) }
 	Record(name, fields, variants) => s.records.items.find(record => place_key(record_declared(record)) == place_key(name)) ?? refused(n, "typing holds no record declared here: the pipeline lost it")
 	Key(head, Op.None, List(items, Bracket.Curly, separator)) => instance_typed(n, head, items, separator, s, f)
 	Key(head, Op.None, List(items, Less, separator)) => type_value(type_term(n), n, s)
@@ -879,7 +878,10 @@ for_typed(n: Node, place: Node, count: Node, body: Node, s: TypingState, f: Type
 	given_anew(given_in(body, s), f)
 	remembered(place, INT_TERM, s, f)
 	counted = with_type_of(place, INT_TERM)
-	scoped(f, () => refitted(For(with_binder_made(counted, counted, s, f), count, looped(body, [], s, f)), n))
+	scoped(f, () => {
+		binder = with_binder_made(counted, counted, s, f)
+		looped(n, True, body, (tested, round) => refitted(For(binder, count, round), n), s, f)
+	})
 }
 
 /* a variable's bare container kind as its open type, `a: map` a map<α1, α2> and `a: list` a list<α1>, as `{}` and `[]`

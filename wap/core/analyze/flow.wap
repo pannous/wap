@@ -158,39 +158,45 @@ held_name(part: Node, s: TypingState) as Node := {
 	with_fact(held, DEFINED_AT, held)
 }
 
-/* A loop's body reads what its condition finds, `while n != ø` n's value, and is typed from the bindings before the loop: a name given its own binding of the same type gives
-   its value to the binding before the loop at the end, so the next round reads it; a name given another type or a
-   break or continue after such a binding, is refused. What tests found of a place the body gives a value ends before
-   the first round, as every later one starts after it. */
-looped(body: Node, known: list<Finding>, s: TypingState, f: TypeFrame) as Node := {
-	for part in nodes_in(body) { match part { Set(place, value) => forgotten(path_key(place) ?? "", f); _ => ø } }
+/* A loop is typed from the bindings before it, its condition first, whose findings its body reads, `while n != ø` n's
+   value. What is known of a place the loop gives a value ends before the first round, as every later one starts after
+   it. A name given its own binding gives its value to the binding before the loop at the round's end, so the next round
+   reads it; where that binding does not hold it, the name holds the type they join in from before the loop, and the
+   loop is typed again. `made` writes the loop of its condition and body, `before` the names' values as it starts. */
+looped(n: Node, condition: Node, body: Node, made: (Node, Node) -> Node, s: TypingState, f: TypeFrame, before: list<Node> = []) as Node := {
+	for part in nodes_in(n) { match part { Set(place, value) => forgotten(path_key(place) ?? "", f); _ => ø } }
 	entry = f.bound
-	outer = f.loop_entry
-	f.loop_entry = entry
 	present = f.present
-	typed = present_typed(body, known, s, f, EMPTY_TERM)
+	outer = f.jumped
+	f.jumped = []
+	tested = condition_typed(condition, s, f)
+	typed = present_typed(body, found(condition, tested, s, f).filter(finding => finding.arm == 1), s, f, EMPTY_TERM)
+	jumped = f.jumped
+	ends = (f.bound + jumped).filter(bound => rebound_since(bound, entry))
 	f.present = present.filter(finding => f.present.contains(finding))
-	ends = f.bound
-	f.loop_entry = outer
+	f.jumped = outer
 	f.bound = entry
-	if ends is empty { return typed }
-	for bound in ends.filter(bound => rebound_since(bound, entry)) {
-		before = definer_in(bound.name, entry)
-		type = definer_type(bound.name, before, s, f)
-		if definer_type(bound.name, bound.definer, s, f) != type {
-			refused(bound.definer, "${bound.name} is given a value of another type in this loop than it holds before it: give it that type before the loop, or use another name")
+	for bound in ends {
+		held = definer_in(bound.name, entry)
+		types = [bound.definer, held].map(definer => definer_type(bound.name, definer, s, f))
+		joined = joined_all(types, s) ?? any_joined(bound.name, types, n, s)
+		if joined != types#2 {
+			target = met_definer(bound.name, n, joined, s, f)
+			start = copied(bound.name, held, target, joined, s, f, n)
+			bound_to(bound.name, target, f)
+			return looped(n, condition, body, made, s, f, before + [start])
 		}
-		typed = ended(typed, copied(bound.name, bound.definer, before, type, s, f, bound.definer), s, EMPTY_TERM)
+		if jumped.contains(bound) { bindings_kept(n, entry, [bound], "before a jump out of the loop's round") }
+		typed = ended(typed, copied(bound.name, bound.definer, held, joined, s, f, bound.definer), s, EMPTY_TERM)
 	}
-	typed
+	loop = made(tested, typed)
+	if before is empty then loop else with_type_of(placed_like(Block(before + [loop]), n), EMPTY_TERM)
 }
 # This path creates a binding that its starting bindings do not hold.
 rebound_since(bound: Bound, entry: list<Bound>) as bool := place_key(definer_in(bound.name, entry)) != place_key(bound.definer)
-# A break or continue leaves the round with the bindings the loop began it with.
-jump_checked(n: Node, f: TypeFrame) := bindings_kept(n, f.loop_entry, f, "before this jump out of the loop's round")
 # A try's body can raise anywhere, so its handler and the code after it read the bindings it began with.
-try_checked(n: Node, entry: list<Bound>, f: TypeFrame) := bindings_kept(n, entry, f, "inside this try")
-bindings_kept(n: Node, entry: list<Bound>, f: TypeFrame, place: text) := for bound in f.bound {
+try_checked(n: Node, entry: list<Bound>, f: TypeFrame) := bindings_kept(n, entry, f.bound, "inside this try")
+bindings_kept(n: Node, entry: list<Bound>, bindings: list<Bound>, place: text) := for bound in bindings {
 	if rebound_since(bound, entry) {
 		refused(n, "${bound.name} is given a value of another type ${place}: give it that type before, or use another name")
 	}
