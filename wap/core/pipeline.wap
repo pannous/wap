@@ -17,6 +17,7 @@ use core.stage
 use core.bindings
 use core.parse.cascade
 use core.analyze.modules
+use core.analyze.calls
 
 # SCRIPT on the block of a program run as a script, whose last value it shows: a rule may ask it, `where script`
 SCRIPT := "script"
@@ -258,7 +259,7 @@ library_code_of(language: Language, types: Module) as Library := {
    DEBT: a types file compiled alone as the program (types/floats.wap) brings its definitions twice, being both the
      program and part of the library around it; calls.wap refuses "two definitions share the key".
      Fix: such a file is bound inside the rest of the types module only. */
-typed_modules(language: Language, modules: list<Module>, types: Module, program: text, kept: map<text, list<Node>> = {}, only: bool = no) as Block := {
+typed_modules(language: Language, modules: list<Module>, types: Module, program: text, kept: map<text, list<Node>> = {}, only: bool = no, library: Library? = ø) as Block := {
 	own = library_place(modules.last.file) == library_place(types.file)
 	held = if own then [] else used_modules(language, types.code).map(module => module.file)
 	program_modules = modules.filter(module => not module.file in held)
@@ -277,11 +278,23 @@ typed_modules(language: Language, modules: list<Module>, types: Module, program:
 			if unbound != ø { undefined_refused(unbound!) }
 			refused(named#1, "${named#1} comes from ${standard_sources(named#1).map(file_module_name).join(" or ")}, which ${file_module_name(file_of(named#1)!)} cannot use: name it otherwise")
 		}
-		return typed_modules(language, brought, types, program, kept, only)
+		return typed_modules(language, brought, types, program, kept, only, library)
 	}
-	library_code = if own then Library(Block([]), {}) else library_code_of(language, types)
+	library_code = library ?? if own then Library(Block([]), {}) else library_code_of(language, types)
 	if only and not own { modules_let_go(language, modules.last.file) }
-	read_in(language, modules.last.file, () => typed_by_rules(language, whole, if own then [] else types.signatures, library_code, program_modules.flat_map(module => module.signatures), modules.last.signatures, runs_statements(modules.last.code), files_used(program_modules)))
+	try read_in(language, modules.last.file, () => typed_by_rules(language, whole, if own then [] else types.signatures, library_code, program_modules.flat_map(module => module.signatures), modules.last.signatures, runs_statements(modules.last.code), files_used(program_modules))) catch (e: text) {
+		missed = nodes_in(whole).flat_map(part => word_missed(part, e, language.build.standard)).filter(name => file_of(name) == modules.last.file)
+		brought = standard_brought(language, modules, missed)
+		if modules_said(brought) == modules_said(modules) { raise e }
+		kept.remove(modules.last.file)
+		try typed_modules(language, brought, types, program, kept, only, library_code) catch (later: text) { raise if missed.any(name => place_of(name) in later) then e else later }
+	}
+}
+/* the word of `x.word` where typing refused it as no field and no function known, `refusal` saying so, and a standard
+   module defines it: a name bound to that module, at the place refused */
+word_missed(part: Node, refusal: text, standard: map<text, list<text>>) as list<Node> := match part {
+	Get(held, key) => if place_of(part) + nothing_reads(key) in refusal and standard.has(text(key)) then [refitted(standard_bound(key, standard[text(key)]), part)] else []
+	_ => []
 }
 # This returns the modules' files and the files each uses as one text.
 modules_said(modules: list<Module>) as text := modules.map(module => "${module.file} ${module.uses.unique.join(" ")}").join("\n")
