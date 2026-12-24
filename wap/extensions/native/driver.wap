@@ -456,6 +456,7 @@ built(words: list<text>) := {
 	given = words.drop(1)
 	options = given.filter(word => word.starts_with(OPTION_START))
 	program = given.find(word => not word.starts_with(OPTION_START)) ?? ""
+	if options.any(option => option.starts_with(Site as text)) { return library_command_ran(SITE_COMMAND, "build", words) }
 	if not program.ends_with(WAP_SUFFIX) { eprint("wap build takes a .wap file: wap build app.wap makes app"); exit(2) }
 	base = bytes_between(program, 0, byte_count(program) - byte_count(WAP_SUFFIX))
 	# `--certificates`: the build proves what it compiles with the certificates that still hold, writing the rest (wiki/cli.md)
@@ -531,12 +532,14 @@ options_taken(given: list<text>) as list<text> := {
 	global compile_options
 	words = given
 	told = ""
-	while #words > 1 and (is_told_option(words#2) or is_compile_option(words#2)) or #words > 2 and is_cap_option(words#2) {
+	while #words > 1 and (is_told_option(words#2) or is_compile_option(words#2)) or #words > 2 and (is_cap_option(words#2) or is_told_value_option(words#2)) {
 		option = canonical_option(words#2)
 		if option != words#2 { eprint("got it: ${words#2} is ${option}") }
 		if MemoryGb == option { memory_cap_gb = cap_given(words) }
 		else if Seconds == option { time_cap_seconds = cap_given(words) }
 		else if HeapMb == option { heap_mb = cap_given(words) }
+		# (an option's line holds one line: the breaks of its value are STEP_BREAKs, lib/host/native/page.wap)
+		else if is_told_value_option(option) { told = told + bytes_between(option, 2, byte_count(option)) + "=" + (words#3).replace("\n", STEP_BREAK) + "\n" }
 		else if is_compile_option(option) { compile_options = compile_options + [option] }
 		else {
 			told = told + bytes_between(option, 2, byte_count(option)) + "=yes\n"
@@ -544,7 +547,7 @@ options_taken(given: list<text>) as list<text> := {
 			if NoGc == option { collector = NO_COLLECTOR }
 			if Backtrace == option { interruption = INTERRUPTED }
 		}
-		words = followed(words#1, words, if is_cap_option(option) then 4 else 3)
+		words = followed(words#1, words, if is_cap_option(option) or is_told_value_option(option) then 4 else 3)
 	}
 	wap_run_options_set(told)
 	words
@@ -562,6 +565,7 @@ ran(action: Action, words: list<text>) := match action {
 	Action.Version => print(version())
 	Console => console_started(words)
 	Action.Build => built(words)
+	Action.Dev => library_command_ran(DEV_COMMAND, "dev", words)
 	Action.Test => tested(words)
 	Verify => verified(words)
 	Format => formatted(words)
@@ -593,6 +597,13 @@ program_ran(words: list<text>) := {
 	code = code_of(words#2)
 	built_ran(program_module(words#2, compiler_hash(), code), words, code)
 }
+/* a command written as a library program, `wap dev`, `wap build --site`, run as `wap <its file> <command>
+   <arguments…>` runs it */
+DEV_COMMAND := "lib/dev/command.wap"
+SITE_COMMAND := "lib/site/command.wap"
+library_command_ran(file: text, command: text, words: list<text>) := program_ran([words#1, seed_part(file), command] + words.drop(1))
+# spelled the same in lib/host/native/page.wap
+STEP_BREAK := "\r"
 # a program's run begun: its input named, the file its module goes to made and given
 run_begun(program: text) as text := {
 	global run_input = program
