@@ -3,8 +3,14 @@
 # channel; `ch.receive()` takes the oldest, running the tasks until one sent a value; `for v in ch {…}` receives until
 # the channel is closed and empty. Sending on a closed channel is an error, and so is waiting when no task is left to
 # send.
+# `chat = channel "chat"` is the channel of that name for every program of this user on the machine, with the same
+# words: it hears what is sent from its opening on, each value goes to one receiver, and `chat.receive()` waits for
+# other programs too. Its values travel as JSON through a database in the user's home folder, which no other user may read.
 use tasks
 use list
+use json
+use file
+use native.sqlite3
 
 class Channel {
 	waiting: list<any> = []
@@ -34,3 +40,45 @@ receive(ch: Channel): any := {
 }
 # `for v in ch {…}`: the next value, ø once the channel is closed and empty
 next(ch: Channel): any := if more(ch) then receive(ch) else ø
+
+# where the values sent to named channels wait, a folder of the user's alone
+CHANNELS_FOLDER := "~/.wap/channels"
+CHANNELS_FILE := "sent.sqlite"
+# how often a waiting receiver looks for a value of another program, and how long one program's write waits for another's
+LOOK_MS := 10
+BUSY_MS := 5000
+
+chmod(path: text, mode: i32): i32 from 'c'
+
+# a channel every program of the user may open by its name: its values come after the last one sent before it was
+# opened, and stand in a channel of this run once taken
+class MachineChannel { name: text, base: int, opened_after: int, taken: Channel }
+
+channel(name: text): MachineChannel := {
+	folder = home_expanded(CHANNELS_FOLDER)
+	ensured_folder(folder)
+	if chmod(folder, OWNER_ONLY) != 0 { raise "the folder ${folder} of the machine's channels is not this user's" }
+	base = sqlite3_open(path_join(folder, CHANNELS_FILE))
+	run(base, "pragma busy_timeout = ${BUSY_MS}")
+	run(base, "create table if not exists sent (id integer primary key autoincrement, channel text, value text)")
+	MachineChannel(name, base, rows(base, "select coalesce(max(seq), 0) from sqlite_sequence")#1#1 as int, channel())
+}
+send(ch: MachineChannel, value: any) := {
+	if ch.taken.closed { raise "send on a closed channel" }
+	run(ch.base, "insert into sent (channel, value) values (?, ?)", [ch.name, to_json(value)])
+}
+# this program is done with the channel; it stays open in the others
+close(ch: MachineChannel) := { close(ch.taken) }
+# whether a value waits, the next one sent taken by this receiver alone: the program's own tasks run first, then it looks
+# until another program sends one; a channel this program closed gives what was sent and ends
+more(ch: MachineChannel): bool := {
+	while #ch.taken.waiting == 0 {
+		sent = rows(ch.base, "delete from sent where id = (select min(id) from sent where channel = ? and id > ?) returning value", [ch.name, ch.opened_after])
+		if sent is not empty { ch.taken.waiting.add(parse_json(sent#1#1 as text)) }
+		else if ch.taken.closed { return no }
+		else if not task_ran() { sleep_ms(LOOK_MS) }
+	}
+	yes
+}
+receive(ch: MachineChannel): any := { more(ch); receive(ch.taken) }
+next(ch: MachineChannel): any := { more(ch); next(ch.taken) }
