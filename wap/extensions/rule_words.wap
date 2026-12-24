@@ -20,23 +20,30 @@ ARROW := "=>"
 
 uses_led(language: Language) := language.build.openers.add(code => with_led_uses(language, code))
 with_led_uses(language: Language, code: Node) as Node := {
-	ruled = words_in_phrases(code).unique.filter(word => language.build.ruled.has(word))
-	units = words_measured(code).unique.filter(word => language.build.ruled.has(measured(word)))
-	if ruled is empty and units is empty { return code }
 	library = library_of(program.folder) + "/"
 	if file_of(code)!.starts_with(library) { return code }
 	uses = used_files(code)
-	files = uses.filter(file => file.ends_with(SOURCE_ENDING) and not file.starts_with(library)).map(file => read_notation(language, file))
-	own = words_bound(code) + ([code] + files).flat_map(each => words_named(each) + ruled_words(language, each))
-	led = ruled.filter(word => not word in own and not (language.build.ruled[word] + (language.build.standard.get(word) ?? [])).any(source => source in uses))
+	brings = word => language.build.ruled.has(word) and not (language.build.ruled[word] + (language.build.standard.get(word) ?? [])).any(source => source in uses)
+	ruled = words_in_phrases(code).unique.filter(brings)
+	units = words_measured(code).unique.filter(word => brings(measured(word)))
+	if ruled is empty and units is empty { return code }
+	bound = words_bound(code) + words_known(language, code)
+	open = (ruled + units).unique.filter(word => not word in bound)
+	if open is empty { return code }
+	files = uses.filter(file => file.ends_with(SOURCE_ENDING) and not file.starts_with(library))
+	beyond = files.flat_map(file => words_known(language, read_notation(language, file)))
+	free = word => word in open and not word in beyond
+	led = ruled.filter(free)
 	for word in led.filter(word => #language.build.ruled[word] > 1) {
 		sources = language.build.ruled[word].map(file_module_name)
 		refused(nodes_in(code).find(part => spelling_written(part) == word)!, "${word} comes from ${sources.join(" and ")}: write ${sources.map(source => "use " + source).join(" or ")}")
 	}
-	brought = (led.flat_map(word => language.build.ruled[word]) + units.filter(word => not word in own).flat_map(word => language.build.ruled[measured(word)])).unique.filter(source => not source in uses)
+	brought = (led + units.filter(free).map(measured)).flat_map(word => language.build.ruled[word]).unique
 	if brought is empty { return code }
 	refitted(List(brought.map(source => placed_like(phrase_list([symbol(text(ModuleWord.Use)), Text(source)]), code)) + top_level_statements(code), Bracket.None, Newline), code)
 }
+# the words a file defines, those leading its rules and operators too
+words_known(language: Language, code: Node) as list<text> := words_named(code) + ruled_words(language, code)
 # the words after a number and a space, `5 m`, `100 km/h`, and after `as`; one written against its number, `5m`, is found when its name is bound
 words_measured(n: Node) as list<text> := match n {
 	List(items, bracket, separator) => {
