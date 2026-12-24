@@ -1,12 +1,14 @@
 /* Quoted code (wiki/data.md "data inside a program", wiki/pattern-matching.md "Code"): `data(n * 1)`, `data f(1, "a")`
    is the code that builds its node, as a named pattern's builder writes it (core/rules/patterns.wap shape_code), written
    before any shape rule rewrites what it quotes. A hole `$a` is the variable a: the code bound to it is built in, and in
-   an arm's pattern a takes the code at its place. */
+   an arm's pattern a takes the code at its place. A word with a `data` parameter quotes its argument the same way,
+   `query {select: [name age]}` as `query(data {select: [name age]})` (wiki/dsl.md "Data"). */
 use kernel.forms
 use core.stage
 use core.analyze.variables
 use core.language
 use core.parse.cascade
+use core.parse.raw
 use core.rules.lowering
 use core.rules.patterns
 use extensions.clauses
@@ -56,17 +58,30 @@ rest_parted(n: Node) as Node := match n {
 	List([part], Round, Separator.None) => if is_rest_hole(part) then replaced(n, List([part], Round, Comma)) else rebuilt(n, rest_parted)
 	_ => rebuilt(n, rest_parted)
 }
-/* n with each `data(code)` in it, and each phrase led by data, `data [a, b]`, replaced by what `built` makes of its code */
+is_data_word(n: Node) as bool := match n { Symbol(name) => name == DATA_WORD; _ => no }
+# whether the reader marked the word as one with a data parameter (core/parse/raw.wap)
+takes_data(n: Node) as bool := taking_of(n) == DATA_TYPE
+# what `data` or a word that takes data makes of its code: the data, or the call that is given it
+data_given(word: Node, made: Node, others: list<Node>) as Node := if is_data_word(word) then made else Key(word, Op.None, List([made] + others, Round, Comma))
+/* n with each `data(code)` in it, and each phrase led by data, `data [a, b]`, replaced by what `built` makes of its
+   code; the argument of a word that takes data alike */
 quotes_built(n: Node, built: (Node) -> Node) as Node := match n {
-	Key(Symbol(name), Op.None, List(items, Round, separator)) => if name == DATA_WORD and (#items == 1 or separator == Space) then replaced(n, built(unbracketed(List(items, Round, separator)))) else parts_quoted(n, built)
-	List([Symbol(name), code], bracket, Space) => {
-		if name != DATA_WORD { return parts_quoted(n, built) }
-		made = built(unbracketed(code))
-		replaced(n, if bracket == Bracket.None then made else List([made], bracket, Separator.None))
+	Key(head, Op.None, List(items, Round, separator)) => {
+		quoted = if separator == Space then #items else 1
+		if items is empty or not takes_data(head) and not (is_data_word(head) and #items == quoted) { return parts_quoted(n, built) }
+		made = built(unbracketed(List(items.take(quoted), Round, separator)))
+		replaced(n, data_given(head, made, all_quoted(items.drop(quoted), built)))
+	}
+	List(items, bracket, Space) => {
+		at = (1 to #items - 1).find(place => takes_data(items#place) or #items == 2 and is_data_word(items#place)) ?? return parts_quoted(n, built)
+		made = data_given(items#at, built(unbracketed(items#(at + 1))), [])
+		parts = all_quoted(items.take(at - 1), built) + [made] + all_quoted(items.drop(at + 1), built)
+		replaced(n, if #parts == 1 and bracket == Bracket.None then made else List(parts, bracket, if #parts == 1 then Separator.None else Space))
 	}
 	Call(called, parts) => if text(called) == ARM_SIGN and #parts == 2 then arm_quoted(n, parts#1, parts#2, built) else parts_quoted(n, built)
 	_ => parts_quoted(n, built)
 }
+all_quoted(items: list<Node>, built: (Node) -> Node) as list<Node> := items.map(item => quotes_built(item, built))
 parts_quoted(n: Node, built: (Node) -> Node) as Node := rebuilt(n, part => quotes_built(part, built))
 
 /* An arm whose pattern names a hole twice takes equal code at both places: each later one takes its part under a name of

@@ -1,7 +1,8 @@
 /* A word with a `raw` parameter, `shader(wgsl: raw) := …`, takes the braced block after it as verbatim text
    (wiki/dsl.md), including another language's operators, comments and lines. A word with a `phrase` parameter,
    `sql(command: phrase)`, takes the rest of its argument as text; one with a `word` parameter, `version(v: word)`,
-   takes the next blank-free word. The reader is told these words; core/pipeline.wap reads them from the sources. */
+   takes the next blank-free word; one with a `data` parameter takes code it never runs (extensions/data.wap). The
+   reader is told these words; core/pipeline.wap reads them from the sources. */
 
 use folder
 use core.stage
@@ -11,27 +12,33 @@ use kernel.forms
 RAW_TYPE := "raw"
 PHRASE_TYPE := "phrase"
 WORD_TYPE := "word"
-UNPARSED_TYPES := [RAW_TYPE, PHRASE_TYPE, WORD_TYPE]
+DATA_TYPE := "data"
+UNPARSED_TYPES := [RAW_TYPE, PHRASE_TYPE, WORD_TYPE, DATA_TYPE]
 # a phrase word its file also defines for code, `on` of events: read as code, and binding takes words naming nothing as the phrase
 CODE_OR_PHRASE := "code or phrase"
-# TAKES_PHRASE marks the name of a function with a phrase parameter where it is written
-TAKES_PHRASE := "takes phrase"
+# TAKES marks the name of a function with a phrase parameter, and of a call that takes data, with what it takes
+TAKES := "takes"
+taking_of(name: Node) as text := text_of(fact_of(name, TAKES)) ?? ""
+takes_phrase(name: Node) as bool := taking_of(name) in [PHRASE_TYPE, CODE_OR_PHRASE]
 leading_words(arguments: list) as list := arguments.take((arguments.map(argument => argument is symbol) + [no]).index(no))
 BLANKS := " \t"
 # A line's end, a tab between columns or a block ends a phrase, as do separators and closers.
 PHRASE_STOPS := "\n\t{"
 
-line_told(r: Reader) := r.unparsed.update(r.told(r.lines#(r.line)))
-/* The words a line of a source defines with a raw, phrase or word parameter, each with that type: for `shader(wgsl: raw, …) …`,
-   the word before the first `(`, the parameters up to the next bracket. */
-unparsed_written(line: text, source: text) as map<text, text> := {
+line_told(r: Reader) := { r.unparsed = r.told(r.lines#(r.line)) }
+/* The words a source defines whose first parameter is of an unparsed type, each with that type: for `shader(wgsl: raw, …) …`
+   the word before the first `(` of a line, the parameter after it, on that line or the next. */
+unparsed_written(source: text) as map<text, text> := {
 	words: map<text, text> = {}
-	pieces = line.trim().split("(")
-	if #pieces > 1 {
-		typed = pieces#2.split(")")#1.split(",").filter(parameter => parameter.contains(":"))
-		taking = typed.map(parameter => parameter.split(":").last.trim()).find(type => UNPARSED_TYPES.contains(type))
-		word = pieces#1.split(" ").last
-		if taking != ø { words[word] = if taking == PHRASE_TYPE and "\n${source}".split("\n${word}(").length > 2 then CODE_OR_PHRASE else taking! }
+	pieces = source.split("(")
+	for at in 2 to #pieces {
+		lines = pieces#(at - 1).split("\n")
+		parameter = if at == 2 or #lines > 1 then pieces#at.split(")")#1.split(",")#1.split(":") else []
+		if #parameter == 2 and UNPARSED_TYPES.contains(parameter#2.trim()) {
+			word = lines.last.trim().split(" ").last
+			taking = parameter#2.trim()
+			words[word] = if taking == PHRASE_TYPE and "\n${source}".split("\n${word}(").length > 2 then CODE_OR_PHRASE else taking
+		}
 	}
 	words
 }
@@ -61,7 +68,7 @@ bracketed_text(r: Reader, open: int) := {
 phrase_text(r: Reader, blank_ends: bool) := {
 	if peek_at(r, r.at) == "(" {
 		close = bracket_end(r, r.at)
-		if close >= 0 and not heads_definition(r, past_blank(r, close + 1)) and not is_quoted(slice_of(r, r.at + 1, close)) { bracketed_text(r, r.at) }
+		if close >= 0 and not heads_definition(r, r.at) and not is_quoted(slice_of(r, r.at + 1, close)) { bracketed_text(r, r.at) }
 		return ø
 	}
 	start = past_blanks(r, r.at)
@@ -83,8 +90,11 @@ phrase_text(r: Reader, blank_ends: bool) := {
 }
 # whether code is one quoted text: its quote stands at its start, its end and nowhere between
 is_quoted(written: text) as bool := #written > 1 and QUOTES.contains(written#1) and written.ends_with(written#1) and #written.split(written#1) == 3
-# whether a definition's result type follows here, `: text`, or `as text` on a line that defines: a call goes on `as text` too
-heads_definition(r: Reader, at: int) as bool := peek_at(r, at) == ":" or slice_of(r, at, min(at + #RESULT_WORD, r.n)) == RESULT_WORD and (r.lines#(r.line)).contains(text(Op.Define))
+# whether the bracket at `open` holds a definition's parameters: its result type follows, `: text`, or `as text` on a line that defines: a call goes on `as text` too
+heads_definition(r: Reader, open: int) as bool := {
+	at = past_blank(r, bracket_end(r, open) + 1)
+	peek_at(r, at) == ":" or slice_of(r, at, min(at + #RESULT_WORD, r.n)) == RESULT_WORD and (r.lines#(r.line + #slice_of(r, open, at).split("\n") - 1)).contains(text(Op.Define))
+}
 phrase_ends(r: Reader, at: int, blank_ends: bool) as bool := {
 	c = r.code[at]
 	SEPARATOR_CHARS.contains(c) or PHRASE_STOPS.contains(c) or CLOSERS.contains(c) or blank_ends and BLANKS.contains(c) or hash_comment_at(r, at, BLANKS.contains(r.code[at - 1]))
