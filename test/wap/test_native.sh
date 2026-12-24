@@ -710,3 +710,4 @@ check "a function named in the console is shown as its type, the lines after it 
 4
 5"
 exit $((failures > 0))
+# run in the cloud
