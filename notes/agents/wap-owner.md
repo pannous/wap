@@ -196,6 +196,7 @@ wap/
       run.wap                 modules run by wasmtime's C API, their .wasm imports linked; the program's memory
     packed.wap                a Node as compact bytes and back, pack and unpack: each text and repeated subtree once
     warm.wap                  the compiler's warm state: the files it reads before a program, operated, packed
+    rule_words.wap            the modules a file's rule words, operators and units bring in without a `use`
     rules.wap                 the rule files a build loads beyond every program's: foreign lines, laws
     verify_rules.wap          the rule files `wap verify` loads in their place: foreign lines, each law a function
     laws.wap, law_runs.wap    a law a hint verify tests: `law` read as a function, each law run on trial values
@@ -252,7 +253,7 @@ deletions, nothing rewritten; the handoff names what was trimmed.
 | stage | owner | files (under wap/) |  
 |---|---|---|  
 | lead: the queue, the contracts, the self-build | wap-supervisor | test/wap/test_self.sh, test/wap/ratchet_census.sh, scripts/wap-census.warp, compiler.wap, core/pipeline.wap, core/stage.wap, core/bindings.wap, core/type_notation.wap, core/errors.wap, kernel/, extensions/theory/, prove/, laws/, proofs/; the test/wap/ scripts no other row names |  
-| front: read, operators, rules, lowering | wap-reader | core/parse/, core/rules/, core/format.wap, core/language.wap, types/, sugar/, nodes.wap, extensions/packed.wap, extensions/warm.wap |  
+| front: read, operators, rules, lowering | wap-reader | core/parse/, core/rules/, core/format.wap, core/language.wap, types/, sugar/, nodes.wap, extensions/packed.wap, extensions/warm.wap, extensions/rule_words.wap |  
 | types: declare, bind, type | wap-binding | core/analyze/, core/paths.wap |  
 | back: emitter, runtime, native | wap-emitter | core/emit/, extensions/wasm/, extensions/c/, extensions/native/; test/wap/test_native.sh, test/wap/test_guardrails.wap, test/wap/guardrail_shapes.awk, test/wap/guardrails_allowed.txt |  
 | simplification: wap smaller by its Node count (Meta excluded) | wap-simplifier | any file, by review of its stage owner |  

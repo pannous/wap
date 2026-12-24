@@ -41,6 +41,9 @@ use prove.certificates
 use prove.bodies
 use core.analyze.holes
 use core.analyze.modules
+use core.analyze.scope
+use core.analyze.names
+use core.rules.lowering
 use kernel.recursors
 use prove.verify_warm
 
@@ -113,7 +116,8 @@ program_typed(wap_folder: text, program: text, tried: bool = no, rules: text = "
 	unnamed_laws_reset()
 	code = program_operated(front, program)
 	stated = top_level_statements(code).filter(states_law)
-	split = hypotheses_split(shaped_program(front, code), front)
+	shaped_code = shaped_program(front, code)
+	split = hypotheses_split(refitted(rebuilt_statements(shaped_code, laws_quantified(shaped_code, used_modules(front, shaped_code) + [module_declared(declared_program(shaped_code))], warm.types, front)), shaped_code), front)
 	# with a law's function the program writes itself, `law_x(a: int) := …`
 	lines = stated.map(line_of)
 	split.stated = stated + top_level_statements(split.code).filter(statement => split.laws.contains(defined_word(statement)) and not lines.contains(line_of(statement)))
@@ -318,9 +322,10 @@ head_word(declared: Node) as Node := match unwrapped(declared) {
 }
 # A verdict shows a law's function name without the prefix.
 shown_law_name(function: text) as text := {
-	stripped = if function.starts_with(LAW_FUNCTION) then function[#LAW_FUNCTION ..] else function
-	UNNAMED_LAWS.labels.get(stripped) ?? stripped
+	word = law_word(function)
+	UNNAMED_LAWS.labels.get(word) ?? word
 }
+law_word(function: text) as text := if function.starts_with(LAW_FUNCTION) then function[#LAW_FUNCTION ..] else function
 # A proof's body is the definition of its law's @proof function (sugar/laws.wap); any other definition gives ø.
 proof_of(definition: Node) as Node? := if annotation(definition, Proof) == ø then ø else match definition {
 	Define(name, parameters, body) => body
@@ -396,6 +401,50 @@ law_written(law: LawRead, name: text, arguments: Node, body: Node, at: Node) as 
 	head = refitted(Key(symbol(name), law.applied, arguments), law.head)
 	refitted(Call(law.defines, [if law.result == ø then head else Key(head, Op.Colon, law.result!), body]), at)
 }
+/* the statements, each law's function with a binder for every name its statement uses and nothing defines, and a type for
+   each binder written without one (wiki/law.md): the one the name's use asks for, else int, named with the law */
+laws_quantified(code: Node, modules: list<Module>, types: Module, language: Language) as list<Node> := {
+	scope = scope_around(types.signatures, modules)
+	top_level_statements(code).map(statement => {
+		law = law_read(statement) ?? return statement
+		stated = (if law.proved then law.result else law.body) ?? return statement
+		binders = items_of(law.arguments).map(binder => ungrouped(binder))
+		written = names_used(law.arguments) + nodes_in(stated).flat_map(words_introduced)
+		free = names_used(stated).unique.filter(name => not written.contains(name) and names_nothing(name, scope) and never_a_value(name, language) and not is_type_written(symbol(name)) and not PROOF_SPELLINGS.contains(name) and declaration(TYPES.environment, name) == ø)
+		assumed = (binders.filter(binder => declared_type(binder) == ø).map(binder => text(binder)) + free).map(name => refitted(Key(symbol(name), Op.Colon, type_asked(name, stated, modules) ?? symbol(INT_TYPE)), stated))
+		if assumed is empty { return statement }
+		for name in free {
+			near = near_said(symbol(name), every_definition(scope).map(definition => definition.name))
+			if near != "" { hint(place_of(stated) + nothing_defines(symbol(name)) + near) }
+		}
+		UNNAMED_LAWS.labels[law_word(law.name)] = "${shown_law_name(law.name)}, for every ${assumed.map(binder => formatted(language, binder)).join(", ")}"
+		typed = binders.map(binder => assumed.find(each => same_name(each, binder)) ?? binder)
+		law_written(law, law.name, refitted(List(typed + assumed.filter(binder => free.contains(text(declared_name(binder)))), Bracket.Round, Comma), law.head), law.body, statement)
+	})
+}
+# whether the library's modules make a name a function of parameters only, `x` of wgsl, which a law's x never means; `pi` keeps its value
+never_a_value(name: text, language: Language) as bool := (language.build.standard.get(name) ?? []).all(file => used_module(language, operated_file(language, file)).signatures.any(signature => signature.name == name and signature.kind == DefinitionKind.Function and #signature.parameters > 0))
+# the signs that give the name before them a value, `t = x + 1`, `f(y) := y`
+INTRODUCING := [text(Op.Assign), text(Op.Define)]
+# the words a node calls or is headed by, and those it introduces, a parameter, a field, a local or a match arm's names: no values from outside
+words_introduced(n: Node) as list<text> := (match n { List(items, Round, Space) if #items > 1 => names_used(items#1); _ => [] }) + match n {
+	Arm(pattern, _) => names_used(pattern)
+	Key(name, Op.Colon, _) => names_used(name)
+	Call(called, parts) => names_used(called) + (if (FUNCTION_ARROWS + INTRODUCING).contains(text(called)) then names_used(parts#1) else [])
+	Key(called, Op.None, _) => names_used(called)
+	_ => []
+}
+# the type written for the parameter a name is passed to in this code, where the innermost module defining the function writes one alone
+type_asked(name: text, code: Node, modules: list<Module>) as Node? := {
+	for call in nodes_in(code) {
+		words = match call { Call(called, given) => [called] + given; Key(called, Op.None, given) => [called] + items_of(given); _ => [] }
+		at = (2 to #words).list().find(at => words#at is symbol and text(words#at) == name) ?? continue
+		asked = modules.reverse.map(module => parameters_at(module, text(words#1), at - 1, #words - 1)).find(types => types is not empty) ?? continue
+		if #(asked.map(type => text(type)).unique) == 1 { return asked#1 }
+	}
+	ø
+}
+parameters_at(module: Module, function: text, at: int, count: int) as list<Node> := top_level_statements(module.code).map(statement => declaration_of(statement)).compact().filter(declared => declares_function(declared) and text(declared_name(declared)) == function and #declared_parameters(declared) == count).map(declared => declared_type(declared_parameters(declared)#at)).compact()
 hypotheses_apart(statement: Node, split: Split) as list := {
 	law = law_read(statement) ?? return [statement]
 	binders = items_of(law.arguments)
@@ -423,8 +472,7 @@ trial_caller(law: LawRead, binders: list<Node>, given: list<Node>, language: Lan
 	call = if law.proved then formatted(language, law.result!) else "${law.name}(${values.map(binder => text(declared_name(binder))).join(", ")})"
 	held = given.reverse.fold(call, (statement, hypothesis) => "(if ${formatted(language, declared_type(hypothesis)!)} then ${statement} else yes)")
 	name = shown_law_name(law.name)
-	fn_name = if law.name.starts_with(LAW_FUNCTION) then law.name[#LAW_FUNCTION ..] else law.name
-	"${TRIAL_FUNCTION}${fn_name}() := law_tried(\"${name}\", law_trials (${held}) [] [${values.map(binder => "${declared_name(binder)}: ${formatted(language, declared_type(binder)!)}").join(", ")}])"
+	"${TRIAL_FUNCTION}${law_word(law.name)}() := law_tried(${show(name)}, law_trials (${held}) [] [${values.map(binder => "${declared_name(binder)}: ${formatted(language, declared_type(binder)!)}").join(", ")}])"
 }
 /* whether a binder's annotation is a statement about the law's binders, a truth of them written with an operator of
    the language, `h: a <= b`, `h: not (a <= b)`, `h: a and b`; a type, `x: T` or `e: Even(n)`, is a word or a call of

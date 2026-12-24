@@ -66,22 +66,28 @@ global_reads_checked(s: TypingState) := if s.rebound_globals is not empty {
 /* The parts of a choice are typed in turn from the bindings before it, then joined: each part whose binding of a
    name differs from the others' ends by giving its value to the binding where they meet; a part that never finishes
    leaves no binding (an If's arms, a match's). Each reads Γ as it stood before the choice, and what any gave anew is
-   entered again after them all. */
+   entered again after them all. What tests found, each part knows as before the choice, and the code after it what
+   every part that finishes ends with. */
 parts_met(n: Node, count: int, typing: (int) -> Node, s: TypingState, f: TypeFrame, expected: Term?) as list := {
 	entry = f.bound
 	before = f.gamma
 	typed: list = []
 	ends: list<list<Bound>> = []
 	given: list<text> = []
+	present = f.present
+	found_after: list<list<Finding>> = []
 	rebinding = entry is not empty
 	for at in 1 to count {
 		f.bound = entry
 		f.gamma = before
+		f.present = present
 		typed += [scoped(f, typing, at)]
+		if not jumps(typed.last) { found_after += [f.present] }
 		ends += [f.bound]
 		if f.bound is not empty { rebinding = yes }
 		if before != ø { given += entered_since(f.gamma!, before!) }
 	}
+	f.present = (if found_after is empty then present else found_after#1).filter(finding => found_after.all(found => found.contains(finding)))
 	if before != ø { f.gamma = again(before!, given) }
 	f.bound = entry
 	if rebinding { met(n, typed, ends, entry, s, f, expected) } else { typed }
@@ -154,8 +160,10 @@ held_name(part: Node, s: TypingState) as Node := {
 
 /* A loop's body is typed from the bindings before the loop: a name given its own binding of the same type gives
    its value to the binding before the loop at the end, so the next round reads it; a name given another type or a
-   break or continue after such a binding, is refused. */
+   break or continue after such a binding, is refused. What tests found of a place the body gives a value ends before
+   the first round, as every later one starts after it. */
 looped(body: Node, s: TypingState, f: TypeFrame) as Node := {
+	for part in nodes_in(body) { match part { Set(place, value) => forgotten(path_key(place) ?? "", f); _ => ø } }
 	entry = f.bound
 	outer = f.loop_entry
 	f.loop_entry = entry
