@@ -1,7 +1,9 @@
 /* A task works on copies (wiki/async.md), so what its code writes into a variable from outside it, itself or by a
    function it calls, no other task sees: refused, the write named. `x = 5`, `p.name = "a"` and `xs.add(1)` write; so does
    `fill(xs)` where fill writes into what it is given. The joined effects (core/analyze/effects.wap) say what each function
-   writes into. A write into a value the task made, or into a copy it is given, `fill(copy(xs))`, stays the task's own. */
+   writes into. A write into a value the task made, or into a copy it is given, `fill(copy(xs))`, stays the task's own.
+   What a task writes by a function value no code names, one in a field or given by a caller, shows at its end alone: the
+   program's variables are then compared with what the task began with (extensions/wasm/crossing.wap variable_sent) */
 use kernel.forms
 use kernel.primitives
 use types.effects
@@ -12,43 +14,76 @@ use core.type_notation
 use core.analyze.types
 use core.analyze.effects
 use core.analyze.function_values
+use core.emit.functions
 use extensions.reflection
 
 GO_WORD := "go"
 # the classes of lib/tasks.wap whose values are the same one in every task
 EVERYWHERE := ["Shared<", "Task"]
 
+# the program's variables compared at a task's end, each by its export's name, with what a changed one says
+global compared: map<text, text> = {}
+
 lost_writes_checked() := { TERMS.asks = lost_writes_refused }
+lost_said(name: Node) as text := "the task changes its own copy of ${name}, which no other task sees: write shared ${name} = … where ${name} starts, give the task copy(${name}), or await the value the task gives"
 lost_writes_refused(statements: list<Node>, x: Joining) := {
+	compared = {}
 	functions = x.by_key.values
 	if not functions.any(typed => typed.function.name == GO_WORD) { return }
+	followed = yes
 	for given in (statements + functions.map(typed => typed.define)).flat_map(nodes_in).flat_map(task_given) {
-		for task in lambda_keys(given, x.s).flat_map(key => instances_named(key, x)) { task_checked(task, x) }
+		tasks = functions_given(given, x)
+		if tasks is empty { followed = no }
+		for task in tasks { if not task_followed(task, x) { followed = no } }
+	}
+	if followed { return }
+	for name in statements.flat_map(variable_given) {
+		if not (of_library(name) or is_everywhere(name)) { compared[value_header(name)] = lost_said(name) }
 	}
 }
+# the program's variable a statement of its top level gives a value
+variable_given(statement: Node) as list<Node> := match unwrapped(statement) { Set(place, value) => defined_values(Set(place, Empty)); _ => [] }
 # what a task is made of, the arguments of `go`
 task_given(n: Node) as list<Node> := match n {
 	Call(called, arguments) => if text(called) == GO_WORD and names_function(called) then arguments else []
 	_ => []
 }
-task_checked(task: text, x: Joining) := {
-	outer = captures_of(x.by_key[task].define).map(place_key)
+# the functions a value written here is, `{ … }` or a function's name
+functions_given(given: Node, x: Joining) as list<text> := {
+	named = fact_of(given, DEFINED_AT)
+	(if given is Fn then lambda_keys(given, x.s) else if named == ø then [] else [callee_key(named!, x)]).flat_map(key => instances_named(key, x))
+}
+# a write of the task's into a variable from outside it is refused; whether each function it calls is known
+task_followed(task: text, x: Joining) as bool := {
 	reached = [task]
+	followed = yes
+	inside: map<text, bool> = {}
+	written = []
 	at = 1
 	while at <= #reached {
 		own = own_of(reached#at, x)
-		for name in nodes_in(body_of(x.by_key[reached#at])).flat_map(n => written_names(n, own, x)) {
-			if (local_key(name) in outer or is_bound(name, DefinitionKind.Global) and not of_library(definer_of(name) ?? name)) and not is_everywhere(name) {
-				refused(name, "the task changes its own copy of ${name}, which no other task sees: write shared ${name} = … where ${name} starts, give the task copy(${name}), or await the value the task gives")
-			}
+		for n in nodes_in(x.by_key[reached#at].define) {
+			if has_fact(n, DEFINER) { inside[place_key(n)] = yes }
+			if is_unknown_call(n, x) { followed = no }
+			written += written_names(n, own, x)
 		}
 		for call in own.calls { if x.by_key.has(call.key) { added_once(reached, call.key) } }
 		at += 1
 	}
+	for name in written {
+		outer = is_bound(name, DefinitionKind.Global) and not of_library(definer_of(name) ?? name) or is_bound(name, DefinitionKind.Capture) and not inside.has(local_key(name))
+		if outer and not is_everywhere(name) { refused(name, lost_said(name)) }
+	}
+	followed
+}
+# whether this calls a value of a function type, which any function of that type may be
+is_unknown_call(n: Node, x: Joining) as bool := match n {
+	Call(called, arguments) => callee_of(called, x) == ø and function_parts(value_type(called) ?? return no) != ø
+	_ => no
 }
 is_everywhere(name: Node) as bool := {
 	type = type_text(value_type(name) ?? return no)
-	EVERYWHERE.any(shared => type.starts_with(shared))
+	EVERYWHERE.any(shared => type.contains(shared))
 }
 # the names whose values this code writes into itself, or gives a function that does
 written_names(n: Node, own: Own, x: Joining) as list<Node> := match n {

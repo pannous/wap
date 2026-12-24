@@ -3,6 +3,7 @@
 // a store of its own (run.wap task_module_ran). What a task is given, what it answers and what tasks share are bytes,
 // which the program's module alone reads (lib/crossing.wap)
 #include <pthread.h>
+#include <signal.h>
 
 enum { FEWEST_AT_ONCE = 4 };
 #define UNANSWERED "the task ended without a value"
@@ -63,11 +64,14 @@ static void change_told(void) {
 }
 static void* task_running(void* given) {
 	Task* task = own_task = given;
+	stack_t signals; // the runtime's own, which wasmtime may replace by a larger one
 	wasm_rt_init_thread();
+	sigaltstack(NULL, &signals);
 	program_copied(task, &first_copy->program, &first_copy->wasi);
 	running_wasi = &task->wasi;
 	w2c_program_task_ran(&task->program);
 	wasm2c_program_free(&task->program);
+	sigaltstack(&signals, NULL);
 	wasm_rt_free_thread();
 	pthread_mutex_lock(&tasks_lock);
 	task->done = true;
