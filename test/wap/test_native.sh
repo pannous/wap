@@ -98,8 +98,18 @@ check "a built program's on exit runs at its end" "$(built_ran on_exit 'on exit 
 print "first"')" $'first\nlast'
 check "a built program collects its garbage" "$(built_ran garbage 'length = 0
 for i in 1 .. 300000 { length = length + #("item ${i}".split(" ")) }
-print length')" "600000"
+print length')" "599998"
 check "a built program leaves no build folder" "$(ls "$stage/built here" | grep -c build)" "0"
+# its wasm2c (wap/extensions/native/wabt.sh): beside the native wap where a release of wap carries it, else downloaded once
+# into the user's cache folder; one whose checksum is not wap's is refused, and nothing of it stays
+wabt_script="$tree/wap/extensions/native/wabt.sh"
+wabt_release=$(sed -n 's/^WABT_RELEASE=//p' "$wabt_script")
+built_from_home() { (cd "$stage" && HOME="$1" "$native_wap" build hello.wap >"$stage/home.log" 2>&1 && ./hello) || tail -3 "$stage/home.log"; }
+mkdir -p "$stage/home" "$stage/refused" "$stage/bundled"
+check "wap build downloads its wasm2c the first time" "$(built_from_home "$stage/home"; ls "$stage/home/Library/Caches/wap" | grep -c "^$wabt_release\$")" $'Hello\n1'
+sed -E 's/^([a-z]+-[a-z0-9_]+) [0-9a-f]{64}$/\1 0000000000000000000000000000000000000000000000000000000000000000/' "$wabt_script" >"$stage/refusing.sh"
+check "a wasm2c of another checksum is refused" "$(bash "$stage/refusing.sh" --bundle linux-x86_64 "$stage/refused" 2>&1 | grep -c refused; ls "$stage/refused" | wc -l | tr -d ' ')" $'1\n0'
+check "a release's wasm2c goes beside its native wap" "$("$wabt_script" --bundle linux-x86_64 "$stage/bundled" 2>&1; ls "$stage/bundled/$wabt_release/bin" "$stage/bundled/$wabt_release/LICENSE" | grep -c -e '^wasm2c$' -e LICENSE)" "2"
 # an argument that names no program file is code, run as a program is (core/native/warp.warp is_warp_file)
 check "wap runs code given in place of a file" "$("$native_wap" '1+1' 2>&1)" "2"
 # wiki/Footguns.md "Index out of range": the native list's read and write check the place

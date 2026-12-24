@@ -9,7 +9,7 @@
 #   wap/extensions/native/build.sh [--standalone] [--fast] [--wap <executable>] <compiler.wasm> <program.wap> <executable> [<C compiler arguments>…]
 #   wap/extensions/native/build.sh --module <module.wasm> <executable> [<C compiler arguments>…]
 # --module: a program compiled already, with its values garbage collected, by `wap build` (driver.wap built): any program,
-# where the form above takes one of no GC value. Its wasm2c is wap's own wabt with garbage collection (wabt_collecting),
+# where the form above takes one of no GC value. Its wasm2c is wap's own wabt with garbage collection (wabt.sh),
 # its entry program.c
 # --standalone: the parts of the compiler's seed folder (scripts/lib/wap-beside.sh WAP_PARTS) built into the executable,
 # which the native wap unpacks once into its cache folder (main.c wap_seed, linking.wap seed_folder_found) in place of
@@ -36,11 +36,7 @@ STANDALONE_OPTION=--standalone
 FAST_OPTION=--fast
 # the seed's name: the first digits of its parts' contents hashed, so a seed built again unchanged finds its unpacked folder
 SEED_NAME_DIGITS=12
-# wabt with garbage collection, and the commit of it wap is tested with; built once from source, it is kept in wap's cache
-# folder (linking.wap CACHE_FOLDER) with the runtime compiled for it
-WABT_REPOSITORY=https://github.com/pannous/wabt
-WABT_COMMIT=a5af3aeb0185d9921a9f3f482bbc68f33021947c
-KEPT_FOLDER=$HOME/Library/Caches/wap
+# how many hex digits name wasm2c's runtime compiled, kept in wap's cache folder (wabt.sh KEPT_FOLDER)
 RUNTIME_KEY_DIGITS=16
 # the main thread's stack, 256 MB (lib/native/wasi.c PROGRAM_STACK_BYTES, the thread it gives elsewhere)
 MAIN_STACK_BYTES=0x10000000
@@ -101,27 +97,7 @@ here="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 # the C headers travel with this script, never with the compiler: the seed folder's lib/ (two folders up) or the tree's (three)
 library=$(for up in ../.. ../../..; do [ -d "$here/$up/lib/native" ] && { cd -P "$here/$up/lib" && pwd -P; break; }; done)
 [ -n "$library" ] || { echo "build.sh: no lib/native beside this script ($here)" >&2; exit 1; }
-# wabt_collecting: the folder of a wabt whose wasm2c writes garbage collection: that of the wasm2c on PATH where it does,
-# else the one kept, built from source the first time
-wabt_collecting() {
-	local found kept=$KEPT_FOLDER/wabt-$WABT_COMMIT making
-	found=$(command -v wasm2c) && found="$(cd -P "$(dirname "$(readlink -f "$found")")/.." && pwd -P)"
-	[ -n "$found" ] && [ -f "$found/$WASM2C_RUNTIME/wasm-rt-gc-impl.c" ] && { echo "$found"; return; }
-	if [ ! -x "$kept/bin/wasm2c" ]; then
-		command -v cmake >/dev/null || { echo "wap build builds its wasm2c the first time, which needs cmake (brew install cmake)" >&2; return 1; }
-		echo "wap build: its wasm2c is built once, from $WABT_REPOSITORY" >&2
-		making=$kept.$$
-		mkdir -p "$making" && {
-			git init -q "$making/source" && git -C "$making/source" fetch -q --depth 1 "$WABT_REPOSITORY" "$WABT_COMMIT" \
-				&& git -C "$making/source" checkout -q FETCH_HEAD && git -C "$making/source" submodule update -q --init --depth 1 third_party/picosha2 \
-				&& cmake -S "$making/source" -B "$making/build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=OFF -DBUILD_LIBWASM=OFF -DUSE_INTERNAL_SHA256=ON -DCMAKE_INSTALL_PREFIX="$making/wabt" \
-				&& cmake --build "$making/build" --parallel 4 && cmake --install "$making/build"
-		} >"$making/build.log" 2>&1 || { echo "wasm2c did not build ($making/build.log):" >&2; tail -5 "$making/build.log" >&2; return 1; }
-		[ -d "$kept" ] || mv "$making/wabt" "$kept"
-		rm -rf "$making"
-	fi
-	echo "$kept"
-}
+source "$here/wabt.sh"
 # the C compiler's and the linker's arguments that leave out what a program of --module does not reach, its functions
 # hidden (HIDDEN) but those found by name
 HIDDEN=-fvisibility=hidden
@@ -150,7 +126,7 @@ runtime_compiled() {
 	echo "$kept"
 }
 if [ -n "$module" ]; then
-	wabt=$(wabt_collecting)
+	wabt=$(wabt_folder "$here/../../..")
 	building="$executable.build"
 	mkdir -p "$building" && building="$(cd -P "$building" && pwd -P)"
 	"$wabt/bin/wasm2c" --enable-gc "$module" -n "$MODULE_NAME" -o "$building/$MODULE_NAME.c"
