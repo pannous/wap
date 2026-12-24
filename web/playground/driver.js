@@ -422,8 +422,11 @@ function evaluatedNatively(code, file, hooks) {
 	const source = file || TYPED_FILE;
 	return withSource(code, source, () => {
 		const warnings = [];
-		const compiled = compiledOnce(code, source, withHints(code, source, warnings, hooks.print));
-		if (compiled.failure) return { ...report(withoutHints(code, source, compiled.failure, warnings), FAILURE_STATUS, source), warnings, overflowed: compiled.overflowed };
+		const compiled = compiledOnce(code, source, withHints(source, warnings, hooks.print));
+		if (compiled.failure) {
+			const refusal = withoutHints(source, compiled.failure, warnings);
+			return { ...report(refusal, FAILURE_STATUS, source), fixes: usesProposed(refusal).map(use => usingFix(code, use)), warnings, overflowed: compiled.overflowed };
+		}
 		hooks.module?.(compiled.module);
 		let saysNothing = true;
 		const print = (text, stream) => { saysNothing = false; hooks.print(text, stream); };
@@ -440,34 +443,34 @@ function evaluatedNatively(code, file, hooks) {
 	});
 }
 
-// ---- what the compiler says of the program (wap/core/errors.wap place_of): `[file ]line 3:5: message`, an error; with
-// `hint: ` before it a hint, each `use` it proposes a button (playground.js fixButtons)
+// ---- what the compiler says of the program (wap/core/errors.wap place_of): `[file ]line 3:5: message`, an error, each
+// `use` it proposes a button (playground.js fixButtons); with `hint: ` before it a hint
 
 const PLACE_SAID = /^(?:(.+?) )?line (\d+):(\d+): /;
 const HINT = "hint: ";
-const USES_PROPOSED = /: write (use [\w.]+(?: or use [\w.]+)*)$/;
+const USES_PROPOSED = /: write (use [\w.]+(?: or use [\w.]+)*)(?=: |$)/gm; // the refused code follows
 const ALTERNATIVE = " or ";
 const LEADING_COMMENTS = /^(?:#.*\n)*/;
 
 // the print of a compile, its hints collected instead of printed
-function withHints(code, file, hints, print) {
+function withHints(file, hints, print) {
 	return (text, stream) => {
-		const rest = stream === STDERR ? withoutHints(code, file, text, hints) : text;
+		const rest = stream === STDERR ? withoutHints(file, text, hints) : text;
 		if (stream !== STDERR || rest.trim()) print(rest, stream);
 	};
 }
 
 // what the compiler said without its hints, which are added to `hints`
-function withoutHints(code, file, said, hints) {
+function withoutHints(file, said, hints) {
 	const lines = said.split("\n");
-	hints.push(...lines.filter(line => line.startsWith(HINT)).map(line => hintOf(code, file, line.slice(HINT.length))));
+	hints.push(...lines.filter(line => line.startsWith(HINT)).map(line => hintOf(file, line.slice(HINT.length))));
 	return lines.filter(line => !line.startsWith(HINT)).join("\n");
 }
 
-function hintOf(code, file, said) {
-	const uses = said.match(USES_PROPOSED)?.[1].split(ALTERNATIVE) ?? [];
-	return { level: "hint", message: said.replace(PLACE_SAID, ""), ...placeSaid(said, file) ?? { line: 0, column: 0 }, fixes: uses.map(use => usingFix(code, use)) };
-}
+const hintOf = (file, said) => ({ level: "hint", message: said.replace(PLACE_SAID, ""), ...placeSaid(said, file) ?? { line: 0, column: 0 } });
+
+// the uses a refusal proposes, `…: write use signals`, `…: write use a or use b`
+const usesProposed = refusal => [...new Set([...refusal.matchAll(USES_PROPOSED)].flatMap(([, uses]) => uses.split(ALTERNATIVE)))];
 
 // the `use` written as the program's first line, after the comments it begins with
 function usingFix(code, use) {

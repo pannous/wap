@@ -1,7 +1,7 @@
 // The page: the editor, the worker that compiles and runs (worker.js), and the report shown like the CLI prints it:
 // the value, printed output, errors, warnings, hints. An ambiguity is a warning naming its explicit form; "got it"
-// silences a warning's topic in this browser (it never changes the value) until "show again". Each `use` a hint
-// proposes is a button that writes it into the program and runs it again (driver.js hintOf).
+// silences a warning's topic in this browser (it never changes the value) until "show again". Each `use` an error
+// proposes is a button that writes it into the program and runs it again (driver.js usesProposed).
 
 const ACKNOWLEDGED_KEY = "warp-playground-acknowledged";
 const SHOWN_FROM_KEY = "warp-playground-shown-from"; // the least diagnostic level shown, hint by default
@@ -1090,6 +1090,7 @@ function showReport(report) {
 			element("span", { className: "reason" }, hint.reason), fixButtons(hint.fixes))),
 		...notes.filter(topic => !inline.has(topic) && isShown("hint")).map(topic => diagnostic("note", "", `the ${topic} note above shows until you say `, gotIt(topic, expressionOf(topic)))),
 	];
+	if (report.fixes?.length) items.unshift(diagnostic("error", errorAt && at(errorAt.line, errorAt.column), "fixed by ", fixButtons(report.fixes)));
 	if (report.timedOut) items.unshift(diagnostic("note", "", "a program that takes long to start may only need more time: ", longerButton()));
 	$("diagnostics").replaceChildren(...items);
 	// the level select shows where there is something it filters, shown or not
