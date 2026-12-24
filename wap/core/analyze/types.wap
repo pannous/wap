@@ -801,7 +801,7 @@ set_typed(n: Node, place: Node, value: Node, s: TypingState, f: TypeFrame, expec
 		setter_called(n, held, key, value, s, f) ?? signal_set(n, part_got(place, held, key, s, f, ø), value, s, f) ?? varying_set(n, held, key, value, s, f) ?? item_set_typed(n, part_got(place, held, key, s, f, ø), value, s, f)
 	}
 	Item(subject, key) => item_set_typed(n, typed_form(place, s, f, ø), value, s, f)
-	_ => if is_bound(place, DefinitionKind.Field) then item_set_typed(n, typed_form(receiver_field(place), s, f, ø), value, s, f) else name_set_typed(n, place, value, s, f, expected)
+	_ => if is_bound(place, DefinitionKind.Field) then varying_set(n, typed_form(receiver_of(place), s, f, ø), Text(text(place)), value, s, f) ?? item_set_typed(n, typed_form(receiver_field(place), s, f, ø), value, s, f) else name_set_typed(n, place, value, s, f, expected)
 }
 # a variable or field holding a signal is written by its set, `count += 1`; ø for one given another signal and any other
 signal_set(n: Node, read: Node, value: Node, s: TypingState, f: TypeFrame) as Node? := {
@@ -810,20 +810,22 @@ signal_set(n: Node, read: Node, value: Node, s: TypingState, f: TypeFrame) as No
 	if record_named(s.records, value_type(given)) == record_named(s.records, value_type(read)) then ø else word_called(n, SET_WORD, [given, read], ø, s, f)
 }
 /* a field varying with a parameter, `item: T`, `items: list<T>`, given a value of its type in its holder, boxed as a
-   construction gives it (fits.wap field_checked); ø for any other field and where the class has a get or a set */
+   construction gives it (fits.wap field_checked), and a field whose condition reads others checked against theirs; one
+   that such a condition reads keeps its value; ø for any other field and where the class has a get or a set */
 varying_set(n: Node, held: Node, key: Node, value: Node, s: TypingState, f: TypeFrame) as Node? := {
 	holder = value_type(held)
 	record = record_named(s.records, holder) ?? return ø
 	field = field_named(record, key) ?? return ø
-	if not letter_field(field, record) or [GETTER_WORD, SET_WORD].any(word => hooked(word, holder, s, f)) { return ø }
-	given = typed_form(value, s, f, field_type_in(field, holder!, record))
-	refitted(Set(with_type_of(refitted(Get(held, key), n), ANY_TERM), field_checked(given, field, holder!, record, value, s, f)), n)
+	reader = fields_of(record).find(each => written_reads(declared_type(each) ?? Empty).any(word => same_name(word, key)))
+	if reader != ø { refused(n, "the condition of ${declared_name(reader!)} reads ${text(key)}: make a new ${record_name(record)} with both values") }
+	if not letter_field(field, record) and not reads_fields(field) or [GETTER_WORD, SET_WORD].any(word => hooked(word, holder, s, f)) { return ø }
+	wanted = field_type_in(field, holder!, record)
+	given = typed_form(value, s, f, wanted)
+	refitted(Set(with_type_of(refitted(Get(held, key), n), if letter_field(field, record) then ANY_TERM else wanted), field_checked(given, field, holder!, record, value, s, f, fields: fields_of(record).map(each => typed_form(placed_like(Get(held, Text(text(declared_name(each)))), n), s, f, ø)))), n)
 }
 # a receiver's field named bare in a method, `c`, as the Get `self.c` (core/analyze/scope.wap receiver_fields)
-receiver_field(name: Node) as Node := {
-	receiver = with_fact(with_binding(symbol(SELF_WORD), DefinitionKind.Parameter), DEFINED_AT, fact_of(name, DEFINED_AT) ?? refused(name, "a receiver's field is bound"))
-	placed_like(Get(receiver, Text(text(name))), name)
-}
+receiver_field(name: Node) as Node := placed_like(Get(receiver_of(name), Text(text(name))), name)
+receiver_of(name: Node) as Node := with_fact(with_binding(symbol(SELF_WORD), DefinitionKind.Parameter), DEFINED_AT, fact_of(name, DEFINED_AT) ?? refused(name, "a receiver's field is bound"))
 name_set_typed(n: Node, place: Node, value: Node, s: TypingState, f: TypeFrame, expected: Term?) as Node := {
 	name = declared_name(place)
 	# a local written `any` holds the type of what it is given (a later other type retypes it), a global the program changes, any
