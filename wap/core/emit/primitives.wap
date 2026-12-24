@@ -231,28 +231,21 @@ helper_called(form: Node, operands: list<int>, key: text, build: (Emission) -> i
    text, an int's or a float's for a number, its test, any of them passing */
 boxed_test(form: Node, operands: list<int>, type: Term, p: Emission) as Code := {
 	types = passing_types(type, p.records.reads)
-	if #types == 1 { return Code(typed_layout(form, p), operands + type_tested(type, form, p)) }
+	if #types == 1 { return Code(typed_layout(form, p), operands + held_in_any(type, form, p).test) }
 	helper_called(form, operands, "is ${type_text(type, yes)}", q => passing_test_function(types, form, q), p)
-}
-# The test of the any on the stack uses a class's struct and tag, or another type's struct or box.
-type_tested(type: Term, at: Node, p: Emission) as list<int> := {
-	record = record_named(p.records, type)
-	if record != ø and cases_of(record!) is empty {
-		return helper_call(p, "is ${place_key(record_declared(record!))}", q => class_test_function(record!, q))
-	}
-	held_in_any(type, at, p).test
 }
 # The test of an any for any of these types holds the value in local 0.
 passing_test_function(types: list<Term>, at: Node, p: Emission) as int := {
-	tests = types.flat_map(each => local_get(0) + type_tested(each, at, p))
+	tests = types.flat_map(each => local_get(0) + held_in_any(each, at, p).test)
 	added_function(p.m, [ANYREF], [I32], [], tests + types.drop(1).flat_map(each => I32_OR))
 }
-/* The test of an any for a class checks its struct, then its tag, for the class or one extending it. Its locals: 0
-   holds the value, 1 its tag. */
-class_test_function(record: Record, p: Emission) as int := {
+/* The test of an any for a class or an enum checks its struct, then its tag: the class's or that of one extending it,
+   or one of the enum's, which follow each other. Its locals: 0 holds the value, 1 its tag. */
+record_test_function(record: Record, p: Emission) as int := {
 	type = struct_of(record, p.m, p.records)
 	tags = kin(record, p.records).map(class_tag)
-	tag_is = tags.flat_map(tag => local_get(1) + i32_const(tag) + I32_EQ) + tags.drop(1).flat_map(tag => I32_OR)
+	cases = cases_of(record)
+	tag_is = if cases is empty then tags.flat_map(tag => local_get(1) + i32_const(tag) + I32_EQ) + tags.drop(1).flat_map(tag => I32_OR) else local_get(1) + i32_const(declared_tag(cases#1, p)) + I32_SUB + i32_const(#cases) + I32_LT_U
 	struct_tested = local_get(0) + heap_instruction(REF_TEST, type)
 	downcast = local_get(0) + heap_instruction(REF_CAST_NULL, type) + tagged(p.m) + local_set(1)
 	added_function(p.m, [ANYREF], [I32], [I32], struct_tested + IF + I32 + downcast + tag_is + ELSE + i32_const(0) + END)
