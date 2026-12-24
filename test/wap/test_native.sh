@@ -524,6 +524,13 @@ module_bytes() { wc -c <"$stage/linked/$1" | tr -d ' '; }
 trimmed=$(module_bytes app.wasm)
 (cd "$stage/linked" && "$native_wap" build --wasm --trim=none app.wap >/dev/null 2>&1)
 check "wap build --wasm --trim=none keeps the linked module whole, the default trims it" "$([ "$(module_bytes app.wasm)" -ge "$(module_bytes app.full.wasm)" ] && [ "$trimmed" -lt "$(module_bytes app.full.wasm)" ] && $WASMTIME_RUN "$stage/linked/app.wasm" 2>&1)" "Hello 3"
+# the same program is the same module wherever it and the compiler stand
+same='xs: list<any> = [1, "a"]
+f(x: any) as int := x as int
+print f(xs[0])
+print xs.map(x => "${x}")'
+for folder in here there/deeper; do mkdir -p "$stage/$folder" && printf '%s\n' "$same" >"$stage/$folder/same.wap" && $wap "$compiler" "$stage/$folder/same.wap" "$stage/$folder/same.wasm" >/dev/null 2>&1; done
+check "a program compiles to the same bytes in any folder" "$(cmp "$stage/here/same.wasm" "$stage/there/deeper/same.wasm" && grep -c "$stage\|$(dirname "$compiler")" "$stage/here/same.wasm")" "0"
 check "a linked module names no folder to find modules in" "$(grep -c wap.library "$stage/linked/app.full.wasm")" "0"
 # `wap verify file.wap out.wasm` also compiles the program to out.wasm, which runs as a compile's module does (wiki/cli.md)
 (cd "$stage/linked" && "$native_wap" verify app.wap verified.wasm >/dev/null 2>&1)
