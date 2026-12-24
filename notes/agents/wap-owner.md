@@ -189,6 +189,7 @@ wap/
       console.wap             `wap` alone: each line a module, linked to the earlier lines' kept instances
       driver.wap              the native wap command: compiles a program with wap.wasm, runs it by wasmtime
       editing.wap             the console's line edited on a terminal: arrows, word moves, deletes, history
+      evaluation.wap          a text a program evaluates: compiled, then run in the store of that program
       host_words.wap          a program's C imports answered by the C functions of their names; C calling back into it
       linking.wap             where a module imported by name is: the path its compiler resolved, beside the importer unless rooted
       memory.wap              values in the memory, as wasm2c takes no GC type: layouts, literal words, the raise

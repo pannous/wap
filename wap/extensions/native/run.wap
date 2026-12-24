@@ -13,6 +13,8 @@ use prove.verdicts
 finishing: int = 0
 finisher_count: int = 0
 FINISHERS := 16
+# The linker of the module running, which a text the program evaluates is linked by (evaluation.wap); 0 while none runs.
+program_linker: int = 0
 # The run keeps the program's module in a temporary file until it ends.
 module_file: text = ""
 # the host's records the C API fills, by their sizes in bytes: a byte vector (size, data), an instance, an extern
@@ -230,7 +232,7 @@ engine_back(used: Engine) := {
    input the text given, else the command's; standard output the file at `output`, else the command's), the
    environment, the current folder by its real name (types/host.wap real_path follows links from it) and the root */
 context_made(arguments: list<text>) as int := wasmtime_store_context(store_made(arguments))
-store_made(arguments: list<text>, input: text = "", output: text = "") as int := {
+store_made(arguments: list<text>, input: text = "", output: text = "", said: text = "") as int := {
 	global engine
 	store = wasmtime_store_new(engine, 0, 0)
 	wasmtime_store_limiter(store, memory_cap_gb * GB, NO_CAP, NO_CAP, NO_CAP, NO_CAP)
@@ -240,7 +242,7 @@ store_made(arguments: list<text>, input: text = "", output: text = "") as int :=
 	wasi_config_set_argv(wasi, #arguments, arguments)
 	if input is empty { wasi_config_inherit_stdin(wasi) } else { wasi_config_set_stdin_bytes(wasi, byte_vector(input)) }
 	if output is empty { wasi_config_inherit_stdout(wasi) } else { wasi_config_set_stdout_file(wasi, output) }
-	wasi_config_inherit_stderr(wasi)
+	if said is empty { wasi_config_inherit_stderr(wasi) } else { wasi_config_set_stderr_file(wasi, said) }
 	wasi_config_inherit_env(wasi)
 	wasi_config_preopen_dir(wasi, ".", realpath(".", 0), 1)
 	wasi_config_preopen_dir(wasi, "/", "/", 1)
@@ -399,15 +401,20 @@ folder_part(path: text) as text := folder_of(path) + "/"
 /* the module of the file at the path `importer` run with these arguments, in a store of its own, freed after the run
    (a compiler's GC heap gone before its program runs) unless the run's end calls its modules' finished(); its standard
    input the text given, else the command's; whether it ran */
-module_ran(module: int, arguments: list<text>, importer: text, input: text = "") as bool := {
+module_ran(module: int, arguments: list<text>, importer: text, input: text = "", said: text = "") as bool := {
 	global finishing
 	global interruption
-	store = store_made(arguments, input)
-	if interruption == UNINTERRUPTED { time_cap_set(time_cap_seconds, TIME_CAP_PASSED + "\n\n" + time_cap_said(), module_file) }
-	ran = module != 0 and instance_ran(linker_made(), wasmtime_store_context(store), module, importer, yes) != 0
+	global program_linker
+	store = store_made(arguments, input, said: said)
+	# (a compile a running program asks for, eval's, runs within that program's cap and leaves it its linker)
+	outer_linker = program_linker
+	program_linker = linker_made()
+	if outer_linker == 0 and interruption == UNINTERRUPTED { time_cap_set(time_cap_seconds, TIME_CAP_PASSED + "\n\n" + time_cap_said(), module_file) }
+	ran = module != 0 and instance_ran(program_linker, wasmtime_store_context(store), module, importer, yes) != 0
 	if finishing != wasmtime_store_context(store) {
-		time_cap_lifted()
+		if outer_linker == 0 { time_cap_lifted() }
 		wasmtime_store_delete(store)
+		program_linker = outer_linker
 	}
 	ran
 }

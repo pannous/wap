@@ -1,0 +1,43 @@
+/* `eval("x*2", with: {x: 5})`, run as eval.wasm beside the compiler (scripts/lib/wap-beside.sh WAP_TOOLS) by a program that
+   uses it (lib/eval.wap): the host compiles the text as a program of its own and runs it (native/evaluation.wap
+   code_ran), linked to this module, where it finds the values it is given and leaves its last value. What the compiler
+   says against the text is raised here, and what the text raises goes on to the program, so `try` catches both */
+use foreign
+use core.parse.atoms
+
+# the text compiled and run beside this module: "", or why it does not compile; what it raises is raised by the call
+wap_code_ran(code: text, names: text): text from 'c'
+
+# the texts running, one inside the other: the values each was given by name, and its last value
+class Evaluation { given: map<text, any>; answer: any = ø }
+global evaluations: list<Evaluation> = []
+
+eval(code: text, with: map<text, any>) as any := {
+	depth = #evaluations
+	evaluations.add(Evaluation(with))
+	said = try wap_code_ran(code, declared(with)) catch (e: text) {
+		global evaluations = evaluations.take(depth)
+		raise e
+	}
+	answer = evaluations.last.answer
+	global evaluations = evaluations.take(depth)
+	if said != "" { raise said }
+	answer
+}
+# the module the text uses: the values it is given, each under its name and of its own type, and its last value left here
+EVALUATED_MODULE := "use lib.extra.evaluated"
+declared(with: map<text, any>) as text := ([EVALUATED_MODULE] + with.keys.map(name => {
+	if not is_name(name) { raise "eval: with: names a value by a word, not ${show(name)}" }
+	type = type_named(with[name])
+	"${name}: ${type} = evaluation_given(\"${name}\") as ${type}"
+})).join("\n") + "\n"
+is_name(name: text) as bool := name != "" and name_leading(name) == name and not is_digit(name[0])
+type_named(value: any) as text := match value {
+	n: int => "int"
+	x: float => "float"
+	b: bool => "bool"
+	t: text => "text"
+	_ => "any"
+}
+evaluation_given(name: text) as any := evaluations.last.given[name]
+evaluated(value: any) := { evaluations.last.answer = value }

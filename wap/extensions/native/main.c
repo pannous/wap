@@ -23,13 +23,20 @@ static void* c_function(const char* name) { return native_function("c", name); }
 #ifdef PROGRAM_HOST_WORD
 // the caller of the host word in progress, whose store the words about a program's own run answer (lib/collector.wap)
 static void* calling = NULL;
+static void* passed_on = NULL;
 void* wap_host_callback(void* word, void* caller, const void* given, size_t count, void* results, size_t results_count) {
 	void* outer = calling;
 	calling = caller;
 	w2c_program_host_word(running_wasi->program, (u64)word, (u64)caller, (u64)given, count, (u64)results, results_count);
 	calling = outer;
-	return NULL;
+	void* trap = passed_on;
+	passed_on = NULL;
+	return trap;
 }
+// a text the program evaluates (wap/extensions/reading/eval.wap), compiled and run by the program's exported code_ran;
+// the trap it ends in is the calling program's, its raise still pending in their store
+const char* wap_code_ran(const char* code, const char* names) { return (const char*)w2c_program_code_ran(running_wasi->program, (u64)code, (u64)names); }
+void wap_trap_passed(int64_t trap) { passed_on = (void*)trap; }
 static void* calling_store(void) { return ((void* (*)(void*))c_function("wasmtime_caller_context"))(calling); }
 // a collection of the calling program's heap now, and whether a full heap collects or stops its run
 // (warp_context_collecting_set); wasmtime collects only out of a full heap, so a run of paused collecting stops there

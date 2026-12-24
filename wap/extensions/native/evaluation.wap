@@ -1,0 +1,50 @@
+/* `eval` in a program the native wap runs (wap/extensions/reading/eval.wap): the text compiled by the compiler beside the
+   native wap, as any code given in place of a file, and its module run in the store of the program calling it, linked to
+   the modules the program runs with, so values pass between the two as they are. */
+use foreign
+use extensions.native.c
+use extensions.native.run
+use extensions.native.host_words
+use extensions.native.compiler
+use extensions.native.linking
+
+EVALUATION_TEMPLATE := "/wap-eval-XXXXXX"
+# what the run's callback gives wasmtime in place of a result: the calling program goes on with the raise (main.c)
+wap_trap_passed(trap: i64): ø from "c"
+
+/* the text and the module it uses, C texts; a C text why it does not compile, "" where it ran. What the text raises, still
+   pending in the store, is passed on to the program calling it; an exit ends the run, as anywhere */
+code_ran_answered(code: int, names: int) as int := {
+	folder = realpath(mkdtemp(temporary_path(EVALUATION_TEMPLATE)), 0)
+	named = folder + "/names.wap"
+	module = folder + "/code.wasm"
+	said = folder + "/said.txt"
+	file_written(named, "wb", c_text_from(names))
+	compiled = text_compiled("${c_text_from(code)}\nuse \"${named}\"\n", module, said)
+	refusal = if compiled then "" else file_text(said).trim()
+	loaded = if compiled then module_compiled(module) else 0
+	for path in [named, module, said] { unlink(path) }
+	rmdir(folder)
+	if loaded != 0 { code_started(loaded, module) }
+	host_of(c_text(refusal))
+}
+# the text compiled on an engine with a collector, whatever the program's run has, then the run's own engine again
+text_compiled(code: text, module: text, said: text) as bool := {
+	program_engine = engine_changed(AUTO_COLLECTOR, UNINTERRUPTED)
+	done = module_ran(module_loaded(compiler_path), [compiler_path, STANDARD_INPUT_PATH, module], compiler_path, code, said)
+	engine_back(program_engine)
+	done
+}
+# the module's top level run in the calling program's store
+code_started(module: int, path: text) := {
+	global calling
+	context = wasmtime_caller_context(calling)
+	instance = host_block(INSTANCE_BYTES)
+	trap_at = host_block(8)
+	if not imports_linked(program_linker, context, module, path) or failed(wasmtime_linker_instantiate(program_linker, context, module, instance, trap_at), trap_at) { ended(FAILED_STATUS) }
+	item = host_block(EXTERN_BYTES)
+	wasmtime_instance_export_get(context, instance, INIT_NAME, byte_count(INIT_NAME), item)
+	error = wasmtime_func_call(context, item + EXTERN_VALUE_OFFSET, 0, 0, 0, 0, trap_at)
+	if error == 0 and long_at(trap_at) != 0 { wap_trap_passed(long_at(trap_at)) }
+	else if error != 0 { ended(if failed(error, trap_at) then run_status() else 0) }
+}

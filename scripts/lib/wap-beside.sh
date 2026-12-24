@@ -44,7 +44,7 @@ WAP_LIBRARY_TRIALS=laws.wap
 WAP_LIBRARY_TEST=wap/test_library.sh
 # the tools the native wap runs beside its compiler, each a program of wap/ compiled once wherever a seed folder is made:
 # its module's name there, then its source (`wap verify`, wap/extensions/native/driver.wap)
-WAP_TOOLS=(verify.wasm:wap/prove/verify.wap check.wasm:wap/prove/check.wap usage.wasm:wap/extensions/usage/usage.wap fix.wasm:wap/extensions/usage/fix.wap parse.wasm:wap/extensions/reading/parse.wap)
+WAP_TOOLS=(verify.wasm:wap/prove/verify.wap check.wasm:wap/prove/check.wap usage.wasm:wap/extensions/usage/usage.wap fix.wasm:wap/extensions/usage/fix.wap parse.wasm:wap/extensions/reading/parse.wap eval.wasm:wap/extensions/reading/eval.wap)
 # the lock file beside a compiler that its tools build under, so runs at once wait for one build, never each make their own
 WAP_TOOLS_LOCK=.tools.lock
 # the ending of the file beside a compiler that holds a tool's failed compile, its error: the runs after it fail at once
