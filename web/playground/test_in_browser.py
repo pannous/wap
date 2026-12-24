@@ -20,7 +20,8 @@ each is! line) in the page, judged as the native `warp test` judges (extensions/
 cases, the page runs them, warp.wasm gives the verdicts), against the native verdicts of the stored baseline
 (scripts/baseline.sh); writes test/tests-web.txt.
 Each of the three runs one page at a time, and waits for another run of this file on the machine (`--beside-others`: not);
-past MEMORY_LIMIT the browser is closed, the example or sample at fault named, and the run goes on in a fresh one.
+past MEMORY_LIMIT the browser is closed, the example or sample at fault named, and the run goes on in a fresh one, as it
+does after a run the page stopped.
 `test_in_browser.py --serve` only serves (http://127.0.0.1:PORT/web/playground/), for any browser.
 Besides the repository it serves /__stub__?status=…&body=… (that response, for fetch tests) and /__include__/<header>: the C header of that name from the first include directory of
 src/formats/ffi_parser.rs INCLUDE_DIRS that holds it (the page sets WARP_INCLUDE=/include), nothing else of the machine."""
@@ -319,7 +320,7 @@ MANY_TASKS_SHOWN = "160400"
 # card shader-brush: samples/graphics/shader_brush.wap colors the paper under the pointer (its $mouse), not only a corner
 BRUSH = "(samples/graphics/shader_brush colors the paper under the pointer)"
 BRUSH_SAMPLE = "shader_brush"
-BRUSH_WAIT_MS = 8000  # the sample paints a frame every 16 ms; a software GPU takes far longer for its 1280×800
+BRUSH_WAIT_MS = 30000  # the sample paints a frame every 16 ms; Firefox takes seconds to compile it, a software GPU far longer for its 1280×800
 BRUSH_POLL_MS = 250
 PAPER_FROM = 240  # a channel this light or lighter on all three: the sample's paper (0.98), no brush
 # card register-fingers: a finger dragged over samples/graphics/finger_paint's canvas paints a stroke (the iPad's Safari took the
@@ -533,7 +534,7 @@ def open_page(url):
 	"""open `url` in this run's browser and wait until it loaded; a launch that fails is reported and retried, and after
 	LAUNCH_ATTEMPTS the run fails with the reason instead of waiting for the stall check"""
 	if webdriver:
-		return webdriver.command("open", url) or sys.exit(f"error: {webdriver.NAME} could not open {url}")
+		return webdriver.command("open", url) or memory.over or sys.exit(f"error: {webdriver.NAME} could not open {url}")
 	for attempt in range(1, LAUNCH_ATTEMPTS + 1):
 		try:
 			opened = subprocess.run([*AGENT_BROWSER, "open", url], capture_output=True, text=True, timeout=LAUNCH_SECONDS)
@@ -675,9 +676,14 @@ class FirefoxDriver:
 			sys.exit("error: firefox_driver.mjs did not start Firefox")
 
 	def command(self, *arguments):
-		self.process.stdin.write(json.dumps(arguments) + "\n")
-		self.process.stdin.flush()
-		answer = self.process.stdout.readline()
+		try:
+			self.process.stdin.write(json.dumps(arguments) + "\n")
+			self.process.stdin.flush()
+			answer = self.process.stdout.readline()
+		except BrokenPipeError:
+			answer = ""
+		if not answer and memory.over:
+			return ""  # the memory watch closed it: the tour names the check at fault and goes on in a fresh one
 		# close quits the driver without an answer
 		if not answer and arguments[0] != "close":
 			sys.exit(f"error: firefox_driver.mjs ended (exit code {self.process.wait()}) without answering {arguments[0]}")
@@ -1115,7 +1121,10 @@ def stop_while_loading_wrong(page_url):
 
 def growing_wrong(page_url):
 	"""a program that keeps all it makes is stopped with what it used and the limit; the page then runs the next program and
-	a sample"""
+	a sample; skipped loudly where the browser doesn't tell a page its memory, as only Chrome does"""
+	if browser("eval", "Boolean(performance.measureUserAgentSpecificMemory)") == "false":
+		print(f"skip {GROWING}: this browser does not tell the page how much memory it holds")
+		return []
 	open_page(f"{page_url}&memory_limit={GROWING_LIMIT_MB}")
 	wait_for_isolation()
 	wait_for_first_run()
@@ -1629,6 +1638,7 @@ def fresh_browser():
 	"""the browser closed, so the next page opens in a new one"""
 	global webdriver
 	browser("close")
+	memory.root = memory.over = None  # nothing to watch until the next page is open
 	if webdriver:
 		webdriver = type(webdriver)()
 
@@ -1774,7 +1784,8 @@ def check_examples(names, page_url=None, site=None, part=WHOLE_TOUR):
 		(failures if wrong else passed).append(name)
 		if seconds is not None:
 			compiles.append((seconds, name))
-		if memory.over:
+		# a run the page stopped keeps what it held, which the next one would pay for
+		if memory.over or any(STOPPED in line for line in wrong):
 			console.stop()
 			fresh_browser()
 			console = page_started()

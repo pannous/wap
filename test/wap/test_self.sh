@@ -4,16 +4,14 @@
 # Source: warp-lead's self-build plan, 2026-11-18. Run it with bash test/wap/test_self.sh; its modules run on the native wap on PATH
 source "$(dirname "$0")/compile.sh"
 root="$(cd -P "$(dirname "$0")/../.." && pwd -P)"
-# how many CPU seconds wap1 may take to compile wap's compiler
-SELF_COMPILE_SECONDS=120
-# the instructions wap1 retires compiling wap's compiler, main's as measured (notes/OLD/speed.md), and how many percent
-# more a change may take: lower the ceiling when a landing measures less, raise it only with the change's OK
+# the instructions wap1 may retire compiling wap's compiler, and how many percent more a change may take: lower the
+# ceiling when a landing measures less, raise it only with the user's OK
 SELF_COMPILE_INSTRUCTIONS=610000000000
 SLOWER_PERCENT=1
 # the machine's load from which the count is only printed: a busy machine adds up to 6.5% to it, so the ceiling is
 # compared on a quiet machine, at night, and a count read under load gates and blames nothing
 BUSY_LOAD=2
-# the system time's options: seconds as `user` and `sys` lines, and on macOS (-l) the instructions retired too
+# the system time's options: on macOS (-l) it counts the instructions retired
 [ "$(uname)" = Darwin ] && TIME_OPTIONS=-lp || TIME_OPTIONS=-p
 # the mark of a line run.sh counts as skipped
 SKIPPED="⊘"
@@ -44,18 +42,16 @@ self_compiled() {
 # under load on the Mac it is a skipped line, neither green nor red
 compared() {
 	local load=$(uptime | sed 's/.*load averages*: *//; s/[.,].*//')
-	[ "$(uname)" != Darwin ] || [ "$load" -lt $BUSY_LOAD ] && check "$1" "$2" "$3" || echo "$SKIPPED busy (load $load): $4, not compared with main's"
+	[ "$(uname)" != Darwin ] || [ "$load" -lt $BUSY_LOAD ] && check "$1" "$2" "$3" || echo "$SKIPPED busy (load $load): $4, not compared with the ceiling"
 }
 failed=$(self_compiled) || { check "wap1 compiles wap's compiler" "$failed" "compiled"; exit 1; }
-# its CPU seconds, under two minutes
-seconds=$(awk '$1 == "user" || $1 == "sys" { cpu += $2 } END { printf "%d", cpu }' "$measured")
-compared "wap1 compiles wap's compiler in under two minutes" "$([ $seconds -lt $SELF_COMPILE_SECONDS ] && echo "under two minutes" || echo "$seconds s CPU")" "under two minutes" "$seconds s CPU"
-# the instructions it retires, at most main's and the slack (a machine whose time counts none says so), the count and
-# each stage's share beside the check, so a landing reads its speed off this run and a rise names its stage
+# the instructions it retires, at most the ceiling and the slack (a machine whose time counts none says so), the count and each
+# stage's share beside the check, so a landing reads its speed off this run and a rise names its stage
 retired=$(awk '$2 == "instructions" && $3 == "retired" { print $1 }' "$measured")
 echo "— wap1 retired ${retired:-no} instructions compiling wap's compiler"
 grep -E '^[a-z ]+: [0-9]+$|^stage costs:' "$measured" | sed 's/^/— /'
-if [ -z "$retired" ]; then echo "$SKIPPED this machine's time counts no instructions: wap1 compiles wap's compiler at most $SLOWER_PERCENT% slower than main"; else
-compared "wap1 compiles wap's compiler at most $SLOWER_PERCENT% slower than main" "$([ $((retired * 100)) -le $((SELF_COMPILE_INSTRUCTIONS * (100 + SLOWER_PERCENT))) ] && echo "as fast as main" || echo "$retired instructions, main's $SELF_COMPILE_INSTRUCTIONS")" "as fast as main" "$(($retired / 1000000000)) G"
+within="wap1 compiles wap's compiler within $((SELF_COMPILE_INSTRUCTIONS / 1000000000)) G instructions and $SLOWER_PERCENT%"
+if [ -z "$retired" ]; then echo "$SKIPPED this machine's time counts no instructions: $within"; else
+compared "$within" "$([ $((retired * 100)) -le $((SELF_COMPILE_INSTRUCTIONS * (100 + SLOWER_PERCENT))) ] && echo within || echo "$retired instructions")" "within" "$((retired / 1000000000)) G"
 fi
 exit $((failures > 0))

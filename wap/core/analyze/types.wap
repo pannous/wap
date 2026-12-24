@@ -478,6 +478,7 @@ form_typed(n: Node, s: TypingState, f: TypeFrame, expected: Term?) as Node := ma
 	While(condition, body) => {
 		given_anew(given_in(n, s), f)
 		if f.gamma != ø { s.gamma_at[loop_place(if f.typed_function == ø then PROGRAM_KEY else instance_key(f.typed_function!), n)] = f.gamma! }
+		loop_entered(n, f)
 		tested = condition_typed(condition, s, f)
 		typed = refitted(While(tested, looped(body, found(condition, tested, s, f).filter(finding => finding.arm == 1), s, f)), n)
 		# a loop on yes with no break in it ends only by a return or a raise: `loop { … return x }` gives no value of its own
@@ -840,6 +841,8 @@ name_set_typed(n: Node, place: Node, value: Node, s: TypingState, f: TypeFrame, 
 	signalled = if declared == ø and wanted != ø then signal_set(n, typed_form(name, s, f, ø), value, s, f) else ø
 	if signalled != ø { return signalled! }
 	given = empty_given(typed_form(value, s, f, wanted ?? result_chosen(value, expected, s)))
+	# a value a rule holds, `a or 5`, keeps the type its name was declared with
+	if wanted == ø and fact_of(name, FRESH) != ø and wraps(value_type(as_declared(given)), value_type(given)) { wanted = value_type(as_declared(given)) }
 	# the type a function above read a global as is the one written here
 	if declared != ø and key in s.unset { unified(s.el, variable_type(name, s, f)!, wanted!) }
 	# a global functions read before it is set from here on
@@ -869,6 +872,8 @@ name_set_typed(n: Node, place: Node, value: Node, s: TypingState, f: TypeFrame, 
 	held = if fitted == ø then type else wanted ?? type
 	findings = if value_type(given) == BOOL_TERM then found(value, given, s, f) else []
 	remembered(name, held, s, f)
+	# a name that may be missing is known to hold the value it was just given, `x: int? = ø; x = 4; x + 1`
+	if wraps(held, type) and type not in [EMPTY_TERM, ANY_TERM] { f.present = f.present + [found_present(name, 1, held, is_missing)].compact() }
 	if findings is not empty { f.held = f.held + [HeldCondition(key, findings)] }
 	value = fitted ?? given
 	with_type_of(refitted(Set(with_binder_made(with_name_fact(bound_place(place, name, f), TYPE, type_fact(held)), value, s, f), value), n), held)
@@ -878,6 +883,7 @@ name_set_typed(n: Node, place: Node, value: Node, s: TypingState, f: TypeFrame, 
 for_typed(n: Node, place: Node, count: Node, body: Node, s: TypingState, f: TypeFrame) as Node := {
 	given_anew(given_in(body, s), f)
 	remembered(place, INT_TERM, s, f)
+	loop_entered(body, f)
 	counted = with_type_of(place, INT_TERM)
 	scoped(f, () => refitted(For(with_binder_made(counted, counted, s, f), count, looped(body, [], s, f)), n))
 }
@@ -1037,6 +1043,8 @@ as_found(n: Node, read: Node, s: TypingState, f: TypeFrame) as Node := {
 	if parent != ø and not held_boxed(value_type(present)) and value_type(present) != parent { return with_type_of(converted(present, parent!, s, n, NAME_HOLDS, f), known) }
 	tested_reads(present, known, with_closed_term(unboxed(present, known, n), [present], s, f), n, s, f)
 }
+# a path known present as the optional it was declared, with `by_rule` only a name a rule holds, any other read as it is
+as_declared(read: Node, by_rule: bool = no) as Node := match read { Prim(operation, given) => if OptionalValue == text(operation) and wraps(value_type(given#1), value_type(read)) and (not by_rule or fact_of(given#1, FRESH) != ø) then given#1 else read; _ => read }
 /* a boxed path's value where a type is wanted: tested for each type that passes as it and read so, `text(c)` of a char
    that passed `is text`; the last way where none of them is held, the value of the wanted type itself */
 tested_reads(held: Node, wanted: Term, last: Node, at: Node, s: TypingState, f: TypeFrame?) as Node := readers_of(wanted, s).fold(termed(last, s, f), (otherwise, given) => with_type_of(placed_like(If(termed(boxed_tested(held, given, at), s, f), as_read(termed(unboxed(held, given, at), s, f), wanted, s, f), otherwise), at), wanted))
