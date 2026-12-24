@@ -16,6 +16,7 @@ use kernel.terms
 use kernel.environment
 use kernel.typing
 use kernel.recursors
+use kernel.compute
 use kernel.equality
 use core.analyze.types
 use core.analyze.terms
@@ -156,10 +157,31 @@ body_defined(typed: TypedFunction, body: Node, given: Term, wanted: Term, inside
    a chain and a `by`. A try has none: the kernel reads a raise as an unknown value, never as the handler's */
 body_read(n: Node, x: Entering, whole: bool) as Term? := if whole then body_term(n, x, value_headed(n, x) ?? return ø) else match n {
 	Fn(parameters, body) => lambda_term(n, x)
-	Call(called, arguments) => settled_term(n, x) ?? chain_term(called, arguments, x) ?? by_term(n, called, arguments, x)
+	Call(called, arguments) => settled_term(n, x) ?? chain_term(called, arguments, x) ?? by_term(n, called, arguments, x) ?? joined_term(called, arguments, x)
 	Case(subject, arms) => match_term(n, subject, arms, x)
 	Block(statements) => block_term(statements, x, Flow(value_headed(n, x) ?? return ø, no), ø)
 	_ => ø
+}
+/* `half == fraction(2, 4)` of a quotient's values, each made of a value of its carrier: the relation of the two, as `==`
+   compares them when the program runs (types/quotients.wap equals), so a law computes it. ø for a value not known to be
+   made, whose carrier no proof may read: the relation joins equal values, and what each is made of tells them apart */
+joined_term(called: Node, sides: list<Node>, x: Entering) as Term? := {
+	if text(called) != EQUALITY_WORD or #sides != 2 or not sides.all(side => held_part(value_type(side) ?? ANY_TERM) != ø) { return ø }
+	if x.typing { return waiting(x.s, proof: yes) }
+	made = sides.map(side => parts_made(side, x))
+	if made.any(parts => parts == ø) { return ø }
+	stated = computed(x.c, beta(made#1!#2, [made#1!#3, made#2!#3]))
+	if #arguments(stated) != 3 { return ø }
+	# a relation of truths states that its bool is yes, one written with a type's `==`, `a.top * b.bottom == b.top * a.bottom`, that its two sides are equal
+	truths = TYPES.environment.literals!
+	if same(arguments(stated)#3, truths.yes_case) { return arguments(stated)#2 }
+	bridge = bridge_at(TYPES.environment, arguments(stated)#1) ?? return ø
+	apply_all(bridge.equality, arguments(stated).drop(1))
+}
+# what a value of a quotient is made of, its carrier, the relation and the value given, ø for one not known to be made
+parts_made(n: Node, x: Entering) as list<Term>? := {
+	value = computed(x.c, term_of(n, x) ?? return ø)
+	if made_by(value, (TYPES.environment.quotients!).made, 3) then arguments(value) else ø
 }
 /* a function value, `n => n + 1`: a lambda over its parameters, the body of its one typed function read with them at
    their types after the function's own value, the captures it reads the binders around it; none for one changing a
