@@ -82,6 +82,24 @@ mkdir -p "$stage/tested/below/deeper"
 check "wap test runs the tree's tests from a folder below it" "$(cd "$stage/tested/below/deeper" && "$native_wap" test hello; echo "exit $?")" "--wait hello
 exit 3"
 check "wap build makes a program a native executable named as it" "$(cd "$tree" && "$native_wap" build "$stage/hello.wap" >/dev/null 2>&1 && "$stage/hello" 2>&1)" "Hello"
+# any program builds, one of garbage collected values too: each prints as under `wap run`, from a folder with a space too
+mkdir -p "$stage/built here"
+built_ran() {
+	printf '%s\n' "$2" >"$stage/built here/$1.wap"
+	"$native_wap" build "$stage/built here/$1.wap" >"$stage/$1.log" 2>&1 || { tail -5 "$stage/$1.log"; return 1; }
+	"$stage/built here/$1" one two 2>&1
+}
+check "wap build builds a program of a map" "$(built_ran a_map 'ages = {"Ada": 36, "Alan": 41}
+ages["Grace"] = 85
+for name in ages.keys { print "${name} ${ages[name]}" }')" $'Ada 36\nAlan 41\nGrace 85'
+check "a built program catches a raise" "$(built_ran a_catch 'xs = [1, 2, 3]
+print (try xs#4 else 7)')" "7"
+check "a built program's on exit runs at its end" "$(built_ran on_exit 'on exit { print "last" }
+print "first"')" $'first\nlast'
+check "a built program collects its garbage" "$(built_ran garbage 'length = 0
+for i in 1 .. 300000 { length = length + #("item ${i}".split(" ")) }
+print length')" "600000"
+check "a built program leaves no build folder" "$(ls "$stage/built here" | grep -c build)" "0"
 # an argument that names no program file is code, run as a program is (core/native/warp.warp is_warp_file)
 check "wap runs code given in place of a file" "$("$native_wap" '1+1' 2>&1)" "2"
 # wiki/Footguns.md "Index out of range": the native list's read and write check the place
