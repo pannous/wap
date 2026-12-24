@@ -130,10 +130,7 @@ form_bound(n: Node, scope: Scope, depth: int) as Node := match n {
 }
 /* `print text` where text is a variable is the call print(text), though a rule took text as a type, `text where
    print(it)` (extensions/narrowed.wap); ø where the name means the type */
-variable_tested(arguments: list, scope: Scope) as Node? := if #arguments != 2 or text(hole_type(arguments#1)) != TYPE_HOLE or not names_variable(arguments#1, scope) then ø else match arguments#2 {
-	Fn(parameters, Call(test, tested)) => Call(without_attribute(test, HOLE_TYPE), [arguments#1])
-	_ => ø
-}
+variable_tested(arguments: list, scope: Scope) as Node? := if #arguments != 2 or text(hole_type(arguments#1)) != TYPE_HOLE or not names_variable(arguments#1, scope) then ø else match arguments#2 { Fn(parameters, Call(test, tested)) => Call(without_attribute(test, HOLE_TYPE), [arguments#1]); _ => ø }
 /* A written type with each record name in it bound to the Record its scope sees, `Box` of `b: Box` or `list<Box>?`
    whether a name in scope names functions and no class, whose constructor is a function too */
 names_function_in(name: Node, scope: Scope) as bool := first_meant(name, scope, meant => is_function(meant)) and record_meant(scope, text(name)) == ø
@@ -405,7 +402,7 @@ names_variable(name: Node, scope: Scope) as bool := first_meant(name, scope, mea
 # This checks whether a name means a case of an enum where it stands.
 names_case(name: Node, scope: Scope) as bool := first_meant(name, scope, meant => meant.kind == DefinitionKind.Case)
 # whether the nearest definition a name means where it stands passes a test
-first_meant(name: Node, scope: Scope, test: (Definition) -> bool) as bool := definitions_meant(text(name), scope).take(1).any(test)
+first_meant(name: Node, scope: Scope, test: (Definition) -> bool) as bool := meant_of(meant_beside(named_in(scope, text(name)), no)).take(1).any(test)
 pattern_variables(pattern: Node, scope: Scope, depth: int) as list<Definition> := match named_pattern(pattern, scope) {
 	Symbol(name) => if name == WILDCARD or names_case(pattern, scope) or names_constant(pattern, scope) then [] else if names_variable(pattern, scope) and not has_fact(pattern, PARAMETER_NAME) then refused(pattern, "${name} is a variable around the match, so this pattern reads two ways: compare, `x if x == ${name}`, or take the part, another name") else [Definition(name, local_kind(depth), pattern, depth)]
 	Call(called, fields) => if shape_called(called, scope) then pattern_variables(pattern_shape(called, fields, scope), scope, depth) else fields.flat_map(field => pattern_variables(field, scope, depth))
@@ -622,11 +619,11 @@ word_named_call(called: Node, named_here: list<Definition>, given: int, scope: S
 # the definitions of a name but a type it names, which means no value
 makers_of(named: list<Definition>) as list<Definition> := named.filter(definition => fact_of(definition.definer, TYPE_NAMED) == ø)
 resolved_taking(name: Node, given: int?, scope: Scope, depth: int) as Node := resolved_named(name, named_in(scope, text(name)), given, scope, depth)
-# used modules stand beside one another: a name not called means their value `hour`, never their functions, whatever the order of `use`
-values_beside(named: list<Definition>) as list<Definition> := if named.any(definition => definition.depth == MODULE_DEPTH and definition.kind == Global) then named.filter(definition => definition.depth != MODULE_DEPTH or not is_function(definition)) else named
+# a name means a variable or, called, the functions beside it: a used module's `hour`, whatever the order of `use`, a program's `text` beside the text(…) of its classes
+meant_beside(named: list<Definition>, called: bool) as list<Definition> := named.filter(one => not named.any(other => one.depth == other.depth and (if called then one.kind == Global and is_function(other) else is_function(one) and other.kind == Global)))
 # a name resolved among the definitions of its name the scope holds, looked up once by the caller
 resolved_named(name: Node, named: list<Definition>, given: int?, scope: Scope, depth: int) as Node := {
-	meant = if has_fact(name, DERIVED) then makers_of(rule_word_meant(text(name), given != ø, scope)) else meant_of(makers_of(if given == ø then values_beside(named) else named))
+	meant = if has_fact(name, DERIVED) then makers_of(rule_word_meant(text(name), given != ø, scope)) else meant_of(makers_of(meant_beside(named, given != ø)))
 	/* a name nothing defines is read as the word its alias gives, `length` count (types/operators.wap word_aliases),
 	   else as a standard module's word */
 	if meant is empty {
