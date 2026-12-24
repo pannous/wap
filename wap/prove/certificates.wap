@@ -69,13 +69,35 @@ class Certificates {
 }
 CERTIFICATES: Certificates = Certificates()
 
+/* The questions the provers were asked and have not answered, by the sha256 a certificate of the answer would hold, kept
+   where the Lean export states them (lean.wap): a question is open from where it is asked to where it is answered. A quiet one
+   is no law anyone states and is left out. */
+class Question { statement: Term; laws: list<text> }
+class Questions { kept: bool = no; open: map<text, Question> = {} }
+QUESTIONS: Questions = Questions()
+questions_kept(folder: text) := {
+	lasting_in(folder)
+	QUESTIONS.kept = yes
+}
+asked_openly(asked: text, statement: Term, laws: list<text>) := if QUESTIONS.kept { QUESTIONS.open[sha256(asked)] = Question(statement, laws) }
+answered(asked: text) := if QUESTIONS.kept { QUESTIONS.open.remove(sha256(asked)) }
+
 # Answer a `by` by a given certificate, else by `answer`, writing a certificate for the proof it finds.
 certified_or(by: ByHole, answer: (ByHole) -> Term?) as Term? := {
-	if CERTIFICATES.file == "" { return answer(by) }
+	if CERTIFICATES.file == "" and not QUESTIONS.kept { return answer(by) }
 	# A statement holding a hole or a variable from outside its binders has no certificate.
 	statement = try closed_over(by.c, by.type, by.context, no) catch (e: text) { return answer(by) }
 	asked = try term_bytes(statement, lasting(by.c.environment)) catch (e: text) { return answer(by) }
-	asked += by.laws.map(law => " " + text(law)).join("")
+	laws = by.laws.map(law => text(law))
+	asked += laws.map(law => " " + law).join("")
+	if not by.quiet { asked_openly(asked, statement, laws) }
+	proof = certified_by(by, answer, statement, asked)
+	if proof != ø { answered(asked) }
+	proof
+}
+# Answer a question, its statement closed and its bytes given, by a certificate, else by a search.
+certified_by(by: ByHole, answer: (ByHole) -> Term?, statement: Term, asked: text) as Term? := {
+	if CERTIFICATES.file == "" { return answer(by) }
 	key = hashed(asked, CERTIFIED_HASHES)
 	name = CERTIFIED_PREFIX + "${key}"
 	e = by.c.environment
@@ -88,7 +110,6 @@ certified_or(by: ByHole, answer: (ByHole) -> Term?) as Term? := {
 }
 # Search for a `by`'s proof, writing its certificate where a file is asked for.
 searched_for(by: ByHole, answer: (ByHole) -> Term?, statement: Term, asked: text, key: int) as Term? := {
-	if CERTIFICATES.file == "" { return answer(by) }
 	e = by.c.environment
 	before = #e.log
 	digest = if by.quiet then sha256(asked) else ""
@@ -208,11 +229,12 @@ kernel_hash() as text := {
 	}
 	CHECKING_KERNEL.hash
 }
+# The bytes a theorem is asked by, ø where a name in it has none: its statement stands in the place of its proof, which is no part of the question.
+theorem_asked(e: Environment, name: text, statement: Term) as text? := try declaration_asked(e, Declaration(name, [], statement, Theorem(statement))) catch (unnamed: text) { ø }
 # Whether a given certificate accepts the theorem of this name and statement, which comes in then (laws.wap statement_proved).
 theorem_given(e: Environment, name: text, statement: Term) as bool := {
 	if CERTIFICATES.file == "" { return no }
-	# a theorem is asked by its statement, never its proof, so the statement stands in the proof's place here
-	given = certificate_held(e, try declaration_asked(e, Declaration(name, [], statement, Theorem(statement))) catch (unnamed: text) { return no }, [name]) ?? return no
+	given = certificate_held(e, theorem_asked(e, name, statement) ?? return no, [name]) ?? return no
 	taken(e, name, statement, given.axioms)
 	yes
 }
@@ -295,7 +317,7 @@ certificate_node(c: Certificate) as Node := listed([Number(c.key), Text(c.kernel
 /* A run's certificates, their names written below this wap folder: the program it writes them for, beside it or in
    the file given, the files in the wap folder found signed, and whether it takes none and writes its file afresh. */
 certificates_taken(folder: text, program: text, written: text, signed: list<text>, again: bool) := {
-	LASTING.folder = if folder.ends_with("/") then folder else folder + "/"
+	lasting_in(folder)
 	CERTIFICATES.file = if written != "" then written else certificates_file(program)
 	CERTIFICATES.signed = signed
 	CERTIFICATES.again = again

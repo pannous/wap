@@ -4,7 +4,8 @@
    and its levels, every binder has its type, and each bound variable has its depth as its name, `«$3»`. wap's counts,
    Equal and quotients use Lean's Nat, Eq and Quot, so number literals stay literals. The file omits their declarations,
    and Lean refuses uses that differ from Lean's shape. The file leaves out declarations that hold a text literal,
-   or use one that does, and names them in a comment at the end. */
+   or use one that does, and names them in a comment at the end. With `--questions` each question the provers left open
+   follows the declarations as a theorem to prove, named by the sha256 a certificate of its answer holds. */
 use kernel.terms
 use kernel.environment
 use kernel.magnitude
@@ -13,6 +14,7 @@ use kernel.counting
 use kernel.equality
 use kernel.quotients
 use kernel.show
+use prove.certificates
 
 # Lean's options allow a type in any universe, as Lean's PUnit is, and disable lints for explicit terms.
 LEAN_HEADER := "set_option autoImplicit false\nset_option bootstrap.inductiveCheckResultingUniverse false\nset_option linter.all false\nnamespace Wap\n"
@@ -31,6 +33,8 @@ AXIOM_WORD := "axiom"
 DEFINITION_WORD := "noncomputable def"
 THEOREM_WORD := "theorem"
 OPAQUE_WORD := "noncomputable opaque"
+QUESTION_WORD := "question"
+UNANSWERED := "sorry"
 # These describe why a declaration is left out.
 TEXT_LEFT_OUT := "holds a text literal"
 CASE_NAME_LEFT_OUT := "a case not named under its type"
@@ -45,12 +49,23 @@ class LeanExport {
 	visited: map<text, bool> = {}
 }
 
-# Write the declarations an environment accepted as a Lean file.
-lean_written(e: Environment) as text := {
+# Write the declarations an environment accepted, then the questions left open, as a Lean file.
+lean_written(e: Environment, questions: map<text, Question>) as text := {
 	x = LeanExport(e)
 	for id in 1 to #e.log { needs_written(e, x, id) }
+	for digest in questions.keys { question_written(x, "${QUESTION_WORD} ${digest}", questions[digest]) }
 	left = x.left_out.keys.map(name => "-- left out: ${name}, ${x.left_out[name]}\n").join("")
 	LEAN_HEADER + x.lines.join("") + LEAN_FOOTER + left
+}
+# A question's theorem, the laws its `by` names in a comment above it.
+question_written(x: LeanExport, name: text, question: Question) := {
+	x.block_types = []
+	statement = try lean_term(x, question.statement, 0) catch (refusal: text) {
+		x.left_out[name] = refusal.message
+		return
+	}
+	named = if question.laws is empty then "" else "-- by ${question.laws.join(", ")}\n"
+	x.lines += ["${named}${THEOREM_WORD} ${quoted_name(name)} : ${statement} := ${UNANSWERED}\n"]
 }
 /* A declaration is written after the ones it names, as Lean reads a file in order: the environment fills an assumed
    name in its place, so a declaration can stand before what it names. */
