@@ -39,3 +39,18 @@ A candle, drawn as one clean SVG: a wax-coloured candle, a warm flame, readable 
 4. The playground runs from the new repository.  
 
 GitHub: create `pannous/wax` **private**; it becomes public only after the user has said so. Full suites in the cloud or GitHub Actions, no browser on the Mac.  
+
+## The fleet moves  
+`scripts/from-wap.sh` overwrites what it made, so nobody works in Wax before its last run. The order:  
+1. wap takes no new task. Each worker finishes the piece in hand, or stops at a safe point, and pushes it.  
+2. Finished branches go to wap-integrator as usual. An unfinished one is pushed as `wip-<name>` and comes to Wax as a  
+   renamed branch.  
+3. Each worker writes its handover, `/Users/me/dev/angles/wax/data/handover/<role>.md`: open branches with tip and  
+   state, next step, what it learned that no note says, open questions. Then its session ends.  
+4. wap-integrator lands what is ready, waits for a full suite of that main, and ends last of the workers.  
+5. The last run of `scripts/from-wap.sh`; Wax's full suite matches wap's by name. wap's main is frozen from then on.  
+6. Wax gets the git hooks, the schedules, the cloud notes' repository and the memory of the sessions.  
+7. The new fleet starts in Wax as `wax-<role>`: supervisor first, then integrator, then the workers, each reading its  
+   handover. wap-supervisor hands over and ends.  
+
+`wean`, `wasm2c-gc`, `clipboard` and `Voynich` are projects of their own and stay.  
