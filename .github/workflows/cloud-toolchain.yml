@@ -3,7 +3,9 @@
 # root, released as the asset of the pre-release `cloud-toolchain`. scripts/cloud-toolchain.sh installs it, then the seed of the
 # checkout (which changes often, so it is never in the archive). The script is released beside the archive, so an
 # environment's setup script fetches it from github.com before any checkout (notes/cloud-toolchain.md). By hand, or on
-# a push changing this file or the script; a new archive is built when a pin below changes.
+# a push changing this file or the script. The script names the archive by its version: one the release holds is never
+# built again or replaced, so a pin changed below takes the script's next version, and the script is released only once
+# the archive it names is installed and says hello.
 name: cloud-toolchain
 on:
   workflow_dispatch:
@@ -29,15 +31,18 @@ env:
   # Pillow, with which test_png writes and reads pictures, as a wheel for the python3 of Ubuntu 24.04, the Mac's version
   PILLOW: 13.0.0
   PYTHON: "3.12"
+  # node, in which test_playground runs the page's compiler (a box's own node 22 traps in it), as `node26`; nodejs.org is
+  # outside a cloud box's network
+  NODE: v26.15.0
+  NODE_SHA256: a531f5c08156828506cb0db029ef0ed4c4411482a2961763bcb1408ff2dbc0c0
   # the system's commands wap's runs use, which a box whose network reaches no Ubuntu mirror cannot take from apt:
   # rsync, test_self's time, wap verify's ssh-keygen, carried with every library they link beyond the C library
   SYSTEM_PACKAGES: rsync time openssh-client
   SYSTEM_COMMANDS: /usr/bin/rsync /usr/bin/time /usr/bin/ssh-keygen
   # the C library's own files, which every Linux box holds
   C_LIBRARY: /(libc|libm|libdl|libpthread|librt|ld-linux-x86-64)\.so
-  # the archive's root as installed (scripts/cloud-toolchain.sh ROOT), its name and the release that carries it
+  # the archive's root as installed (scripts/cloud-toolchain.sh ROOT) and the release that carries it
   ROOT: /opt/wap-toolchain
-  ARCHIVE: wap-cloud-toolchain-linux-x86_64.tar.gz
   RELEASE: cloud-toolchain
   ARCH: x86_64
 
@@ -45,9 +50,28 @@ permissions:
   contents: write
 
 jobs:
+  # the archive the script names, and whether the release holds it already
+  named:
+    runs-on: ubuntu-24.04
+    outputs:
+      archive: ${{ steps.named.outputs.archive }}
+      released: ${{ steps.named.outputs.released }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+    - uses: actions/checkout@v4
+    - id: named
+      run: |
+        archive=$(sed -n 's/^ARCHIVE=//p' scripts/cloud-toolchain.sh) && test -n "$archive"
+        released=$(gh release view "$RELEASE" --repo "$GITHUB_REPOSITORY" --json assets --jq "any(.assets[]; .name == \"$archive\")")
+        printf 'archive=%s\nreleased=%s\n' "$archive" "$released" | tee -a "$GITHUB_OUTPUT"
+
   build:
+    needs: named
+    if: needs.named.outputs.released != 'true'
     runs-on: ubuntu-24.04
     env:
+      ARCHIVE: ${{ needs.named.outputs.archive }}
       GH_TOKEN: ${{ github.token }}
     steps:
     - uses: actions/checkout@v4
@@ -93,6 +117,12 @@ jobs:
       run: |
         python3 -m pip download -q --only-binary=:all: --no-deps --python-version "$PYTHON" --platform manylinux_2_28_x86_64 "pillow==$PILLOW" -d "$RUNNER_TEMP/pillow"
         python3 -m zipfile -e "$RUNNER_TEMP"/pillow/pillow-*.whl "$ROOT/python"
+    - name: node, its archive's sha256 checked
+      run: |
+        curl -fsSL --retry 3 "https://nodejs.org/dist/$NODE/node-$NODE-linux-x64.tar.gz" -o "$RUNNER_TEMP/node.tar.gz"
+        echo "$NODE_SHA256  $RUNNER_TEMP/node.tar.gz" | sha256sum -c -
+        tar -xzOf "$RUNNER_TEMP/node.tar.gz" "node-$NODE-linux-x64/bin/node" >"$ROOT/bin/node26" && chmod +x "$ROOT/bin/node26"
+        rm "$RUNNER_TEMP/node.tar.gz"
     - name: binaryen, and the system's commands with the libraries they link
       run: |
         gh release download "$BINARYEN" --repo WebAssembly/binaryen --pattern "binaryen-$BINARYEN-$ARCH-linux.tar.gz" --dir "$RUNNER_TEMP"
@@ -121,6 +151,7 @@ jobs:
         test -x "$ROOT/warp/warp" && "$ROOT/wasmtime/wasmtime" --version && "$ROOT/llvm/bin/llvm-dwarfdump" --version; "$ROOT/wabt/bin/wasm2c" --version
         "$ROOT/binaryen/bin/wasm-opt" --version && "$ROOT/bin/rsync" --version | head -1 && "$ROOT/bin/time" --version && test -x "$ROOT/bin/ssh-keygen"
         "$ROOT/lean/bin/lean" --version && test -f "$ROOT/python/PIL/Image.py"
+        [ "$("$ROOT/bin/node26" --version)" = "$NODE" ]
         tar -czf "$RUNNER_TEMP/$ARCHIVE" -C / "${ROOT#/}"
         ls -l "$RUNNER_TEMP/$ARCHIVE"
     - name: the release
@@ -133,6 +164,7 @@ jobs:
           - llvm-dwarfdump ${{ env.LLVM }}
           - binaryen ${{ env.BINARYEN }}
           - lean ${{ env.LEAN }} (the command and its Init library)
+          - node ${{ env.NODE }}, as node26
           - Pillow ${{ env.PILLOW }} for python ${{ env.PYTHON }}
           - ${{ env.SYSTEM_PACKAGES }} from Ubuntu 24.04, with the libraries they link
           Built from ${{ github.sha }} (${{ github.ref_name }}).
@@ -140,12 +172,16 @@ jobs:
         gh release view "$RELEASE" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
           gh release create "$RELEASE" --repo "$GITHUB_REPOSITORY" --prerelease --title "$RELEASE" --notes "$NOTES"
         gh release edit "$RELEASE" --repo "$GITHUB_REPOSITORY" --notes "$NOTES"
-        gh release upload "$RELEASE" "$RUNNER_TEMP/$ARCHIVE" scripts/cloud-toolchain.sh --repo "$GITHUB_REPOSITORY" --clobber
+        gh release upload "$RELEASE" "$RUNNER_TEMP/$ARCHIVE" --repo "$GITHUB_REPOSITORY"
 
-  # the released archive installed as a cloud box installs it, on a fresh runner, then wap says hello
+  # the released archive installed as a cloud box installs it, on a fresh runner, then wap says hello; on main
+  # the script is released with it
   installed:
-    needs: build
+    needs: [named, build]
+    if: ${{ !cancelled() && needs.named.result == 'success' && needs.build.result != 'failure' }}
     runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
     - uses: actions/checkout@v4
     - run: sudo bash scripts/cloud-toolchain.sh "$PWD"
@@ -153,3 +189,6 @@ jobs:
     # the archive's own copies answer, not the runner's
     - run: . /etc/profile.d/wap-toolchain.sh && [ "$(command -v wasm-opt)" = "$ROOT/binaryen/bin/wasm-opt" ] && [ "$(command -v rsync)" = "$ROOT/bin/rsync" ] && [ "$(command -v ssh-keygen)" = "$ROOT/bin/ssh-keygen" ] && wasm-opt --version && rsync --version && /usr/bin/time true
     - run: . /etc/profile.d/wap-toolchain.sh && [ "$(command -v lean)" = "$ROOT/lean/bin/lean" ] && lean --version | grep -F "$LEAN" && python3 -c 'import PIL.Image; print(PIL.Image.__file__)' | grep -F "$ROOT/python/"
+    - run: . /etc/profile.d/wap-toolchain.sh && [ "$(node26 --version)" = "$NODE" ]
+    - if: github.ref == 'refs/heads/main'
+      run: gh release upload "$RELEASE" scripts/cloud-toolchain.sh --repo "$GITHUB_REPOSITORY" --clobber
