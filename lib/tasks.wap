@@ -11,27 +11,11 @@ use lib.host.native.threads
 
 CANCELLED := "job was cancelled"
 
-# `shared n = 0` is a value every task reads and writes (wiki/async.md), used as any variable: `n += 1` adds in one step
-rule shared ($name = $value) => global ($name = task_shared($value))
-rule shared ($name: $type = $value) => global ($name = task_shared(($value) as $type))
-# `shared hits: 8 * int`, a list every task reaches
-rule shared $name: $type => global ($name = task_shared((() => { items: $type; items[0 ..] })()))
-task_shared(value: T): Shared<T> := shared_value(value)
-set(to: T, of: Shared<T>) := changed(of, held => to)
-+=(of: Shared<T>, more: T) as Shared<T> := changed(of, held => held + more)
--=(of: Shared<T>, less: T) as Shared<T> := changed(of, held => held - less)
-# an item of a shared list, read, set and added to as the item itself
-class SharedItem<T> { items: Shared<list<T>>; at: int }
-#(xs: Shared<list<T>>, at: int) as SharedItem<T> := SharedItem(xs, at)
-get(of: SharedItem<T>): T := get(of.items)#(of.at)
-changed(of: SharedItem<T>, change: (T) -> T): SharedItem<T> := {
-	changed(of.items, items => { items#(of.at) = change(items#(of.at)); items })
-	of
-}
-set(to: T, of: SharedItem<T>) := changed(of, held => to)
-+=(of: SharedItem<T>, more: T) as SharedItem<T> := changed(of, held => held + more)
--=(of: SharedItem<T>, less: T) as SharedItem<T> := changed(of, held => held - less)
-text(of: SharedItem<T>) as text := text(get(of))
+# `shared n = 0` is the program's variable, which every task reaches (wiki/async.md): such a program's tasks run in turn
+rule shared ($name = $value) => global ($name = $value)
+rule shared ($name: $type = $value) => global ($name: $type = $value)
+# `shared hits: 8 * int`, a list every task reaches as it is
+rule shared $name: $type => $name: $type
 # `await job or "none"`: the fallback of a task that failed or was cancelled
 rule await ($job or $fallback) => try await($job) else $fallback
 
@@ -49,6 +33,10 @@ class Task {
 
 # the tasks not awaited yet, oldest first: a channel's receive runs them till one sends
 global unfinished: list<Task> = []
+# whether tasks run one after the other in the program itself, as on a host without threads and in a program that shares
+# variables, whose first statement the compiler makes in_turn() (wap/extensions/lost_writes.wap)
+global turns = not threads_run()
+in_turn() := { global turns = yes }
 # whether the run's end runs the tasks nobody awaited, as the first task started asks it to
 global end_awaited = no
 
@@ -57,7 +45,7 @@ go(body: () -> any): Task := {
 		end_awaited = yes
 		listen(RUN_END, ended => while task_ran() {}, yes)
 	}
-	job = Task(body, thread_started(() => ran(body)))
+	job = Task(body, if turns then 0 else thread_started(() => ran(body)))
 	unfinished.add(job)
 	job
 }
@@ -84,7 +72,7 @@ wait(condition: block) := {
 	}
 }
 # the other tasks run till one ended or changed something shared: whether there was one
-others_ran(seen: int): bool := if threads_run() then changed_since(seen) else task_ran()
+others_ran(seen: int): bool := if turns then task_ran() else changed_since(seen)
 
 # the task run to its end, once: its value, its error raised again, a cancelled one's refusal
 await(job: Task): any := {
@@ -92,7 +80,7 @@ await(job: Task): any := {
 	if not job.done {
 		job.paused = no
 		job.started = yes
-		job.value = try (if threads_run() then thread_awaited(job.thread) else job.body()) catch e { job.failure = text(e); ø }
+		job.value = try (if turns then job.body() else thread_awaited(job.thread)) catch e { job.failure = text(e); ø }
 		job.done = yes
 		for act in job.finish_handlers { act() }
 	}

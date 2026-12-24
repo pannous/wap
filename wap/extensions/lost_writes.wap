@@ -8,6 +8,8 @@ use kernel.forms
 use kernel.primitives
 use types.effects
 use core.stage
+use core.language
+use core.parse.cascade
 use core.bindings
 use core.errors
 use core.type_notation
@@ -18,20 +20,34 @@ use core.analyze.effects
 use core.analyze.function_values
 use core.emit.functions
 use extensions.reflection
+use extensions.listeners
 
 GO_WORD := "go"
+/* a program that shares variables starts with in_turn(): its tasks run one after the other on its own variables, so no
+   write is lost */
+SHARED_WORD := "shared"
+IN_TURN_WORD := "in_turn"
 # the classes of lib/tasks.wap whose values are the same one in every task
 EVERYWHERE := ["Shared<", "Task"]
 
 # the program's variables compared at a task's end, each by its export's name, with what a changed one says
 global compared: map<text, text> = {}
 
+shared_in_turn(language: Language) := language.build.shapers.add(program => {
+	if not anywhere(program, is_sharing) { return program }
+	List([library_call(IN_TURN_WORD, [], program)] + top_level_statements(program), Bracket.None, Newline)
+})
+# `shared n = 0`, `shared hits: 8 * int`
+is_sharing(n: Node) as bool := match n {
+	List([word, ...rest], Bracket.None, Space) => text(word) == SHARED_WORD and rest is not empty
+	_ => no
+}
 lost_writes_checked() := { TERMS.asks = lost_writes_refused }
 lost_said(name: Node) as text := "the task changes its own copy of ${name}, which no other task sees: write shared ${name} = … where ${name} starts, give the task copy(${name}), or await the value the task gives"
 lost_writes_refused(statements: list<Node>, x: Joining) := {
 	compared = {}
 	functions = x.by_key.values
-	if not functions.any(typed => typed.function.name == GO_WORD) { return }
+	if not functions.any(typed => typed.function.name == GO_WORD) or statements.flat_map(nodes_in).any(in_turn) { return }
 	followed = yes
 	nodes = (statements + functions.map(typed => typed.define)).flat_map(nodes_in)
 	at_once = nodes.flat_map(n => called_at_once(n, x))
@@ -44,6 +60,7 @@ lost_writes_refused(statements: list<Node>, x: Joining) := {
 		if not (of_library(name) or is_everywhere(name)) { compared[value_header(name)] = lost_said(name) }
 	}
 }
+in_turn(n: Node) as bool := match n { Call(called, arguments) => text(called) == IN_TURN_WORD and names_function(called); _ => no }
 # the program's variable a statement of its top level gives a value
 variable_given(statement: Node) as list<Node> := match unwrapped(statement) { Set(place, value) => defined_values(Set(place, Empty)); _ => [] }
 # what a task is made of, the arguments of `go`
