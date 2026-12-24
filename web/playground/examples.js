@@ -323,11 +323,10 @@ route "/" {
 }` },
 	transitions: { value: '<button data-warp-click="1">rotate</button><button data-warp-click="2">remove</button><ul><li data-warp-key="1" data-warp-starting-style="opacity:0;" style="transition:opacity 150ms, transform 150ms;">milk</li><li data-warp-key="2" data-warp-starting-style="opacity:0;" style="transition:opacity 150ms, transform 150ms;">eggs</li><li data-warp-key="3" data-warp-starting-style="opacity:0;" style="transition:opacity 150ms, transform 150ms;">tea</li></ul>', clicks: ["rotate", "remove"], clicked: '<button data-warp-click="1">rotate</button><button data-warp-click="2">remove</button><ul><li data-warp-key="3" data-warp-starting-style="opacity:0;" style="transition:opacity 150ms, transform 150ms;">tea</li><li data-warp-key="1" data-warp-starting-style="opacity:0;" style="transition:opacity 150ms, transform 150ms;">milk</li></ul>', keyed: true, animated: true, code: `// CSS transitions: removed items fade out, the others glide
 todos = [{id: 1, text: "milk"}, {id: 2, text: "eggs"}, {id: 3, text: "tea"}]
-gliding = {transition: "opacity 150ms, transform 150ms"}
 html{
 	button{ on click { todos = todos[1..] + [todos#1] }, "rotate" }
 	button{ on click { todos = todos[1..] }, "remove" }
-	ul{ for todo in todos { li{ key: todo.id starting-style: { opacity: 0 } style: gliding todo.text } } }
+	ul{ for todo in todos { li{ key: todo.id starting-style: { opacity: 0 } transition: "opacity 150ms, transform 150ms" todo.text } } }
 }` },
 	melody: { value: '"done"', code: `// notes by name: one after another, then together as a chord
 use sound

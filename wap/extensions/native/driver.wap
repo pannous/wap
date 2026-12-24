@@ -334,15 +334,28 @@ laws_checked(program: text, lean: text = "", built: text = "", certificates: tex
 	trapped = if laws == 0 then [] else laws_ran(laws, program, ran)
 	engine_back(run_engine)
 	kernel = lines_of(file_text(proved))
-	shown = verdicts_joined(kernel, run_lines_with(lines_of(file_text(ran)), trapped))
+	shown = verdicts_joined(kernel, run_verdicts(lines_of(file_text(ran)), trapped))
 	said = kernel.filter(line => verdict_read(line) == ø)
 	used = if laws == 0 then [] else imported_modules(laws).map(name => module_path(name, program))
 	stamped = used.filter(path => path != "" and not path.starts_with(seed_part(""))).flat_map(stamps_of)
 	for path in [proved, ran, module] { unlink(path) }
 	LawsChecked(shown + stamped, said, refused)
 }
-# the run's verdict lines, each trapped law's FAILED among them where its export stands, the program's order
-run_lines_with(lines: list<text>, trapped: list<Trapped>) as list<text> := ((0) .. #lines + 1).flat_map(at => trapped.filter(t => t.written == at).map(t => t.law + LAW_SEPARATOR + FAILED) + lines.drop(at).take(1))
+/* the run's verdicts: a law prints its start (prove/verdicts.wap STARTED) before its verdict, so a start no verdict
+   follows is a trapped law's and takes that law's verdict; any other line is the program's own */
+run_verdicts(lines: list<text>, trapped: list<text>) as list<Verdict> := {
+	read = lines.map(verdict_read).compact()
+	stopped = 0
+	verdicts: list<Verdict> = []
+	for at in 1 to #read {
+		if (read#at).said != STARTED { verdicts += [read#at] }
+		else if at == #read or (read#(at + 1)).said == STARTED {
+			stopped += 1
+			verdicts += [Verdict((read#at).law, trapped#stopped)]
+		}
+	}
+	verdicts
+}
 /* the laws of a module the program uses, one of its own and not wap's (the library in the seed folder), by their
    stamps, its section's lines; a module without the section was never checked, so its laws are Untested */
 stamps_of(path: text) as list<text> := {
@@ -361,9 +374,8 @@ verdict_read(line: text) as Verdict? := {
    Proved law that fails when it runs shows its translation is wrong), one that held makes an Untested law Tested; a law
    only the run gave a verdict, the theory having refused it, keeps its place. In the program's order, the run's, then
    the laws only the kernel gave a verdict */
-verdicts_joined(kernel: list<text>, run: list<text>) as list<text> := {
+verdicts_joined(kernel: list<text>, tried: list<Verdict>) as list<text> := {
 	proved = kernel.map(verdict_read).compact()
-	tried = run.map(verdict_read).compact()
 	shown = tried.map(trial => Verdict(trial.law, verdict_beside(proved.find(verdict => verdict.law == trial.law), trial)))
 	(shown + proved.filter(verdict => not tried.any(trial => trial.law == verdict.law))).map(verdict => verdict.law + LAW_SEPARATOR + verdict.said)
 }
