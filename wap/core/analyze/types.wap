@@ -492,8 +492,8 @@ form_typed(n: Node, s: TypingState, f: TypeFrame, expected: Term?) as Node := ma
 		if_typed(n, parts.condition, parts.then_part, parts.else_part, s, f, expected)
 	}
 	Return(value) => return_typed(n, value, s, f)
-	Break() => { jump_checked(n, f); jumping(n) }
-	Continue() => { jump_checked(n, f); jumping(n) }
+	Break() => { jump_checked(n, s, f); jumping(n) }
+	Continue() => { jump_checked(n, s, f); jumping(n) }
 	Record(name, fields, variants) => s.records.items.find(record => place_key(record_declared(record)) == place_key(name)) ?? refused(n, "typing holds no record declared here: the pipeline lost it")
 	Key(head, Op.None, List(items, Bracket.Curly, separator)) => instance_typed(n, head, items, separator, s, f)
 	Key(head, Op.None, List(items, Less, separator)) => type_value(type_term(n), n, s)
@@ -760,7 +760,7 @@ try_typed(n: Node, written: Node, handler: Fn, s: TypingState, f: TypeFrame, exp
 	Fn(parameters, handling) => {
 		entry = f.bound
 		body = present_typed(written, [], s, f, expected)
-		try_checked(n, entry, f)
+		try_checked(n, entry, s, f)
 		/* the value raised: any value, or in a build keeping values in the memory its text, the only value raised there; a
 		   catch of a type, `catch (e: text)`, holds a value of that type (wiki/Error.md) */
 		raised = if memory_of(s) == ø then ANY_TERM else TEXT_TERM
@@ -823,6 +823,19 @@ receiver_field(name: Node) as Node := {
 	receiver = with_fact(with_binding(symbol(SELF_WORD), DefinitionKind.Parameter), DEFINED_AT, fact_of(name, DEFINED_AT) ?? refused(name, "a receiver's field is bound"))
 	placed_like(Get(receiver, Text(text(name))), name)
 }
+/* the types that names whose type is guessed from their first value hold by a value given later, by key: the program is
+   typed again with them (core/rules/typed.wap) */
+WIDENED: list<Binding> = []
+widened_type(key: text) as Term? := type_keyed(key, WIDENED.reverse)
+guess_widened(name: Node, joined: Term?, s: TypingState) := {
+	key = place_key(defined_at(name))
+	if joined != ø and not key in s.fixed and widened_type(key) != joined { WIDENED.add(Binding(key, joined!)) }
+}
+# a list whose item type is guessed holds the given item too
+items_widened(items: Node, given: Term?, s: TypingState) := {
+	held = item_type(value_type(items))
+	if held != ø and items is symbol and is_variable(items) { guess_widened(items, list_type(joined_all([held, given], s) ?? ANY_TERM), s) }
+}
 name_set_typed(n: Node, place: Node, value: Node, s: TypingState, f: TypeFrame, expected: Term?) as Node := {
 	name = declared_name(place)
 	# a local written `any` holds the type of what it is given (a later other type retypes it), a global the program changes, any
@@ -834,10 +847,10 @@ name_set_typed(n: Node, place: Node, value: Node, s: TypingState, f: TypeFrame, 
 	key = place_key(defined_at(name))
 	if is_bound(name, Global) and f.typed_function != ø and not key in f.sets { f.sets += [key] }
 	if declared != ø or is_kind_word(fact_of(n, Fact.Assigns), DefinitionKind.Local) { s.fixed.add(key) }
-	wanted = if declared != ø then shaped(declared, s) else variable_type(name, s, f)
+	wanted = if declared != ø then shaped(declared, s) else variable_type(name, s, f) ?? widened_type(key)
 	# a type written where the name holds another is a binding of its own, as a value of another type is
 	if declared != ø and not is_definer(name) and not key in s.unset and (variable_type(name, s, f) ?? wanted!) != wanted! { rebound(name, s, f) }
-	signalled = if declared == ø and wanted != ø then signal_set(n, typed_form(name, s, f, ø), value, s, f) else ø
+	signalled = if declared == ø and wanted != ø and not is_definer(name) then signal_set(n, typed_form(name, s, f, ø), value, s, f) else ø
 	if signalled != ø { return signalled! }
 	given = empty_given(typed_form(value, s, f, wanted ?? result_chosen(value, expected, s)))
 	# the type a function above read a global as is the one written here
@@ -859,6 +872,7 @@ name_set_typed(n: Node, place: Node, value: Node, s: TypingState, f: TypeFrame, 
 		try converted(got(given, s, f), wanted, s, n, NAME_HOLDS, f) catch (unread: text) {
 			try return word_called(n, SET_WORD, [given, typed_form(name, s, f, ø)], ø, s, f) catch (unset: text) {
 				if key in s.fixed { raise e.message }
+				if is_bound(name, Global) and f.typed_function != ø { guess_widened(name, joined_all([wanted, type], s), s) }
 				rebound(name, s, f)
 				ø
 			}
@@ -897,7 +911,11 @@ STORING_PLACES := [FIELD_HOLDS, PLACE_HOLDS, LIST_HOLDS, ITEM_HOLDS, FUNCTION_TA
 item_set_typed(n: Node, read: Node, value: Node, s: TypingState, f: TypeFrame) as Node := {
 	place = field_held(read)
 	wanted = value_of(place, "as a place")
-	given = converted(typed_form(value, s, f, wanted), wanted, s, n, PLACE_HOLDS, f)
+	unfitted = typed_form(value, s, f, wanted)
+	given = try converted(unfitted, wanted, s, n, PLACE_HOLDS, f) catch (e: text) {
+		match place { Call(called, arguments) => items_widened(arguments#1, value_type(unfitted), s); _ => ø }
+		raise e.message
+	}
 	/* an item or an entry, read by a call of `#`, `xs[0]`, `m["a"]`, is given its value by its subject's set, as is a
 	   field of a class with a set (wiki/property.md) */
 	match place {
