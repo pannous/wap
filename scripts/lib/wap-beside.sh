@@ -214,7 +214,7 @@ library_module_compiled() {
 }
 # wap_tools_beside <native wap>: the tools `wap verify` reads, present beside that wap's compiler before it
 # runs one. A build of them may hold their locks (compile.sh tools_built) in the compiler's seed folder, the parent of
-# bin/; this waits for that build and copies them beside this wap. A wap whose seed is the only one builds them there.
+# bin/; this waits for that build and copies them, with the library module they link, beside this wap. A wap whose seed is the only one builds them there.
 # A path that is no wap is left alone, so a missing verifier still reports itself
 wap_tools_beside() {
 	local beside seed module
@@ -223,8 +223,8 @@ wap_tools_beside() {
 	if [ -f "$seed/wap.wasm" ] && [ ! "$seed/wap.wasm" -ef "$beside/wap.wasm" ]; then
 		wap_tools_built "$WAP_SCRIPTS_TREE" "$seed/wap.wasm" || return 1
 		mkdir -p "$beside"
-		for module in "${WAP_TOOLS[@]%%:*}"; do
-			[ -f "$seed/$module" ] || return 1
+		for module in "${WAP_TOOLS[@]%%:*}" $(cd "$seed" && echo $WAP_LIBRARY_LINKED); do
+			[ -f "$seed/$module" ] || { echo "wap-beside: no $module in $seed" >&2; return 1; }
 			cmp -s "$seed/$module" "$beside/$module" || { cp "$seed/$module" "$beside/$module.$$" && mv -f "$beside/$module.$$" "$beside/$module"; } || return 1
 		done
 	elif [ -f "$beside/wap.wasm" ]; then
