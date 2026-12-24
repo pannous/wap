@@ -357,6 +357,14 @@ no"
 # the programs verified here are files of their own, which scripts/certify.sh --check sweeps
 cp "$(dirname "$0")/native_axiom_only.wap" "$stage/axiom_only.wap"
 check "wap verify gives each axiom and law its verdict, from any folder" "$(cd "$stage" && "$native_wap" verify axiom_only.wap 2>&1 | grep -v '^rests on: ')" "choice: Axiom"
+# a trial the run's stack ends says nothing of its law (wiki/proof.md, Untested), one that raises breaks it
+printf '%s\n' 'double(n: nat): nat := match n { zero => 0; successor(k) => double(k) + 2 }' 'law doubled(n: nat): double(n) == n + n' >"$stage/deep.wap"
+check "a law whose trial runs out of stack is Untested, saying why" "$(cd "$stage" && "$native_wap" verify deep.wap 2>/dev/null | grep '^doubled: ')" "doubled: Untested, its trial ran out of stack"
+printf '%s\n' 'double(n: nat): nat := match n { zero => 0; successor(k) => double(k) + 2 }' 'print "hello"' 'law double(n) == n + n' 'law later(i: int): i + 1 > i' >"$stage/nameless.wap"
+check "a law without a name whose trial stops is shown once, by its statement" "$(cd "$stage" && "$native_wap" verify nameless.wap 2>/dev/null | grep -v '^rests on: ')" "double(n) == n + n, for every n: nat: Untested, its trial ran out of stack
+later: Proved"
+printf '%s\n' 'at(i: int): int := if i > 5 then raise "past" else i' 'law kept(i: int): at(i) == i' >"$stage/raising.wap"
+check "a law whose trial raises is FAILED" "$(cd "$stage" && "$native_wap" verify raising.wap 2>/dev/null | grep -c '^kept: FAILED')" "1"
 # `wap verify` ends with the line of what the verdicts rest on (wiki/cli.md "Proofs"): a program's axioms its laws rest
 # on, the kernel's claims and its files; wap check and wap trust are wap verify
 check "wap verify lists the kernel's files on its rests-on line" "$(cd "$stage" && "$native_wap" verify axiom_only.wap 2>&1 | grep -c '^rests on: .*kernel/terms.wap')" "1"

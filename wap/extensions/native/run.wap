@@ -7,6 +7,7 @@ use extensions.native.host_words
 use extensions.native.linking
 use extensions.native.compiler
 use extensions.wasm.sections
+use prove.verdicts
 
 # The run calls the used modules' `finished()` functions at its end, using their context, count and host extern block.
 finishing: int = 0
@@ -409,13 +410,12 @@ module_ran(module: int, arguments: list<text>, importer: text, input: text = "")
 }
 /* the laws of a module wap verify compiled (prove/laws.wap trial_caller) run, its verdicts written to the file at `output`:
    its top level started, never its main, then each export whose name starts so, in the module's order, each printing
-   its law's verdict, each with its own trap and its own time cap (in one instance, so laws are assumed pure), so a law that raises or never ends is the only
-   one without a verdict. Returns the laws that trapped, each with the count of verdicts written before it. A function is
+   its law's start and then its verdict, each with its own trap and its own time cap (in one instance, so laws are assumed pure), so a law that raises or never ends is the only
+   one without a verdict. Returns the verdicts of the laws that trapped, in order. A function is
    exported by its name and by its signature, a law's `tried_positive()`, which names it once */
 LAW_PREFIX := "tried_"
 LAW_SIGNATURE_END := "()"
-class Trapped { law: text; written: int }
-laws_ran(module: int, path: text, output: text) as list<Trapped> := {
+laws_ran(module: int, path: text, output: text) as list<text> := {
 	names = export_names_of(module).filter(name => name.starts_with(LAW_PREFIX) and name.ends_with(LAW_SIGNATURE_END))
 	# a module of no law is not started: its top level is the program's own run, which only a law needs
 	if names is empty { return [] }
@@ -424,18 +424,26 @@ laws_ran(module: int, path: text, output: text) as list<Trapped> := {
 	if instance == 0 { return [] }
 	item = host_block(EXTERN_BYTES)
 	trap_at = host_block(8)
-	trapped = []
-	written = 0
+	trapped: list<text> = []
 	for name in names {
 		if wasmtime_instance_export_get(context, instance, name, byte_count(name), item) % BOOL_BYTE == 0 {
 			raise "law export ${name} is listed by the module but not found in its instance"
 		}
-		if law_trapped(context, item, trap_at) { trapped += [Trapped(law_named(name), written)] } else { written += 1 }
+		if law_trapped(context, item, trap_at) { trapped += [trap_verdict(long_at(trap_at))] }
 	}
 	trapped
 }
-# Return the law a `tried_positive()` export names, `positive`.
-law_named(export: text) as text := export.split(LAW_PREFIX).drop(1).join(LAW_PREFIX).split(LAW_SIGNATURE_END)#1
+/* the verdict on a law whose trial trapped: one that ran out of the run's stack says nothing of the law, any
+   other trap, the time cap's included, breaks it. The code is wasmtime's (trap.h wasmtime_trap_code_enum) */
+TRAP_STACK_OVERFLOW := 0
+TRAP_WITHOUT_CODE := 255
+trap_verdict(trap: int) as text := {
+	code_at = host_block(8)
+	set_long_at(code_at, TRAP_WITHOUT_CODE)
+	if trap != 0 { wasmtime_trap_code(trap, code_at) }
+	code = long_at(code_at)
+	if code == TRAP_STACK_OVERFLOW then UNTESTED + ", its trial ran out of stack" else FAILED
+}
 /* the time cap of what runs next in the context, a law or a console line, counted from now (one tick more, the epoch tick
    that is running may be nearly over, so the cap is at least its seconds) */
 time_cap_begun(context: int) := wasmtime_context_set_epoch_deadline(context, time_cap_seconds + 1)
