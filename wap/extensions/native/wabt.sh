@@ -2,7 +2,7 @@
 # The wasm2c `wap build` writes C with: wabt with garbage collection, pinned here, its version and checksums in this one
 # place. build.sh sources this file and asks wabt_folder. A release of wap carries it beside its native wap:
 #   wap/extensions/native/wabt.sh --bundle <system> <folder of the native wap>
-# puts it there for that system (WABT_PACKAGES).
+# puts it there for that system (WABT_PACKAGES); the release script calls it so for each system it packs.
 WABT_REPOSITORY=https://github.com/pannous/wabt
 # the release, built by its repository's workflow wasm2c-release.yml from this commit; a folder holding it has its name
 WABT_RELEASE=wasm2c-gc-5
